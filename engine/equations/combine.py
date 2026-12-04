@@ -1,0 +1,123 @@
+"""Combining signals and forecasts.
+
+Eq 31 Black-Litterman / Bayesian combination
+Eq 32 Elastic-net regression (Gu, Kelly & Xiu 2020)
+Eq 53 Information coefficient and the fundamental law of active management (Grinold & Kahn)
+Eq 54 Fama-MacBeth (1973) cross-sectional regressions
+Eq 55 Gradient-boosted regression trees (Friedman 2001)
+Eq 56 Bates-Granger (1969) inverse-MSE forecast combination
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from .evaluation import nw_tstat
+
+
+# ---------------------------------------------------------------- Eq 53
+def ic_series(panel: pd.DataFrame, feature: str, target: str, date_col: str = "date", min_n: int = 20) -> pd.Series:
+    """IC_t = Spearman rank correlation(signal_t, forward return), one value per date."""
+    out = {}
+    for d, g in panel[[date_col, feature, target]].dropna().groupby(date_col):
+        if len(g) >= min_n:
+            out[d] = g[feature].rank().corr(g[target].rank())
+    return pd.Series(out, dtype=float).sort_index()
+
+
+def ic_summary(ic: pd.Series, nw_lags: int = 11, breadth: int | None = None) -> dict:
+    ic = ic.dropna()
+    if len(ic) < 12:
+        return {"n": int(len(ic)), "mean_ic": np.nan, "t_nw": np.nan}
+    out = {"n": int(len(ic)), "mean_ic": float(ic.mean()), "icir": float(ic.mean() / ic.std(ddof=1)),
+           "t_nw": nw_tstat(ic.values, nw_lags), "hit_rate": float((ic > 0).mean())}
+    if breadth:
+        out["ir_fundamental_law"] = float(ic.mean() * np.sqrt(breadth))  # IR ~ IC x sqrt(breadth)
+    return out
+
+
+# ---------------------------------------------------------------- Eq 54
+def fama_macbeth(panel: pd.DataFrame, features: list[str], target: str, date_col: str = "date",
+                 nw_lags: int = 11, min_n: int = 30) -> dict:
+    """Each date: r_{i,t+1} = g0_t + g_t' z_{i,t} + e. Premium = mean(g_t), t-stat with Newey-West lags."""
+    gammas = []
+    dates = []
+    for d, g in panel.groupby(date_col):
+        g = g[features + [target]].dropna()
+        if len(g) < max(min_n, len(features) + 5):
+            continue
+        X = np.column_stack([np.ones(len(g)), g[features].values])
+        coef, *_ = np.linalg.lstsq(X, g[target].values, rcond=None)
+        gammas.append(coef)
+        dates.append(d)
+    if len(gammas) < 12:
+        return {"ok": False}
+    G = pd.DataFrame(gammas, index=dates, columns=["const"] + features)
+    return {"ok": True, "gamma_series": G, "premium": G.mean().to_dict(),
+            "t_nw": {c: nw_tstat(G[c].values, nw_lags) for c in G.columns}, "n_dates": len(G)}
+
+
+# ---------------------------------------------------------------- Eq 32 / 55
+def fit_elastic_net(X: np.ndarray, y: np.ndarray, alpha: float = 1e-3, l1_ratio: float = 0.5):
+    """min (1/2N) sum (y - X b)^2 + alpha l1_ratio |b|_1 + alpha (1 - l1_ratio)/2 |b|_2^2."""
+    from sklearn.linear_model import ElasticNet
+
+    m = ElasticNet(alpha=alpha, l1_ratio=l1_ratio, max_iter=5000)
+    m.fit(X, y)
+    return m
+
+
+def fit_gbt(X: np.ndarray, y: np.ndarray, seed: int = 0):
+    """F_m(x) = F_{m-1}(x) + eta h_m(x), shallow trees fitted to residuals; NaN-aware."""
+    from sklearn.ensemble import HistGradientBoostingRegressor
+
+    m = HistGradientBoostingRegressor(max_depth=3, learning_rate=0.05, max_iter=250, min_samples_leaf=200,
+                                      l2_regularization=1.0, early_stopping=True, validation_fraction=0.15,
+                                      n_iter_no_change=20, random_state=seed)
+    m.fit(X, y)
+    return m
+
+
+# ---------------------------------------------------------------- Eq 56
+def bates_granger_weights(mse: dict) -> dict:
+    """w_i = (1/MSE_i) / sum_j (1/MSE_j)."""
+    inv = {k: 1.0 / v for k, v in mse.items() if v is not None and np.isfinite(v) and v > 0}
+    s = sum(inv.values())
+    return {k: v / s for k, v in inv.items()} if s > 0 else {}
+
+
+# ---------------------------------------------------------------- Eq 31
+def black_litterman(pi: np.ndarray, sigma: np.ndarray, P: np.ndarray, Q: np.ndarray, omega: np.ndarray,
+                    tau: float) -> dict:
+    """E[R] = [(tau S)^-1 + P' O^-1 P]^-1 [(tau S)^-1 pi + P' O^-1 Q];  posterior cov = [..]^-1."""
+    ts_inv = np.linalg.inv(tau * sigma)
+    o_inv = np.linalg.inv(omega)
+    A = ts_inv + P.T @ o_inv @ P
+    cov = np.linalg.inv(A)
+    mean = cov @ (ts_inv @ pi + P.T @ o_inv @ Q)
+    return {"mean": mean, "cov": cov}
+
+
+def omega_from_calibration(slope: float, prior_var: float) -> float:
+    """Choose the view variance so that, alone, the view moves the prior by `slope` of the gap:
+    posterior = prior + slope (view - prior)  <=>  Omega = prior_var (1 - slope) / slope."""
+    slope = float(np.clip(slope, 1e-4, 0.95))
+    return prior_var * (1.0 - slope) / slope
+
+
+def single_asset_bl(prior_mean: float, prior_var: float, views: list[dict]) -> dict:
+    """Black-Litterman for one asset. Each view: {'name', 'value', 'slope'} where slope is the
+    out-of-sample calibration slope of that forecast (0 = useless, 1 = fully reliable)."""
+    usable = [v for v in views if v.get("value") is not None and np.isfinite(v["value"])
+              and v.get("slope") is not None and np.isfinite(v["slope"]) and v["slope"] > 0]
+    if not usable:
+        return {"mean": prior_mean, "var": prior_var, "weights": {}}
+    k = len(usable)
+    P = np.ones((k, 1))
+    Q = np.array([v["value"] for v in usable])
+    omega = np.diag([omega_from_calibration(v["slope"], prior_var) for v in usable])
+    res = black_litterman(np.array([prior_mean]), np.array([[prior_var]]), P, Q, omega, 1.0)
+    prec = {v["name"]: 1.0 / omega_from_calibration(v["slope"], prior_var) for v in usable}
+    tot = 1.0 / prior_var + sum(prec.values())
+    weights = {"prior": (1.0 / prior_var) / tot, **{n: p / tot for n, p in prec.items()}}
+    return {"mean": float(res["mean"][0]), "var": float(res["cov"][0, 0]), "weights": weights}
