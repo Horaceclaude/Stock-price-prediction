@@ -74,12 +74,20 @@ def _fit_predict(train: pd.DataFrame, test: pd.DataFrame, feats: list[str]) -> d
     return out
 
 
-def _calibration_slope(pred, actual) -> float:
-    ok = np.isfinite(pred) & np.isfinite(actual)
-    if ok.sum() < 200 or np.var(pred[ok]) <= 0:
-        return 0.0
-    b = np.sum(pred[ok] * actual[ok]) / np.sum(pred[ok] ** 2)
-    return float(np.clip(b, 0.0, 1.0))
+def _calibration_slope(df: pd.DataFrame, col: str) -> tuple[float, dict]:
+    """Monthly slope of realised on predicted (both demeaned within the month), averaged over time.
+    The weight used is the conservative lower bound: mean - 2 Newey-West standard errors, clipped to [0, 1]."""
+    slopes = []
+    for _, g in df.dropna(subset=[col, "y"]).groupby("date"):
+        x, yv = g[col].values, g["y"].values
+        if len(g) >= 10 and np.sum(x * x) > 0:
+            slopes.append(np.sum(x * yv) / np.sum(x * x))
+    if len(slopes) < 24:
+        return 0.0, {"n_months": len(slopes)}
+    s = np.asarray(slopes)
+    se = float(np.sqrt(E.newey_west_var_of_mean(s, NW_LAGS)))
+    lower = float(np.clip(s.mean() - 2 * se, 0.0, 1.0))
+    return lower, {"mean": float(s.mean()), "se": se, "lower_bound_used": lower, "n_months": len(s)}
 
 
 def _long_short(df: pd.DataFrame, col: str) -> pd.Series:
@@ -145,10 +153,12 @@ def run_market(panel: pd.DataFrame, market: str, erp: float) -> dict:
         "ic": C.ic_summary(ic, NW_LAGS, breadth=out["n_stocks_now"]),
         "r2_oos": E.r2_oos(lab["y"], lab["combo"], np.zeros(len(lab))),
         "diebold_mariano": E.diebold_mariano(lab["y"] - lab["combo"], lab["y"], h=12),
-        "calibration_slope_ml": _calibration_slope(lab["combo"].values, lab["y"].values),
-        "calibration_slope_valuation": _calibration_slope(lab["val_view"].values, lab["y"].values),
-        "model_mse": mse, "bates_granger_weights": w,
     }
+    ev["calibration_slope_ml"], ev["calibration_ml"] = _calibration_slope(lab, "combo")
+    ev["calibration_slope_valuation"], ev["calibration_valuation"] = _calibration_slope(lab, "val_view")
+    ev.update({
+        "model_mse": mse, "bates_granger_weights": w,
+    })
     # Eq 30 / 59: long-short portfolio of each model, deflated for the number of models tried
     ls = {k: _long_short(o, k) for k in ("fm", "enet", "gbt", "combo")}
     srs = [s.mean() / s.std(ddof=1) for s in ls.values() if len(s) > 12 and s.std(ddof=1) > 0]

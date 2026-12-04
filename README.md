@@ -59,6 +59,11 @@ for each test year they only see data that was public before it. Each view's wei
 forecast is its measured out-of-sample calibration, so a model that does not work gets ~0 weight.
 The long-short backtest is reported with a deflated Sharpe ratio.
 
+**Valuation safeguards.** Cost of equity is at least the risk-free rate + 3%; DCF terminal growth stays
+at least 3 points below the discount rate; residual income is skipped when book value is too small to anchor
+a value (e.g. heavy buybacks); the dividend model is used only when dividends are 40-100% of earnings; fair
+value is scored relative to each market's median gap, so persistent market-wide discounts don't earn points.
+
 ## Data sources (all free, no keys)
 
 | Data | Source |

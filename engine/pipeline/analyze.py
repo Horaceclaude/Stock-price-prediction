@@ -24,6 +24,8 @@ log = logging.getLogger(__name__)
 FIN_WORDS = ("BANK", "INSUR", "ASSURANCE", "LIFE", "SECURITIES", "FINANCIAL", "CAPITAL", "CREDIT", "BROKER")
 TAU = 0.05            # Black-Litterman uncertainty of the prior mean (as a share of return variance)
 ARIMA_SLOPE = 0.05    # time-series return forecasts barely beat the mean (Goyal & Welch 2008): small fixed weight
+MIN_EQUITY_PREMIUM = 0.03  # floor on (cost of equity - risk-free): very low betas must not imply near-riskless equity
+MIN_DCF_SPREAD = 0.03      # terminal growth is kept at least 3 points below the discount rate
 
 
 def _f(x):
@@ -154,7 +156,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         L.na(23, "not enough overlapping history")
     country = meta.get("country_of_risk") or ctx["home_country"]
     crp_adj = max(0.0, ctx["crp"].get(country, ctx["home_crp"]) - ctx["home_crp"])
-    re_capm = FA.capm(rf, beta_adj, ctx["erp"]) + crp_adj
+    re_capm = max(FA.capm(rf, beta_adj, ctx["erp"]) + crp_adj, rf + MIN_EQUITY_PREMIUM)
     L.put(16, re_capm, note="cost of equity = rf + beta x ERP (+ country premium)", rf=rf, erp=ctx["erp"],
           crp_adjustment=crp_adj, country=country)
     L.put(40, ctx["erp"], note=ctx.get("erp_note", "implied equity risk premium of this market"))
@@ -314,29 +316,40 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         L.put(4, fcff0 * fx if np.isfinite(fcff0) else None, note="median FCFF of the last 3 years (trading currency)",
               years_used=len(fcffs))
         if not financial and np.isfinite(w) and np.isfinite(fcff0) and fcff0 > 0 and np.isfinite(shares):
-            d = V.dcf_enterprise_value(fcff0 * fx, w, g1, g_t)
+            g_t_dcf = max(0.0, min(g_t, w - MIN_DCF_SPREAD))
+            d = V.dcf_enterprise_value(fcff0 * fx, w, min(g1, w - 0.01), g_t_dcf)
             if d.get("ok"):
-                fair["dcf"] = (d["ev"] - (debt - cash) * fx) / shares
-                val_detail["dcf"] = {"growth_start": g1, "growth_terminal": g_t, "terminal_share": d["terminal_share"]}
+                eq_val = (d["ev"] - (debt - cash) * fx) / shares
+                if eq_val > 0:
+                    fair["dcf"] = eq_val
+                val_detail["dcf"] = {"growth_start": min(g1, w - 0.01), "growth_terminal": g_t_dcf,
+                                     "terminal_share": d["terminal_share"]}
         L.put(6, fair.get("dcf"), status="used" if "dcf" in fair else "not applicable",
               note="per share; not used for banks/insurers or negative free cash flow", **val_detail.get("dcf", {}))
         roe_star = float(np.clip(ctx["roe_star"].get(group, ctx["roe_star"]["_market"]), 0.06, 0.15))
+        ri_note = "per share; ROE fades toward the peer median (Eq 37)"
         if np.isfinite(eq) and eq > 0 and np.isfinite(shares) and np.isfinite(roe):
             bvps = eq * fx / shares
-            ri = V.residual_income_value(bvps, float(np.clip(roe, -0.5, 0.6)), re_capm, payout, roe_star)
-            if ri.get("ok"):
-                fair["residual_income"] = ri["value"]
-        L.put(8, fair.get("residual_income"), status="used" if "residual_income" in fair else "not available",
-              note="per share; ROE fades toward the peer median (Eq 37)")
+            if roe > 0.40 or bvps / price < 0.05:
+                ri_note = "not applicable: book value too small to anchor a valuation (e.g. large buybacks)"
+            else:
+                ri = V.residual_income_value(bvps, float(np.clip(roe, -0.5, 0.6)), re_capm, payout, roe_star)
+                if ri.get("ok"):
+                    fair["residual_income"] = ri["value"]
+        L.put(8, fair.get("residual_income"), status="used" if "residual_income" in fair else "not applicable",
+              note=ri_note)
         L.put(37, roe_star, note="long-run ROE the fade model reverts to (peer median); fade speed 0.62/yr",
               roe_now=roe, roe_in_5y=V.roe_path(roe, roe_star, 5)[-1] if np.isfinite(roe) else None)
-        if np.isfinite(divs) and divs > 0 and np.isfinite(shares):
+        ddm_note = "Gordon dividend discount model per share"
+        payout_ok = np.isfinite(divs) and divs > 0 and np.isfinite(ni) and ni > 0 and 0.4 <= divs / ni <= 1.0
+        if payout_ok and np.isfinite(shares):
             dps = divs * fx / shares
-            gd = min(sg if np.isfinite(sg) else g_t, g_t)
-            if re_capm - gd >= 0.02:
-                fair["ddm"] = V.ddm_value(dps, re_capm, gd)
-        L.put(7, fair.get("ddm"), status="used" if "ddm" in fair else "not applicable",
-              note="Gordon dividend discount model per share (dividend payers only)")
+            gd = min(sg if np.isfinite(sg) else g_t, g_t, re_capm - MIN_DCF_SPREAD)
+            fair["ddm"] = V.ddm_value(dps, re_capm, gd)
+        else:
+            ddm_note = "not applicable: dividends are not 40-100% of earnings, so they do not represent value paid out"
+        L.put(7, fair.get("ddm"), status="used" if "ddm" in fair and np.isfinite(fair["ddm"]) else "not applicable",
+              note=ddm_note)
         pm = ctx["peer_multiples"].get(group) or ctx["peer_multiples"]["_market"]
         mult_vals = {}
         if np.isfinite(shares):

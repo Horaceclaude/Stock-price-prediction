@@ -383,6 +383,18 @@ def main(argv=None):
         log.warning("analysis failed %s: %s", r["id"], r["failed"][:500])
     log.info("analysed %d ok, %d failed (%.0fs)", len(ok), len(failed), time.time() - t0)
 
+    # Score fair value relative to each market's median gap, so a market-wide bias (e.g. persistent
+    # holding-company discounts in Hong Kong) cannot earn valuation points on its own.
+    for m in markets:
+        gaps = [math.log(r["fair_value"]["value"] / r["price"]) for r in ok
+                if r["market"] == m and (r.get("fair_value") or {}).get("value") and r["price"] > 0]
+        med = float(np.median(gaps)) if len(gaps) >= 10 else 0.0
+        models[m]["median_fair_value_gap"] = med
+        for r in ok:
+            if r["market"] == m and (r.get("fair_value") or {}).get("value"):
+                r["fair_value"]["upside_vs_market"] = math.exp(math.log(r["fair_value"]["value"] / r["price"]) - med) - 1
+                r["fair_value"]["market_median_gap"] = med
+                r["scorecard"] = SC.scorecard(r, models[m])
     export(ok, models, rf, http, markets, a.phase, t0)
     archive(ok, mw)
     log.info("done in %.0fs", time.time() - t0)
@@ -446,7 +458,7 @@ def live_track_record(results: list[dict]) -> dict:
         if 360 <= (date.today() - d).days <= 380:
             old.append(pd.read_csv(f))
     if not old:
-        return {"status": "forecasts start being scored one year after the first nightly run",
+        return {"status": "Forecasts start being scored one year after the first nightly run",
                 "first_archive": min((f.name[:10] for f in folder.glob("*.csv.gz")), default=None)}
     df = pd.concat(old)
     df["now"] = df["id"].map(now)

@@ -258,7 +258,8 @@
 
       <div class="grid g2">
         <div class="card"><h2>Fair value</h2>
-          ${fv.value ? `<div class="stat"><div class="label">Weighted fair value</div><div class="value">${money(fv.value, ccy)}</div><div class="${cls(fv.upside)}">${pct(fv.upside, 1, true)} vs price</div></div>` : '<p class="muted">Not enough financial data for a fair value.</p>'}
+          ${fv.value ? `<div class="stat"><div class="label">Weighted fair value</div><div class="value">${money(fv.value, ccy)}</div><div class="${cls(fv.upside)}">${pct(fv.upside, 1, true)} vs price</div>
+            ${isNum(fv.upside_vs_market) ? `<div class="muted small">${pct(fv.upside_vs_market, 1, true)} relative to the typical ${esc(r.market)} stock (median gap ${pct(Math.exp(fv.market_median_gap) - 1, 0, true)}); the scorecard uses this relative figure.</div>` : ""}</div>` : '<p class="muted">Not enough financial data for a fair value.</p>'}
           <table style="margin-top:10px"><thead><tr><th>Model</th><th class="num">Value / share</th><th class="num">Weight</th></tr></thead><tbody>
           ${Object.entries(fv.models || {}).map(([k, v]) => `<tr><td>${esc({ dcf: "Discounted cash flow (Eq 6)", residual_income: "Residual income (Eq 8)", ddm: "Dividend discount (Eq 7)", multiples: "Peer multiples (Eq 10)" }[k] || k)}</td>
             <td class="num">${money(v, ccy)}</td><td class="num">${fv.weights && fv.weights[k] !== undefined ? pct(fv.weights[k], 0) : '<span class="muted">excluded</span>'}</td></tr>`).join("")}
@@ -346,6 +347,7 @@
         <li><b>Black-Litterman</b> combines the required return with each view, weighted by its measured out-of-sample calibration. <b>Monte Carlo</b> turns it into a 1-year price distribution.</li>
         <li><b>Scorecard, rating and position size</b> follow the fixed rules shown on each stock page.</li>
       </ol>
+      <p class="small"><b>Valuation safeguards:</b> cost of equity ≥ risk-free + 3%; DCF terminal growth ≥ 3 points below the discount rate; residual income skipped when book value is too small to anchor a value (e.g. heavy buybacks); dividend model only when dividends are 40–100% of earnings; fair value scored relative to the market's median gap.</p>
       <p class="small muted">Limits, stated plainly: no model predicts prices exactly; free data has gaps (delisted stocks are missing, so backtests are somewhat optimistic; some HK reports cannot be parsed). Every gap is shown on the stock page instead of being filled with guesses.</p></div>
       ${cats.map((c) => `<div class="card"><h2>${esc(c)}</h2><table class="small"><thead><tr><th>#</th><th>Equation</th><th>Why it is used</th><th>Source</th></tr></thead><tbody>
         ${window.EQUATIONS.filter((e) => e.c === c).map((e) => `<tr><td>${e.n}</td><td><b>${esc(e.name)}</b><div class="mono muted">${esc(e.f)}</div></td><td>${esc(e.why)}</td><td class="muted">${esc(e.src)}</td></tr>`).join("")}

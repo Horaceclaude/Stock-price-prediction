@@ -14,7 +14,7 @@ from ..equations import sizing
 RUBRIC = [
     # section, max points, [(criterion, points, description)]
     ("A. Valuation", 20, [
-        ("fair_value_upside", 10, "Fair value vs price: -30% or worse = 0, +30% or better = full marks (Eq 4-10)"),
+        ("fair_value_upside", 10, "Fair value vs price, relative to this market's typical gap: -30% = 0, +30% = full (Eq 4-10)"),
         ("icc_spread", 5, "Implied cost of capital minus required return: -3% = 0, +5% = full (Eq 39)"),
         ("earnings_yield", 5, "Earnings yield, percentile within the market"),
     ]),
@@ -68,7 +68,8 @@ def criterion_scores(res: dict) -> dict:
     fc = res["forecast"]
     rf = fc["risk_free"]
     s: dict = {}
-    fv = (res.get("fair_value") or {}).get("upside")
+    fvd = res.get("fair_value") or {}
+    fv = fvd.get("upside_vs_market", fvd.get("upside"))
     s["fair_value_upside"] = _clip01((fv + 0.3) / 0.6) if fv is not None else None
     icc = _eqv(res, 39)
     re_ = _eqv(res, 16)
