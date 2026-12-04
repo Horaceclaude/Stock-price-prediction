@@ -18,6 +18,8 @@ import requests
 from .. import config
 
 log = logging.getLogger(__name__)
+# Static file hosts (S3 / CloudFront) answer 403 for files that do not exist yet: treat as "not found".
+MISSING_IS_403 = {"cdn.finra.org"}
 
 
 class SecNotConfigured(RuntimeError):
@@ -94,7 +96,7 @@ class Http:
                     with gzip.open(path, "wb") as fh:
                         fh.write(r.content)
                 return r.content
-            if r.status_code in (404, 410):
+            if r.status_code in (404, 410) or (r.status_code == 403 and host in MISSING_IS_403):
                 self._stat(host, "fail")
                 return None
             if r.status_code in (403, 429, 500, 502, 503, 504):

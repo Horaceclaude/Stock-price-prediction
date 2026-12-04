@@ -490,7 +490,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
 
     exp_tr = mc["expected_total_return"]
     out["forecast"] = {
-        "horizon": "1 year", "expected_total_return": exp_tr, "expected_price_return": mc["expected_price_return"],
+        "horizon": "1 year", "n_paths": mc["n_paths"], "expected_total_return": exp_tr, "expected_price_return": mc["expected_price_return"],
         "median_total_return": mc["median_total_return"], "expected_price": mc["expected_price"],
         "price_quantiles": mc["price_quantiles"], "prob_price_up": mc["prob_price_up"], "prob_beat_cash": p_beat_cash,
         "dividend_yield": divs_1y / price if price > 0 else 0.0, "risk_free": rf, "volatility": vol_combo,

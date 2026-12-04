@@ -247,7 +247,7 @@
       </div>
 
       <div class="card"><h2>Price forecast: 1-year fan chart</h2><div id="fan"></div>
-        <p class="small muted">${fc.fan.length ? "Simulated from " + "20,000" + " paths: GJR-GARCH volatility with fat tails, jumps and calm/stressed regimes, centred on the Bayesian expected return. Dividends are taken out of the price path." : ""}</p></div>
+        <p class="small muted">${fc.fan.length ? "Simulated from " + (fc.n_paths || 0).toLocaleString() + " paths: GJR-GARCH volatility with fat tails, jumps and calm/stressed regimes, centred on the Bayesian expected return. Dividends are taken out of the price path." : ""}</p></div>
 
       <div class="card"><h2>Scorecard: ${num(sc.score, 1)} / 100</h2>
         ${sc.sections.map((s) => `<h3>${esc(s.section)} <span class="muted small">${num(s.score, 1)} / ${s.max}${s.data_available < 1 ? " · data for " + pct(s.data_available, 0) + " of points (rescaled)" : ""}</span></h3>
