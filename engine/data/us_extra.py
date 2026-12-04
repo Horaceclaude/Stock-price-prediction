@@ -84,7 +84,14 @@ def sec_insider_quarter(http: Http, year: int, quarter: int) -> pd.DataFrame:
 
 
 def sec_annual_report_texts(http: Http, cik: int, filings: dict, n: int = 2) -> list[dict]:
-    """Plain text of the last `n` 10-K / 20-F primary documents (for tone and Lazy Prices similarity)."""
+    """Word counts of the last `n` 10-K / 20-F primary documents (for tone and Lazy Prices similarity).
+    Only the compact counts are cached, not the multi-megabyte filings."""
+    import gzip
+    import json
+    from collections import Counter
+
+    from ..equations.text_signals import word_counts
+
     if not filings:
         return []
     out = []
@@ -92,16 +99,25 @@ def sec_annual_report_texts(http: Http, cik: int, filings: dict, n: int = 2) -> 
                                      filings.get("primaryDocument", []), filings.get("filingDate", [])):
         if form not in ("10-K", "20-F", "40-F") or not doc:
             continue
-        url = f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc.replace('-', '')}/{doc}"
-        try:
-            html = http.get_text(url, max_age=None)
-        except SecNotConfigured:
-            return []
-        if not html:
-            continue
-        text = re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(script|style).*?</\1>", " ", html))
-        text = re.sub(r"\s+", " ", unescape(text))
-        out.append({"filed": filed, "form": form, "text": text[:3_000_000]})
+        path = Path(config.CACHE) / "sec_tf" / f"{acc}.json.gz"
+        if path.exists():
+            with gzip.open(path, "rt") as fh:
+                counts = Counter(json.load(fh))
+        else:
+            url = f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc.replace('-', '')}/{doc}"
+            try:
+                raw = http.get(url, cache=False, timeout=120)
+            except SecNotConfigured:
+                return []
+            if not raw:
+                continue
+            html = raw.decode("utf-8", errors="replace")
+            text = re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(script|style).*?</\1>", " ", html))
+            counts = word_counts(re.sub(r"\s+", " ", unescape(text)))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with gzip.open(path, "wt") as fh:
+                json.dump(dict(counts), fh)
+        out.append({"filed": filed, "form": form, "text": counts})
         if len(out) >= n:
             break
     return out

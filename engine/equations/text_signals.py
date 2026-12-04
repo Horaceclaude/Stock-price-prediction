@@ -74,22 +74,34 @@ def tokenize(text: str) -> list[str]:
     return _WORD.findall((text or "").lower())
 
 
-def tone(text: str, lexicon=None) -> dict:
-    """Eq 49."""
+def word_counts(text: str, top: int = 6000) -> Counter:
+    """Compact representation of a report (enough for Eq 49 and Eq 50)."""
+    c = Counter(tokenize(text))
+    total = sum(c.values())
+    out = Counter(dict(c.most_common(top)))
+    out["__total__"] = total
+    return out
+
+
+def tone(text, lexicon=None) -> dict:
+    """Eq 49. Accepts raw text or a Counter from word_counts()."""
     pos, neg, name = lexicon or load_lexicon()
-    words = tokenize(text)
-    if len(words) < 200:
-        return {"tone": np.nan, "n_words": len(words), "lexicon": name}
-    c = Counter(words)
+    c = text if isinstance(text, Counter) else Counter(tokenize(text))
+    n_words = c.get("__total__", sum(v for k, v in c.items() if k != "__total__"))
+    if n_words < 200:
+        return {"tone": np.nan, "n_words": n_words, "lexicon": name}
     p = sum(c[w] for w in pos if w in c)
     n = sum(c[w] for w in neg if w in c)
     t = (p - n) / (p + n) if p + n > 0 else 0.0
-    return {"tone": float(t), "positive": int(p), "negative": int(n), "n_words": len(words), "lexicon": name}
+    return {"tone": float(t), "positive": int(p), "negative": int(n), "n_words": int(n_words), "lexicon": name}
 
 
-def cosine_similarity(text_a: str, text_b: str) -> float:
-    """Eq 50: Sim = (v_t . v_{t-1}) / (|v_t| |v_{t-1}|) on term-frequency vectors."""
-    a, b = Counter(tokenize(text_a)), Counter(tokenize(text_b))
+def cosine_similarity(text_a, text_b) -> float:
+    """Eq 50: Sim = (v_t . v_{t-1}) / (|v_t| |v_{t-1}|) on term-frequency vectors (text or Counter)."""
+    a = text_a if isinstance(text_a, Counter) else Counter(tokenize(text_a))
+    b = text_b if isinstance(text_b, Counter) else Counter(tokenize(text_b))
+    a = Counter({k: v for k, v in a.items() if k != "__total__"})
+    b = Counter({k: v for k, v in b.items() if k != "__total__"})
     if sum(a.values()) < 200 or sum(b.values()) < 200:
         return np.nan
     dot = sum(a[w] * b[w] for w in a.keys() & b.keys())

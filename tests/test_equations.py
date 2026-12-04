@@ -305,3 +305,12 @@ def test_vectorised_ri_matches_scalar():
     s0 = valuation.residual_income_value(50.0, 0.2, 0.09, 0.3, 0.1)["value"]
     s1 = valuation.residual_income_value(20.0, 0.05, 0.1, 0.5, 0.1)["value"]
     assert v[0] == pytest.approx(s0) and v[1] == pytest.approx(s1)
+
+
+def test_text_counts_equal_text():
+    good = "record growth strong improvement profitable loss " * 60
+    other = "record growth decline weak profitable stable " * 60
+    lex = text_signals.load_lexicon()
+    c1, c2 = text_signals.word_counts(good), text_signals.word_counts(other)
+    assert text_signals.tone(c1, lex)["tone"] == pytest.approx(text_signals.tone(good, lex)["tone"])
+    assert text_signals.cosine_similarity(c1, c2) == pytest.approx(text_signals.cosine_similarity(good, other))
