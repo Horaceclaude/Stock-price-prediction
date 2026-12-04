@@ -314,3 +314,16 @@ def test_text_counts_equal_text():
     c1, c2 = text_signals.word_counts(good), text_signals.word_counts(other)
     assert text_signals.tone(c1, lex)["tone"] == pytest.approx(text_signals.tone(good, lex)["tone"])
     assert text_signals.cosine_similarity(c1, c2) == pytest.approx(text_signals.cosine_similarity(good, other))
+
+
+def test_hk_statement_parser_on_tencent_excerpt():
+    """Excerpt of Tencent's FY2025 annual results announcement (HKEXnews, public)."""
+    from pathlib import Path
+    from engine.data import hkex
+    text = (Path(__file__).parent / "fixtures" / "tencent_fy2025_income_statement.txt").read_text()
+    st = hkex.parse_statements(text)
+    assert st["currency"] == "CNY" and st["unit"].lower() == "million"
+    cur, pri = st["current"], st["prior"]
+    assert cur["revenue"] == pytest.approx(751_766e6) and pri["revenue"] == pytest.approx(660_257e6)
+    assert cur["net_income"] == pytest.approx(224_842e6)
+    assert cur["eps_diluted"] == pytest.approx(24.153)
