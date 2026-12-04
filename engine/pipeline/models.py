@@ -1,0 +1,209 @@
+"""Cross-sectional return models, trained per market on the whole panel, with an honest walk-forward test.
+
+For every test year Y the models only see labels that were fully known before Y starts (12-month
+targets => training dates <= Jan(Y-1)), then predict every month of Y. Signals must pass a
+Newey-West t > 3 information-coefficient test inside the training window (Harvey, Liu & Zhu 2016).
+"""
+from __future__ import annotations
+
+import logging
+import warnings
+
+import numpy as np
+import pandas as pd
+
+from ..equations import combine as C
+from ..equations import evaluation as E
+from ..equations import timeseries as TS
+from .panel import FEATURES
+
+log = logging.getLogger(__name__)
+T_HURDLE = 3.0
+NW_LAGS = 11  # overlapping 12-month returns sampled monthly
+MIN_TRAIN_MONTHS = 60
+
+
+def prepare(panel: pd.DataFrame) -> pd.DataFrame:
+    """Rank-normalise each feature within each month to [-0.5, 0.5]; demean targets within each month."""
+    p = panel.copy()
+    p["excess_12m"] = p["fwd_12m"] - np.log1p(p["rf"].fillna(0))
+    for f in FEATURES:
+        r = p.groupby("date")[f].rank(pct=True)
+        n = p.groupby("date")[f].transform("count")
+        p["z_" + f] = np.where(n >= 10, r - 0.5, np.nan)
+    p["y"] = p["excess_12m"] - p.groupby("date")["excess_12m"].transform("mean")
+    p["y1"] = p["fwd_1m"] - p.groupby("date")["fwd_1m"].transform("mean")
+    lo, hi = p["y"].quantile([0.005, 0.995])
+    p["y"] = p["y"].clip(lo, hi)
+    return p
+
+
+def select_signals(train: pd.DataFrame) -> tuple[list[str], dict]:
+    table, chosen = {}, []
+    for f in FEATURES:
+        ic = C.ic_series(train, "z_" + f, "y")
+        s = C.ic_summary(ic, NW_LAGS)
+        table[f] = s
+        if s.get("n", 0) >= 36 and np.isfinite(s.get("t_nw", np.nan)) and abs(s["t_nw"]) > T_HURDLE:
+            chosen.append(f)
+    return chosen, table
+
+
+def _fit_predict(train: pd.DataFrame, test: pd.DataFrame, feats: list[str]) -> dict:
+    if not feats:
+        z = np.zeros(len(test))
+        return {"fm": z, "enet": z, "gbt": z}
+    cols = ["z_" + f for f in feats]
+    tr = train.dropna(subset=["y"])
+    Xtr = tr[cols].fillna(0.0).values
+    Xte = test[cols].fillna(0.0).values
+    out = {}
+    fm = C.fama_macbeth(tr, cols, "y", nw_lags=NW_LAGS)
+    if fm.get("ok"):
+        g = np.array([fm["premium"][c] for c in cols])
+        out["fm"] = Xte @ g
+    else:
+        out["fm"] = np.zeros(len(test))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        out["enet"] = C.fit_elastic_net(Xtr, tr["y"].values, alpha=1e-4).predict(Xte)
+        if len(tr) > 2000:
+            out["gbt"] = C.fit_gbt(tr[cols].values, tr["y"].values).predict(test[cols].values)
+        else:
+            out["gbt"] = out["enet"]
+    return out
+
+
+def _calibration_slope(pred, actual) -> float:
+    ok = np.isfinite(pred) & np.isfinite(actual)
+    if ok.sum() < 200 or np.var(pred[ok]) <= 0:
+        return 0.0
+    b = np.sum(pred[ok] * actual[ok]) / np.sum(pred[ok] ** 2)
+    return float(np.clip(b, 0.0, 1.0))
+
+
+def _long_short(df: pd.DataFrame, col: str) -> pd.Series:
+    """Top-decile minus bottom-decile next-month return, formed each month on the prediction."""
+    rets = {}
+    for d, g in df.dropna(subset=[col, "y1"]).groupby("date"):
+        if len(g) < 30:
+            continue
+        q = g[col].rank(pct=True)
+        rets[d] = g.loc[q >= 0.9, "y1"].mean() - g.loc[q <= 0.1, "y1"].mean()
+    return pd.Series(rets, dtype=float).sort_index()
+
+
+def run_market(panel: pd.DataFrame, market: str, erp: float) -> dict:
+    p = prepare(panel[panel["market"] == market])
+    dates = np.sort(p["date"].unique())
+    out: dict = {"market": market, "n_stocks_now": int(p[p["date"] == dates[-1]]["id"].nunique()) if len(dates) else 0,
+                 "n_months": int(len(dates)), "first_month": str(pd.Timestamp(dates[0]).date()) if len(dates) else None}
+    if len(dates) < MIN_TRAIN_MONTHS + 24:
+        out["status"] = "insufficient history for a walk-forward test"
+        out["live"] = {}
+        out["selected"] = []
+        return out
+    years = sorted({pd.Timestamp(d).year for d in dates})
+    first_test = pd.Timestamp(dates[0]).year + MIN_TRAIN_MONTHS // 12 + 1
+    oos = []
+    selections = {}
+    ou_c = []
+    for Y in [y for y in years if y >= first_test]:
+        cutoff = pd.Timestamp(year=Y - 1, month=1, day=31)
+        train = p[(p["date"] <= cutoff) & p["y"].notna()]
+        test = p[(p["date"] >= pd.Timestamp(year=Y, month=1, day=1)) & (p["date"] <= pd.Timestamp(year=Y, month=12, day=31))]
+        if train["date"].nunique() < MIN_TRAIN_MONTHS - 12 or test.empty:
+            continue
+        feats, _ = select_signals(train)
+        selections[Y] = feats
+        preds = _fit_predict(train, test, feats)
+        t = test[["id", "date", "y", "y1", "excess_12m", "fwd_12m", "rf", "vol_yz_3m", "beta_1y", "z_fv_gap",
+                  "fv_gap"]].copy()
+        for k, v in preds.items():
+            t[k] = v
+        # valuation view: closure speed (Eq 24) estimated on training data only
+        ou = ou_panel(train)
+        c = ou.get("closure_1y") or 0.0
+        ou_c.append(c)
+        t["val_view"] = c * t["fv_gap"] - (c * t["fv_gap"]).groupby(t["date"]).transform("mean")
+        oos.append(t)
+    if not oos:
+        out["status"] = "insufficient history for a walk-forward test"
+        out["live"] = {}
+        out["selected"] = []
+        return out
+    o = pd.concat(oos, ignore_index=True)
+    # Eq 56: Bates-Granger weights from out-of-sample MSE
+    mse = {k: float(np.nanmean((o["y"] - o[k]) ** 2)) for k in ("fm", "enet", "gbt")}
+    w = C.bates_granger_weights(mse)
+    o["combo"] = sum(w[k] * o[k] for k in w)
+    lab = o.dropna(subset=["y"])
+    ic = C.ic_series(lab, "combo", "y")
+    ev = {
+        "test_years": f"{lab['date'].min().year}-{lab['date'].max().year}" if len(lab) else None,
+        "n_predictions": int(len(lab)),
+        "ic": C.ic_summary(ic, NW_LAGS, breadth=out["n_stocks_now"]),
+        "r2_oos": E.r2_oos(lab["y"], lab["combo"], np.zeros(len(lab))),
+        "diebold_mariano": E.diebold_mariano(lab["y"] - lab["combo"], lab["y"], h=12),
+        "calibration_slope_ml": _calibration_slope(lab["combo"].values, lab["y"].values),
+        "calibration_slope_valuation": _calibration_slope(lab["val_view"].values, lab["y"].values),
+        "model_mse": mse, "bates_granger_weights": w,
+    }
+    # Eq 30 / 59: long-short portfolio of each model, deflated for the number of models tried
+    ls = {k: _long_short(o, k) for k in ("fm", "enet", "gbt", "combo")}
+    srs = [s.mean() / s.std(ddof=1) for s in ls.values() if len(s) > 12 and s.std(ddof=1) > 0]
+    combo_ls = ls["combo"]
+    if len(combo_ls) > 12:
+        ev["long_short"] = {"months": int(len(combo_ls)), "mean_monthly": float(combo_ls.mean()),
+                            "sharpe_annual": float(combo_ls.mean() / combo_ls.std(ddof=1) * np.sqrt(12)),
+                            "deflated_sharpe": E.deflated_sharpe(combo_ls.values, srs)}
+    # Eq 57 / 58: are 80% bands honest? ex-ante band = prior mean + alpha +/- 1.2816 sigma
+    band = lab.dropna(subset=["fwd_12m", "vol_yz_3m"])
+    if len(band) > 200:
+        mu = np.log1p(band["rf"].fillna(0)) + band["beta_1y"].clip(0, 2.5).fillna(1) * erp + \
+             ev["calibration_slope_ml"] * band["combo"] - 0.5 * band["vol_yz_3m"] ** 2
+        sig = band["vol_yz_3m"].clip(0.05, 2.0)
+        lo, hi = mu - 1.2816 * sig, mu + 1.2816 * sig
+        miss = ((band["fwd_12m"] < lo) | (band["fwd_12m"] > hi)).sum()
+        ev["band_80"] = E.kupiec_pof(len(band), int(miss), 0.20)
+        ev["pinball"] = {str(tau): E.pinball_loss(band["fwd_12m"], mu + z * sig, tau)
+                         for tau, z in [(0.1, -1.2816), (0.5, 0.0), (0.9, 1.2816)]}
+    out["evaluation"] = ev
+    out["selection_by_year"] = {str(k): v for k, v in selections.items()}
+    # ---------------- live model: train on everything labelled, predict the latest month
+    latest = p["date"].max()
+    train = p[p["y"].notna()]
+    feats, table = select_signals(train)
+    out["selected"] = feats
+    out["ic_table"] = table
+    now = p[p["date"] == latest].copy()
+    preds = _fit_predict(train, now, feats)
+    now["alpha"] = sum(w[k] * preds[k] for k in w) if w else 0.0
+    ou = ou_panel(train)
+    out["ou"] = ou
+    fm = C.fama_macbeth(train, ["z_" + f for f in feats], "y", nw_lags=NW_LAGS) if feats else {"ok": False}
+    if fm.get("ok"):
+        out["fm_premia"] = {k[2:]: {"premium": float(v), "t_nw": float(fm["t_nw"][k])}
+                            for k, v in fm["premium"].items() if k != "const"}
+    pct = {f: now.set_index("id")["z_" + f] + 0.5 for f in FEATURES}
+    out["live"] = {r["id"]: {"alpha": float(r["alpha"]) if np.isfinite(r["alpha"]) else 0.0,
+                             "percentiles": {f: (None if not np.isfinite(pct[f].get(r["id"], np.nan)) else float(pct[f][r["id"]]))
+                                             for f in FEATURES}}
+                   for _, r in now.iterrows()}
+    out["latest_month"] = str(pd.Timestamp(latest).date())
+    out["status"] = "ok"
+    return out
+
+
+def ou_panel(p: pd.DataFrame) -> dict:
+    """Eq 24 on x = ln(FV/P): annual AR(1) with stock fixed effects -> closure fraction per year."""
+    d = p[["id", "date", "fv_gap"]].dropna().copy()
+    if len(d) < 500:
+        return {"ok": False, "closure_1y": 0.0}
+    d["key"] = d["date"] + pd.offsets.MonthEnd(12)
+    nxt = d[["id", "date", "fv_gap"]].rename(columns={"date": "key", "fv_gap": "x_next"})
+    m = d.merge(nxt, on=["id", "key"], how="inner")
+    res = TS.ou_fit_panel(m, "id", "fv_gap", "x_next")
+    if not res.get("ok"):
+        return {"ok": False, "closure_1y": 0.0}
+    return res

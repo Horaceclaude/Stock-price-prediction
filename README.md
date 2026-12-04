@@ -1,0 +1,103 @@
+# Stock Price Prediction: US & Hong Kong
+
+A website that analyses every covered US and Hong Kong stock with **62 equations from university
+quantitative-finance courses and published research**. For each stock it gives:
+
+- a **1-year forecast**: expected return, median target price, 50/80/95% price ranges, probability of a gain;
+- a **score out of 100** with a written rubric, and a rating (Strong Buy / Buy / Hold / Reduce / Avoid);
+- a **suggested position size** (how much to buy) for your portfolio value and risk profile;
+- a fair value from discounted cash flow, residual income, dividend discount and peer multiples;
+- every equation's result for that stock, plus the model's own out-of-sample track record.
+
+It runs **without API keys and without Claude/AI after it is built**. A scheduled GitHub Actions job
+(free for public repositories) downloads public data each weeknight, runs plain numerical Python, and
+publishes a static site on GitHub Pages.
+
+> Educational quantitative model, **not investment advice**. No model predicts prices exactly; the site
+> shows probabilities and states each forecast's uncertainty and track record.
+
+## One-time setup (about 5 minutes)
+
+1. **Enable GitHub Pages**: repository *Settings → Pages → Build and deployment → Source: GitHub Actions*.
+2. **SEC contact email** (needed for the official US financial statements, insider trades and 10-K text):
+   *Settings → Secrets and variables → Actions → Variables → New repository variable*,
+   name `SEC_CONTACT_EMAIL`, value = an email you are happy to send to sec.gov (it goes only in the request
+   header the SEC requires; it is never published). Without it, US stocks fall back to Yahoo's fundamentals
+   and a built-in list of 121 large US companies.
+3. **First run**: *Actions → Nightly forecast → Run workflow* (phase `phase1`). It then runs every weeknight.
+   The site appears at `https://<your-user>.github.io/<repo>/`.
+4. Optional: repository variable `UNIVERSE_PHASE` = `all` to cover every listed stock instead of the
+   largest ~500 per market. The job works through the list over several nights (oldest data first).
+
+## How it works
+
+```
+download (polite, cached) → point-in-time monthly panel → per-market models (walk-forward tested)
+   → per-stock analysis (valuation, volatility, regimes, jumps) → Black-Litterman → Monte Carlo
+   → scorecard, rating, position size → static JSON + website
+```
+
+| Step | What happens | Equations |
+|---|---|---|
+| Data checks | returns, unit-root test, variance ratio | 1-3 |
+| Fair value | FCFF, WACC, DCF, Gordon/DDM, residual income, DuPont, multiples, ROE fade, earnings forecast, implied cost of capital | 4-10, 37-39 |
+| Quality | Piotroski F, Altman Z, Beneish M, SUE, accruals, gross profitability | 11-14, 42-43 |
+| Risk & return | beta, CAPM, Fama-French 5 + momentum, implied ERP, country risk premium | 15-18, 40-41 |
+| Volatility & time series | ARIMA, GARCH, GJR-GARCH, EWMA, Kalman, OU, Student-t, EVT, regime switching, Yang-Zhang, HAR | 19-24, 44-48 |
+| Price paths & risk | GBM, Merton jumps, Black-Scholes implied vol, Monte Carlo, VaR/ES, Sharpe/Sortino | 25-30 |
+| Signals | Amihud, reversal, IVOL, report tone, Lazy Prices, insider buying, short selling | 34-36, 49-52 |
+| Combination | Black-Litterman, elastic net, IC, Fama-MacBeth, boosted trees, Bates-Granger | 31-32, 53-56 |
+| Honesty checks | OOS R², Diebold-Mariano, Kupiec, pinball loss, deflated Sharpe, Newey-West | 33, 57-60 |
+| Position size | Bayesian fractional Kelly, expected-shortfall risk budget | 61-62 |
+
+The full list with formulas, reasons and sources is on the site's **Method & equations** page
+(`site/equations.js`) and in `engine/equations/`.
+
+**Anti-overfitting rules.** A signal is used only if its information coefficient has a Newey-West
+t-statistic above 3 inside the training window (Harvey, Liu & Zhu 2016). Models are tested walk-forward:
+for each test year they only see data that was public before it. Each view's weight in the final
+forecast is its measured out-of-sample calibration, so a model that does not work gets ~0 weight.
+The long-short backtest is reported with a deflated Sharpe ratio.
+
+## Data sources (all free, no keys)
+
+| Data | Source |
+|---|---|
+| Daily prices, dividends, HK/US fundamentals (fallback) | Yahoo Finance public chart & fundamentals endpoints |
+| US statements (exact filing dates), insider trades, 10-K text | SEC EDGAR |
+| HK results announcements (release times, text, older statements) | HKEXnews |
+| HK board lots, short-selling turnover, stock-option implied volatility, director dealings | HKEX |
+| HK short positions | SFC aggregated reportable short positions |
+| US short volume | FINRA Reg SHO daily files |
+| Factors | Kenneth French Data Library (US daily; Asia Pacific ex Japan monthly) |
+| Risk-free rates | US Treasury, HKMA open API |
+| Country risk premiums | Damodaran |
+
+The client identifies itself honestly, paces requests, backs off when a site refuses, and stops calling
+it for the rest of the run after repeated refusals. Stocks whose data could not be refreshed keep their last
+data and are labelled as stale. Missing data switches equations off for that stock rather than guessing.
+
+**Known limits.** Free data has no prices for delisted stocks (backtests are somewhat optimistic). US option
+data is not available without a key (implied volatility is used for HK stocks with listed options only).
+Some HK report PDFs cannot be parsed; parsed history is used only if it matches Yahoo within 3%.
+Yahoo may rate-limit; affected stocks are marked stale until the next run.
+
+## Run locally
+
+```bash
+pip install -r requirements.txt
+python -m pytest -q
+SEC_CONTACT_EMAIL=you@example.com python -m engine.run --phase test --budget-minutes 30
+python -m http.server -d build 8000   # open http://localhost:8000
+```
+
+## Project layout
+
+```
+engine/equations/   the 62 equations (pure functions, unit-tested in tests/)
+engine/data/        downloaders: Yahoo, SEC, HKEX/HKEXnews, SFC, FINRA, Treasury, HKMA, Ken French, Damodaran
+engine/pipeline/    collect → panel → models → analyze → score
+engine/run.py       the nightly job
+site/               the static website (reads build/data/*.json)
+.github/workflows/  nightly job + tests
+```

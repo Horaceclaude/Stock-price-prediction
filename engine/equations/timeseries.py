@@ -49,23 +49,30 @@ def arima_forecast(returns, horizon: int = 12,
 
 # ---------------------------------------------------------------- Eq 23 Kalman beta
 def _kalman_run(y, x, q_alpha, q_beta, r_obs):
+    """Scalar implementation of the 2-state filter (a, b) with F = I (plain floats: ~10x faster than numpy)."""
     n = len(y)
-    state = np.array([0.0, 1.0])
-    P = np.eye(2)
-    Q = np.diag([q_alpha, q_beta])
-    betas = np.empty(n)
+    a, b = 0.0, 1.0
+    p00, p01, p11 = 1.0, 0.0, 1.0
     alphas = np.empty(n)
+    betas = np.empty(n)
     loglik = 0.0
+    two_pi = 2 * np.pi
     for t in range(n):
-        P = P + Q  # predict (F = I, random-walk states)
-        H = np.array([1.0, x[t]])
-        S = H @ P @ H + r_obs
-        K = P @ H / S
-        innov = y[t] - H @ state
-        state = state + K * innov
-        P = P - np.outer(K, H) @ P
-        loglik += -0.5 * (np.log(2 * np.pi * S) + innov * innov / S)
-        alphas[t], betas[t] = state
+        xt = float(x[t])
+        p00 += q_alpha
+        p11 += q_beta
+        # H = [1, x_t];  S = H P H' + R
+        ph0 = p00 + p01 * xt
+        ph1 = p01 + p11 * xt
+        S = ph0 + ph1 * xt + r_obs
+        k0, k1 = ph0 / S, ph1 / S
+        innov = float(y[t]) - (a + b * xt)
+        a += k0 * innov
+        b += k1 * innov
+        # P = (I - K H) P
+        p00, p01, p11 = p00 - k0 * ph0, p01 - k0 * ph1, p11 - k1 * ph1
+        loglik += -0.5 * (np.log(two_pi * S) + innov * innov / S)
+        alphas[t], betas[t] = a, b
     return alphas, betas, loglik
 
 
@@ -74,10 +81,10 @@ def kalman_beta(stock_returns, market_returns) -> dict:
 
     K_t = P H' (H P H' + R)^-1 ; x_t|t = x_t|t-1 + K_t (y_t - H x_t|t-1). Noise variances by MLE.
     """
-    df = pd.concat([pd.Series(stock_returns), pd.Series(market_returns)], axis=1).dropna()
+    df = pd.concat([pd.Series(stock_returns), pd.Series(market_returns)], axis=1, sort=True).dropna()
     if len(df) < 120:
         return {"ok": False}
-    df = df.iloc[-1260:]
+    df = df.iloc[-756:]
     y, x = df.iloc[:, 0].values, df.iloc[:, 1].values
     var_y = np.var(y)
 
@@ -88,7 +95,7 @@ def kalman_beta(stock_returns, market_returns) -> dict:
     theta0 = np.log([var_y * 1e-4, 1e-4, var_y * 0.5])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        sol = optimize.minimize(nll, theta0, method="Nelder-Mead", options={"maxiter": 300, "xatol": 1e-3})
+        sol = optimize.minimize(nll, theta0, method="Nelder-Mead", options={"maxiter": 200, "xatol": 1e-3, "fatol": 1e-3})
     qa, qb, r = np.exp(sol.x)
     alphas, betas, ll = _kalman_run(y, x, qa, qb, r)
     return {"ok": True, "beta_now": float(betas[-1]), "alpha_daily_now": float(alphas[-1]),

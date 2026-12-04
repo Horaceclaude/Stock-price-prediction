@@ -1,0 +1,460 @@
+"""Nightly pipeline: download -> panel -> cross-sectional models -> per-stock forecasts -> website data.
+
+    python -m engine.run --phase phase1 --budget-minutes 300
+
+No AI service is called anywhere: this is plain numerical Python that runs on GitHub Actions.
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+import logging
+import math
+import os
+import shutil
+import sys
+import time
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import config
+from .data import macro
+from .data.http import Http
+from .data.prices import price_history
+from .data.universe import build_universe
+from .equations import quality as Q
+from .equations import valuation as V
+from .pipeline import analyze as A
+from .pipeline import collect as COL
+from .pipeline import models as M
+from .pipeline import panel as P
+from .pipeline import score as SC
+
+log = logging.getLogger("engine")
+INDEX = {"US": ("^GSPC", "S&P 500"), "HK": ("^HSI", "Hang Seng Index")}
+HOME = {"US": "United States", "HK": "Hong Kong"}
+
+
+def jdump(obj, path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    def default(o):
+        if isinstance(o, (np.floating,)):
+            return None if not np.isfinite(o) else float(o)
+        if isinstance(o, (np.integer,)):
+            return int(o)
+        if isinstance(o, (np.bool_,)):
+            return bool(o)
+        if isinstance(o, (pd.Timestamp, datetime, date)):
+            return str(o)[:10]
+        if isinstance(o, np.ndarray):
+            return o.tolist()
+        return str(o)
+
+    def clean(o):
+        if isinstance(o, float):
+            return o if math.isfinite(o) else None
+        if isinstance(o, dict):
+            return {str(k): clean(v) for k, v in o.items()}
+        if isinstance(o, (list, tuple)):
+            return [clean(v) for v in o]
+        return o
+
+    with open(path, "w") as fh:
+        json.dump(clean(obj), fh, default=default, separators=(",", ":"))
+
+
+# ------------------------------------------------------------------ market context
+def monthly_rf(http: Http, us_factors: pd.DataFrame | None) -> dict:
+    out = {}
+    if us_factors is not None and "RF" in us_factors:
+        rf_m = (1 + us_factors["RF"]).groupby(us_factors.index.to_period("M")).prod() - 1
+        rf_a = (1 + rf_m) ** 12 - 1
+        rf_a.index = rf_a.index.to_timestamp() + pd.offsets.MonthEnd(0)
+        out["US"] = rf_a
+    h = macro.hkma_rates(http, pages=6)
+    if h is not None and ("hibor", "ir_1m") in h:
+        s = h[("hibor", "ir_1m")].dropna()
+        hk = s.groupby(s.index.to_period("M")).last()
+        hk.index = hk.index.to_timestamp() + pd.offsets.MonthEnd(0)
+        out["HK"] = hk
+    return out
+
+
+def fx_series(http: Http, frm: str, to: str) -> pd.Series | None:
+    if not frm or not to or frm == to:
+        return None
+    df = price_history(http, f"{frm}{to}=X")
+    if df is not None and len(df):
+        return df["close"]
+    if (frm, to) == ("USD", "HKD"):
+        return pd.Series(7.8, index=pd.date_range("2000-01-01", periods=2, freq="D"))
+    return None
+
+
+def market_aggregates(bundles: list[dict], fx_now: dict, market: str, rf: float, damo: dict) -> dict:
+    """Implied ERP (Eq 40), peer multiples (Eq 10), peer ROE (Eq 37), median fair-value gap."""
+    rows = []
+    for b in bundles:
+        cur, prev, _ = A.latest_fy(b["fund"])
+        if not cur:
+            continue
+        fx = fx_now.get(b["meta"]["id"], 1.0)
+        px = float(b["prices"]["close"].iloc[-1])
+        sh = b["fund"]["shares_outstanding"].dropna()
+        if sh.empty:
+            continue
+        mcap = px * float(sh.iloc[-1])
+        fin = A.is_financial(b["meta"], cur)
+        g = lambda k: cur.get(k, np.nan) * fx  # noqa: E731
+        eq_avg = np.nanmean([cur.get("equity", np.nan), prev.get("equity", np.nan)]) * fx
+        ebitda = g("operating_income") + (g("da") if np.isfinite(g("da")) else 0)
+        rows.append({"group": A.peer_group(b["meta"], fin), "financial": fin, "mcap": mcap, "ni": g("net_income"),
+                     "equity": g("equity"), "eq_avg": eq_avg, "divs": g("dividends_paid"), "buybacks": g("buybacks"),
+                     "ev": mcap + (np.nan_to_num(g("total_debt")) - np.nan_to_num(g("cash"))), "ebitda": ebitda})
+    df = pd.DataFrame(rows)
+    out = {"peer_multiples": {}, "roe_star": {}}
+    if df.empty:
+        out["peer_multiples"]["_market"] = {}
+        out["roe_star"]["_market"] = 0.10
+        out["erp"] = damo.get(HOME[market], {}).get("erp") or 0.05
+        out["erp_note"] = "Damodaran (fallback: no fundamentals)"
+        return out
+    df["pe"] = np.where(df["ni"] > 0, df["mcap"] / df["ni"], np.nan)
+    df["ev_ebitda"] = np.where(df["ebitda"] > 0, df["ev"] / df["ebitda"], np.nan)
+    df["pb"] = np.where(df["equity"] > 0, df["mcap"] / df["equity"], np.nan)
+    df["roe"] = np.where(df["eq_avg"] > 0, df["ni"] / df["eq_avg"], np.nan)
+    for name, g in list(df.groupby("group")) + [("_market", df)]:
+        if len(g) < 8 and name != "_market":
+            continue
+        out["peer_multiples"][name] = {k: float(g[k].clip(upper=g[k].quantile(0.95)).median())
+                                       for k in ("pe", "ev_ebitda", "pb") if g[k].notna().sum() >= 5}
+        out["roe_star"][name] = float(g["roe"].clip(-0.5, 0.6).median())
+    # Eq 40: implied ERP from the aggregate cash yield of the covered market
+    cap = df["mcap"].sum()
+    cash_yield = (df["divs"].clip(lower=0).fillna(0).sum() + df["buybacks"].clip(lower=0).fillna(0).sum()) / cap
+    ni = df["ni"].sum()
+    payout = min(1.0, (df["divs"].clip(lower=0).fillna(0).sum() + df["buybacks"].clip(lower=0).fillna(0).sum()) / ni) if ni > 0 else 1.0
+    g_hi = float(np.clip(ni / df["equity"].clip(lower=0).sum() * (1 - payout), 0.0, 0.10)) if df["equity"].sum() > 0 else 0.03
+    res = V.implied_erp(cash_yield, g_hi, min(rf, config.TERMINAL_GROWTH_CAP), rf)
+    damo_erp = damo.get(HOME[market], {}).get("erp")
+    if res.get("ok") and 0.03 <= res["erp"] <= 0.09:
+        out["erp"] = float(res["erp"])
+        out["erp_note"] = (f"implied from {len(df)} covered companies: cash yield {cash_yield:.2%}, "
+                           f"growth {g_hi:.1%} for 5 years then {min(rf, config.TERMINAL_GROWTH_CAP):.1%}")
+    else:
+        out["erp"] = float(damo_erp or 0.05)
+        out["erp_note"] = "Damodaran's published estimate (own implied ERP out of plausible range)"
+    out["erp_damodaran"] = damo_erp
+    out["n_companies"] = int(len(df))
+    return out
+
+
+def hvz_panel(bundles: list[dict], fx_now: dict) -> dict:
+    rows = []
+    for b in bundles:
+        fund = b["fund"]
+        fy = fund[fund["ptype"] == "FY"].sort_values("period_end") if len(fund) else fund
+        if len(fy) < 2:
+            continue
+        fx = fx_now.get(b["meta"]["id"], 1.0)
+        close = b["prices"]["close"]
+        for _, r in fy.iterrows():
+            pxe = close.asof(r["period_end"]) if len(close) else np.nan
+            sh = r.get("shares_outstanding", np.nan)
+            ev = pxe * sh / fx + np.nan_to_num(r.get("total_debt", 0)) - np.nan_to_num(r.get("cash", 0)) if np.isfinite(pxe) and np.isfinite(sh) else np.nan
+            e = r.get("net_income", np.nan)
+            d = r.get("dividends_paid", np.nan)
+            rows.append({"id": b["meta"]["id"], "year": r["period_end"].year, "ev": ev * fx,
+                         "assets": r.get("total_assets", np.nan) * fx, "dividends": np.nan_to_num(d) * fx,
+                         "div_payer": float(np.isfinite(d) and d > 0), "earnings": e * fx,
+                         "neg_e": float(e < 0) if np.isfinite(e) else np.nan,
+                         "accruals": (e - r.get("cfo", np.nan)) * fx})
+    df = pd.DataFrame(rows)
+    if df.empty:
+        return {"ok": False}
+    df = df.drop_duplicates(["id", "year"], keep="last")
+    return Q.hvz_fit(df)
+
+
+# ------------------------------------------------------------------ worker
+def _analyze_one(args):
+    bundle, ctx, mm = args
+    ctx = dict(ctx)
+    ctx["market_model"] = mm
+    try:
+        res = A.analyze(bundle, ctx)
+        res["scorecard"] = SC.scorecard(res, mm)
+        return res
+    except Exception as exc:  # pragma: no cover
+        import traceback
+        return {"id": bundle["meta"]["id"], "failed": f"{exc}\n{traceback.format_exc()[-1500:]}"}
+
+
+# ------------------------------------------------------------------ main
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--phase", default=config.PHASE, choices=list(config.PHASE_SIZES))
+    ap.add_argument("--markets", default="US,HK")
+    ap.add_argument("--budget-minutes", type=float, default=300)
+    ap.add_argument("--collect-share", type=float, default=0.55, help="share of the budget for downloading")
+    ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2)))
+    ap.add_argument("--max-new-pdfs", type=int, default=4)
+    a = ap.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
+    t0 = time.time()
+    budget = a.budget_minutes * 60
+    markets = tuple(m.strip() for m in a.markets.split(",") if m.strip())
+    http = Http()
+    log.info("phase=%s markets=%s SEC configured=%s", a.phase, markets, bool(config.SEC_CONTACT_EMAIL))
+
+    rf = macro.risk_free(http)
+    damo = macro.damodaran_country_risk(http)
+    us_f = macro.factors_us_daily(http) if "US" in markets else None
+    ap_f = macro.factors_apxj_monthly(http) if "HK" in markets else None
+    rf_m = monthly_rf(http, us_f)
+    idx_ret = {}
+    for m in markets:
+        ix = price_history(http, INDEX[m][0])
+        idx_ret[m] = np.log(ix["adjclose"] / ix["adjclose"].shift(1)).dropna() if ix is not None else pd.Series(dtype=float)
+
+    uni = build_universe(http, a.phase, markets)
+    log.info("universe candidates: %d", len(uni))
+    mw = COL.market_wide(http, markets)
+
+    # ---------------- 1. collect (oldest bundles first, within the time budget)
+    uni["age"] = [0 if COL.bundle_is_fresh(i) else 1 for i in uni["id"]]
+    collected = skipped = 0
+    for row in uni.sort_values("age", ascending=False).to_dict("records"):
+        if COL.bundle_is_fresh(row["id"]):
+            continue
+        if time.time() - t0 > budget * a.collect_share:
+            skipped += 1
+            continue
+        try:
+            if COL.collect_stock(http, row, a.max_new_pdfs) is not None:
+                collected += 1
+        except Exception as exc:
+            log.warning("collect %s failed: %s", row["id"], exc)
+    log.info("collected %d bundles (%d left for the next run) in %.0fs", collected, skipped, time.time() - t0)
+
+    bundles = [b for b in (COL.load_bundle(i) for i in uni["id"]) if b is not None]
+    # phase cut: keep the largest companies by market value
+    def mcap_of(b):
+        sh = b["fund"]["shares_outstanding"].dropna() if len(b.get("fund", [])) else pd.Series(dtype=float)
+        return float(b["prices"]["close"].iloc[-1] * sh.iloc[-1]) if len(sh) else 0.0
+    keep = []
+    for m in markets:
+        mb = sorted([b for b in bundles if b["meta"]["market"] == m], key=mcap_of, reverse=True)
+        keep += mb[: config.PHASE_SIZES[a.phase][m]]
+    bundles = keep
+    log.info("analysing %d stocks", len(bundles))
+
+    # FX: reporting currency -> trading currency
+    fx_hist, fx_now = {}, {}
+    for b in bundles:
+        rep = b["fund"]["currency"].dropna().iloc[-1] if len(b.get("fund", [])) and b["fund"]["currency"].notna().any() else None
+        trd = b["meta"].get("price_currency") or b["meta"].get("trading_currency")
+        key = (rep, trd)
+        if key not in fx_hist:
+            fx_hist[key] = fx_series(http, rep, trd)
+        s = fx_hist[key]
+        b["meta"]["reporting_currency"] = rep
+        fx_now[b["meta"]["id"]] = float(s.iloc[-1]) if s is not None and len(s) else 1.0
+        if b["meta"]["market"] == "HK":
+            b["meta"]["country_of_risk"] = "China" if rep == "CNY" else "Hong Kong"
+        else:
+            c = (b["meta"].get("country") or "").strip()
+            b["meta"]["country_of_risk"] = "United States" if not c or len(c) == 2 or c in ("DE", "NY", "CA") else c
+
+    # per-stock information series
+    def insider_for(b):
+        if b["meta"]["market"] == "US":
+            ins = mw.get("us_insider", pd.DataFrame())
+            if len(ins) and b["meta"].get("cik"):
+                g = ins[ins["cik"] == int(b["meta"]["cik"])]
+                return g.groupby("month")[["buy_shares", "sell_shares"]].sum().reset_index()
+            return None
+        ins = mw.get("hk_insider", pd.DataFrame())
+        if len(ins):
+            g = ins[ins["code"] == int(b["meta"]["hk_code"])].copy()
+            if len(g):
+                g["month"] = pd.to_datetime(g["date"]).dt.to_period("M").dt.to_timestamp() + pd.offsets.MonthEnd(0)
+                piv = g.pivot_table(index="month", columns="side", values="shares", aggfunc="sum", fill_value=0)
+                return pd.DataFrame({"month": piv.index, "buy_shares": piv.get("buy", 0.0),
+                                     "sell_shares": piv.get("sell", 0.0)}).reset_index(drop=True)
+        return None
+
+    def short_for(b):
+        if b["meta"]["market"] == "US":
+            sv = mw.get("us_short_volume", pd.DataFrame())
+            g = sv[sv["symbol"] == b["meta"]["symbol"]] if len(sv) else sv
+            if len(g):
+                return pd.Series([g["short_volume"].sum() / g["total_volume"].sum()], index=[g["date"].max()])
+            return None
+        adv = b["prices"]["volume"].rolling(20, min_periods=10).mean()
+        return P.hk_short_series(int(b["meta"]["hk_code"]), mw.get("hk_short_positions"), adv)
+
+    # ---------------- 2. panel
+    frames = []
+    ins_now, short_now = {}, {}
+    for b in bundles:
+        ins, sh = insider_for(b), short_for(b)
+        if ins is not None and len(ins):
+            last = ins.set_index("month").sort_index()
+            recent = last[last.index >= last.index.max() - pd.DateOffset(months=6)]
+            from .equations import text_signals as TXT
+            ins_now[b["meta"]["id"]] = TXT.net_purchase_ratio(recent["buy_shares"].sum(), recent["sell_shares"].sum())
+        if sh is not None and len(sh):
+            short_now[b["meta"]["id"]] = float(sh.dropna().iloc[-1]) if sh.notna().any() else np.nan
+        rep = b["meta"].get("reporting_currency")
+        trd = b["meta"].get("price_currency") or b["meta"].get("trading_currency")
+        try:
+            frames.append(P.stock_panel(b, idx_ret[b["meta"]["market"]], rf_m.get(b["meta"]["market"], pd.Series(dtype=float)),
+                                        fx_hist.get((rep, trd)), ins, sh))
+        except Exception as exc:
+            log.warning("panel %s failed: %s", b["meta"]["id"], exc)
+    panel = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    log.info("panel rows: %d (%.0fs)", len(panel), time.time() - t0)
+
+    # ---------------- 3. market models
+    ctx_m, models = {}, {}
+    for m in markets:
+        mb = [b for b in bundles if b["meta"]["market"] == m]
+        agg = market_aggregates(mb, fx_now, m, rf[m], damo)
+        models[m] = M.run_market(panel, m, agg["erp"]) if len(panel) else {"status": "no data", "live": {}, "selected": []}
+        hvz = hvz_panel(mb, fx_now)
+        latest = panel[(panel["market"] == m)]
+        med_gap = float(latest[latest["date"] == latest["date"].max()]["fv_gap"].median()) if len(latest) else 0.0
+        if m == "US" and us_f is not None:
+            fac, freq, cols, src = us_f, 252, ["MKT", "SMB", "HML", "RMW", "CMA", "WML"], "Fama-French 5 factors + momentum, US daily"
+        else:
+            fac, freq, cols, src = ap_f, 12, ["MKT", "SMB", "HML", "RMW", "CMA", "WML"], "Fama-French Asia Pacific ex Japan 5 factors + momentum, monthly"
+        cols = [c for c in cols if fac is not None and c in fac.columns]
+        premia = {c: float(fac[c].mean() * freq) for c in cols} if fac is not None else {}
+        ctx_m[m] = {"rf": rf[m], "erp": agg["erp"], "erp_note": agg["erp_note"],
+                    "crp": {k: v["crp"] for k, v in damo.items()}, "home_country": HOME[m],
+                    "home_crp": damo.get(HOME[m], {}).get("crp", 0.0), "index_ret": idx_ret[m],
+                    "index_name": INDEX[m][1], "factors": fac, "factor_freq": freq, "factor_cols": cols,
+                    "factor_premia": premia, "factor_source": src, "roe_star": agg["roe_star"] or {"_market": 0.10},
+                    "peer_multiples": agg["peer_multiples"] or {"_market": {}}, "hvz": hvz, "median_fv_gap": med_gap,
+                    "short_note": ("FINRA short volume / total volume, last 20 days" if m == "US"
+                                   else "days to cover: SFC short position / 20-day average volume")}
+        models[m]["erp"] = agg["erp"]
+        models[m]["erp_note"] = agg["erp_note"]
+        models[m]["rf"] = rf[m]
+        models[m]["rf_source"] = rf["source"].get(m)
+        models[m]["hvz_r2"] = hvz.get("r2")
+        log.info("%s model: %s, selected=%s", m, models[m].get("status"), models[m].get("selected"))
+
+    # HK option IV matched to stocks by name and spot price
+    iv_map = {}
+    ivdf = mw.get("hk_option_iv", pd.DataFrame())
+    if len(ivdf):
+        for b in [b for b in bundles if b["meta"]["market"] == "HK"]:
+            first = str(b["meta"]["name"]).split()[0].upper()
+            close = float(b["prices"]["close"].iloc[-1])
+            c = ivdf[ivdf["underlying"].str.upper().str.split().str[0].eq(first) & ((ivdf["spot"] / close - 1).abs() < 0.06)]
+            if len(c):
+                iv_map[b["meta"]["id"]] = c.iloc[0].to_dict()
+
+    # ---------------- 4. per-stock analysis (parallel)
+    jobs = []
+    for b in bundles:
+        m = b["meta"]["market"]
+        ctx = dict(ctx_m[m])
+        ctx.update({"fx": fx_now.get(b["meta"]["id"], 1.0), "hvz_fx": fx_now.get(b["meta"]["id"], 1.0),
+                    "iv": iv_map.get(b["meta"]["id"]), "insider_npr": ins_now.get(b["meta"]["id"]),
+                    "short_ratio": short_now.get(b["meta"]["id"])})
+        jobs.append((b, ctx, {k: v for k, v in models[m].items() if k not in ("ic_table",)}))
+    results = []
+    with ProcessPoolExecutor(max_workers=a.workers) as ex:
+        futs = [ex.submit(_analyze_one, j) for j in jobs]
+        for f in as_completed(futs):
+            results.append(f.result())
+    ok = [r for r in results if "failed" not in r]
+    failed = [r for r in results if "failed" in r]
+    for r in failed[:10]:
+        log.warning("analysis failed %s: %s", r["id"], r["failed"][:500])
+    log.info("analysed %d ok, %d failed (%.0fs)", len(ok), len(failed), time.time() - t0)
+
+    export(ok, models, rf, http, markets, a.phase, t0)
+    archive(ok, mw)
+    log.info("done in %.0fs", time.time() - t0)
+
+
+def export(results: list[dict], models: dict, rf: dict, http: Http, markets, phase: str, t0: float):
+    build = Path(config.BUILD)
+    if build.exists():
+        shutil.rmtree(build)
+    shutil.copytree(config.SITE_SRC, build)
+    index = []
+    for r in results:
+        sc, fc = r["scorecard"], r["forecast"]
+        index.append({"id": r["id"], "s": r["symbol"], "n": r["name"], "m": r["market"], "c": r["currency"],
+                      "p": r["price"], "sc": sc["score"], "rt": sc["rating"], "cf": sc["confidence"],
+                      "er": fc["expected_total_return"], "pu": fc["prob_price_up"],
+                      "up": (r.get("fair_value") or {}).get("upside"), "mc": r.get("market_cap")})
+        jdump(r, build / "data" / "stocks" / (r["id"].replace(":", "_") + ".json"))
+    index.sort(key=lambda x: -(x["sc"] or 0))
+    jdump(index, build / "data" / "index.json")
+    for m in markets:
+        mm = dict(models.get(m, {}))
+        mm.pop("live", None)
+        jdump(mm, build / "data" / "markets" / f"{m}.json")
+    jdump({"generated_utc": datetime.now(timezone.utc).isoformat(timespec="minutes"), "phase": phase,
+           "n_stocks": len(results), "risk_free": rf, "runtime_seconds": round(time.time() - t0),
+           "sec_configured": bool(config.SEC_CONTACT_EMAIL), "http": http.stats,
+           "live_track_record": live_track_record(results)}, build / "data" / "meta.json")
+
+
+def archive(results: list[dict], mw: dict):
+    """Irreplaceable data kept on the `data` branch: today's forecasts (the future live track record),
+    HKEX option IVs and short-selling turnover (HKEX only keeps a few weeks online)."""
+    store = Path(config.STORE)
+    today = date.today().isoformat()
+    rows = [{"date": today, "id": r["id"], "price": r["price"], "expected_total_return": r["forecast"]["expected_total_return"],
+             "q10": r["forecast"]["price_quantiles"]["0.1"], "q50": r["forecast"]["price_quantiles"]["0.5"],
+             "q90": r["forecast"]["price_quantiles"]["0.9"], "score": r["scorecard"]["score"],
+             "rating": r["scorecard"]["rating"]} for r in results]
+    if rows:
+        p = store / "predictions" / f"{today}.csv.gz"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        pd.DataFrame(rows).to_csv(p, index=False, compression="gzip")
+    for key, folder in (("hk_option_iv", "hk_option_iv"), ("hk_short_turnover", "hk_short_turnover")):
+        df = mw.get(key)
+        if df is not None and len(df):
+            p = store / folder / f"{today}.csv.gz"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            df.to_csv(p, index=False, compression="gzip")
+
+
+def live_track_record(results: list[dict]) -> dict:
+    """Score forecasts made ~1 year ago against today's prices (grows as the archive accumulates)."""
+    folder = Path(config.STORE) / "predictions"
+    if not folder.exists():
+        return {"status": "no archived forecasts yet"}
+    now = {r["id"]: r["price"] for r in results}
+    old = []
+    for f in sorted(folder.glob("*.csv.gz")):
+        d = date.fromisoformat(f.name[:10])
+        if 360 <= (date.today() - d).days <= 380:
+            old.append(pd.read_csv(f))
+    if not old:
+        return {"status": "forecasts start being scored one year after the first nightly run",
+                "first_archive": min((f.name[:10] for f in folder.glob("*.csv.gz")), default=None)}
+    df = pd.concat(old)
+    df["now"] = df["id"].map(now)
+    df = df.dropna(subset=["now"])
+    inside = ((df["now"] >= df["q10"]) & (df["now"] <= df["q90"])).mean()
+    direction = ((df["now"] > df["price"]) == (df["q50"] > df["price"])).mean()
+    return {"status": "ok", "n": int(len(df)), "inside_80pct_band": float(inside), "direction_hit_rate": float(direction)}
+
+
+if __name__ == "__main__":
+    main()

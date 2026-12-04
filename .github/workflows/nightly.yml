@@ -1,0 +1,93 @@
+name: Nightly forecast
+
+on:
+  schedule:
+    - cron: "17 22 * * 1-5"   # 22:17 UTC, Mon-Fri: after the US close (HK closed at 08:00 UTC)
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: "Coverage: phase1 (largest ~500 per market), all (every listed stock), test (25 per market)"
+        default: "phase1"
+        required: false
+
+permissions:
+  contents: write   # push the data archive branch
+  pages: write
+  id-token: write
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    env:
+      SEC_CONTACT_EMAIL: ${{ vars.SEC_CONTACT_EMAIL }}
+      SPP_PHASE: ${{ inputs.phase || vars.UNIVERSE_PHASE || 'phase1' }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Restore the data archive (branch "data")
+        run: |
+          if git ls-remote --exit-code --heads origin data >/dev/null 2>&1; then
+            git clone --depth 1 --branch data "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" store
+          else
+            mkdir -p store
+          fi
+
+      - name: Restore download cache
+        uses: actions/cache/restore@v4
+        with:
+          path: cache
+          key: spp-cache-${{ github.run_id }}
+          restore-keys: spp-cache-
+
+      - name: Run the model (download, panel, models, forecasts, website data)
+        run: python -m engine.run --phase "$SPP_PHASE" --budget-minutes 290
+
+      - name: Save download cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: cache
+          key: spp-cache-${{ github.run_id }}
+
+      - name: Save the data archive (forecast log, HKEX option IV and short-selling history)
+        if: always()
+        run: |
+          [ -d store ] || exit 0
+          cd store
+          rm -rf .git
+          git init -q -b data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Data archive $(date -u +%F)" || exit 0
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

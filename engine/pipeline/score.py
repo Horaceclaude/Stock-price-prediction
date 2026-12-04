@@ -1,0 +1,170 @@
+"""Scorecard (0-100), rating, confidence and suggested position size.
+
+The rubric weights are a transparent judgement call, written down here and shown on every page.
+The forecast numbers that feed section F are the statistically tested part of the system.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from ..equations import sizing
+
+RUBRIC = [
+    # section, max points, [(criterion, points, description)]
+    ("A. Valuation", 20, [
+        ("fair_value_upside", 10, "Fair value vs price: -30% or worse = 0, +30% or better = full marks (Eq 4-10)"),
+        ("icc_spread", 5, "Implied cost of capital minus required return: -3% = 0, +5% = full (Eq 39)"),
+        ("earnings_yield", 5, "Earnings yield, percentile within the market"),
+    ]),
+    ("B. Quality & safety", 20, [
+        ("piotroski", 8, "Piotroski F-score: share of the 9 tests passed (Eq 11)"),
+        ("altman", 4, "Altman Z zone: safe = 4, grey = 2, distress = 0 (Eq 12)"),
+        ("beneish", 3, "Beneish M-score: no manipulation flag = 3 (Eq 13)"),
+        ("accruals", 2.5, "Low accruals, percentile within the market (Eq 42)"),
+        ("gross_profitability", 2.5, "Gross profitability, percentile within the market (Eq 43)"),
+    ]),
+    ("C. Profitability & growth", 10, [
+        ("roe_vs_cost", 4, "ROE minus cost of equity: -5% = 0, +10% = full (Eq 9, 16)"),
+        ("sustainable_growth", 3, "Sustainable growth: 0% = 0, 12% = full (Eq 9)"),
+        ("earnings_surprise", 3, "SUE: -2 = 0, +2 = full (Eq 14)"),
+    ]),
+    ("D. Momentum & market signals", 15, [
+        ("momentum", 6, "12-1 month momentum, percentile within the market (Eq 18)"),
+        ("insiders", 3, "Insider net purchases: all selling = 0, all buying = 3 (Eq 51)"),
+        ("short_pressure", 3, "Low short-selling pressure, percentile within the market (Eq 52)"),
+        ("report_tone", 1.5, "Report tone, percentile within the market (Eq 49)"),
+        ("report_stability", 1.5, "Report similarity to last year, percentile (Eq 50)"),
+    ]),
+    ("E. Risk", 15, [
+        ("volatility", 4, "Low volatility, percentile within the market (Eq 47)"),
+        ("tail_risk", 4, "1-year 99% expected shortfall: 80% loss = 0, 0% = full (Eq 29)"),
+        ("beta", 2, "Beta: 2.0 or more = 0, 0.5 or less = full (Eq 15)"),
+        ("liquidity", 3, "Liquidity (low Amihud illiquidity), percentile (Eq 34)"),
+        ("regime", 2, "Probability of NOT being in a stressed regime (Eq 46)"),
+    ]),
+    ("F. 1-year forecast", 20, [
+        ("expected_excess_return", 10, "Expected return minus cash: -10% = 0, +20% = full (Eq 28, 31)"),
+        ("prob_beat_cash", 10, "Probability of beating cash: 35% = 0, 70% = full (Eq 28)"),
+    ]),
+]
+
+
+def _clip01(x):
+    return float(min(1.0, max(0.0, x)))
+
+
+def _eqv(res, n, key="value"):
+    e = res["equations"].get(str(n), {})
+    if key == "value":
+        return e.get("value")
+    return (e.get("detail") or {}).get(key)
+
+
+def criterion_scores(res: dict) -> dict:
+    """Return each criterion's fraction of full marks (0..1) or None when its data is missing."""
+    pct = (res.get("signals") or {}).get("percentiles", {}) or {}
+    fc = res["forecast"]
+    rf = fc["risk_free"]
+    s: dict = {}
+    fv = (res.get("fair_value") or {}).get("upside")
+    s["fair_value_upside"] = _clip01((fv + 0.3) / 0.6) if fv is not None else None
+    icc = _eqv(res, 39)
+    re_ = _eqv(res, 16)
+    s["icc_spread"] = _clip01((icc - re_ + 0.03) / 0.08) if icc is not None and re_ is not None else None
+    s["earnings_yield"] = pct.get("ep")
+    f = res["equations"].get("11", {})
+    nt = sum(1 for k in (f.get("detail") or {}))
+    s["piotroski"] = (f["value"] / nt) if f.get("value") is not None and nt >= 5 else None
+    zone = _eqv(res, 12, "zone")
+    s["altman"] = {"safe": 1.0, "grey": 0.5, "distress": 0.0}.get(zone)
+    flag = _eqv(res, 13, "flagged")
+    s["beneish"] = None if flag is None else (0.0 if flag else 1.0)
+    s["accruals"] = (1 - pct["accruals"]) if pct.get("accruals") is not None else None
+    s["gross_profitability"] = pct.get("gp_a")
+    roe = _eqv(res, 9, "roe_avg_equity")
+    s["roe_vs_cost"] = _clip01((roe - re_ + 0.05) / 0.15) if roe is not None and re_ is not None else None
+    g = _eqv(res, 9)
+    s["sustainable_growth"] = _clip01(g / 0.12) if g is not None else None
+    sue = _eqv(res, 14)
+    s["earnings_surprise"] = _clip01((sue + 2) / 4) if sue is not None else None
+    s["momentum"] = pct.get("mom_12_1")
+    npr = _eqv(res, 51)
+    s["insiders"] = _clip01((npr + 1) / 2) if npr is not None else None
+    s["short_pressure"] = (1 - pct["short_ratio"]) if pct.get("short_ratio") is not None else None
+    s["report_tone"] = pct.get("tone")
+    s["report_stability"] = pct.get("similarity")
+    s["volatility"] = (1 - pct["vol_yz_3m"]) if pct.get("vol_yz_3m") is not None else None
+    s["tail_risk"] = _clip01(1 - fc["es_99"] / 0.8) if fc.get("es_99") is not None else None
+    beta = (res.get("signals") or {}).get("beta")
+    s["beta"] = _clip01((2.0 - beta) / 1.5) if beta is not None else None
+    s["liquidity"] = (1 - pct["amihud_3m"]) if pct.get("amihud_3m") is not None else None
+    pst = _eqv(res, 46)
+    s["regime"] = (1 - pst) if pst is not None else None
+    s["expected_excess_return"] = _clip01((fc["expected_total_return"] - rf + 0.10) / 0.30)
+    s["prob_beat_cash"] = _clip01((fc["prob_beat_cash"] - 0.35) / 0.35)
+    return s
+
+
+def scorecard(res: dict, market_model: dict) -> dict:
+    s = criterion_scores(res)
+    sections, total = [], 0.0
+    for name, mx, items in RUBRIC:
+        rows, earned, avail = [], 0.0, 0.0
+        for key, pts, desc in items:
+            frac = s.get(key)
+            if frac is not None and math.isfinite(frac):
+                rows.append({"criterion": key, "description": desc, "max": pts, "points": round(frac * pts, 2)})
+                earned += frac * pts
+                avail += pts
+            else:
+                rows.append({"criterion": key, "description": desc, "max": pts, "points": None})
+        sec = mx * earned / avail if avail > 0 else mx * 0.5  # missing section -> neutral half marks
+        sections.append({"section": name, "max": mx, "score": round(sec, 2), "criteria": rows,
+                         "data_available": round(avail / sum(p for _, p, _ in items), 2)})
+        total += sec
+    eqs = res["equations"]
+    applicable = [e for e in eqs.values() if e["status"] not in ("market level", "not applicable")]
+    coverage = sum(1 for e in applicable if e["status"] == "used") / max(len(applicable), 1)
+    fc = res["forecast"]
+    excess = fc["expected_total_return"] - fc["risk_free"]
+    flags = []
+    if _eqv(res, 12, "zone") == "distress":
+        flags.append("Altman Z in the distress zone")
+    if _eqv(res, 13, "flagged"):
+        flags.append("Beneish M-score flags possible earnings manipulation")
+    if res.get("stale_days", 0) > 5:
+        flags.append(f"price data is {res['stale_days']} days old")
+    if coverage < 0.5:
+        flags.append("less than half of the equations had data")
+    if total >= 75 and excess > 0 and fc["prob_beat_cash"] >= 0.55 and not flags:
+        rating = "Strong Buy"
+    elif total >= 60 and excess > 0:
+        rating = "Buy"
+    elif total >= 45:
+        rating = "Hold"
+    elif total >= 30:
+        rating = "Reduce"
+    else:
+        rating = "Avoid"
+    if len([f for f in flags if "Altman" in f or "Beneish" in f]) == 2:
+        rating = "Avoid"
+    ev = market_model.get("evaluation", {})
+    band_ok = (ev.get("band_80") or {}).get("pass")
+    model_ok = market_model.get("status") == "ok" and len(market_model.get("selected", [])) > 0
+    if model_ok and band_ok and coverage >= 0.8:
+        confidence = "High"
+    elif coverage >= 0.6 and market_model.get("status") == "ok":
+        confidence = "Medium"
+    else:
+        confidence = "Low"
+    conf_mult = {"High": 1.0, "Medium": 0.75, "Low": 0.5}[confidence]
+    si = res["sizing_inputs"]
+    allowed = rating in ("Strong Buy", "Buy")
+    example = sizing.position_size(si["mu_excess"], si["sigma2"], si["param_var"], si["es99"], si["price"],
+                                   si["lot_size"], 100_000.0, si["adv_value"], "balanced", conf_mult, allowed)
+    return {"score": round(total, 1), "rating": rating, "confidence": confidence, "confidence_multiplier": conf_mult,
+            "coverage": round(coverage, 2), "red_flags": flags, "sections": sections,
+            "sizing": {"allowed": allowed, "profiles": sizing.PROFILES,
+                       "liquidity_share_of_adv": sizing.LIQUIDITY_SHARE_OF_ADV, "example_100k_balanced": example}}

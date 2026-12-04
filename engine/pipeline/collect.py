@@ -1,0 +1,179 @@
+"""Collect everything needed for one stock into a cached bundle, plus market-wide datasets."""
+from __future__ import annotations
+
+import logging
+import pickle
+import time
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from .. import config
+from ..data import fundamentals as F
+from ..data import hkex, us_extra
+from ..data.http import Http
+from ..data.prices import price_history
+from ..equations import text_signals
+
+log = logging.getLogger(__name__)
+BUNDLES = Path(config.CACHE) / "bundles"
+
+
+def bundle_path(sid: str) -> Path:
+    return BUNDLES / (sid.replace(":", "_") + ".pkl")
+
+
+def load_bundle(sid: str) -> dict | None:
+    p = bundle_path(sid)
+    if p.exists():
+        with open(p, "rb") as fh:
+            return pickle.load(fh)
+    return None
+
+
+def save_bundle(b: dict):
+    p = bundle_path(b["meta"]["id"])
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "wb") as fh:
+        pickle.dump(b, fh)
+
+
+# ------------------------------------------------------------------ market-wide data
+def market_wide(http: Http, markets=("US", "HK"), di_days: int = 200) -> dict:
+    out: dict = {}
+    if "HK" in markets:
+        out["hk_short_turnover"] = hkex.short_turnover_today(http)
+        out["hk_short_positions"] = hkex.sfc_short_positions(http, max_files=110)
+        iv, d = pd.DataFrame(), date.today()
+        for _ in range(7):  # most recent available settlement file
+            iv = hkex.option_iv(http, d)
+            if len(iv):
+                break
+            d -= timedelta(days=1)
+        out["hk_option_iv"] = iv
+        frames, d = [], date.today()
+        for _ in range(di_days):
+            if d.weekday() < 5:
+                f = hkex.di_daily(http, d)
+                if len(f):
+                    frames.append(f)
+            d -= timedelta(days=1)
+        out["hk_insider"] = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    if "US" in markets:
+        out["us_short_volume"] = us_extra.finra_recent(http, 25)
+        q = []
+        today = date.today()
+        y, qq = today.year, (today.month - 1) // 3  # last completed quarter
+        if qq == 0:
+            y, qq = y - 1, 4
+        for _ in range(8):
+            q.append(us_extra.sec_insider_quarter(http, y, qq))
+            qq -= 1
+            if qq == 0:
+                y, qq = y - 1, 4
+        q = [x for x in q if len(x)]
+        out["us_insider"] = pd.concat(q, ignore_index=True) if q else pd.DataFrame()
+    return out
+
+
+# ------------------------------------------------------------------ per-stock bundle
+def _hk_reports(http: Http, code: int, fund: pd.DataFrame, max_new_pdfs: int) -> tuple[pd.DataFrame, list, dict]:
+    """Use HKEX results announcements for exact release dates, report text, and older fiscal years."""
+    info: dict = {"announcements": 0}
+    sid = hkex.stock_id(http, code)
+    if sid is None:
+        return fund, [], info
+    anns = hkex.results_announcements(http, sid)
+    info["announcements"] = len(anns)
+    fy_ends = list(fund.loc[fund["ptype"] == "FY", "period_end"]) if len(fund) else []
+    # infer the period end for titles without a date: the latest fiscal period end 20-200 days before release
+    for a in anns:
+        if a["period_end"] is None:
+            rel = pd.Timestamp(a["released"])
+            cands = [p for p in fund["period_end"] if timedelta(days=20) <= rel - p <= timedelta(days=200)] if len(fund) else []
+            if cands:
+                a["period_end"] = max(cands).date()
+    # exact availability = release time (results come out after the close, so usable the next day)
+    for a in anns:
+        if a["period_end"] is None or not len(fund):
+            continue
+        m = (fund["period_end"] - pd.Timestamp(a["period_end"])).abs() <= timedelta(days=10)
+        if m.any():
+            fund.loc[m, "available"] = pd.Timestamp(a["released"].date() + timedelta(days=1))
+    texts, pdf_rows, fetched = [], [], 0
+    for a in sorted(anns, key=lambda x: x["released"], reverse=True):
+        cached = (Path(config.CACHE) / "hk_text" / f"{a['news_id']}.txt.gz").exists()
+        if not cached and fetched >= max_new_pdfs:
+            continue
+        txt = hkex.pdf_text(http, a["url"], a["news_id"])
+        fetched += 0 if cached else 1
+        if not txt:
+            continue
+        texts.append({"date": a["released"], "kind": a["kind"], "text": txt})
+        if a["kind"] == "final" and a["period_end"]:
+            st = hkex.parse_statements(txt)
+            if st.get("current"):
+                pe = pd.Timestamp(a["period_end"])
+                pdf_rows.append({"period_end": pe, "available": pd.Timestamp(a["released"].date() + timedelta(days=1)),
+                                 "currency": st.get("currency"), **st["current"]})
+                if st.get("prior"):
+                    pdf_rows.append({"period_end": pe - pd.DateOffset(years=1),
+                                     "available": pd.Timestamp(a["released"].date() + timedelta(days=1)),
+                                     "currency": st.get("currency"), **st["prior"]})
+    fund, merge_info = F.merge_hk_pdf_history(fund, pdf_rows)
+    info.update(merge_info)
+    return fund, texts, info
+
+
+def _text_features(texts: list[dict]) -> list[dict]:
+    """Eq 49 tone of every report and Eq 50 similarity to the previous report of the same kind."""
+    lex = text_signals.load_lexicon()
+    out = []
+    by_kind: dict = {}
+    for t in sorted(texts, key=lambda x: x["date"]):
+        tone = text_signals.tone(t["text"], lex)
+        prev = by_kind.get(t["kind"])
+        sim = text_signals.cosine_similarity(t["text"], prev) if prev else np.nan
+        by_kind[t["kind"]] = t["text"]
+        out.append({"date": pd.Timestamp(t["date"]).normalize(), "kind": t["kind"], "tone": tone["tone"],
+                    "n_words": tone["n_words"], "similarity": sim, "lexicon": tone["lexicon"]})
+    return out
+
+
+def collect_stock(http: Http, row: dict, max_new_pdfs: int = 4) -> dict | None:
+    meta = {k: (None if isinstance(v, float) and np.isnan(v) else v) for k, v in row.items()}
+    px = price_history(http, meta["yahoo"])
+    if px is None or len(px) < 260:
+        return None
+    meta["price_currency"] = px.attrs.get("currency") or meta.get("trading_currency")
+    meta["stale_days"] = px.attrs.get("stale_days", 0)
+    bundle = {"meta": meta, "prices": px, "collected": datetime.utcnow().isoformat(timespec="seconds")}
+    fund = pd.DataFrame()
+    texts: list = []
+    if meta["market"] == "US":
+        if meta.get("cik"):
+            facts = F.sec_companyfacts(http, int(meta["cik"]))
+            fund = F.sec_fundamentals(facts) if facts else pd.DataFrame()
+            prof = F.sec_profile(http, int(meta["cik"]))
+            meta.update({k: prof.get(k) for k in ("sic", "sic_description", "country")})
+            if prof.get("filings"):
+                texts = [{"date": t["filed"], "kind": "annual", "text": t["text"]}
+                         for t in us_extra.sec_annual_report_texts(http, int(meta["cik"]), prof["filings"])]
+        if fund.empty:
+            fund = F.yahoo_fundamentals(http, meta["yahoo"], "US")
+        bundle["report_info"] = {}
+    else:
+        fund = F.yahoo_fundamentals(http, meta["yahoo"], "HK")
+        fund, texts, info = _hk_reports(http, int(meta["hk_code"]), fund, max_new_pdfs)
+        bundle["report_info"] = info
+    bundle["fund"] = fund
+    bundle["texts"] = _text_features(texts)
+    save_bundle(bundle)
+    return bundle
+
+
+def bundle_is_fresh(sid: str, hours: float = 18) -> bool:
+    p = bundle_path(sid)
+    return p.exists() and time.time() - p.stat().st_mtime < hours * 3600

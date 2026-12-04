@@ -297,3 +297,11 @@ def test_sizing():
     assert out["shares"] % 100 == 0 and out["weight_actual"] <= 0.08 + 1e-9
     neg = sizing.position_size(-0.02, 0.09, 0.0, 0.5, 100, 1, 1e5, None)
     assert neg["shares"] == 0
+
+
+def test_vectorised_ri_matches_scalar():
+    v = valuation.residual_income_value_vec(np.array([50.0, 20.0]), np.array([0.2, 0.05]), np.array([0.09, 0.1]),
+                                            np.array([0.3, 0.5]), 0.1)
+    s0 = valuation.residual_income_value(50.0, 0.2, 0.09, 0.3, 0.1)["value"]
+    s1 = valuation.residual_income_value(20.0, 0.05, 0.1, 0.5, 0.1)["value"]
+    assert v[0] == pytest.approx(s0) and v[1] == pytest.approx(s1)

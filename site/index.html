@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock Price Prediction - US &amp; Hong Kong</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#/">📈 Stock Price Prediction</a>
+  <div class="search">
+    <input id="q" type="search" placeholder="Enter a stock code or name, e.g. AAPL, 0700, Tencent" autocomplete="off" aria-label="Search stocks">
+    <div class="suggest" id="suggest" role="listbox"></div>
+  </div>
+  <nav><a href="#/">Rankings</a><a href="#/method">Method &amp; equations</a><a href="#/track">Track record</a></nav>
+</header>
+<main id="app"><p class="muted">Loading…</p></main>
+<footer>
+  Updated nightly by an automated job on GitHub Actions (no AI service is involved).
+  Data: SEC EDGAR, HKEX / HKEXnews, SFC, HKMA, US Treasury, FINRA, Kenneth French Data Library, Damodaran, Yahoo Finance.
+  <br>This is an educational quantitative model, not investment advice. Forecasts are probabilities, not promises.
+</footer>
+<script src="equations.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

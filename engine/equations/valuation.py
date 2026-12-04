@@ -184,3 +184,22 @@ def country_risk_premium(default_spread, equity_to_bond_vol) -> float:
     if not _finite(default_spread, equity_to_bond_vol):
         return np.nan
     return default_spread * equity_to_bond_vol
+
+
+def residual_income_value_vec(book0, roe0, cost_equity, payout, roe_star, years: int = 12,
+                              rho: float = ROE_FADE_RHO) -> np.ndarray:
+    """Vectorised Eq 8 + Eq 37 (same maths as residual_income_value, for whole panels at once)."""
+    b = np.asarray(book0, float).copy()
+    roe0 = np.asarray(roe0, float)
+    re = np.asarray(cost_equity, float)
+    pay = np.clip(np.asarray(payout, float), 0.0, 1.0)
+    v = b.copy()
+    ri = np.zeros_like(b)
+    for t in range(1, years + 1):
+        roe = roe_star + rho**t * (roe0 - roe_star)
+        ri = (roe - re) * b
+        v = v + ri / (1.0 + re) ** t
+        b = b + roe * b * (1.0 - pay)
+    v = v + ri * rho / (1.0 + re - rho) / (1.0 + re) ** years
+    bad = ~np.isfinite(v) | (np.asarray(book0, float) <= 0) | (re <= 0)
+    return np.where(bad, np.nan, v)

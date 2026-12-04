@@ -1,0 +1,516 @@
+"""Full analysis of one stock: every equation that has data, combined into a 1-year forecast."""
+from __future__ import annotations
+
+import logging
+import math
+import traceback
+import zlib
+
+import numpy as np
+import pandas as pd
+
+from .. import config
+from ..equations import combine as C
+from ..equations import factors as FA
+from ..equations import quality as Q
+from ..equations import returns as R
+from ..equations import simulation as S
+from ..equations import timeseries as TS
+from ..equations import valuation as V
+from ..equations import volatility as VOL
+from .panel import interim_eps
+
+log = logging.getLogger(__name__)
+FIN_WORDS = ("BANK", "INSUR", "ASSURANCE", "LIFE", "SECURITIES", "FINANCIAL", "CAPITAL", "CREDIT", "BROKER")
+TAU = 0.05            # Black-Litterman uncertainty of the prior mean (as a share of return variance)
+ARIMA_SLOPE = 0.05    # time-series return forecasts barely beat the mean (Goyal & Welch 2008): small fixed weight
+
+
+def _f(x):
+    """JSON-safe float."""
+    try:
+        x = float(x)
+    except (TypeError, ValueError):
+        return None
+    return x if math.isfinite(x) else None
+
+
+class Ledger:
+    """Records, for every equation, its value for this stock and whether it was used."""
+
+    def __init__(self):
+        self.items: dict[str, dict] = {}
+
+    def put(self, n: int, value=None, status: str = "used", note: str | None = None, **detail):
+        d = {"status": status}
+        if value is not None:
+            d["value"] = _f(value) if not isinstance(value, (str, bool)) else value
+        if note:
+            d["note"] = note
+        clean = {}
+        for k, v in detail.items():
+            if isinstance(v, (int, float, np.floating, np.integer)):
+                clean[k] = _f(v)
+            elif isinstance(v, (str, bool)) or v is None:
+                clean[k] = v
+            elif isinstance(v, dict):
+                clean[k] = {kk: (_f(vv) if isinstance(vv, (int, float, np.floating, np.integer)) else vv) for kk, vv in v.items()}
+            elif isinstance(v, (list, tuple)):
+                clean[k] = [(_f(x) if isinstance(x, (int, float, np.floating)) else x) for x in v]
+        if clean:
+            d["detail"] = clean
+        self.items[str(n)] = d
+
+    def na(self, n: int, why: str):
+        self.items[str(n)] = {"status": "not available", "note": why}
+
+
+def is_financial(meta: dict, cur: dict) -> bool:
+    sic = meta.get("sic")
+    try:
+        if sic and 6000 <= int(sic) <= 6799:
+            return True
+    except (TypeError, ValueError):
+        pass
+    name = str(meta.get("name", "")).upper()
+    if any(w in name for w in FIN_WORDS):
+        return True
+    ta, tl = cur.get("total_assets", np.nan), cur.get("total_liabilities", np.nan)
+    return bool(np.isfinite(ta) and np.isfinite(tl) and ta > 0 and tl / ta > 0.85 and not np.isfinite(cur.get("current_assets", np.nan)))
+
+
+def peer_group(meta: dict, financial: bool) -> str:
+    if meta.get("is_reit"):
+        return "REIT"
+    sic = meta.get("sic")
+    try:
+        if sic:
+            return f"SIC{int(sic) // 100:02d}"
+    except (TypeError, ValueError):
+        pass
+    return "financial" if financial else "non-financial"
+
+
+def latest_fy(fund: pd.DataFrame) -> tuple[dict, dict, list[dict]]:
+    fy = fund[fund["ptype"] == "FY"].sort_values("period_end").drop_duplicates("period_end", keep="last") if len(fund) else fund
+    recs = fy.to_dict("records") if len(fy) else []
+    cur = recs[-1] if recs else {}
+    prev = recs[-2] if len(recs) > 1 else {}
+    return cur, prev, recs
+
+
+def analyze(bundle: dict, ctx: dict) -> dict:
+    meta = bundle["meta"]
+    px = bundle["prices"]
+    L = Ledger()
+    errors = []
+    price = float(px["close"].iloc[-1])
+    adj = px["adjclose"]
+    r = R.log_returns(adj)
+    rf = ctx["rf"]
+    out = {"id": meta["id"], "symbol": meta["symbol"], "name": meta.get("name"), "market": meta["market"],
+           "currency": meta.get("price_currency") or meta.get("trading_currency"), "price": price,
+           "price_date": str(px.index[-1].date()), "board_lot": int(meta.get("board_lot") or 1),
+           "stale_days": int(meta.get("stale_days") or 0)}
+
+    def guard(fn, label):
+        try:
+            return fn()
+        except Exception as exc:  # never let one model kill the stock's page
+            errors.append(f"{label}: {exc}")
+            log.debug("%s %s failed: %s", meta["id"], label, traceback.format_exc())
+            return None
+
+    # ---------------- Eq 1-3, 18, 30, 34, 35: diagnostics and price signals
+    L.put(1, r.iloc[-252:].mean() * 252, note="mean daily log return x 252 (last year)",
+          vol_annual=r.iloc[-252:].std() * np.sqrt(252), n_days=len(r))
+    adf = guard(lambda: R.adf_test(np.log(adj.iloc[-1260:])), "ADF") or {}
+    L.put(2, adf.get("pvalue"), note="p-value; > 0.05 means the price behaves like a random walk, so returns are modelled",
+          stat=adf.get("stat"), unit_root=adf.get("unit_root"))
+    vrs = {q: R.variance_ratio(r.iloc[-1260:].values, q) for q in (5, 21, 63)}
+    L.put(3, vrs[21]["vr"], note="VR(21): >1 trending, <1 mean-reverting", vr5=vrs[5]["vr"], vr63=vrs[63]["vr"],
+          z21=vrs[21]["z"], p21=vrs[21]["pvalue"])
+    mom = R.momentum_12_1(adj)
+    L.put(18, mom, note="price 1 month ago / price 12 months ago - 1")
+    L.put(35, R.short_term_reversal(adj), note="minus last month's return")
+    dv = (px["close"] * px["volume"]).iloc[-63:]
+    L.put(34, R.amihud_illiquidity(r.iloc[-63:].values, dv.iloc[-len(r.iloc[-63:]):].values),
+          note="mean |return| / traded value x 1e6 (63 days)")
+    monthly = adj.resample("ME").last().pipe(np.log).diff().dropna()
+    ss = R.sharpe_sortino(monthly.iloc[-36:].values, np.log1p(rf) / 12, 12)
+    L.put(30, ss["sharpe"], note="last 3 years, monthly", sortino=ss["sortino"],
+          max_drawdown_3y=R.max_drawdown(adj.iloc[-756:].values))
+    adv_value = float((px["close"] * px["volume"]).iloc[-20:].mean())
+
+    # ---------------- Eq 15, 16, 17, 23, 36: risk and expected return
+    idx = ctx["index_ret"]
+    bb = FA.beta_blume(r.iloc[-504:], idx)
+    beta_adj = bb["beta_adj"] if np.isfinite(bb.get("beta_adj", np.nan)) else 1.0
+    L.put(15, bb.get("beta_raw"), note=f"vs {ctx['index_name']}, 2 years daily", beta_adjusted=beta_adj)
+    kal = guard(lambda: TS.kalman_beta(r, idx), "Kalman") or {}
+    if kal.get("ok"):
+        L.put(23, kal["beta_now"], note="time-varying beta today", beta_1y_ago=kal.get("beta_1y_ago"))
+    else:
+        L.na(23, "not enough overlapping history")
+    country = meta.get("country_of_risk") or ctx["home_country"]
+    crp_adj = max(0.0, ctx["crp"].get(country, ctx["home_crp"]) - ctx["home_crp"])
+    re_capm = FA.capm(rf, beta_adj, ctx["erp"]) + crp_adj
+    L.put(16, re_capm, note="cost of equity = rf + beta x ERP (+ country premium)", rf=rf, erp=ctx["erp"],
+          crp_adjustment=crp_adj, country=country)
+    L.put(40, ctx["erp"], note=ctx.get("erp_note", "implied equity risk premium of this market"))
+    L.put(41, crp_adj, note=f"country of risk: {country}; premium relative to {ctx['home_country']}",
+          crp_country=ctx["crp"].get(country), crp_home=ctx["home_crp"])
+    fr = None
+    if ctx.get("factors") is not None:
+        fac = ctx["factors"]
+        if ctx["factor_freq"] == 252:
+            ex = r.iloc[-756:] - fac["RF"].reindex(r.index[-756:]).fillna(0)
+            fr = guard(lambda: FA.factor_regression(ex, fac[ctx["factor_cols"]], 252), "FF")
+        else:
+            mr = monthly.copy()
+            mr.index = mr.index + pd.offsets.MonthEnd(0)
+            ex = (mr - np.log1p(fac["RF"].reindex(mr.index).fillna(0))).iloc[-60:]
+            fr = guard(lambda: FA.factor_regression(ex, fac[ctx["factor_cols"]], 12), "FF")
+    if fr and fr.get("ok"):
+        exp_ff = FA.factor_expected_excess(fr["loadings"], ctx["factor_premia"])
+        L.put(17, rf + exp_ff, note=f"factor-model expected return ({ctx['factor_source']})", loadings=fr["loadings"],
+              tstats=fr["tstats"], r2=fr["r2"])
+        L.put(36, fr["ivol_annual"], note="std of factor-model residuals, annualised")
+    else:
+        L.na(17, "not enough overlapping factor data")
+        L.na(36, "not enough overlapping factor data")
+
+    # ---------------- Eq 20-22, 44-48: volatility
+    ohlc_f = (px["adjclose"] / px["close"]).replace([np.inf, -np.inf], np.nan).ffill().fillna(1.0)
+    o, h, lo, c = (px[k] * ohlc_f for k in ("open", "high", "low", "close"))
+    yz3 = VOL.yang_zhang(o.iloc[-64:], h.iloc[-64:], lo.iloc[-64:], c.iloc[-64:])
+    yz1y = VOL.yang_zhang(o.iloc[-253:], h.iloc[-253:], lo.iloc[-253:], c.iloc[-253:])
+    L.put(47, yz1y, note="annualised, last year", last_3_months=yz3)
+    ew = VOL.ewma_variance(r.iloc[-1000:].values)
+    L.put(22, np.sqrt(ew * 252) if np.isfinite(ew) else None, note="current EWMA volatility, annualised")
+    g_n = guard(lambda: VOL.fit_garch(r.values, "garch", "normal"), "GARCH") or {"ok": False}
+    g_t = guard(lambda: VOL.fit_garch(r.values, "garch", "t"), "GARCH-t") or {"ok": False}
+    gjr = guard(lambda: VOL.fit_garch(r.values, "gjr", "t"), "GJR") or {"ok": False}
+    for n, g in ((20, g_t if g_t.get("ok") else g_n), (21, gjr)):
+        if g.get("ok"):
+            L.put(n, np.sqrt(g["var_h"]), note="1-year volatility forecast", alpha=g["alpha"], beta=g["beta"],
+                  gamma=g.get("gamma"), persistence=g["persistence"], long_run_vol=g["long_run_vol_annual"],
+                  current_vol=np.sqrt(g["current_var_daily"] * 252))
+        else:
+            L.na(n, g.get("reason", "fit failed"))
+    if g_t.get("ok"):
+        L.put(44, g_t.get("nu"), note="Student-t degrees of freedom (lower = fatter tails)",
+              aic_t=g_t["aic"], aic_normal=g_n.get("aic") if g_n.get("ok") else None)
+    else:
+        L.na(44, "GARCH-t fit failed")
+    rv = VOL.daily_variance_proxy(o.values, h.values, lo.values, c.values)
+    har = VOL.har_forecast(rv[-2520:], config.HORIZON_DAYS)
+    L.put(48, np.sqrt(har["var_h"]) if np.isfinite(har.get("var_h", np.nan)) else None,
+          note="1-year volatility forecast from daily range-based variance")
+    base = gjr if gjr.get("ok") else (g_t if g_t.get("ok") else {})
+    evt = VOL.evt_tail(base["std_resid"]) if base.get("ok") else {"ok": False}
+    if evt.get("ok"):
+        sd_now = np.sqrt(base["next_var_daily"])
+        L.put(45, evt["es_0.99"] * sd_now, note="1-day 99% expected shortfall from the GPD tail",
+              var_99_1d=evt["var_0.99"] * sd_now, xi=evt["xi"])
+    else:
+        L.na(45, "not enough data for a tail fit")
+    cands = {"gjr_t": gjr.get("var_h") if gjr.get("ok") else None, "garch_t": g_t.get("var_h") if g_t.get("ok") else None,
+             "har": har.get("var_h"), "ewma": ew * 252 if np.isfinite(ew) else None,
+             "yang_zhang_1y": yz1y**2 if np.isfinite(yz1y) else None}
+    cands = {k: v for k, v in cands.items() if v is not None and np.isfinite(v) and v > 0}
+    var_ts = float(np.mean(list(cands.values()))) if cands else float(r.iloc[-252:].var() * 252)
+    iv = ctx.get("iv")
+    if iv and np.isfinite(iv.get("atm_iv", np.nan)):
+        var_1y = 0.5 * iv["atm_iv"] ** 2 + 0.5 * var_ts
+        t_years = iv["days"] / 365
+        call = S.bsm_price(iv["spot"], iv["spot"], t_years, rf, iv["atm_iv"])
+        L.put(27, iv["atm_iv"], note=f"HKEX at-the-money implied volatility, {iv['days']} days",
+              bsm_atm_call=call, iv_reinverted=S.implied_vol(call, iv["spot"], iv["spot"], t_years, rf))
+    else:
+        var_1y = var_ts
+        L.na(27, "no free option data for this stock (HK: only stocks with listed options; US: not available without a key)")
+    sigma_1y = float(np.sqrt(var_1y))
+    vol_combo = {"sigma_1y": sigma_1y, "components": {k: float(np.sqrt(v)) for k, v in cands.items()},
+                 "implied": iv["atm_iv"] if iv else None}
+    reg = guard(lambda: TS.hamilton_regimes(adj.resample("W-FRI").last().pipe(np.log).diff().dropna().iloc[-520:]),
+                "Hamilton") or {"ok": False}
+    if reg.get("ok"):
+        L.put(46, reg["p_stress_now"], note="probability the stock is in its stressed regime now",
+              calm_vol_weekly=reg["sigma"][0], stress_vol_weekly=reg["sigma"][1],
+              stress_duration_weeks=reg["expected_duration_stress"])
+    else:
+        L.na(46, "regime model did not converge")
+    jumps = S.merton_jump_estimate(base["std_resid"], r.values, None) if base.get("ok") else {"lambda": 0.0, "mu_j": 0.0, "sigma_j": 0.0, "n_jumps": 0}
+    L.put(26, jumps["lambda"], note="jumps per year (|shock| > 3.5 sigma)", mean_jump=jumps["mu_j"], jump_sd=jumps["sigma_j"])
+    ar = guard(lambda: TS.arima_forecast(monthly.iloc[-120:], 12), "ARIMA") or {"ok": False}
+    if ar.get("ok"):
+        L.put(19, ar["mean_h"], note=f"ARIMA{tuple(ar['order'])} 12-month log-return forecast")
+    else:
+        L.na(19, "not enough monthly history")
+
+    # ---------------- fundamentals: valuation and quality
+    fund = bundle.get("fund", pd.DataFrame())
+    cur, prev, recs = latest_fy(fund)
+    fx = ctx.get("fx", 1.0) or 1.0
+    shares = np.nan
+    if len(fund) and fund["shares_outstanding"].notna().any():
+        shares = float(fund.dropna(subset=["shares_outstanding"]).sort_values("available")["shares_outstanding"].iloc[-1])
+    mcap = price * shares if np.isfinite(shares) else np.nan
+    financial = is_financial(meta, cur)
+    group = peer_group(meta, financial)
+    out.update({"financial": financial, "peer_group": group, "market_cap": _f(mcap),
+                "reporting_currency": cur.get("currency"), "fx_reporting_to_trading": _f(fx),
+                "fundamentals_source": cur.get("source"), "fiscal_year_end": str(pd.Timestamp(cur["period_end"]).date()) if cur else None})
+    fair = {}
+    val_detail = {}
+    if cur:
+        g = lambda k: cur.get(k, np.nan)  # noqa: E731
+        ni, eq, eq_p = g("net_income"), g("equity"), prev.get("equity", np.nan)
+        avg_eq = np.nanmean([eq, eq_p]) if np.isfinite(eq) else np.nan
+        roe = ni / avg_eq if np.isfinite(ni) and np.isfinite(avg_eq) and avg_eq > 0 else np.nan
+        divs = g("dividends_paid")
+        payout = float(np.clip(divs / ni, 0, 1)) if np.isfinite(divs) and np.isfinite(ni) and ni > 0 else 0.0
+        du = V.dupont(ni, g("revenue"), g("total_assets"), eq)
+        sg = V.sustainable_growth(roe, payout)
+        L.put(9, sg, note="sustainable growth = ROE x (1 - payout)", roe_avg_equity=roe, payout=payout,
+              **{f"dupont_{k}": v for k, v in du.items()})
+        revs = [x.get("revenue") for x in recs[-4:] if np.isfinite(x.get("revenue", np.nan)) and x.get("revenue", 0) > 0]
+        cagr = (revs[-1] / revs[0]) ** (1 / (len(revs) - 1)) - 1 if len(revs) >= 2 else np.nan
+        g_t = min(rf, config.TERMINAL_GROWTH_CAP)
+        g1 = np.nanmean([x for x in (sg, cagr) if np.isfinite(x)]) if any(np.isfinite(x) for x in (sg, cagr)) else g_t
+        g1 = float(np.clip(g1, -0.05, 0.15))
+        tax = g("income_tax") / g("pretax_income") if np.isfinite(g("income_tax")) and np.isfinite(g("pretax_income")) and g("pretax_income") > 0 else np.nan
+        tax = float(np.clip(tax, 0, 0.35)) if np.isfinite(tax) else config.STATUTORY_TAX[meta["market"]]
+        debt = g("total_debt") if np.isfinite(g("total_debt")) else 0.0
+        cash = g("cash") if np.isfinite(g("cash")) else 0.0
+        rd = g("interest_expense") / debt if debt > 0 and np.isfinite(g("interest_expense")) else rf + 0.02
+        rd = float(np.clip(rd, rf, rf + 0.06))
+        if np.isfinite(mcap):
+            w = V.wacc(mcap, debt * fx, re_capm, rd, tax)
+            L.put(5, w, note="weighted average cost of capital", cost_equity=re_capm, cost_debt=rd, tax_rate=tax,
+                  debt_to_value=debt * fx / (mcap + debt * fx))
+        else:
+            w = np.nan
+            L.na(5, "market value unavailable (shares outstanding missing)")
+        # Eq 4 / 6: free cash flow to firm, discounted
+        fcffs = []
+        for j in range(max(0, len(recs) - 3), len(recs)):
+            x = recs[j]
+            pr = recs[j - 1] if j > 0 else {}
+            ebit = x.get("operating_income", np.nan)
+            if not np.isfinite(ebit):
+                continue
+            nwc = lambda d: (d.get("current_assets", np.nan) - d.get("cash", 0) - d.get("current_liabilities", np.nan))  # noqa: E731
+            dnwc = nwc(x) - nwc(pr) if pr and np.isfinite(nwc(x)) and np.isfinite(nwc(pr)) else 0.0
+            da = x.get("da", np.nan)
+            capex = x.get("capex", np.nan)
+            if not np.isfinite(da) and not np.isfinite(capex):
+                da = capex = 0.0
+            da = da if np.isfinite(da) else capex
+            capex = capex if np.isfinite(capex) else da
+            fcffs.append(V.fcff(ebit, tax, da, capex, dnwc))
+        fcff0 = float(np.median(fcffs)) if fcffs else np.nan
+        L.put(4, fcff0 * fx if np.isfinite(fcff0) else None, note="median FCFF of the last 3 years (trading currency)",
+              years_used=len(fcffs))
+        if not financial and np.isfinite(w) and np.isfinite(fcff0) and fcff0 > 0 and np.isfinite(shares):
+            d = V.dcf_enterprise_value(fcff0 * fx, w, g1, g_t)
+            if d.get("ok"):
+                fair["dcf"] = (d["ev"] - (debt - cash) * fx) / shares
+                val_detail["dcf"] = {"growth_start": g1, "growth_terminal": g_t, "terminal_share": d["terminal_share"]}
+        L.put(6, fair.get("dcf"), status="used" if "dcf" in fair else "not applicable",
+              note="per share; not used for banks/insurers or negative free cash flow", **val_detail.get("dcf", {}))
+        roe_star = float(np.clip(ctx["roe_star"].get(group, ctx["roe_star"]["_market"]), 0.06, 0.15))
+        if np.isfinite(eq) and eq > 0 and np.isfinite(shares) and np.isfinite(roe):
+            bvps = eq * fx / shares
+            ri = V.residual_income_value(bvps, float(np.clip(roe, -0.5, 0.6)), re_capm, payout, roe_star)
+            if ri.get("ok"):
+                fair["residual_income"] = ri["value"]
+        L.put(8, fair.get("residual_income"), status="used" if "residual_income" in fair else "not available",
+              note="per share; ROE fades toward the peer median (Eq 37)")
+        L.put(37, roe_star, note="long-run ROE the fade model reverts to (peer median); fade speed 0.62/yr",
+              roe_now=roe, roe_in_5y=V.roe_path(roe, roe_star, 5)[-1] if np.isfinite(roe) else None)
+        if np.isfinite(divs) and divs > 0 and np.isfinite(shares):
+            dps = divs * fx / shares
+            gd = min(sg if np.isfinite(sg) else g_t, g_t)
+            if re_capm - gd >= 0.02:
+                fair["ddm"] = V.ddm_value(dps, re_capm, gd)
+        L.put(7, fair.get("ddm"), status="used" if "ddm" in fair else "not applicable",
+              note="Gordon dividend discount model per share (dividend payers only)")
+        pm = ctx["peer_multiples"].get(group) or ctx["peer_multiples"]["_market"]
+        mult_vals = {}
+        if np.isfinite(shares):
+            eps = ni * fx / shares if np.isfinite(ni) else np.nan
+            mult_vals["pe"] = V.multiple_value(eps, pm.get("pe"))
+            ebitda = (g("operating_income") + (g("da") if np.isfinite(g("da")) else 0)) * fx
+            if np.isfinite(ebitda) and ebitda > 0 and pm.get("ev_ebitda"):
+                mult_vals["ev_ebitda"] = (ebitda * pm["ev_ebitda"] - (debt - cash) * fx) / shares
+            if financial and np.isfinite(eq):
+                mult_vals["pb"] = V.multiple_value(eq * fx / shares, pm.get("pb"))
+        mv = [v for v in mult_vals.values() if v is not None and np.isfinite(v) and v > 0]
+        if mv:
+            fair["multiples"] = float(np.median(mv))
+        L.put(10, fair.get("multiples"), status="used" if "multiples" in fair else "not available",
+              note=f"median of peer-multiple values (peers: {group})", peer_pe=pm.get("pe"),
+              peer_ev_ebitda=pm.get("ev_ebitda"), peer_pb=pm.get("pb"),
+              **{k: v for k, v in mult_vals.items() if v is not None and np.isfinite(v)})
+        # Eq 38 + 39
+        froe1 = roe
+        hvz_e = np.nan
+        if ctx.get("hvz", {}).get("ok") and np.isfinite(ni):
+            row = {"ev": (mcap / fx + debt - cash) if np.isfinite(mcap) else np.nan, "assets": g("total_assets"),
+                   "dividends": divs if np.isfinite(divs) else 0.0, "div_payer": float(np.isfinite(divs) and divs > 0),
+                   "earnings": ni, "neg_e": float(ni < 0),
+                   "accruals": (ni - g("cfo")) if np.isfinite(g("cfo")) else 0.0}
+            row = {k: v * (ctx["hvz_fx"] if k in ("ev", "assets", "dividends", "earnings", "accruals") else 1.0) for k, v in row.items()}
+            hvz_e = Q.hvz_predict(ctx["hvz"], row) / ctx["hvz_fx"]
+            if np.isfinite(hvz_e) and np.isfinite(eq) and eq > 0:
+                froe1 = hvz_e / eq
+        L.put(38, hvz_e * fx if np.isfinite(hvz_e) else None, status="used" if np.isfinite(hvz_e) else "not available",
+              note="next-year earnings forecast from the cross-sectional model (trading currency)",
+              forecast_roe=froe1)
+        if np.isfinite(eq) and eq > 0 and np.isfinite(shares) and np.isfinite(froe1):
+            icc = V.implied_cost_of_capital(np.array([price / fx]), eq / shares, float(np.clip(froe1, -0.5, 0.6)),
+                                            roe_star, payout)[0]
+            L.put(39, icc, status="used" if np.isfinite(icc) else "not available",
+                  note="discount rate that makes the residual-income value equal today's price",
+                  spread_vs_cost_of_equity=icc - re_capm if np.isfinite(icc) else None)
+        else:
+            L.na(39, "book value or earnings unavailable")
+        # quality
+        pf = Q.piotroski_f(cur, prev)
+        L.put(11, pf["score"], note=f"{pf['score']} of {pf['n_tests']} tests passed", **pf["tests"])
+        manufacturer = False
+        try:
+            manufacturer = bool(meta.get("sic") and 2000 <= int(meta["sic"]) <= 3999)
+        except (TypeError, ValueError):
+            pass
+        az = Q.altman_z(cur, mcap / fx if np.isfinite(mcap) else np.nan, manufacturer)
+        L.put(12, az["z"], note=f"{az['variant']}: {az['zone']} zone" if az["zone"] else "not computable",
+              zone=az["zone"], status="used" if az["zone"] else "not available")
+        bm_ = Q.beneish_m(cur, prev)
+        L.put(13, bm_["m"], status="used" if np.isfinite(bm_["m"]) else "not available",
+              note=("possible manipulation (M > -1.78)" if bm_.get("flag") else "no manipulation flag") if np.isfinite(bm_["m"]) else "needs 5+ components",
+              flagged=bm_.get("flag"), components=bm_.get("components", {}))
+        L.put(42, Q.sloan_accruals(ni, g("cfo"), g("total_assets"), prev.get("total_assets", np.nan)),
+              note="(net income - operating cash flow) / average assets")
+        L.put(43, Q.gross_profitability(g("revenue"), g("cogs"), g("gross_profit"), g("total_assets")),
+              note="gross profit / total assets")
+        ie = interim_eps(fund)
+        if len(ie) >= 6:
+            lag = 4 if (ie["months"].astype(str) == "3M").mean() > 0.5 else 2
+            L.put(14, Q.sue(ie.sort_values("period_end")["eps"], lag, 2 * lag),
+                  note="latest EPS surprise vs the same period last year, in standard deviations")
+        else:
+            L.na(14, "fewer than 6 interim periods of EPS")
+    else:
+        for n in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 37, 38, 39, 42, 43):
+            L.na(n, "no financial statements available")
+
+    fv = None
+    if fair:
+        wts = ({"residual_income": 0.5, "ddm": 0.25, "multiples": 0.25, "dcf": 0.0} if financial else
+               {"dcf": 0.35, "residual_income": 0.30, "multiples": 0.25, "ddm": 0.10})
+        good = {k: v for k, v in fair.items() if v is not None and np.isfinite(v) and 0.05 * price < v < 20 * price}
+        tot = sum(wts[k] for k in good)
+        if tot > 0:
+            fv = sum(wts[k] * v for k, v in good.items()) / tot
+        out["fair_value"] = {"value": _f(fv), "models": {k: _f(v) for k, v in fair.items()},
+                             "excluded_as_implausible": [k for k in fair if k not in good],
+                             "weights": {k: wts[k] / tot for k in good} if tot > 0 else {},
+                             "upside": _f(fv / price - 1) if fv else None, "details": val_detail}
+
+    # ---------------- Eq 49-52: information signals
+    tx = bundle.get("texts", [])
+    if tx:
+        last = sorted(tx, key=lambda x: x["date"])[-1]
+        L.put(49, last["tone"], note=f"{last['lexicon']}; latest {last['kind']} report {pd.Timestamp(last['date']).date()}",
+              words=last["n_words"])
+        L.put(50, last["similarity"], status="used" if last["similarity"] is not None and np.isfinite(last["similarity"]) else "not available",
+              note="cosine similarity with the previous report of the same kind (higher = fewer changes)")
+    else:
+        L.na(49, "no report text available")
+        L.na(50, "no report text available")
+    for n, key, why in ((51, "insider_npr", "net purchase ratio, last 6 months"), (52, "short_ratio", ctx.get("short_note", ""))):
+        v = ctx.get(key)
+        if v is not None and np.isfinite(v):
+            L.put(n, v, note=why)
+        else:
+            L.na(n, "no recent data for this stock")
+
+    # ---------------- Eq 53-56, 32: cross-sectional model
+    mm = ctx["market_model"]
+    live = mm.get("live", {}).get(meta["id"], {})
+    alpha = live.get("alpha", 0.0) or 0.0
+    ev_m = mm.get("evaluation", {})
+    L.put(53, (ev_m.get("ic") or {}).get("mean_ic"), note="market-level out-of-sample information coefficient of the combined model",
+          t_nw=(ev_m.get("ic") or {}).get("t_nw"))
+    L.put(54, len(mm.get("selected", [])), note="signals passing t > 3 (Newey-West) in this market: " + (", ".join(mm.get("selected", [])) or "none"))
+    L.put(55, alpha, note="combined model alpha for this stock (12-month, relative to the market)")
+    L.put(32, ev_m.get("model_mse", {}).get("enet"), note="elastic-net out-of-sample MSE (market level)")
+    L.put(56, None, note="Bates-Granger weights", **(ev_m.get("bates_granger_weights") or {}))
+
+    # ---------------- Eq 31: Bayesian combination of views
+    prior_mean = math.log1p(re_capm) - 0.5 * var_1y
+    prior_var = TAU * var_1y
+    views = [{"name": "cross-sectional model", "value": prior_mean + alpha,
+              "slope": ev_m.get("calibration_slope_ml", 0.0)}]
+    c = (mm.get("ou") or {}).get("closure_1y") or 0.0
+    sel = set(mm.get("selected", []))
+    if fv and c > 0 and not ({"fv_gap", "icc_spread"} & sel):
+        gap = math.log(fv / price) - ctx.get("median_fv_gap", 0.0)
+        views.append({"name": "valuation (fair value x closure speed)", "value": prior_mean + c * gap,
+                      "slope": ev_m.get("calibration_slope_valuation", 0.0)})
+    L.put(24, c, note="share of the price-to-fair-value gap that closes in a year (market level)",
+          half_life_years=(mm.get("ou") or {}).get("half_life"))
+    if ar.get("ok"):
+        views.append({"name": "ARIMA time series", "value": ar["mean_h"], "slope": ARIMA_SLOPE})
+    bl = C.single_asset_bl(prior_mean, prior_var, views)
+    L.put(31, bl["mean"], note="posterior expected 1-year log return", prior=prior_mean, **{f"w_{k}": v for k, v in bl["weights"].items()})
+
+    # ---------------- Eq 25, 28, 29: forecast distribution
+    divs_1y = float(px["dividend"].iloc[-252:].sum()) if "dividend" in px else 0.0
+    q = math.log1p(divs_1y / price) if price > 0 else 0.0
+    mc = S.monte_carlo_1y(price, bl["mean"], var_1y, garch=gjr if gjr.get("ok") else None, jumps=jumps,
+                          regimes=reg, dividend_yield=q, n_paths=config.MC_PATHS, seed=zlib.crc32(meta["id"].encode()))
+    tr = mc.pop("total_return_sample")
+    p_beat_cash = float(np.mean(tr > rf))
+    v95 = S.var_es_from_sample(tr, 0.95)
+    v99 = S.var_es_from_sample(tr, 0.99)
+    L.put(28, mc["expected_total_return"], note=f"{mc['n_paths']:,} simulated 1-year paths (GJR-GARCH-t, jumps, regimes)",
+          prob_price_up=mc["prob_price_up"], skew=mc["skew"], excess_kurtosis=mc["excess_kurtosis"])
+    L.put(29, v99["es"], note="1-year 99% expected shortfall of total return (simulated)", var_99=v99["var"],
+          var_95=v95["var"], es_95=v95["es"], normal_var_99=S.var_es_normal(math.expm1(bl["mean"]), sigma_1y)["var"])
+    L.put(25, S.gbm_quantiles(price, bl["mean"] - q, sigma_1y, 1.0, [0.5])["0.5"],
+          note="median price under plain geometric Brownian motion (for comparison)",
+          **S.gbm_quantiles(price, bl["mean"] - q, sigma_1y, 1.0, [0.1, 0.9]))
+    # evaluation (market-level) equations, referenced on each page
+    for n, key in ((33, "r2_oos"), (57, "band_80"), (58, "pinball"), (59, "long_short"), (60, "ic")):
+        L.put(n, None, status="market level", note="see the market's model track record")
+
+    exp_tr = mc["expected_total_return"]
+    out["forecast"] = {
+        "horizon": "1 year", "expected_total_return": exp_tr, "expected_price_return": mc["expected_price_return"],
+        "median_total_return": mc["median_total_return"], "expected_price": mc["expected_price"],
+        "price_quantiles": mc["price_quantiles"], "prob_price_up": mc["prob_price_up"], "prob_beat_cash": p_beat_cash,
+        "dividend_yield": divs_1y / price if price > 0 else 0.0, "risk_free": rf, "volatility": vol_combo,
+        "var_95": v95["var"], "es_95": v95["es"], "var_99": v99["var"], "es_99": v99["es"],
+        "max_drawdown_median": mc["max_drawdown_median"], "max_drawdown_p10": mc["max_drawdown_p10"],
+        "fan": mc["fan"], "posterior_log_mean": bl["mean"], "posterior_var_of_mean": bl["var"],
+        "prior_expected_return": re_capm, "alpha_cross_sectional": alpha, "view_weights": bl["weights"],
+    }
+    out["sizing_inputs"] = {
+        "mu_excess": exp_tr - rf,
+        "sigma2": float(np.var(tr)),
+        "param_var": float(bl["var"]),
+        "es99": v99["es"],
+        "adv_value": adv_value,
+        "price": price,
+        "lot_size": int(meta.get("board_lot") or 1),
+    }
+    out["signals"] = {"momentum_12_1": _f(mom), "beta": _f(beta_adj), "volatility_1y": sigma_1y,
+                      "percentiles": live.get("percentiles", {})}
+    out["equations"] = L.items
+    out["errors"] = errors
+    out["report_info"] = bundle.get("report_info", {})
+    return out

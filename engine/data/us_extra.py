@@ -70,7 +70,7 @@ def sec_insider_quarter(http: Http, year: int, quarter: int) -> pd.DataFrame:
     tr.columns = [c.upper() for c in tr.columns]
     tr = tr[tr["TRANS_CODE"].isin(["P", "S"])].merge(sub, on="ACCESSION_NUMBER", how="left")
     tr["shares"] = pd.to_numeric(tr["TRANS_SHARES"], errors="coerce")
-    tr["month"] = pd.to_datetime(tr["TRANS_DATE"], errors="coerce", format="mixed").dt.to_period("M").dt.to_timestamp("M")
+    tr["month"] = pd.to_datetime(tr["TRANS_DATE"], errors="coerce", format="mixed").dt.to_period("M").dt.to_timestamp() + pd.offsets.MonthEnd(0)
     tr["cik"] = pd.to_numeric(tr["ISSUERCIK"], errors="coerce")
     agg = tr.dropna(subset=["cik", "month", "shares"]).pivot_table(index=["cik", "month"], columns="TRANS_CODE",
                                                                    values="shares", aggfunc="sum", fill_value=0.0)

@@ -12,7 +12,7 @@ import pandas as pd
 
 
 def beta_blume(stock_returns, market_returns) -> dict:
-    df = pd.concat([pd.Series(stock_returns), pd.Series(market_returns)], axis=1).dropna()
+    df = pd.concat([pd.Series(stock_returns), pd.Series(market_returns)], axis=1, sort=True).dropna()
     if len(df) < 60:
         return {"beta_raw": np.nan, "beta_adj": np.nan, "n": len(df)}
     x = df.iloc[:, 1].values
@@ -65,7 +65,7 @@ def factor_expected_excess(loadings: dict, premia: dict) -> float:
 
 def idiosyncratic_vol(stock_returns, market_returns, periods_per_year: int = 252) -> float:
     """Eq 36 with the market model (used in the monthly panel where full factor data is not available daily)."""
-    df = pd.concat([pd.Series(stock_returns), pd.Series(market_returns)], axis=1).dropna()
+    df = pd.concat([pd.Series(stock_returns), pd.Series(market_returns)], axis=1, sort=True).dropna()
     if len(df) < 40:
         return np.nan
     x = df.iloc[:, 1].values

@@ -1,0 +1,380 @@
+/* Stock Price Prediction - static front end. Reads the JSON written nightly by engine/run.py. */
+(function () {
+  "use strict";
+  const app = document.getElementById("app");
+  const state = { index: null, meta: null, stocks: {}, markets: {}, market: "ALL", rating: "ALL" };
+  const RATING_COLOR = { "Strong Buy": "var(--good)", "Buy": "var(--good)", "Hold": "var(--warning)",
+    "Reduce": "var(--serious)", "Avoid": "var(--critical)" };
+  const RATING_ICON = { "Strong Buy": "▲▲", "Buy": "▲", "Hold": "■", "Reduce": "▼", "Avoid": "▼▼" };
+  const PROFILE_NAMES = { conservative: "Conservative", balanced: "Balanced", aggressive: "Aggressive" };
+
+  // ---------------------------------------------------------------- helpers
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const isNum = (x) => typeof x === "number" && isFinite(x);
+  const pct = (x, d = 1, sign = false) => isNum(x) ? (sign && x > 0 ? "+" : "") + (x * 100).toFixed(d) + "%" : "–";
+  const num = (x, d = 2) => isNum(x) ? x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : "–";
+  const money = (x, c, d = 2) => isNum(x) ? (c ? c + " " : "") + num(x, d) : "–";
+  const compact = (x, c) => {
+    if (!isNum(x)) return "–";
+    const a = Math.abs(x), u = a >= 1e12 ? [1e12, "T"] : a >= 1e9 ? [1e9, "B"] : a >= 1e6 ? [1e6, "M"] : a >= 1e3 ? [1e3, "K"] : [1, ""];
+    return (c ? c + " " : "") + (x / u[0]).toFixed(u[1] ? 2 : 0) + u[1];
+  };
+  const cls = (x) => isNum(x) ? (x > 0 ? "pos" : x < 0 ? "neg" : "") : "";
+  const badge = (r) => r ? `<span class="badge"><span class="dot" style="background:${RATING_COLOR[r]}"></span>${RATING_ICON[r]} ${esc(r)}</span>` : "";
+  const fileId = (id) => id.replace(":", "_");
+
+  async function getJSON(path) {
+    const r = await fetch("data/" + path, { cache: "no-cache" });
+    if (!r.ok) throw new Error(path + " " + r.status);
+    return r.json();
+  }
+  async function loadIndex() {
+    if (!state.index) {
+      [state.index, state.meta] = await Promise.all([getJSON("index.json"), getJSON("meta.json")]);
+    }
+  }
+  async function loadMarket(m) {
+    if (!state.markets[m]) { try { state.markets[m] = await getJSON("markets/" + m + ".json"); } catch (e) { state.markets[m] = null; } }
+    return state.markets[m];
+  }
+
+  // ---------------------------------------------------------------- search
+  const q = document.getElementById("q"), sug = document.getElementById("suggest");
+  let active = -1, matches = [];
+  function normalise(s) {
+    s = s.trim().toUpperCase().replace(/\.HK$/, "").replace(/^HK:|^US:/, "");
+    if (/^\d{1,5}$/.test(s)) s = String(parseInt(s, 10)).padStart(4, "0");
+    return s;
+  }
+  function search(text) {
+    if (!state.index || !text.trim()) return [];
+    const t = normalise(text), low = text.trim().toLowerCase();
+    const exact = state.index.filter((x) => x.s.toUpperCase() === t);
+    const pre = state.index.filter((x) => x.s.toUpperCase().startsWith(t) && !exact.includes(x));
+    const name = state.index.filter((x) => (x.n || "").toLowerCase().includes(low) && !exact.includes(x) && !pre.includes(x));
+    return exact.concat(pre, name).slice(0, 12);
+  }
+  function renderSuggest() {
+    sug.innerHTML = matches.map((x, i) => `<div class="${i === active ? "active" : ""}" data-id="${esc(x.id)}">
+      <span><b>${esc(x.s)}</b> <span class="muted">${esc(x.n)}</span></span><span class="muted small">${esc(x.m)} · ${esc(x.rt)}</span></div>`).join("");
+    sug.style.display = matches.length ? "block" : "none";
+  }
+  q.addEventListener("input", async () => { await loadIndex(); matches = search(q.value); active = -1; renderSuggest(); });
+  q.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { active = Math.min(active + 1, matches.length - 1); renderSuggest(); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { active = Math.max(active - 1, 0); renderSuggest(); e.preventDefault(); }
+    else if (e.key === "Enter") {
+      const pick = matches[active >= 0 ? active : 0];
+      if (pick) go(pick.id);
+      else if (q.value.trim()) app.innerHTML = `<div class="card"><h2>Not covered</h2><p>“${esc(q.value)}” is not in the covered universe yet. The nightly job adds stocks over time; check the spelling (US: ticker like AAPL, HK: code like 0700).</p></div>`;
+    } else if (e.key === "Escape") { sug.style.display = "none"; }
+  });
+  sug.addEventListener("click", (e) => { const d = e.target.closest("[data-id]"); if (d) go(d.dataset.id); });
+  document.addEventListener("click", (e) => { if (!e.target.closest(".search")) sug.style.display = "none"; });
+  function go(id) { sug.style.display = "none"; q.value = ""; location.hash = "#/stock/" + encodeURIComponent(id); }
+
+  // ---------------------------------------------------------------- home: rankings
+  async function home() {
+    await loadIndex();
+    const meta = state.meta;
+    const counts = { US: 0, HK: 0 };
+    state.index.forEach((x) => counts[x.m] = (counts[x.m] || 0) + 1);
+    let rows = state.index.filter((x) => (state.market === "ALL" || x.m === state.market) && (state.rating === "ALL" || x.rt === state.rating));
+    const tab = (k, label) => `<button class="${state.market === k ? "on" : ""}" data-m="${k}">${label}</button>`;
+    const rtab = (k) => `<button class="${state.rating === k ? "on" : ""}" data-r="${k}">${k === "ALL" ? "All ratings" : k}</button>`;
+    app.innerHTML = `
+      <div class="notice small">Every number here is produced by a quantitative model from public data and is refreshed nightly.
+        Forecasts are probability ranges, not promises, and this is not investment advice. Use the search box to open any covered stock.</div>
+      <div class="card"><div class="grid g4">
+        <div class="stat"><div class="label">Stocks covered</div><div class="value">${state.index.length.toLocaleString()}</div><div class="muted small">US ${counts.US || 0} · HK ${counts.HK || 0}</div></div>
+        <div class="stat"><div class="label">Last update (UTC)</div><div class="value" style="font-size:18px">${esc((meta.generated_utc || "").replace("T", " "))}</div></div>
+        <div class="stat"><div class="label">Risk-free, 1 year</div><div class="value" style="font-size:18px">US ${pct(meta.risk_free.US, 2)} · HK ${pct(meta.risk_free.HK, 2)}</div></div>
+        <div class="stat"><div class="label">Coverage stage</div><div class="value" style="font-size:18px">${meta.phase === "all" ? "All listed stocks" : meta.phase === "phase1" ? "Largest stocks (phase 1)" : esc(meta.phase)}</div></div>
+      </div></div>
+      <div class="card">
+        <h2>Rankings by score</h2>
+        <div class="tabs">${tab("ALL", "All markets")}${tab("US", "United States")}${tab("HK", "Hong Kong")}</div>
+        <div class="tabs">${["ALL", "Strong Buy", "Buy", "Hold", "Reduce", "Avoid"].map(rtab).join("")}</div>
+        <div style="overflow:auto"><table>
+          <thead><tr><th>Stock</th><th>Market</th><th class="num">Price</th><th class="num">Score</th><th>Rating</th><th class="num">Expected 1-y return</th><th class="num">P(price up)</th><th class="num">Fair-value upside</th></tr></thead>
+          <tbody>${rows.slice(0, 300).map((x) => `<tr class="click" data-id="${esc(x.id)}">
+            <td><b>${esc(x.s)}</b> <span class="muted">${esc(x.n)}</span></td><td>${esc(x.m)}</td>
+            <td class="num">${money(x.p, x.c)}</td><td class="num"><b>${num(x.sc, 0)}</b></td><td>${badge(x.rt)}</td>
+            <td class="num ${cls(x.er)}">${pct(x.er, 1, true)}</td><td class="num">${pct(x.pu, 0)}</td><td class="num ${cls(x.up)}">${pct(x.up, 0, true)}</td></tr>`).join("")}</tbody>
+        </table></div>
+        <p class="muted small">${rows.length > 300 ? "Showing the top 300 of " + rows.length + ". " : ""}Click a row or search for any covered stock.</p>
+      </div>`;
+    app.querySelectorAll("[data-m]").forEach((b) => b.onclick = () => { state.market = b.dataset.m; home(); });
+    app.querySelectorAll("[data-r]").forEach((b) => b.onclick = () => { state.rating = b.dataset.r; home(); });
+    app.querySelectorAll("tr[data-id]").forEach((tr) => tr.onclick = () => go(tr.dataset.id));
+  }
+
+  // ---------------------------------------------------------------- fan chart
+  function fanChart(el, fan, price, ccy) {
+    const W = 720, H = 320, ml = 70, mr = 18, mt = 14, mb = 38;
+    const pts = [{ day: 0, q25: price, q50: price, q100: price, q250: price, q500: price, q750: price, q900: price, q950: price, q975: price }].concat(fan);
+    const lo = Math.min(...pts.map((p) => p.q25), price) * 0.97, hi = Math.max(...pts.map((p) => p.q975), price) * 1.03;
+    const x = (d) => ml + (d / 252) * (W - ml - mr), y = (v) => mt + (1 - (v - lo) / (hi - lo)) * (H - mt - mb);
+    const area = (a, b) => pts.map((p) => `${x(p.day)},${y(p[a])}`).join(" ") + " " + pts.slice().reverse().map((p) => `${x(p.day)},${y(p[b])}`).join(" ");
+    const ticks = [];
+    const step = niceStep((hi - lo) / 5);
+    for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(v);
+    const months = [0, 3, 6, 9, 12];
+    el.innerHTML = `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="1-year price forecast fan chart">
+      ${ticks.map((v) => `<line x1="${ml}" x2="${W - mr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--border)" stroke-width="1"/>
+        <text x="${ml - 8}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="var(--text-secondary)">${num(v, v < 10 ? 2 : 0)}</text>`).join("")}
+      ${months.map((m) => `<text x="${x(m * 21)}" y="${H - 12}" text-anchor="middle" font-size="12" fill="var(--text-secondary)">${m === 0 ? "Today" : "+" + m + "m"}</text>`).join("")}
+      <polygon points="${area("q25", "q975")}" fill="var(--band-95)" stroke="var(--surface-1)" stroke-width="1"/>
+      <polygon points="${area("q100", "q900")}" fill="var(--band-80)" stroke="var(--surface-1)" stroke-width="1"/>
+      <polygon points="${area("q250", "q750")}" fill="var(--band-50)" stroke="var(--surface-1)" stroke-width="1"/>
+      <line x1="${ml}" x2="${W - mr}" y1="${y(price)}" y2="${y(price)}" stroke="var(--ref-line)" stroke-width="1.5" stroke-dasharray="5 4"/>
+      <polyline points="${pts.map((p) => `${x(p.day)},${y(p.q500)}`).join(" ")}" fill="none" stroke="var(--median)" stroke-width="2" stroke-linejoin="round"/>
+      <text x="${W - mr}" y="${y(pts[pts.length - 1].q500) - 8}" text-anchor="end" font-size="12" fill="var(--text-primary)">Median ${num(pts[pts.length - 1].q500, 2)}</text>
+      <line class="xh" x1="0" x2="0" y1="${mt}" y2="${H - mb}" stroke="var(--text-secondary)" stroke-width="1" style="display:none"/>
+      <rect x="${ml}" y="${mt}" width="${W - ml - mr}" height="${H - mt - mb}" fill="transparent" class="hit"/>
+    </svg><div class="tooltip"></div></div>
+    <div class="legend"><span><i style="background:var(--median);height:3px"></i>Median path</span><span><i style="background:var(--band-50)"></i>50% range</span>
+      <span><i style="background:var(--band-80)"></i>80% range</span><span><i style="background:var(--band-95)"></i>95% range</span>
+      <span><i style="background:none;border-top:2px dashed var(--ref-line);height:0"></i>Today's price ${money(price, ccy)}</span></div>`;
+    const svg = el.querySelector("svg"), tip = el.querySelector(".tooltip"), xh = el.querySelector(".xh");
+    svg.addEventListener("mousemove", (ev) => {
+      const r = svg.getBoundingClientRect(), sx = (ev.clientX - r.left) / r.width * W;
+      let best = pts[0];
+      pts.forEach((p) => { if (Math.abs(x(p.day) - sx) < Math.abs(x(best.day) - sx)) best = p; });
+      xh.setAttribute("x1", x(best.day)); xh.setAttribute("x2", x(best.day)); xh.style.display = "";
+      tip.innerHTML = `<b>${best.day === 0 ? "Today" : "Month " + Math.round(best.day / 21)}</b><br>Median ${money(best.q500, ccy)}
+        <br>50%: ${num(best.q250)} – ${num(best.q750)}<br>80%: ${num(best.q100)} – ${num(best.q900)}<br>95%: ${num(best.q25)} – ${num(best.q975)}`;
+      tip.style.display = "block";
+      const px = x(best.day) / W * r.width;
+      tip.style.left = Math.min(px + 12, r.width - 190) + "px"; tip.style.top = "10px";
+    });
+    svg.addEventListener("mouseleave", () => { tip.style.display = "none"; xh.style.display = "none"; });
+  }
+  function niceStep(raw) {
+    const p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
+    return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
+  }
+
+  // ---------------------------------------------------------------- sizing (mirrors engine/equations/sizing.py)
+  function positionSize(si, sc, profileName, portfolio) {
+    const p = sc.sizing.profiles[profileName];
+    const den = si.sigma2 + Math.max(si.param_var, 0);
+    const full = den > 0 ? si.mu_excess / den : 0;
+    const lim = { kelly: full * p.kelly_fraction * Math.min(Math.max(sc.confidence_multiplier, 0), 1), concentration_cap: p.max_weight };
+    if (si.es99 > 0) lim.expected_shortfall_cap = p.es_budget / si.es99;
+    if (si.adv_value > 0 && portfolio > 0) lim.liquidity_cap = sc.sizing.liquidity_share_of_adv * si.adv_value / portfolio;
+    let binding = Object.keys(lim).reduce((a, b) => lim[a] <= lim[b] ? a : b);
+    let w = Math.max(0, lim[binding]);
+    if (!sc.sizing.allowed) { w = 0; binding = "rating_not_buy"; } else if (full <= 0) binding = "expected_return_below_cash";
+    const lot = Math.max(si.lot_size || 1, 1), lots = Math.floor(w * portfolio / (si.price * lot));
+    const shares = lots * lot;
+    return { full, w, binding, lim, shares, lots, amount: shares * si.price, actual: portfolio > 0 ? shares * si.price / portfolio : 0 };
+  }
+  const BINDING_TEXT = {
+    kelly: "the Kelly fraction (expected return vs risk, Eq 61)", concentration_cap: "the concentration cap for this risk profile",
+    expected_shortfall_cap: "the expected-shortfall budget (Eq 62): a 1-in-100 bad year must not cost more than the profile's budget",
+    liquidity_cap: "liquidity: at most 2% of the stock's average daily traded value", rating_not_buy: "the rating is not Buy / Strong Buy",
+    expected_return_below_cash: "the expected return does not beat cash",
+  };
+
+  // ---------------------------------------------------------------- equation value formatting
+  const PCT = new Set([1, 5, 9, 16, 17, 18, 19, 20, 21, 22, 24, 27, 28, 29, 35, 36, 37, 39, 40, 41, 42, 43, 45, 46, 47, 48, 51, 55]);
+  const MONEY = new Set([6, 7, 8, 10, 25]);
+  const BIG = new Set([4, 38]);
+  function eqValue(n, e, ccy) {
+    if (!e || e.value === undefined || e.value === null) return "–";
+    const v = e.value;
+    if (typeof v === "string" || typeof v === "boolean") return esc(v);
+    if (n === 31) return pct(Math.exp(v) - 1, 1, true);
+    if (PCT.has(n)) return pct(v, 2);
+    if (MONEY.has(n)) return money(v, ccy);
+    if (BIG.has(n)) return compact(v, ccy);
+    return num(v, Math.abs(v) >= 100 ? 0 : 3);
+  }
+  function detailList(d) {
+    if (!d) return "";
+    return Object.entries(d).filter(([, v]) => v !== null && v !== undefined).map(([k, v]) => {
+      const val = typeof v === "number" ? (Math.abs(v) >= 1000 ? compact(v) : num(v, 4)) :
+        typeof v === "object" ? Object.entries(v).map(([a, b]) => `${esc(a)}: ${typeof b === "number" ? num(b, 3) : esc(b)}`).join(", ") : esc(v);
+      return `<div class="small"><span class="muted">${esc(k.replace(/_/g, " "))}:</span> ${val}</div>`;
+    }).join("");
+  }
+
+  // ---------------------------------------------------------------- stock page
+  async function stockPage(id) {
+    app.innerHTML = `<p class="muted">Loading ${esc(id)}…</p>`;
+    let r;
+    try { r = state.stocks[id] || (state.stocks[id] = await getJSON("stocks/" + fileId(id) + ".json")); }
+    catch (e) { app.innerHTML = `<div class="card"><h2>Not found</h2><p>${esc(id)} is not in the covered universe yet.</p></div>`; return; }
+    const mm = await loadMarket(r.market);
+    const sc = r.scorecard, fc = r.forecast, ccy = r.currency, fv = r.fair_value || {};
+    const qn = fc.price_quantiles;
+    app.innerHTML = `
+      <div class="card"><div class="hero">
+        <div style="flex:1;min-width:260px">
+          <div class="muted small">${esc(r.market === "HK" ? "Hong Kong · " + r.symbol + ".HK" : "United States · " + r.symbol)} · ${esc(r.peer_group || "")}</div>
+          <h1>${esc(r.name)} <span class="muted">(${esc(r.symbol)})</span></h1>
+          <div style="font-size:22px;margin-top:4px"><b>${money(r.price, ccy)}</b> <span class="muted small">close ${esc(r.price_date)}${r.stale_days > 1 ? ` · <span class="flag">price ${r.stale_days} days old</span>` : ""}</span></div>
+          <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">${badge(sc.rating)}<span class="badge">Confidence: ${esc(sc.confidence)}</span><span class="badge">Data coverage ${pct(sc.coverage, 0)}</span></div>
+          ${sc.red_flags.length ? `<div style="margin-top:8px">${sc.red_flags.map((f) => `<div class="flag">⚠ ${esc(f)}</div>`).join("")}</div>` : ""}
+        </div>
+        <div style="text-align:center">${scoreRing(sc.score)}<div class="muted small">Score out of 100</div></div>
+      </div></div>
+
+      <div class="grid g2">
+        <div class="card"><h2>1-year forecast</h2>
+          <div class="grid g4" style="grid-template-columns:repeat(2,1fr)">
+            <div class="stat"><div class="label">Expected total return</div><div class="value ${cls(fc.expected_total_return)}">${pct(fc.expected_total_return, 1, true)}</div><div class="muted small">incl. dividends (${pct(fc.dividend_yield, 1)})</div></div>
+            <div class="stat"><div class="label">Median target price</div><div class="value">${money(qn["0.5"], ccy)}</div><div class="muted small">${pct(qn["0.5"] / r.price - 1, 1, true)} vs today</div></div>
+            <div class="stat"><div class="label">Probability price is higher</div><div class="value">${pct(fc.prob_price_up, 0)}</div></div>
+            <div class="stat"><div class="label">Probability of beating cash (${pct(fc.risk_free, 1)})</div><div class="value">${pct(fc.prob_beat_cash, 0)}</div></div>
+          </div>
+          <table style="margin-top:12px"><thead><tr><th>Range (1 year)</th><th class="num">Low</th><th class="num">High</th></tr></thead><tbody>
+            <tr><td>50% likely</td><td class="num">${money(qn["0.25"], ccy)}</td><td class="num">${money(qn["0.75"], ccy)}</td></tr>
+            <tr><td>80% likely</td><td class="num">${money(qn["0.1"], ccy)}</td><td class="num">${money(qn["0.9"], ccy)}</td></tr>
+            <tr><td>95% likely</td><td class="num">${money(qn["0.025"], ccy)}</td><td class="num">${money(qn["0.975"], ccy)}</td></tr>
+          </tbody></table>
+          <p class="small muted">Bad year: 1-in-20 loss ${pct(fc.var_95, 0)}, 1-in-100 average loss ${pct(fc.es_99, 0)} (expected shortfall). Volatility ${pct(fc.volatility.sigma_1y, 0)}/yr.</p>
+        </div>
+        <div class="card"><h2>How much to buy?</h2>
+          <div class="controls">
+            <label>Portfolio value (${esc(ccy)})<input id="pv" type="number" min="0" step="1000" value="100000"></label>
+            <label>Risk profile<select id="prof">${Object.keys(sc.sizing.profiles).map((k) => `<option value="${k}" ${k === "balanced" ? "selected" : ""}>${PROFILE_NAMES[k]}</option>`).join("")}</select></label>
+          </div>
+          <div id="sizeout"></div>
+          <p class="small muted">Position size = fractional Kelly (Eq 61), capped by the expected-shortfall budget (Eq 62), a concentration cap and liquidity, then rounded down to whole ${r.board_lot > 1 ? "board lots of " + r.board_lot + " shares" : "shares"}. Lower confidence scales the Kelly part down.</p>
+        </div>
+      </div>
+
+      <div class="card"><h2>Price forecast: 1-year fan chart</h2><div id="fan"></div>
+        <p class="small muted">${fc.fan.length ? "Simulated from " + "20,000" + " paths: GJR-GARCH volatility with fat tails, jumps and calm/stressed regimes, centred on the Bayesian expected return. Dividends are taken out of the price path." : ""}</p></div>
+
+      <div class="card"><h2>Scorecard: ${num(sc.score, 1)} / 100</h2>
+        ${sc.sections.map((s) => `<h3>${esc(s.section)} <span class="muted small">${num(s.score, 1)} / ${s.max}${s.data_available < 1 ? " · data for " + pct(s.data_available, 0) + " of points (rescaled)" : ""}</span></h3>
+          <div class="bar"><span style="width:${(s.score / s.max * 100).toFixed(1)}%"></span></div>
+          <table class="small" style="margin-top:6px"><tbody>${s.criteria.map((c) => `<tr><td>${esc(c.description)}</td><td class="num" style="white-space:nowrap">${c.points === null ? '<span class="muted">no data</span>' : num(c.points, 1) + " / " + c.max}</td></tr>`).join("")}</tbody></table>`).join("")}
+        <p class="small muted">Rating rules: Strong Buy ≥ 75 with positive expected excess return, ≥ 55% chance of beating cash and no red flags; Buy ≥ 60 with positive expected excess return; Hold 45–60; Reduce 30–45; Avoid below 30 (or both distress and manipulation flags).</p>
+      </div>
+
+      <div class="grid g2">
+        <div class="card"><h2>Fair value</h2>
+          ${fv.value ? `<div class="stat"><div class="label">Weighted fair value</div><div class="value">${money(fv.value, ccy)}</div><div class="${cls(fv.upside)}">${pct(fv.upside, 1, true)} vs price</div></div>` : '<p class="muted">Not enough financial data for a fair value.</p>'}
+          <table style="margin-top:10px"><thead><tr><th>Model</th><th class="num">Value / share</th><th class="num">Weight</th></tr></thead><tbody>
+          ${Object.entries(fv.models || {}).map(([k, v]) => `<tr><td>${esc({ dcf: "Discounted cash flow (Eq 6)", residual_income: "Residual income (Eq 8)", ddm: "Dividend discount (Eq 7)", multiples: "Peer multiples (Eq 10)" }[k] || k)}</td>
+            <td class="num">${money(v, ccy)}</td><td class="num">${fv.weights && fv.weights[k] !== undefined ? pct(fv.weights[k], 0) : '<span class="muted">excluded</span>'}</td></tr>`).join("")}
+          </tbody></table>
+          <p class="small muted">Statements: ${esc(r.fundamentals_source || "n/a")}${r.fiscal_year_end ? ", fiscal year ending " + esc(r.fiscal_year_end) : ""}${r.reporting_currency && r.reporting_currency !== ccy ? `, reported in ${esc(r.reporting_currency)} (converted at ${num(r.fx_reporting_to_trading, 4)})` : ""}.</p>
+        </div>
+        <div class="card"><h2>How the expected return was built</h2>
+          <table class="small"><tbody>
+            <tr><td>Required return (CAPM + country premium, Eq 16, 41)</td><td class="num">${pct(fc.prior_expected_return, 2)}</td></tr>
+            <tr><td>Cross-sectional model alpha (Eq 53–56)</td><td class="num ${cls(fc.alpha_cross_sectional)}">${pct(fc.alpha_cross_sectional, 2, true)}</td></tr>
+            <tr><td>Posterior expected log return (Black-Litterman, Eq 31)</td><td class="num">${pct(fc.posterior_log_mean, 2, true)}</td></tr>
+            ${Object.entries(fc.view_weights || {}).map(([k, v]) => `<tr><td class="muted">Weight: ${esc(k)}</td><td class="num">${pct(v, 1)}</td></tr>`).join("")}
+          </tbody></table>
+          <p class="small muted">Each view's weight comes from how well that kind of forecast predicted returns out of sample in this market. A weight near zero means the evidence did not support it.</p>
+        </div>
+      </div>
+
+      <div class="card"><h2>All equations for ${esc(r.symbol)}</h2>
+        <p class="small muted">Value = this stock's result. “not available” means the free data needed was missing, and the equation was left out instead of guessed.</p>
+        ${equationTable(r, ccy)}
+      </div>
+
+      <div class="card"><h2>Model track record (${esc(r.market)} market)</h2>${trackTable(mm)}</div>
+      ${r.errors && r.errors.length ? `<div class="card"><details><summary>Technical notes (${r.errors.length})</summary>${r.errors.map((e) => `<div class="small mono">${esc(e)}</div>`).join("")}</details></div>` : ""}`;
+    fanChart(document.getElementById("fan"), fc.fan, r.price, ccy);
+    const upd = () => {
+      const pv = parseFloat(document.getElementById("pv").value) || 0, prof = document.getElementById("prof").value;
+      const s = positionSize(r.sizing_inputs, sc, prof, pv);
+      document.getElementById("sizeout").innerHTML = s.shares > 0 ? `
+        <div class="grid g4" style="grid-template-columns:repeat(3,1fr)">
+          <div class="stat"><div class="label">Buy</div><div class="value">${s.shares.toLocaleString()} shares</div>${r.board_lot > 1 ? `<div class="muted small">${s.lots} lots × ${r.board_lot}</div>` : ""}</div>
+          <div class="stat"><div class="label">Amount</div><div class="value">${money(s.amount, ccy, 0)}</div></div>
+          <div class="stat"><div class="label">Of portfolio</div><div class="value">${pct(s.actual, 1)}</div></div></div>
+        <p class="small">Limited by ${BINDING_TEXT[s.binding]}. Full Kelly would be ${pct(s.full, 0)}; target after caps ${pct(s.w, 1)}.</p>
+        <p class="small">Expected gain on this position over a year: <b class="${cls(fc.expected_total_return)}">${money(s.amount * fc.expected_total_return, ccy, 0)}</b>; in a 1-in-100 bad year it could lose about ${money(s.amount * fc.es_99, ccy, 0)}.</p>`
+        : `<div class="stat"><div class="value">0 shares</div></div><p class="small">No purchase suggested: ${BINDING_TEXT[s.binding] || "the target is smaller than one " + (r.board_lot > 1 ? "board lot" : "share")}.${s.w > 0 ? " (Target " + pct(s.w, 2) + " of the portfolio is less than one lot.)" : ""}${!sc.sizing.allowed && (sc.rating === "Reduce" || sc.rating === "Avoid") ? " If you already own it, the model's view is negative." : ""}</p>`;
+    };
+    document.getElementById("pv").oninput = upd; document.getElementById("prof").onchange = upd; upd();
+  }
+  function scoreRing(s) {
+    const r = 50, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, s / 100));
+    return `<svg class="score-ring" viewBox="0 0 120 120" role="img" aria-label="Score ${num(s, 0)} of 100">
+      <circle cx="60" cy="60" r="${r}" fill="none" stroke="var(--border)" stroke-width="10"/>
+      <circle cx="60" cy="60" r="${r}" fill="none" stroke="var(--bar)" stroke-width="10" stroke-linecap="round"
+        stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 60 60)"/>
+      <text x="60" y="68" text-anchor="middle" font-size="28" font-weight="700" fill="var(--text-primary)">${num(s, 0)}</text></svg>`;
+  }
+  function equationTable(r, ccy) {
+    const cats = [];
+    window.EQUATIONS.forEach((e) => { if (!cats.includes(e.c)) cats.push(e.c); });
+    return cats.map((c) => `<h3>${esc(c)}</h3><table class="small"><thead><tr><th style="width:42px">#</th><th>Equation</th><th class="num">Value</th><th>Status</th><th>Notes</th></tr></thead><tbody>
+      ${window.EQUATIONS.filter((e) => e.c === c).map((e) => {
+        const v = r.equations[String(e.n)] || { status: "not available" };
+        return `<tr><td>${e.n}</td><td><b>${esc(e.name)}</b><div class="mono muted">${esc(e.f)}</div></td><td class="num">${eqValue(e.n, v, ccy)}</td>
+          <td><span class="eq-status">${esc(v.status)}</span></td><td>${esc(v.note || "")}${v.detail ? `<details><summary class="small">details</summary>${detailList(v.detail)}</details>` : ""}</td></tr>`;
+      }).join("")}</tbody></table>`).join("");
+  }
+  function trackTable(mm) {
+    if (!mm) return '<p class="muted">No market model available.</p>';
+    if (mm.status !== "ok") return `<p class="muted">${esc(mm.status || "not available")}. Until there is enough history, forecasts rely on the required return (CAPM) and the time-series models only.</p>`;
+    const ev = mm.evaluation || {}, ic = ev.ic || {}, b = ev.band_80 || {}, ls = ev.long_short || {}, dm = ev.diebold_mariano || {};
+    return `<table class="small"><tbody>
+      <tr><td>Out-of-sample test years</td><td class="num">${esc(ev.test_years || "–")} (${(ev.n_predictions || 0).toLocaleString()} stock-month forecasts)</td></tr>
+      <tr><td>Signals passing t &gt; 3 (Eq 53, 54, 60)</td><td class="num">${(mm.selected || []).length ? esc(mm.selected.join(", ")) : "none"}</td></tr>
+      <tr><td>Information coefficient (Eq 53)</td><td class="num">${num(ic.mean_ic, 3)} (t = ${num(ic.t_nw, 2)})</td></tr>
+      <tr><td>Out-of-sample R² (Eq 33)</td><td class="num">${pct(ev.r2_oos, 2)}</td></tr>
+      <tr><td>Diebold-Mariano vs no-skill (Eq 33)</td><td class="num">${num(dm.dm, 2)} (p = ${num(dm.pvalue, 3)})</td></tr>
+      <tr><td>80% ranges: share of outcomes outside (target 20%) - Kupiec (Eq 57)</td><td class="num">${pct(b.fail_rate, 1)} ${b.pass === undefined ? "" : b.pass ? "✓ pass" : "✗ fail"}</td></tr>
+      <tr><td>Top-minus-bottom decile, Sharpe (Eq 30)</td><td class="num">${num(ls.sharpe_annual, 2)}</td></tr>
+      <tr><td>Deflated Sharpe probability (Eq 59)</td><td class="num">${pct((ls.deflated_sharpe || {}).dsr, 0)}</td></tr>
+      <tr><td>Market equity risk premium (Eq 40)</td><td class="num">${pct(mm.erp, 2)}</td></tr>
+    </tbody></table><p class="small muted">${esc(mm.erp_note || "")}. Every model was trained only on data available before each test year (walk-forward).</p>`;
+  }
+
+  // ---------------------------------------------------------------- method & track pages
+  function methodPage() {
+    const cats = [];
+    window.EQUATIONS.forEach((e) => { if (!cats.includes(e.c)) cats.push(e.c); });
+    app.innerHTML = `<div class="card"><h2>How it works</h2>
+      <ol>
+        <li><b>Data (nightly, free, no keys):</b> prices from Yahoo Finance's public chart service; US statements from SEC EDGAR (exact filing dates); HK statements from Yahoo plus HKEX results announcements (exact release times, report text); director dealings (HKEX), insider trades (SEC), short selling (FINRA, HKEX, SFC), option volatility (HKEX), rates (US Treasury, HKMA), factors (Kenneth French), country risk (Damodaran).</li>
+        <li><b>Point-in-time panel:</b> for every stock and month, features use only information that was public at that date.</li>
+        <li><b>Cross-sectional models per market:</b> a signal is used only if its information coefficient has a Newey-West t-statistic above 3 in the training data. Fama-MacBeth, elastic net and boosted trees are blended by out-of-sample accuracy (Bates-Granger), and tested walk-forward.</li>
+        <li><b>Per stock:</b> valuation (DCF, residual income, dividend discount, multiples), quality scores, volatility models, regimes and jumps.</li>
+        <li><b>Black-Litterman</b> combines the required return with each view, weighted by its measured out-of-sample calibration. <b>Monte Carlo</b> turns it into a 1-year price distribution.</li>
+        <li><b>Scorecard, rating and position size</b> follow the fixed rules shown on each stock page.</li>
+      </ol>
+      <p class="small muted">Limits, stated plainly: no model predicts prices exactly; free data has gaps (delisted stocks are missing, so backtests are somewhat optimistic; some HK reports cannot be parsed). Every gap is shown on the stock page instead of being filled with guesses.</p></div>
+      ${cats.map((c) => `<div class="card"><h2>${esc(c)}</h2><table class="small"><thead><tr><th>#</th><th>Equation</th><th>Why it is used</th><th>Source</th></tr></thead><tbody>
+        ${window.EQUATIONS.filter((e) => e.c === c).map((e) => `<tr><td>${e.n}</td><td><b>${esc(e.name)}</b><div class="mono muted">${esc(e.f)}</div></td><td>${esc(e.why)}</td><td class="muted">${esc(e.src)}</td></tr>`).join("")}
+      </tbody></table></div>`).join("")}`;
+  }
+  async function trackPage() {
+    await loadIndex();
+    const [us, hk] = await Promise.all([loadMarket("US"), loadMarket("HK")]);
+    const lt = state.meta.live_track_record || {};
+    app.innerHTML = `<div class="card"><h2>Live track record</h2>
+      ${lt.status === "ok" ? `<p>Forecasts made one year ago: ${pct(lt.inside_80pct_band, 1)} of prices ended inside the 80% range (target 80%); direction right ${pct(lt.direction_hit_rate, 1)} of the time (n = ${lt.n}).</p>`
+        : `<p class="muted">${esc(lt.status || "")}${lt.first_archive ? " (first archived forecast: " + esc(lt.first_archive) + ")" : ""}.</p>`}</div>
+      <div class="card"><h2>United States: walk-forward backtest</h2>${trackTable(us)}</div>
+      <div class="card"><h2>Hong Kong: walk-forward backtest</h2>${trackTable(hk)}</div>`;
+  }
+
+  // ---------------------------------------------------------------- router
+  async function route() {
+    const h = decodeURIComponent(location.hash || "#/");
+    window.scrollTo(0, 0);
+    try {
+      if (h.startsWith("#/stock/")) await stockPage(h.slice(8));
+      else if (h === "#/method") methodPage();
+      else if (h === "#/track") await trackPage();
+      else await home();
+    } catch (e) {
+      app.innerHTML = `<div class="card"><h2>Data not available yet</h2><p class="muted">${esc(e.message)}. The nightly job may not have run yet.</p></div>`;
+    }
+  }
+  window.addEventListener("hashchange", route);
+  route();
+})();

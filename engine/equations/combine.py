@@ -19,9 +19,10 @@ from .evaluation import nw_tstat
 def ic_series(panel: pd.DataFrame, feature: str, target: str, date_col: str = "date", min_n: int = 20) -> pd.Series:
     """IC_t = Spearman rank correlation(signal_t, forward return), one value per date."""
     out = {}
-    for d, g in panel[[date_col, feature, target]].dropna().groupby(date_col):
-        if len(g) >= min_n:
-            out[d] = g[feature].rank().corr(g[target].rank())
+    with np.errstate(invalid="ignore", divide="ignore"):
+        for d, g in panel[[date_col, feature, target]].dropna().groupby(date_col):
+            if len(g) >= min_n and g[feature].nunique() > 1:
+                out[d] = g[feature].rank().corr(g[target].rank())
     return pd.Series(out, dtype=float).sort_index()
 
 

@@ -1,0 +1,216 @@
+"""Monthly point-in-time feature panel (one row per stock per month-end).
+
+Every feature at month t uses only information public at t: prices up to t, and financial statements
+whose `available` date (filing / release date) is on or before t. Targets are the next 12 months'
+total return (and next month's, for the long-short evaluation).
+"""
+from __future__ import annotations
+
+import logging
+
+import numpy as np
+import pandas as pd
+
+from ..equations import quality as Q
+from ..equations import text_signals
+from ..equations import valuation as V
+
+log = logging.getLogger(__name__)
+
+FEATURES = ["mom_12_1", "rev_1m", "vol_yz_3m", "ivol_3m", "beta_1y", "amihud_3m", "log_mcap", "bm", "ep",
+            "fv_gap", "icc_spread", "gp_a", "accruals", "fscore", "zscore", "mscore", "roe", "asset_growth", "sue",
+            "tone", "similarity", "insider_npr", "short_ratio"]
+FEATURE_LABELS = {
+    "mom_12_1": "12-1 month momentum (Eq 18)", "rev_1m": "1-month reversal (Eq 35)",
+    "vol_yz_3m": "Yang-Zhang volatility, 3m (Eq 47)", "ivol_3m": "Idiosyncratic volatility (Eq 36)",
+    "beta_1y": "Market beta (Eq 15)", "amihud_3m": "Amihud illiquidity (Eq 34)", "log_mcap": "Size (log market cap)",
+    "bm": "Book-to-market", "ep": "Earnings yield", "fv_gap": "Fair value gap ln(FV/P) (Eq 8, 37)",
+    "icc_spread": "Implied cost of capital - risk-free (Eq 39)", "gp_a": "Gross profitability (Eq 43)",
+    "accruals": "Accruals (Eq 42)", "fscore": "Piotroski F-score (Eq 11)", "zscore": "Altman Z'' (Eq 12)",
+    "mscore": "Beneish M-score (Eq 13)", "roe": "Return on equity (Eq 9)", "asset_growth": "Asset growth (CMA)",
+    "sue": "Standardised unexpected earnings (Eq 14)", "tone": "Report tone (Eq 49)",
+    "similarity": "Report similarity (Eq 50)", "insider_npr": "Insider net purchases (Eq 51)",
+    "short_ratio": "Short-selling pressure (Eq 52)",
+}
+PANEL_ERP = 0.05      # equity premium used only to build the historical fair-value feature
+PANEL_ROE_STAR = 0.10  # long-run ROE the fade model reverts to in the panel
+
+
+def _month_ends(idx: pd.DatetimeIndex) -> pd.DatetimeIndex:
+    s = pd.Series(idx, index=idx)
+    return pd.DatetimeIndex(s.groupby(idx.to_period("M")).max().values)
+
+
+def _rolling_yz(o, h, lo, c, window: int) -> pd.Series:
+    overnight = np.log(o / c.shift(1))
+    oc = np.log(c / o)
+    rs = np.log(h / c) * np.log(h / o) + np.log(lo / c) * np.log(lo / o)
+    k = 0.34 / (1.34 + (window + 1) / (window - 1))
+    var = overnight.rolling(window).var() + k * oc.rolling(window).var() + (1 - k) * rs.rolling(window).mean()
+    return np.sqrt(var.clip(lower=0) * 252)
+
+
+def fy_metrics(fund: pd.DataFrame) -> pd.DataFrame:
+    """Per fiscal year: ratios that need the current and previous year (reporting currency)."""
+    fy = fund[fund["ptype"] == "FY"].sort_values("period_end").drop_duplicates("period_end", keep="last")
+    if fy.empty:
+        return pd.DataFrame()
+    recs = fy.to_dict("records")
+    rows = []
+    for i, cur in enumerate(recs):
+        prev = recs[i - 1] if i > 0 else {}
+        eq, eq_p = cur.get("equity", np.nan), prev.get("equity", np.nan)
+        avg_eq = np.nanmean([eq, eq_p]) if np.isfinite(eq) else np.nan
+        ni = cur.get("net_income", np.nan)
+        ta, ta_p = cur.get("total_assets", np.nan), prev.get("total_assets", np.nan)
+        divs = cur.get("dividends_paid", np.nan)
+        rows.append({
+            "period_end": cur["period_end"], "available": cur["available"], "currency": cur.get("currency"),
+            "roe": ni / avg_eq if np.isfinite(ni) and np.isfinite(avg_eq) and avg_eq > 0 else np.nan,
+            "gp_a": Q.gross_profitability(cur.get("revenue", np.nan), cur.get("cogs", np.nan),
+                                          cur.get("gross_profit", np.nan), ta),
+            "accruals": Q.sloan_accruals(ni, cur.get("cfo", np.nan), ta, ta_p),
+            "fscore": Q.piotroski_f(cur, prev)["score_9"] if prev else np.nan,
+            "zscore": Q.altman_z(cur, np.nan, manufacturer=False)["z"],
+            "mscore": Q.beneish_m(cur, prev)["m"] if prev else np.nan,
+            "asset_growth": ta / ta_p - 1 if np.isfinite(ta) and np.isfinite(ta_p) and ta_p > 0 else np.nan,
+            "payout": np.clip(divs / ni, 0, 1) if np.isfinite(divs) and np.isfinite(ni) and ni > 0 else 0.0,
+            "equity": eq, "net_income": ni, "shares_fy": cur.get("shares_outstanding", np.nan),
+        })
+    return pd.DataFrame(rows)
+
+
+def interim_eps(fund: pd.DataFrame) -> pd.DataFrame:
+    it = fund[fund["ptype"] == "I"].sort_values("period_end").drop_duplicates("period_end", keep="last")
+    if it.empty:
+        return pd.DataFrame()
+    eps = it["eps_diluted"].fillna(it["eps_basic"])
+    eps = eps.fillna(it["net_income"] / it["shares_outstanding"])
+    return pd.DataFrame({"period_end": it["period_end"], "available": it["available"], "eps": eps,
+                         "months": it["months"]}).dropna(subset=["eps"])
+
+
+def stock_panel(bundle: dict, index_ret: pd.Series, rf_month: pd.Series, fx_series: pd.Series | None,
+                insider: pd.DataFrame | None, short: pd.Series | None) -> pd.DataFrame:
+    px = bundle["prices"]
+    meta = bundle["meta"]
+    f = (px["adjclose"] / px["close"]).replace([np.inf, -np.inf], np.nan).ffill().fillna(1.0)
+    o, h, lo, c = px["open"] * f, px["high"] * f, px["low"] * f, px["close"] * f
+    adj = px["adjclose"]
+    r = np.log(adj / adj.shift(1))
+    mkt = index_ret.reindex(r.index)
+    daily = pd.DataFrame(index=px.index)
+    daily["mom_12_1"] = adj.shift(21) / adj.shift(252) - 1
+    daily["rev_1m"] = -(adj / adj.shift(21) - 1)
+    daily["vol_yz_3m"] = _rolling_yz(o, h, lo, c, 63)
+    cov = r.rolling(252, min_periods=150).cov(mkt)
+    daily["beta_1y"] = cov / mkt.rolling(252, min_periods=150).var()
+    b63 = r.rolling(63, min_periods=40).cov(mkt) / mkt.rolling(63, min_periods=40).var()
+    resid_var = r.rolling(63, min_periods=40).var() - b63**2 * mkt.rolling(63, min_periods=40).var()
+    daily["ivol_3m"] = np.sqrt(resid_var.clip(lower=0) * 252)
+    dv = px["close"] * px["volume"]
+    daily["amihud_3m"] = (r.abs() / dv.where(dv > 0)).rolling(63, min_periods=40).mean() * 1e6
+    daily["adv_value_20d"] = dv.rolling(20, min_periods=10).mean()
+    daily["adv_shares_20d"] = px["volume"].rolling(20, min_periods=10).mean()
+    daily["close"] = px["close"]
+    daily["adj"] = adj
+    me = _month_ends(px.index)
+    m = daily.loc[me].copy()
+    m.index.name = "date"
+    m["fwd_12m"] = np.log(m["adj"].shift(-12) / m["adj"])
+    m["fwd_1m"] = np.log(m["adj"].shift(-1) / m["adj"])
+    m = m.reset_index()
+    m["date"] = (m["date"] + pd.offsets.MonthEnd(0)).astype("datetime64[ns]")
+    fund = bundle.get("fund", pd.DataFrame())
+    if len(fund):
+        fund = fund.copy()
+        fund["available"] = pd.to_datetime(fund["available"]).astype("datetime64[ns]")
+        fund["period_end"] = pd.to_datetime(fund["period_end"]).astype("datetime64[ns]")
+    fym = fy_metrics(fund) if len(fund) else pd.DataFrame()
+    if len(fym):
+        fym = fym.sort_values("available")
+        m = pd.merge_asof(m.sort_values("date"), fym.rename(columns={"available": "fy_available"}),
+                          left_on="date", right_on="fy_available", direction="backward")
+    else:
+        for col in ["roe", "gp_a", "accruals", "fscore", "zscore", "mscore", "asset_growth", "payout", "equity",
+                    "net_income", "shares_fy"]:
+            m[col] = np.nan
+    # shares outstanding: latest reported (any period type)
+    if len(fund) and fund["shares_outstanding"].notna().any():
+        sh = fund[["available", "shares_outstanding"]].dropna().sort_values("available")
+        m = pd.merge_asof(m.sort_values("date"), sh.rename(columns={"shares_outstanding": "shares"}),
+                          left_on="date", right_on="available", direction="backward").drop(columns=["available"])
+    else:
+        m["shares"] = np.nan
+    m["shares"] = m["shares"].fillna(m["shares_fy"])
+    fx = fx_series.reindex(m["date"], method="ffill").values if fx_series is not None else 1.0
+    m["fx"] = fx
+    m["mcap"] = m["close"] * m["shares"]
+    m["log_mcap"] = np.log(m["mcap"].where(m["mcap"] > 0))
+    m["bm"] = m["equity"] * m["fx"] / m["mcap"]
+    m["ep"] = m["net_income"] * m["fx"] / m["mcap"]
+    m["rf"] = rf_month.reindex(m["date"], method="ffill").values
+    # fair value (residual income with ROE fade) and implied cost of capital, per share in trading currency
+    beta = m["beta_1y"].clip(0.3, 2.0).fillna(1.0)
+    re = (m["rf"].fillna(0.03) + beta * PANEL_ERP).clip(0.05, 0.20)
+    bvps = m["equity"] * m["fx"] / m["shares"]
+    roe0 = m["roe"].clip(-0.5, 0.6)
+    fv = V.residual_income_value_vec(bvps.values, roe0.values, re.values, m["payout"].fillna(0).values, PANEL_ROE_STAR)
+    m["fv_ps"] = fv
+    m["fv_gap"] = np.log(np.where((fv > 0) & (m["close"] > 0), fv / m["close"], np.nan))
+    icc = V.implied_cost_of_capital(m["close"].values, bvps.values, roe0.values, PANEL_ROE_STAR,
+                                    m["payout"].fillna(0).values)
+    m["icc_spread"] = icc - m["rf"].values
+    # SUE (Eq 14) from interim EPS
+    ie = interim_eps(fund) if len(fund) else pd.DataFrame()
+    m["sue"] = np.nan
+    if len(ie) >= 6:
+        lag = 4 if (ie["months"].astype(str) == "3M").mean() > 0.5 else 2
+        ie = ie.sort_values("period_end")
+        vals = []
+        for _, row in ie.iterrows():
+            hist = ie[ie["period_end"] <= row["period_end"]]["eps"]
+            vals.append(Q.sue(hist, lag, 2 * lag))
+        ie["sue"] = vals
+        ie = ie.dropna(subset=["sue"]).sort_values("available")
+        if len(ie):
+            m = pd.merge_asof(m.sort_values("date"), ie[["available", "sue"]].rename(columns={"sue": "sue_x"}),
+                              left_on="date", right_on="available", direction="backward").drop(columns=["available"])
+            m["sue"] = m.pop("sue_x")
+    # text (Eq 49, 50)
+    tx = pd.DataFrame(bundle.get("texts", []))
+    if len(tx):
+        tx["date"] = pd.to_datetime(tx["date"]).astype("datetime64[ns]")
+        tx = tx.sort_values("date")[["date", "tone", "similarity"]].rename(columns={"date": "tdate"})
+        m = pd.merge_asof(m.sort_values("date"), tx, left_on="date", right_on="tdate", direction="backward",
+                          tolerance=pd.Timedelta(days=550)).drop(columns=["tdate"])
+    else:
+        m["tone"] = np.nan
+        m["similarity"] = np.nan
+    # insiders (Eq 51): 6-month net purchase ratio
+    m["insider_npr"] = np.nan
+    if insider is not None and len(insider):
+        ins = insider.assign(month=pd.to_datetime(insider["month"]).astype("datetime64[ns]")).set_index("month").sort_index()
+        b6 = ins["buy_shares"].rolling("183D").sum()
+        s6 = ins["sell_shares"].rolling("183D").sum()
+        npr = ((b6 - s6) / (b6 + s6)).replace([np.inf, -np.inf], np.nan)
+        m["insider_npr"] = npr.reindex(m["date"], method="ffill", tolerance=pd.Timedelta(days=40)).values
+    # short selling (Eq 52)
+    m["short_ratio"] = short.reindex(m["date"], method="ffill", tolerance=pd.Timedelta(days=21)).values \
+        if short is not None and len(short) else np.nan
+    m["id"] = meta["id"]
+    m["market"] = meta["market"]
+    keep = ["id", "market", "date", "close", "mcap", "rf", "fv_ps", "adv_value_20d", "adv_shares_20d", "fwd_12m",
+            "fwd_1m"] + FEATURES
+    return m[keep].sort_values("date").reset_index(drop=True)
+
+
+def hk_short_series(code: int, positions: pd.DataFrame, adv_shares: pd.Series | None) -> pd.Series | None:
+    """Days to cover = SFC aggregated short position / 20-day average daily volume (Eq 52)."""
+    if positions is None or positions.empty:
+        return None
+    p = positions[positions["code"] == code].set_index("date")["short_shares"].sort_index()
+    if p.empty or adv_shares is None:
+        return None
+    adv = adv_shares.reindex(p.index, method="ffill")
+    return pd.Series([text_signals.days_to_cover(a, b) for a, b in zip(p.values, adv.values)], index=p.index)
