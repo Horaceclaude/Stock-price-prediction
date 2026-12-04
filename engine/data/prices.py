@@ -13,13 +13,42 @@ from .http import Http
 
 log = logging.getLogger(__name__)
 CHART = "https://query2.finance.yahoo.com/v8/finance/chart/{symbol}"
+CLOSE_TIME = {"America/New_York": (16, 0), "Asia/Hong_Kong": (16, 10)}  # local regular-session close
 
 
-def _parse_chart(j: dict) -> pd.DataFrame | None:
+def _parse_chart(j: dict, now: float | None = None) -> pd.DataFrame | None:
     try:
         res = j["chart"]["result"][0]
     except (KeyError, TypeError, IndexError):
         return None
+    df = _chart_frame(res)
+    if df is None:
+        return None
+    # While the exchange is still trading, the last bar is a partial day: drop it so every model uses
+    # official closes only (e.g. a 19:00 UTC run uses the previous US close and today's HK close).
+    meta = res.get("meta", {})
+    reg = (meta.get("currentTradingPeriod") or {}).get("regular") or {}
+    now = time.time() if now is None else now
+    partial = False
+    if reg.get("start") and reg.get("end"):
+        offset = meta.get("gmtoffset", 0) or 0
+        session_day = pd.Timestamp(reg["start"] + offset, unit="s").normalize()
+        partial = reg["start"] <= now < reg["end"] and len(df) > 0 and df.index[-1] >= session_day
+    elif meta.get("exchangeTimezoneName") in CLOSE_TIME and len(df):
+        # fallback: compare with the exchange's local closing time
+        from zoneinfo import ZoneInfo
+
+        local = pd.Timestamp(now, unit="s", tz="UTC").tz_convert(ZoneInfo(meta["exchangeTimezoneName"]))
+        h, m = CLOSE_TIME[meta["exchangeTimezoneName"]]
+        partial = df.index[-1] >= local.normalize().tz_localize(None) and (local.hour, local.minute) < (h, m)
+    if partial:
+        ccy = df.attrs.get("currency")
+        df = df.iloc[:-1].copy()
+        df.attrs["currency"] = ccy
+    return df
+
+
+def _chart_frame(res: dict) -> pd.DataFrame | None:
     ts = res.get("timestamp")
     if not ts:
         return None
