@@ -1,0 +1,276 @@
+"""Standardised fundamentals with point-in-time availability dates.
+
+Sources, in order of preference:
+  US: SEC EDGAR XBRL company facts (official; exact filing dates)  -> Yahoo fundamentals (fallback)
+  HK: Yahoo fundamentals (structured)  + HKEX results announcements (exact release dates, older years
+      parsed from the PDFs, accepted only where they agree with Yahoo within 3% on overlapping years)
+
+Every row is one fiscal period with `available` = the first date the numbers were public.
+"""
+from __future__ import annotations
+
+import logging
+import time
+from datetime import timedelta
+
+import numpy as np
+import pandas as pd
+
+from .http import Http, SecNotConfigured
+
+log = logging.getLogger(__name__)
+
+FIELDS = ["revenue", "cogs", "gross_profit", "sga", "operating_income", "interest_expense", "pretax_income",
+          "income_tax", "net_income", "eps_diluted", "eps_basic", "da", "cfo", "capex", "dividends_paid", "buybacks",
+          "total_assets", "current_assets", "current_liabilities", "total_liabilities", "equity", "retained_earnings",
+          "cash", "receivables", "ppe", "total_debt", "shares_outstanding"]
+FLOW_FIELDS = {"revenue", "cogs", "gross_profit", "sga", "operating_income", "interest_expense", "pretax_income",
+               "income_tax", "net_income", "eps_diluted", "eps_basic", "da", "cfo", "capex", "dividends_paid", "buybacks"}
+
+# ------------------------------------------------------------------ Yahoo
+YAHOO_TYPES = {
+    "TotalRevenue": "revenue", "CostOfRevenue": "cogs", "GrossProfit": "gross_profit",
+    "SellingGeneralAndAdministration": "sga", "OperatingIncome": "operating_income", "InterestExpense": "interest_expense",
+    "PretaxIncome": "pretax_income", "TaxProvision": "income_tax", "NetIncomeCommonStockholders": "net_income",
+    "DilutedEPS": "eps_diluted", "BasicEPS": "eps_basic", "ReconciledDepreciation": "da",
+    "OperatingCashFlow": "cfo", "CapitalExpenditure": "capex", "CashDividendsPaid": "dividends_paid",
+    "RepurchaseOfCapitalStock": "buybacks", "TotalAssets": "total_assets", "CurrentAssets": "current_assets",
+    "CurrentLiabilities": "current_liabilities", "TotalLiabilitiesNetMinorityInterest": "total_liabilities",
+    "StockholdersEquity": "equity", "RetainedEarnings": "retained_earnings", "CashAndCashEquivalents": "cash",
+    "AccountsReceivable": "receivables", "NetPPE": "ppe", "TotalDebt": "total_debt",
+    "OrdinarySharesNumber": "shares_outstanding", "EBIT": "_ebit", "ShareIssued": "_shares_issued",
+}
+POSITIVE_OUTFLOWS = {"capex", "dividends_paid", "buybacks", "interest_expense"}
+
+
+def yahoo_fundamentals(http: Http, symbol: str, market: str) -> pd.DataFrame:
+    """Annual + interim statements from Yahoo's fundamentals-timeseries endpoint (no key, no token)."""
+    frames = []
+    for prefix, ptype in [("annual", "FY"), ("quarterly", "I")]:
+        types = ",".join(prefix + t for t in YAHOO_TYPES)
+        j = http.get_json(f"https://query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/{symbol}",
+                          {"type": types, "period1": "946684800", "period2": str(int(time.time() // 86400 * 86400))},
+                          max_age=6 * 86400)
+        rows = {}
+        for res in ((j or {}).get("timeseries", {}) or {}).get("result", []) or []:
+            t = res.get("meta", {}).get("type", [""])[0]
+            field = YAHOO_TYPES.get(t[len(prefix):])
+            if not field:
+                continue
+            for v in res.get(t) or []:
+                if not v or "reportedValue" not in v:
+                    continue
+                key = (v["asOfDate"], v.get("periodType", ""))
+                r = rows.setdefault(key, {"period_end": v["asOfDate"], "months": v.get("periodType", ""),
+                                          "currency": v.get("currencyCode")})
+                r[field] = float(v["reportedValue"]["raw"])
+        for r in rows.values():
+            r["ptype"] = ptype
+            frames.append(r)
+    if not frames:
+        return pd.DataFrame()
+    df = pd.DataFrame(frames)
+    df["period_end"] = pd.to_datetime(df["period_end"])
+    for f in FIELDS:
+        if f not in df:
+            df[f] = np.nan
+    df["operating_income"] = df["operating_income"].fillna(df.get("_ebit"))
+    df["shares_outstanding"] = df["shares_outstanding"].fillna(df.get("_shares_issued"))
+    for f in POSITIVE_OUTFLOWS:
+        df[f] = df[f].abs()
+    # conservative availability lags (HK listing rules: annual results within 3 months, interim within 2;
+    # US large filers: 10-K within 60-90 days, 10-Q within 40-45 days)
+    lag = {("HK", "FY"): 90, ("HK", "I"): 60, ("US", "FY"): 90, ("US", "I"): 45}
+    df["available"] = df.apply(lambda r: r["period_end"] + timedelta(days=lag[(market, r["ptype"])]), axis=1)
+    df["source"] = "Yahoo Finance"
+    return df[["period_end", "ptype", "months", "available", "currency", "source"] + FIELDS].sort_values("period_end")
+
+
+# ------------------------------------------------------------------ SEC
+SEC_CONCEPTS = {
+    "revenue": ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet",
+                "RevenueFromContractWithCustomerIncludingAssessedTax", "RevenuesNetOfInterestExpense", "Revenue"],
+    "cogs": ["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold", "CostOfSales"],
+    "gross_profit": ["GrossProfit"],
+    "sga": ["SellingGeneralAndAdministrativeExpense"],
+    "operating_income": ["OperatingIncomeLoss", "ProfitLossFromOperatingActivities"],
+    "interest_expense": ["InterestExpense", "InterestExpenseNonoperating", "InterestExpenseDebt", "FinanceCosts"],
+    "pretax_income": ["IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+                      "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
+                      "ProfitLossBeforeTax"],
+    "income_tax": ["IncomeTaxExpenseBenefit", "IncomeTaxExpenseContinuingOperations"],
+    "net_income": ["NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic", "ProfitLossAttributableToOwnersOfParent"],
+    "eps_diluted": ["EarningsPerShareDiluted", "DilutedEarningsLossPerShare"],
+    "eps_basic": ["EarningsPerShareBasic", "BasicEarningsLossPerShare"],
+    "da": ["DepreciationDepletionAndAmortization", "DepreciationAndAmortization", "DepreciationAmortizationAndAccretionNet",
+           "Depreciation", "DepreciationAndAmortisationExpense"],
+    "cfo": ["NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+            "CashFlowsFromUsedInOperatingActivities"],
+    "capex": ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets",
+              "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"],
+    "dividends_paid": ["PaymentsOfDividends", "PaymentsOfDividendsCommonStock", "DividendsPaidClassifiedAsFinancingActivities"],
+    "buybacks": ["PaymentsForRepurchaseOfCommonStock"],
+    "total_assets": ["Assets"],
+    "current_assets": ["AssetsCurrent", "CurrentAssets"],
+    "current_liabilities": ["LiabilitiesCurrent", "CurrentLiabilities"],
+    "total_liabilities": ["Liabilities"],
+    "equity": ["StockholdersEquity", "EquityAttributableToOwnersOfParent"],
+    "retained_earnings": ["RetainedEarningsAccumulatedDeficit", "RetainedEarnings"],
+    "cash": ["CashAndCashEquivalentsAtCarryingValue", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+             "CashAndCashEquivalents"],
+    "receivables": ["AccountsReceivableNetCurrent", "TradeAndOtherCurrentReceivables"],
+    "ppe": ["PropertyPlantAndEquipmentNet", "PropertyPlantAndEquipment"],
+    "_ltd": ["LongTermDebtNoncurrent", "LongTermDebt", "LongtermBorrowings"],
+    "_std": ["LongTermDebtCurrent", "DebtCurrent", "ShortTermBorrowings", "ShorttermBorrowings"],
+}
+ANNUAL_FORMS = {"10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A", "10-KT"}
+QUARTER_FORMS = {"10-Q", "10-Q/A"}
+
+
+def sec_companyfacts(http: Http, cik: int) -> dict | None:
+    try:
+        return http.get_json(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json", max_age=5 * 86400)
+    except SecNotConfigured:
+        return None
+
+
+def _unit_facts(concept: dict, per_share: bool):
+    units = concept.get("units", {})
+    if per_share:
+        keys = [k for k in units if "/shares" in k]
+    else:
+        keys = [k for k in units if "/" not in k and k != "shares" and k != "pure"]
+    if not keys:
+        return None, []
+    key = max(keys, key=lambda k: len(units[k]))
+    return key.split("/")[0], units[key]
+
+
+def sec_fundamentals(facts: dict) -> pd.DataFrame:
+    """Annual (10-K/20-F) and quarterly (10-Q) values as first reported, with their filing dates."""
+    if not facts:
+        return pd.DataFrame()
+    taxo = {**facts.get("facts", {}).get("ifrs-full", {}), **facts.get("facts", {}).get("us-gaap", {})}
+    rows: dict = {}
+    currency = None
+    for field, concepts in SEC_CONCEPTS.items():
+        for cname in concepts:
+            c = taxo.get(cname)
+            if not c:
+                continue
+            ccy, facts_list = _unit_facts(c, per_share=field.startswith("eps"))
+            if not facts_list:
+                continue
+            if not field.startswith("eps") and ccy:
+                currency = currency or ccy
+            got = False
+            for f in facts_list:
+                form = f.get("form", "")
+                end = f.get("end")
+                if not end:
+                    continue
+                if "start" in f:  # flow: keep ~annual and ~quarterly durations
+                    days = (pd.Timestamp(end) - pd.Timestamp(f["start"])).days
+                    if form in ANNUAL_FORMS and 350 <= days <= 380:
+                        ptype = "FY"
+                    elif form in QUARTER_FORMS and 80 <= days <= 100:
+                        ptype = "Q"
+                    else:
+                        continue
+                else:
+                    ptype = "FY" if form in ANNUAL_FORMS else ("Q" if form in QUARTER_FORMS else None)
+                    if ptype is None:
+                        continue
+                key = (end, ptype)
+                r = rows.setdefault(key, {"period_end": end, "ptype": ptype, "available": f["filed"]})
+                prev = r.get(field + "__filed")
+                if prev is None or f["filed"] < prev:  # first-reported value = point-in-time
+                    r[field] = float(f["val"])
+                    r[field + "__filed"] = f["filed"]
+                    r["available"] = min(r["available"], f["filed"])
+                    got = True
+            if got:
+                break
+    if not rows:
+        return pd.DataFrame()
+    df = pd.DataFrame(rows.values())
+    df = df[[c for c in df.columns if not c.endswith("__filed")]]
+    for f in FIELDS + ["_ltd", "_std"]:
+        if f not in df:
+            df[f] = np.nan
+    df["total_debt"] = df["_ltd"].fillna(0) + df["_std"].fillna(0)
+    df.loc[df["_ltd"].isna() & df["_std"].isna(), "total_debt"] = np.nan
+    df["period_end"] = pd.to_datetime(df["period_end"])
+    df["available"] = pd.to_datetime(df["available"])
+    # shares outstanding: cover-page figure (dei) closest after period end
+    dei = facts.get("facts", {}).get("dei", {}).get("EntityCommonStockSharesOutstanding", {}).get("units", {}).get("shares", [])
+    if dei:
+        sh = pd.DataFrame(dei)[["end", "val", "filed"]]
+        sh["end"] = pd.to_datetime(sh["end"])
+        for i, r in df.iterrows():
+            cand = sh[(sh["end"] >= r["period_end"]) & (sh["end"] <= r["period_end"] + timedelta(days=120))]
+            if len(cand):
+                df.at[i, "shares_outstanding"] = float(cand.sort_values("end")["val"].iloc[0])
+    for f in POSITIVE_OUTFLOWS:
+        df[f] = df[f].abs()
+    df["currency"] = currency or "USD"
+    df["months"] = np.where(df["ptype"] == "FY", "12M", "3M")
+    df["ptype"] = df["ptype"].replace({"Q": "I"})
+    df["source"] = "SEC EDGAR"
+    df = df.dropna(subset=["revenue", "net_income", "total_assets"], how="all")
+    return df[["period_end", "ptype", "months", "available", "currency", "source"] + FIELDS].sort_values("period_end")
+
+
+def sec_profile(http: Http, cik: int) -> dict:
+    try:
+        j = http.get_json(f"https://data.sec.gov/submissions/CIK{cik:010d}.json", max_age=20 * 86400)
+    except SecNotConfigured:
+        return {}
+    if not j:
+        return {}
+    biz = (j.get("addresses") or {}).get("business") or {}
+    return {"sic": j.get("sic"), "sic_description": j.get("sicDescription"), "name": j.get("name"),
+            "country": biz.get("stateOrCountryDescription") or biz.get("stateOrCountry"),
+            "filings": j.get("filings", {}).get("recent", {})}
+
+
+# ------------------------------------------------------------------ HK PDF history
+def merge_hk_pdf_history(yahoo: pd.DataFrame, pdf_rows: list[dict]) -> tuple[pd.DataFrame, dict]:
+    """Add older fiscal years parsed from results announcements, but only if the parser's values agree
+    with Yahoo within 3% on every overlapping year (revenue / net income / total assets)."""
+    info = {"pdf_years_checked": 0, "pdf_years_matched": 0, "pdf_years_added": 0, "accepted": False}
+    if not pdf_rows:
+        return yahoo, info
+    pdf = pd.DataFrame(pdf_rows).drop_duplicates("period_end", keep="last")
+    pdf["period_end"] = pd.to_datetime(pdf["period_end"])
+    fy = yahoo[yahoo["ptype"] == "FY"] if len(yahoo) else yahoo
+    matched = checked = 0
+    for _, r in pdf.iterrows():
+        y = fy[(fy["period_end"] - r["period_end"]).abs() <= timedelta(days=10)] if len(fy) else fy
+        if len(y) == 0:
+            continue
+        y = y.iloc[0]
+        checks = [(r.get(k), y.get(k)) for k in ("revenue", "net_income", "total_assets")]
+        checks = [(a, b) for a, b in checks if a is not None and b is not None and np.isfinite(a) and np.isfinite(b) and b != 0]
+        if not checks:
+            continue
+        checked += 1
+        if all(abs(a / b - 1) <= 0.03 for a, b in checks):
+            matched += 1
+    info.update(pdf_years_checked=checked, pdf_years_matched=matched)
+    if checked == 0 or matched < checked:
+        return yahoo, info
+    info["accepted"] = True
+    have = set(fy["period_end"].dt.normalize()) if len(fy) else set()
+    add = pdf[~pdf["period_end"].dt.normalize().isin(have)].copy()
+    if add.empty:
+        return yahoo, info
+    add["ptype"] = "FY"
+    add["months"] = "12M"
+    add["source"] = "HKEX results announcement (parsed)"
+    for f in FIELDS:
+        if f not in add:
+            add[f] = np.nan
+    info["pdf_years_added"] = int(len(add))
+    cols = ["period_end", "ptype", "months", "available", "currency", "source"] + FIELDS
+    return pd.concat([yahoo, add[cols]], ignore_index=True).sort_values("period_end"), info

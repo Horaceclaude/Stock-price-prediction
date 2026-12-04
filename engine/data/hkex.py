@@ -1,0 +1,426 @@
+"""Hong Kong data from HKEX, HKEXnews and the SFC (all free, no keys).
+
+- List of securities (board lots, trading currency)
+- Results announcements (exact release time = point-in-time) and their PDF text
+- A parser for the main lines of the consolidated statements in those PDFs
+- Directors' dealings (Disclosure of Interests daily summaries)
+- Daily short-selling turnover and SFC weekly aggregated short positions
+- Stock-option settlement prices and implied volatility (RP006 files)
+"""
+from __future__ import annotations
+
+import gzip
+import io
+import json
+import logging
+import re
+import zipfile
+from datetime import date, datetime, timedelta
+from html import unescape
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from .. import config
+from .http import Http
+
+log = logging.getLogger(__name__)
+
+NEWS = "https://www1.hkexnews.hk"
+MONTHS = {m: i for i, m in enumerate(["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST",
+                                      "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"], start=1)}
+
+
+# ---------------------------------------------------------------- securities list
+def list_securities(http: Http) -> pd.DataFrame:
+    raw = http.get("https://www.hkex.com.hk/eng/services/trading/securities/securitieslists/ListOfSecurities.xlsx",
+                   max_age=86400)
+    if raw is None:
+        return pd.DataFrame()
+    df = pd.read_excel(io.BytesIO(raw), header=2)
+    df.columns = [str(c).split("\n")[0].strip() for c in df.columns]
+    df = df[df["Category"].isin(["Equity", "Real Estate Investment Trusts"])].copy()
+    df["code"] = pd.to_numeric(df["Stock Code"], errors="coerce")
+    df = df[df["code"].notna() & (df["code"] < 80000)]  # 8xxxx are RMB counters of the same shares
+    df["code"] = df["code"].astype(int)
+    df["board_lot"] = pd.to_numeric(df["Board Lot"].astype(str).str.replace(",", ""), errors="coerce").fillna(1).astype(int)
+    return pd.DataFrame({
+        "code": df["code"], "name": df["Name of Securities"].astype(str).str.strip(),
+        "board": np.where(df["Sub-Category"].astype(str).str.contains("GEM"), "GEM", "Main Board"),
+        "board_lot": df["board_lot"], "currency": df["Trading Currency"].astype(str),
+        "shortsell_eligible": df["Shortsell Eligible"].astype(str).eq("Y"),
+        "is_reit": df["Category"].eq("Real Estate Investment Trusts"),
+    }).reset_index(drop=True)
+
+
+# ---------------------------------------------------------------- HKEXnews
+def stock_id(http: Http, code: int) -> int | None:
+    txt = http.get_text(f"{NEWS}/search/prefix.do", {"callback": "callback", "lang": "EN", "type": "A",
+                                                    "name": f"{code:05d}", "market": "SEHK"}, max_age=None)
+    if not txt:
+        return None
+    m = re.search(r"\((\{.*\})\)", txt, re.S)
+    if not m:
+        return None
+    for s in json.loads(m.group(1)).get("stockInfo", []):
+        if s.get("code") == f"{code:05d}":
+            return int(s["stockId"])
+    return None
+
+
+def results_announcements(http: Http, sid: int, years_back: int = 12) -> list[dict]:
+    """Final (13300) and interim (13400) results announcements with their exact release time."""
+    out = []
+    frm = (date.today() - timedelta(days=365 * years_back)).strftime("%Y%m%d")
+    for t2, kind in [("13300", "final"), ("13400", "interim")]:
+        j = http.get_json(f"{NEWS}/search/titleSearchServlet.do", {
+            "sortDir": "0", "sortByOptions": "DateTime", "category": "0", "market": "SEHK", "stockId": str(sid),
+            "documentType": "-1", "fromDate": frm, "toDate": date.today().strftime("%Y%m%d"), "title": "",
+            "searchType": "1", "t1code": "10000", "t2Gcode": "-2", "t2code": t2, "rowRange": "200", "lang": "E"},
+            max_age=3 * 86400)
+        if not j:
+            continue
+        try:
+            rows = json.loads(j["result"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        for r in rows:
+            link = r.get("FILE_LINK", "")
+            if not link.lower().endswith(".pdf"):
+                continue
+            title = unescape(re.sub(r"\s+", " ", r.get("TITLE", ""))).strip()
+            out.append({"released": datetime.strptime(r["DATE_TIME"], "%d/%m/%Y %H:%M"), "title": title,
+                        "url": NEWS + link, "kind": kind, "news_id": r.get("NEWS_ID"),
+                        "period_end": period_end_from_title(title)})
+    return sorted(out, key=lambda x: x["released"])
+
+
+def period_end_from_title(title: str) -> date | None:
+    m = re.search(r"ENDED\s+(\d{1,2})(?:ST|ND|RD|TH)?\s+([A-Z]+),?\s+(\d{4})", title.upper())
+    if m and m.group(2) in MONTHS:
+        try:
+            return date(int(m.group(3)), MONTHS[m.group(2)], int(m.group(1)))
+        except ValueError:
+            return None
+    m = re.search(r"ENDED\s+([A-Z]+)\s+(\d{1,2}),?\s+(\d{4})", title.upper())
+    if m and m.group(1) in MONTHS:
+        try:
+            return date(int(m.group(3)), MONTHS[m.group(1)], int(m.group(2)))
+        except ValueError:
+            return None
+    return None
+
+
+def pdf_text(http: Http, url: str, news_id: str | None = None) -> str | None:
+    """Download a PDF once, keep only its extracted text (gzip) in the cache."""
+    import pypdfium2 as pdfium
+
+    key = news_id or re.sub(r"\W", "_", url)[-60:]
+    path = Path(config.CACHE) / "hk_text" / f"{key}.txt.gz"
+    if path.exists():
+        with gzip.open(path, "rt", encoding="utf-8") as fh:
+            return fh.read()
+    raw = http.get(url, cache=False)
+    if raw is None:
+        return None
+    try:
+        pdf = pdfium.PdfDocument(raw)
+        pages = [pdf[i].get_textpage().get_text_range() for i in range(min(len(pdf), 400))]
+    except Exception as exc:  # corrupt / encrypted PDF
+        log.warning("PDF parse failed %s: %s", url, exc)
+        return None
+    text = "\f".join(p.replace("\r", "") for p in pages)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with gzip.open(path, "wt", encoding="utf-8") as fh:
+        fh.write(text)
+    return text
+
+
+# ---------------------------------------------------------------- statement parser
+_NUM = r"\(?-?\d{1,3}(?:,\d{3})+(?:\.\d+)?\)?|\(?-?\d+(?:\.\d+)?\)?"
+_NUM_RE = re.compile(rf"(?<![\w.])({_NUM}|[–—-])(?![\w])")
+_UNIT_RE = re.compile(r"(RMB|HK\$|HKD|US\$|USD|S\$|NT\$|MOP|JPY|EUR|GBP|£|€)\s*[’'‘`]?\s*(million|mn|m\b|000|thousand|billion)",
+                      re.I)
+_CCY = {"RMB": "CNY", "HK$": "HKD", "HKD": "HKD", "US$": "USD", "USD": "USD", "S$": "SGD", "NT$": "TWD",
+        "MOP": "MOP", "JPY": "JPY", "EUR": "EUR", "€": "EUR", "GBP": "GBP", "£": "GBP"}
+_MULT = {"million": 1e6, "mn": 1e6, "m": 1e6, "000": 1e3, "thousand": 1e3, "billion": 1e9}
+
+_HEAD = {
+    "income": re.compile(r"^\s*(CONDENSED\s+)?CONSOLIDATED\s+(INCOME\s+STATEMENT|STATEMENT\s+OF\s+(PROFIT\s+OR\s+LOSS|COMPREHENSIVE\s+INCOME|INCOME))", re.I | re.M),
+    "balance": re.compile(r"^\s*(CONDENSED\s+)?CONSOLIDATED\s+(STATEMENT\s+OF\s+FINANCIAL\s+POSITION|BALANCE\s+SHEET)", re.I | re.M),
+    "cashflow": re.compile(r"^\s*(CONDENSED\s+)?CONSOLIDATED\s+(STATEMENT\s+OF\s+CASH\s+FLOWS?|CASH\s+FLOW\s+STATEMENT)", re.I | re.M),
+}
+
+
+def _numeric_lines(page: str) -> int:
+    return sum(1 for ln in page.split("\n") if len(_NUM_RE.findall(ln)) >= 2)
+_FIELDS = {
+    "income": [
+        ("revenue", r"^(total )?revenues?$|^turnover$|^revenue from (contracts|operations)|^total (operating )?income$|^operating income$"),
+        ("cogs", r"^cost of (sales|revenues?|goods sold|services)"),
+        ("gross_profit", r"^gross profit"),
+        ("operating_income", r"^operating profit|^profit from operations|^operating (profit|income) before"),
+        ("interest_expense", r"^finance costs?$|^interest expense"),
+        ("pretax_income", r"^(\(loss\)/)?profit(/\(loss\))? before (income )?tax|^(loss|profit) before taxation"),
+        ("income_tax", r"^income tax( expense| credit|\b)|^taxation$|^tax(ation)? (expense|charge)"),
+    ],
+    "balance": [
+        ("total_assets", r"^total assets$"),
+        ("total_liabilities", r"^total liabilities$"),
+        ("current_assets", r"^total current assets$"),
+        ("current_liabilities", r"^total current liabilities$"),
+        ("equity", r"^(total )?equity attributable to (the )?(owners|equity holders|shareholders|ordinary shareholders)"),
+        ("total_equity", r"^total equity$"),
+        ("cash", r"^cash and cash equivalents$|^cash and bank balances$"),
+    ],
+    "cashflow": [
+        ("cfo", r"^net cash (flows? )?(generated from|from|inflow from|\(used in\)/generated from|generated from/\(used in\)|used in/generated from)( the)? operating activities"),
+        ("capex", r"^(purchases?|payments?|additions?) (of|for) property,? plant and equipment"),
+        ("dividends_paid", r"^dividends? paid( to (the )?(owners|shareholders|equity holders))?"),
+    ],
+}
+
+
+def _to_num(tok: str) -> float:
+    if tok in ("-", "–", "—"):
+        return 0.0
+    neg = tok.startswith("(") and tok.endswith(")")
+    t = tok.strip("()").replace(",", "")
+    try:
+        v = float(t)
+    except ValueError:
+        return np.nan
+    return -v if neg else v
+
+
+def _split_line(line: str):
+    """Return (label, [numbers]) where numbers are the trailing numeric tokens of the line."""
+    toks = list(_NUM_RE.finditer(line))
+    if len(toks) < 2:
+        return None, []
+    # keep the trailing run of numeric tokens
+    nums = []
+    end = len(line.rstrip())
+    for m in reversed(toks):
+        if line[m.end():end].strip() == "":
+            nums.append(m.group(1))
+            end = m.start()
+        else:
+            break
+    nums.reverse()
+    label = line[:end].strip()
+    label = re.sub(r"\s+\d+(\(\w\))?$", "", label)  # trailing note reference
+    label = re.sub(r"^[\s–—\-•·]+", "", label).strip().lower()
+    return label, [_to_num(t) for t in nums]
+
+
+def parse_statements(text: str) -> dict:
+    """Extract current and prior-year values of the main statement lines from a results announcement."""
+    if not text:
+        return {}
+    pages = text.split("\f")
+    out: dict = {"current": {}, "prior": {}}
+    units = []
+    for stmt, pattern in _HEAD.items():
+        idx = next((i for i, p in enumerate(pages) if pattern.search(p) and _numeric_lines(p) >= 8), None)
+        if idx is None:
+            continue
+        block = "\n".join(pages[idx: idx + 3])
+        units += [(_CCY.get(m.group(1).upper().replace("’", ""), m.group(1).upper()), m.group(2).lower())
+                  for m in _UNIT_RE.finditer(block[:3000])]
+        lines = block.split("\n")
+        attributable = False
+        eps_section = False
+        for ln in lines:
+            label, nums = _split_line(ln)
+            low = ln.strip().lower()
+            if "attributable to" in low:
+                attributable = True
+            if "per share" in low and ("earnings" in low or "loss" in low):
+                eps_section = True
+            if label is None or len(nums) < 2:
+                continue
+            cur, pri = nums[-2], nums[-1]
+            if stmt == "income":
+                if attributable and "net_income" not in out["current"] and re.match(
+                        r"^(equity holders|owners|shareholders|equity shareholders|ordinary shareholders|holders of ordinary shares)( of the (company|bank|parent))?", label):
+                    out["current"]["net_income"], out["prior"]["net_income"] = cur, pri
+                    continue
+                if eps_section and re.match(r"^(\W*)?(basic|- basic|basic and diluted)", label):
+                    out["current"].setdefault("eps_basic", cur)
+                    out["prior"].setdefault("eps_basic", pri)
+                    if "diluted" in label:
+                        out["current"].setdefault("eps_diluted", cur)
+                        out["prior"].setdefault("eps_diluted", pri)
+                    continue
+                if eps_section and re.match(r"^(\W*)?diluted", label):
+                    out["current"].setdefault("eps_diluted", cur)
+                    out["prior"].setdefault("eps_diluted", pri)
+                    continue
+            for field, rx in _FIELDS[stmt]:
+                if field not in out["current"] and re.search(rx, label):
+                    out["current"][field], out["prior"][field] = cur, pri
+                    break
+    if not out["current"]:
+        return {}
+    ccy, unit = (max(set(units), key=units.count) if units else (None, None))
+    if ccy is None:  # statements in whole units: infer the currency from how often it is mentioned
+        counts = {c: len(re.findall(rx, text[:300000])) for c, rx in
+                  [("CNY", r"RMB|Renminbi"), ("HKD", r"HK\$|Hong Kong dollars?"), ("USD", r"US\$|United States dollars?")]}
+        best = max(counts, key=counts.get)
+        ccy = best if counts[best] > 0 else None
+    mult = _MULT.get(unit, 1.0) if unit else 1.0
+    cents = bool(re.search(r"\b(hk |us |rmb )?cents\b", text[:200000], re.I))
+    for side in ("current", "prior"):
+        for k, v in list(out[side].items()):
+            if k.startswith("eps"):
+                out[side][k] = v / 100.0 if cents and abs(v) > 5 else v
+            else:
+                out[side][k] = v * mult
+        for k in ("revenue", "total_assets", "equity", "total_equity", "total_liabilities", "net_income",
+                  "pretax_income", "operating_income", "gross_profit"):
+            if out[side].get(k) == 0:
+                out[side].pop(k)  # a dash in the revenue line is not a real zero
+        if "revenue" not in out[side] and "gross_profit" in out[side] and "cogs" in out[side]:
+            out[side]["revenue"] = out[side]["gross_profit"] + abs(out[side]["cogs"])
+        if "equity" not in out[side] and "total_equity" in out[side]:
+            out[side]["equity"] = out[side]["total_equity"]
+        if "capex" in out[side]:
+            out[side]["capex"] = abs(out[side]["capex"])
+        if "dividends_paid" in out[side]:
+            out[side]["dividends_paid"] = abs(out[side]["dividends_paid"])
+        if "cogs" in out[side]:
+            out[side]["cogs"] = abs(out[side]["cogs"])
+        if "income_tax" in out[side]:
+            out[side]["income_tax"] = abs(out[side]["income_tax"])
+        if "interest_expense" in out[side]:
+            out[side]["interest_expense"] = abs(out[side]["interest_expense"])
+    out["currency"] = ccy
+    out["unit"] = unit
+    return out
+
+
+# ---------------------------------------------------------------- directors' dealings
+def di_daily(http: Http, day: date) -> pd.DataFrame:
+    """Directors' on-exchange purchases (code 1101) and sales (code 1201) from the DI daily summary."""
+    url = f"https://di.hkex.com.hk/di/summary/DSM{day:%Y%m%d}C2.htm"
+    html = http.get_text(url, max_age=None if day < date.today() - timedelta(days=3) else 6 * 3600)
+    if not html:
+        return pd.DataFrame()
+    rows = []
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S | re.I):
+        cells = [re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", "", c))).strip()
+                 for c in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S | re.I)]
+        cells = [c for c in cells if c != ""]
+        if len(cells) < 7 or not re.match(r"^\d{5}$", cells[2] if len(cells) > 2 else ""):
+            continue
+        reason = next((c for c in cells if re.match(r"^1[12]01\(L\)$", c)), None)
+        if not reason:
+            continue
+        i = cells.index(reason)
+        shares = re.sub(r"[^\d]", "", cells[i + 1]) if i + 1 < len(cells) else ""
+        if not shares:
+            continue
+        rows.append({"date": day, "code": int(cells[2]), "director": cells[4],
+                     "side": "buy" if reason.startswith("1101") else "sell", "shares": float(shares)})
+    return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------- short selling
+def short_turnover_today(http: Http) -> pd.DataFrame:
+    """Main Board short-selling turnover (shares, HK$) for the latest trading day."""
+    txt = http.get_text("https://www.hkex.com.hk/eng/stat/smstat/ssturnover/ncms/ASHTMAIN.HTM", max_age=6 * 3600,
+                        encoding="latin1")
+    if not txt:
+        return pd.DataFrame()
+    m = re.search(r"(\d{1,2})\s+([A-Z]{3})\s+(\d{4})", txt)
+    day = datetime.strptime(" ".join(m.groups()), "%d %b %Y").date() if m else date.today()
+    rows = []
+    for code, name, sh, to in re.findall(r"^\s*(\d{1,5})\s+(.+?)\s+([\d,]+)\s+([\d,]+)\s*$", txt, re.M):
+        rows.append({"date": day, "code": int(code), "short_shares": float(sh.replace(",", "")),
+                     "short_turnover_hkd": float(to.replace(",", ""))})
+    return pd.DataFrame(rows)
+
+
+def sfc_short_positions(http: Http, max_files: int = 120) -> pd.DataFrame:
+    """SFC weekly aggregated reportable short positions (since 2012). Old files are cached forever."""
+    page = http.get_text("https://www.sfc.hk/en/Regulatory-functions/Market/Short-position-reporting/"
+                         "Aggregated-reportable-short-positions-of-specified-shares", max_age=86400)
+    if not page:
+        return pd.DataFrame()
+    links = sorted(set(re.findall(r"https://www\.sfc\.hk/-/media/EN/pdf/spr/[\w/]+\.csv", page)))[-max_files:]
+    frames = []
+    for url in links:
+        txt = http.get_text(url, max_age=None)
+        if not txt or not txt.startswith("Date"):
+            continue
+        df = pd.read_csv(io.StringIO(txt))
+        df.columns = ["date", "code", "name", "short_shares", "short_value_hkd"][: len(df.columns)]
+        frames.append(df)
+    if not frames:
+        return pd.DataFrame()
+    out = pd.concat(frames, ignore_index=True)
+    out["date"] = pd.to_datetime(out["date"], dayfirst=True)
+    out["code"] = pd.to_numeric(out["code"], errors="coerce")
+    return out.dropna(subset=["code"]).astype({"code": int})
+
+
+# ---------------------------------------------------------------- option implied volatility
+_CALL_MONTHS = "ABCDEFGHIJKL"
+_PUT_MONTHS = "MNOPQRSTUVWX"
+
+
+def option_iv(http: Http, day: date) -> pd.DataFrame:
+    """Per underlying: spot, at-the-money implied volatility for the expiry closest to 1 year
+    (HKEX RP006 settlement file). Returned IVs are decimals."""
+    url = f"https://www.hkex.com.hk/eng/market/rm/rm_dcrm/riskdata/srprices/RP006_{day:%y%m%d}.zip"
+    raw = http.get(url, max_age=None)
+    if raw is None:
+        return pd.DataFrame()
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(raw))
+        name = next(n for n in zf.namelist() if n.endswith("final_o.raw")) if any(
+            n.endswith("final_o.raw") for n in zf.namelist()) else next(n for n in zf.namelist() if n.endswith("_o.raw"))
+        lines = zf.read(name).decode("latin1").splitlines()
+    except Exception:
+        return pd.DataFrame()
+    import csv
+
+    spot, opts = {}, []
+    for p in csv.reader(lines):
+        if len(p) < 10 or p[0] != "01" or p[3] != "STOCK OPTIONS":
+            continue
+        ser, cls, uname = p[1], p[4], p[5]
+        if ser == f"{cls}SP":
+            spot[cls] = (uname, float(p[7]))
+            continue
+        m = re.match(rf"^{re.escape(cls)}(\d+(?:\.\d+)?)([A-X])(\d)$", ser)
+        if not m or len(p) < 11 or not p[10]:
+            continue
+        strike, letter, ydig = float(m.group(1)), m.group(2), int(m.group(3))
+        call = letter in _CALL_MONTHS
+        month = (_CALL_MONTHS if call else _PUT_MONTHS).index(letter) + 1
+        year = (day.year // 10) * 10 + ydig
+        if year < day.year:
+            year += 10
+        expiry = date(year, month, 28)
+        opts.append({"cls": cls, "strike": strike, "call": call, "expiry": expiry, "iv": float(p[10]) / 100.0})
+    if not opts:
+        return pd.DataFrame()
+    df = pd.DataFrame(opts)
+    out = []
+    for cls, g in df.groupby("cls"):
+        if cls not in spot:
+            continue
+        uname, s = spot[cls]
+        g = g.assign(days=(pd.to_datetime(g["expiry"]) - pd.Timestamp(day)).dt.days)
+        g = g[g["days"] > 20]
+        if g.empty:
+            continue
+        target = g.loc[(g["days"] - 365).abs().idxmin(), "expiry"]
+        ge = g[g["expiry"] == target]
+        atm = ge.loc[(ge["strike"] - s).abs().nsmallest(4).index]
+        out.append({"date": day, "cls": cls, "underlying": uname, "spot": s, "expiry": target,
+                    "days": int(ge["days"].iloc[0]), "atm_iv": float(atm["iv"].median())})
+    return pd.DataFrame(out)

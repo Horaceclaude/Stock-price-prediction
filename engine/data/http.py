@@ -1,0 +1,134 @@
+"""A polite HTTP client: honest User-Agent, per-host pacing, disk cache, backoff on 429/5xx,
+and a circuit breaker that stops calling a host for the rest of the run after repeated refusals.
+
+It never disguises itself: if a site refuses automated access, the data is marked unavailable.
+"""
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+import logging
+import time
+from pathlib import Path
+from urllib.parse import urlencode, urlparse
+
+import requests
+
+from .. import config
+
+log = logging.getLogger(__name__)
+
+
+class SecNotConfigured(RuntimeError):
+    pass
+
+
+class Http:
+    def __init__(self, cache_dir: Path | None = None):
+        self.cache_dir = Path(cache_dir or config.CACHE) / "http"
+        self.session = requests.Session()
+        self.last_call: dict[str, float] = {}
+        self.failures: dict[str, int] = {}
+        self.open_circuit: set[str] = set()
+        self.stats: dict[str, dict] = {}
+
+    # ------------------------------------------------------------------ helpers
+    def _key(self, url: str, params: dict | None) -> Path:
+        full = url + ("?" + urlencode(sorted((params or {}).items())) if params else "")
+        h = hashlib.sha1(full.encode()).hexdigest()
+        host = urlparse(url).netloc
+        return self.cache_dir / host / h[:2] / (h + ".gz")
+
+    def _headers(self, host: str) -> dict:
+        if host.endswith("sec.gov"):
+            if not config.SEC_CONTACT_EMAIL:
+                raise SecNotConfigured("Set SEC_CONTACT_EMAIL to use SEC data (SEC fair-access policy).")
+            return {"User-Agent": f"StockPricePrediction/1.0 {config.SEC_CONTACT_EMAIL}",
+                    "Accept-Encoding": "gzip, deflate"}
+        return {"User-Agent": config.USER_AGENT, "Accept": "*/*"}
+
+    def _pace(self, host: str):
+        gap = config.HOST_INTERVAL.get(host, config.DEFAULT_INTERVAL)
+        wait = self.last_call.get(host, 0) + gap - time.time()
+        if wait > 0:
+            time.sleep(wait)
+        self.last_call[host] = time.time()
+
+    def _stat(self, host: str, key: str):
+        s = self.stats.setdefault(host, {"ok": 0, "cached": 0, "fail": 0, "refused": 0})
+        s[key] += 1
+
+    # ------------------------------------------------------------------ main
+    def get(self, url: str, params: dict | None = None, max_age: float | None = 86400,
+            cache: bool = True, timeout: float = 60, retries: int = 3) -> bytes | None:
+        """Return the response body, using the disk cache when younger than `max_age` seconds
+        (max_age=None means cached forever). Returns None when unavailable."""
+        host = urlparse(url).netloc
+        path = self._key(url, params)
+        if cache and path.exists():
+            age = time.time() - path.stat().st_mtime
+            if max_age is None or age < max_age:
+                self._stat(host, "cached")
+                with gzip.open(path, "rb") as fh:
+                    return fh.read()
+        if host in self.open_circuit:
+            return self._stale(path)
+        headers = self._headers(host)
+        backoff = 20.0
+        for attempt in range(retries + 1):
+            self._pace(host)
+            try:
+                r = self.session.get(url, params=params, headers=headers, timeout=timeout)
+            except requests.RequestException as exc:
+                log.warning("GET %s failed: %s", url, exc)
+                self._stat(host, "fail")
+                time.sleep(min(backoff, 60))
+                backoff *= 2
+                continue
+            if r.status_code == 200:
+                self.failures[host] = 0
+                self._stat(host, "ok")
+                if cache:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    with gzip.open(path, "wb") as fh:
+                        fh.write(r.content)
+                return r.content
+            if r.status_code in (404, 410):
+                self._stat(host, "fail")
+                return None
+            if r.status_code in (403, 429, 500, 502, 503, 504):
+                self._stat(host, "refused")
+                self.failures[host] = self.failures.get(host, 0) + 1
+                if self.failures[host] >= 8:
+                    log.warning("Too many refusals from %s; not calling it again this run.", host)
+                    self.open_circuit.add(host)
+                    return self._stale(path)
+                retry_after = r.headers.get("Retry-After")
+                wait = float(retry_after) if retry_after and retry_after.isdigit() else backoff
+                time.sleep(min(wait, 120))
+                backoff *= 2
+                continue
+            self._stat(host, "fail")
+            return None
+        return self._stale(path)
+
+    @staticmethod
+    def _stale(path: Path) -> bytes | None:
+        if path.exists():
+            with gzip.open(path, "rb") as fh:
+                return fh.read()
+        return None
+
+    def get_json(self, url: str, params: dict | None = None, **kw):
+        raw = self.get(url, params, **kw)
+        if raw is None:
+            return None
+        try:
+            return json.loads(raw)
+        except ValueError:
+            return None
+
+    def get_text(self, url: str, params: dict | None = None, encoding: str = "utf-8", **kw) -> str | None:
+        raw = self.get(url, params, **kw)
+        return raw.decode(encoding, errors="replace") if raw is not None else None
