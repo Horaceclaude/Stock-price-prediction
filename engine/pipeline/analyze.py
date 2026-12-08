@@ -18,7 +18,9 @@ from ..equations import simulation as S
 from ..equations import timeseries as TS
 from ..equations import valuation as V
 from ..equations import volatility as VOL
+from ..equations import microstructure as MS
 from .panel import interim_eps
+from .shortterm import short_term
 
 log = logging.getLogger(__name__)
 FIN_WORDS = ("BANK", "INSUR", "ASSURANCE", "LIFE", "SECURITIES", "FINANCIAL", "CAPITAL", "CREDIT", "BROKER")
@@ -191,25 +193,25 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     ew = VOL.ewma_variance(r.iloc[-1000:].values)
     L.put(22, np.sqrt(ew * 252) if np.isfinite(ew) else None, note="current EWMA volatility, annualised")
     g_n = guard(lambda: VOL.fit_garch(r.values, "garch", "normal"), "GARCH") or {"ok": False}
-    g_t = guard(lambda: VOL.fit_garch(r.values, "garch", "t"), "GARCH-t") or {"ok": False}
+    garch_t = guard(lambda: VOL.fit_garch(r.values, "garch", "t"), "GARCH-t") or {"ok": False}
     gjr = guard(lambda: VOL.fit_garch(r.values, "gjr", "t"), "GJR") or {"ok": False}
-    for n, g in ((20, g_t if g_t.get("ok") else g_n), (21, gjr)):
+    for n, g in ((20, garch_t if garch_t.get("ok") else g_n), (21, gjr)):
         if g.get("ok"):
             L.put(n, np.sqrt(g["var_h"]), note="1-year volatility forecast", alpha=g["alpha"], beta=g["beta"],
                   gamma=g.get("gamma"), persistence=g["persistence"], long_run_vol=g["long_run_vol_annual"],
                   current_vol=np.sqrt(g["current_var_daily"] * 252))
         else:
             L.na(n, g.get("reason", "fit failed"))
-    if g_t.get("ok"):
-        L.put(44, g_t.get("nu"), note="Student-t degrees of freedom (lower = fatter tails)",
-              aic_t=g_t["aic"], aic_normal=g_n.get("aic") if g_n.get("ok") else None)
+    if garch_t.get("ok"):
+        L.put(44, garch_t.get("nu"), note="Student-t degrees of freedom (lower = fatter tails)",
+              aic_t=garch_t["aic"], aic_normal=g_n.get("aic") if g_n.get("ok") else None)
     else:
         L.na(44, "GARCH-t fit failed")
     rv = VOL.daily_variance_proxy(o.values, h.values, lo.values, c.values)
     har = VOL.har_forecast(rv[-2520:], config.HORIZON_DAYS)
     L.put(48, np.sqrt(har["var_h"]) if np.isfinite(har.get("var_h", np.nan)) else None,
           note="1-year volatility forecast from daily range-based variance")
-    base = gjr if gjr.get("ok") else (g_t if g_t.get("ok") else {})
+    base = gjr if gjr.get("ok") else (garch_t if garch_t.get("ok") else {})
     evt = VOL.evt_tail(base["std_resid"]) if base.get("ok") else {"ok": False}
     if evt.get("ok"):
         sd_now = np.sqrt(base["next_var_daily"])
@@ -217,7 +219,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
               var_99_1d=evt["var_0.99"] * sd_now, xi=evt["xi"])
     else:
         L.na(45, "not enough data for a tail fit")
-    cands = {"gjr_t": gjr.get("var_h") if gjr.get("ok") else None, "garch_t": g_t.get("var_h") if g_t.get("ok") else None,
+    cands = {"gjr_t": gjr.get("var_h") if gjr.get("ok") else None, "garch_t": garch_t.get("var_h") if garch_t.get("ok") else None,
              "har": har.get("var_h"), "ewma": ew * 252 if np.isfinite(ew) else None,
              "yang_zhang_1y": yz1y**2 if np.isfinite(yz1y) else None}
     cands = {k: v for k, v in cands.items() if v is not None and np.isfinite(v) and v > 0}
@@ -501,7 +503,24 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     for n, key in ((33, "r2_oos"), (57, "band_80"), (58, "pinball"), (59, "long_short"), (60, "ic")):
         L.put(n, None, status="market level", note="see the market's model track record")
 
+    # ---------------- Eq 63-66: trading costs, short-horizon signals and forecasts
+    spread = MS.spread_estimate(px["high"], px["low"], px["close"], meta["market"])
+    st = guard(lambda: short_term(meta["id"], meta["market"], price, rf, re_capm, var_1y, garch_t, gjr, har, ew, jumps,
+                                  spread, ctx.get("short_model"), n_paths=min(config.MC_PATHS, 20000)), "short-term")
+    cost = st["round_trip_cost"] if st else MS.round_trip_cost(meta["market"], spread)
+    L.put(63, cost, note=f"round-trip trading cost: spread {spread:.3%} (Corwin-Schultz, floored at one tick) + fees",
+          spread=spread, fees_per_side=MS.FEES_PER_SIDE[meta["market"]])
+    L.put(64, MS.max_daily_return(r), note="largest daily return in the last month")
+    L.put(65, MS.high_52w_ratio(px["close"]), note="price as a share of its 52-week high")
+    mlp_w = (ev_m.get("bates_granger_weights") or {}).get("mlp")
+    L.put(66, mlp_w, note="weight the neural network earned in the 1-year model (out-of-sample accuracy)")
+    for n in (67, 68, 69, 70, 71):
+        L.put(n, None, status="portfolio level", note="used on the 'Invest my money' page")
+
     exp_tr = mc["expected_total_return"]
+    out["sector"] = meta.get("sector")
+    out["sector_source"] = meta.get("sector_source")
+    out["short_term"] = st
     out["forecast"] = {
         "horizon": "1 year", "n_paths": mc["n_paths"], "expected_total_return": exp_tr, "expected_price_return": mc["expected_price_return"],
         "median_total_return": mc["median_total_return"], "expected_price": mc["expected_price"],
@@ -512,8 +531,9 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         "fan": mc["fan"], "posterior_log_mean": bl["mean"], "posterior_var_of_mean": bl["var"],
         "prior_expected_return": re_capm, "alpha_cross_sectional": alpha, "view_weights": bl["weights"],
     }
+    out["forecast"]["round_trip_cost"] = cost
     out["sizing_inputs"] = {
-        "mu_excess": exp_tr - rf,
+        "mu_excess": exp_tr - cost - rf,  # after one round trip of trading costs
         "sigma2": float(np.var(tr)),
         "param_var": float(bl["var"]),
         "es99": v99["es"],
@@ -521,6 +541,10 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         "price": price,
         "lot_size": int(meta.get("board_lot") or 1),
     }
+    out["sizing_by_horizon"] = {"252": {k: out["sizing_inputs"][k] for k in ("mu_excess", "sigma2", "param_var", "es99")}}
+    if st:
+        for hk, hv in st["horizons"].items():
+            out["sizing_by_horizon"][hk] = hv["sizing"]
     out["signals"] = {"momentum_12_1": _f(mom), "beta": _f(beta_adj), "volatility_1y": sigma_1y,
                       "percentiles": live.get("percentiles", {})}
     out["equations"] = L.items

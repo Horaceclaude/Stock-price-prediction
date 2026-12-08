@@ -12,7 +12,7 @@ import pandas as pd
 
 from .. import config
 from ..data import fundamentals as F
-from ..data import hkex, us_extra
+from ..data import hkex, sectors, us_extra
 from ..data.http import Http
 from ..data.prices import price_history
 from ..equations import text_signals
@@ -79,7 +79,7 @@ def market_wide(http: Http, markets=("US", "HK"), di_days: int = 200) -> dict:
 
 
 # ------------------------------------------------------------------ per-stock bundle
-def _hk_reports(http: Http, code: int, fund: pd.DataFrame, max_new_pdfs: int) -> tuple[pd.DataFrame, list, dict]:
+def _hk_reports(http: Http, code: int, fund: pd.DataFrame, max_new_pdfs: int, meta: dict | None = None) -> tuple[pd.DataFrame, list, dict]:
     """Use HKEX results announcements for exact release dates, report text, and older fiscal years."""
     info: dict = {"announcements": 0}
     sid = hkex.stock_id(http, code)
@@ -124,6 +124,10 @@ def _hk_reports(http: Http, code: int, fund: pd.DataFrame, max_new_pdfs: int) ->
                                      "currency": st.get("currency"), **st["prior"]})
     fund, merge_info = F.merge_hk_pdf_history(fund, pdf_rows)
     info.update(merge_info)
+    finals = sorted([t for t in texts if t["kind"] == "final"] or texts, key=lambda t: t["date"])
+    sec, conf = sectors.hk_sector((meta or {}).get("name", ""), finals[-1]["text"] if finals else None,
+                                  bool((meta or {}).get("is_reit")))
+    info.update(sector=sec, sector_confidence=conf)
     return fund, texts, info
 
 
@@ -166,7 +170,7 @@ def collect_stock(http: Http, row: dict, max_new_pdfs: int = 4) -> dict | None:
         bundle["report_info"] = {}
     else:
         fund = F.yahoo_fundamentals(http, meta["yahoo"], "HK")
-        fund, texts, info = _hk_reports(http, int(meta["hk_code"]), fund, max_new_pdfs)
+        fund, texts, info = _hk_reports(http, int(meta["hk_code"]), fund, max_new_pdfs, meta)
         bundle["report_info"] = info
     bundle["fund"] = fund
     bundle["texts"] = _text_features(texts)

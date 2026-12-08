@@ -216,3 +216,72 @@ def hk_short_series(code: int, positions: pd.DataFrame, adv_shares: pd.Series | 
         return None
     adv = adv_shares.reindex(p.index, method="ffill")
     return pd.Series([text_signals.days_to_cover(a, b) for a, b in zip(p.values, adv.values)], index=p.index)
+
+
+# ====================================================================== short horizons
+SHORT_FEATURES = ["rev_1d", "rev_1w", "rev_1m", "mom_12_1", "high_52w", "max_1m", "vol_1m", "ivol_1m",
+                  "amihud_1m", "abn_volume", "sue_recent"]
+SHORT_LABELS = {
+    "rev_1d": "Yesterday's move, reversed (Eq 35)", "rev_1w": "Last week's move, reversed (Eq 35)",
+    "rev_1m": "Last month's move, reversed (Eq 35)", "mom_12_1": "12-1 month momentum (Eq 18)",
+    "high_52w": "Distance from 52-week high (Eq 65)", "max_1m": "Largest daily jump last month (Eq 64)",
+    "vol_1m": "1-month volatility (Eq 47)", "ivol_1m": "1-month idiosyncratic volatility (Eq 36)",
+    "amihud_1m": "Illiquidity (Eq 34)", "abn_volume": "Unusual trading volume",
+    "sue_recent": "Recent earnings surprise (Eq 14)",
+}
+SHORT_HORIZONS = (1, 3, 5, 21)
+
+
+def short_panel(bundle: dict, index_ret: pd.Series, years: int = 7) -> pd.DataFrame:
+    """Weekly rows (last trading day of each week) plus one live row at the latest date.
+    Targets: log return over the next 1, 3, 5 and 21 trading days."""
+    px = bundle["prices"]
+    meta = bundle["meta"]
+    f = (px["adjclose"] / px["close"]).replace([np.inf, -np.inf], np.nan).ffill().fillna(1.0)
+    o, h, lo, c = px["open"] * f, px["high"] * f, px["low"] * f, px["close"] * f
+    la = np.log(px["adjclose"])
+    r = la.diff()
+    mkt = index_ret.reindex(r.index)
+    d = pd.DataFrame(index=px.index)
+    d["rev_1d"] = -r
+    d["rev_1w"] = -(la - la.shift(5))
+    d["rev_1m"] = -(la - la.shift(21))
+    d["mom_12_1"] = px["adjclose"].shift(21) / px["adjclose"].shift(252) - 1
+    d["high_52w"] = c / c.rolling(252, min_periods=200).max()
+    d["max_1m"] = r.rolling(21).max()
+    d["vol_1m"] = _rolling_yz(o, h, lo, c, 21)
+    b21 = r.rolling(21, min_periods=15).cov(mkt) / mkt.rolling(21, min_periods=15).var()
+    rv = r.rolling(21, min_periods=15).var() - b21**2 * mkt.rolling(21, min_periods=15).var()
+    d["ivol_1m"] = np.sqrt(rv.clip(lower=0) * 252)
+    dv = px["close"] * px["volume"]
+    d["amihud_1m"] = (r.abs() / dv.where(dv > 0)).rolling(21, min_periods=15).mean() * 1e6
+    vol = px["volume"].where(px["volume"] > 0)
+    d["abn_volume"] = np.log(vol.rolling(5, min_periods=3).mean() / vol.rolling(63, min_periods=40).mean())
+    for hz in SHORT_HORIZONS:
+        d[f"fwd_{hz}d"] = la.shift(-hz) - la
+    d["sue_recent"] = np.nan
+    fund = bundle.get("fund", pd.DataFrame())
+    ie = interim_eps(fund) if len(fund) else pd.DataFrame()
+    if len(ie) >= 6:
+        lag = 4 if (ie["months"].astype(str) == "3M").mean() > 0.5 else 2
+        ie = ie.sort_values("period_end").copy()
+        ie["sue"] = [Q.sue(ie[ie["period_end"] <= pe]["eps"], lag, 2 * lag) for pe in ie["period_end"]]
+        ie["available"] = pd.to_datetime(ie["available"], errors="coerce").astype("datetime64[ns]")
+        ie = ie.dropna(subset=["sue", "available"]).sort_values("available")
+        if len(ie):
+            idx = pd.DataFrame({"date": d.index.astype("datetime64[ns]")})
+            m = pd.merge_asof(idx, ie[["available", "sue"]], left_on="date", right_on="available", direction="backward")
+            age = (m["date"] - m["available"]).dt.days
+            d["sue_recent"] = (m["sue"] * np.exp(-age / 60.0)).values  # post-announcement drift fades over ~2 months
+    start = d.index.max() - pd.DateOffset(years=years)
+    d = d[d.index >= start]
+    wk = d.groupby(d.index.to_period("W-FRI")).tail(1)
+    live = d.iloc[[-1]]
+    out = pd.concat([wk[wk.index != live.index[0]], live])
+    out = out.reset_index().rename(columns={out.index.name or "index": "date"})
+    out["date"] = pd.to_datetime(out["date"]).astype("datetime64[ns]")
+    out["is_live"] = False
+    out.loc[out.index[-1], "is_live"] = True
+    out["id"] = meta["id"]
+    out["market"] = meta["market"]
+    return out[["id", "market", "date", "is_live"] + SHORT_FEATURES + [f"fwd_{hz}d" for hz in SHORT_HORIZONS]]

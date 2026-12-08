@@ -87,3 +87,41 @@ def test_stock_analysis_and_scorecard(world):
     sc = SC.scorecard(res, mm)
     assert 0 <= sc["score"] <= 100 and sc["rating"] in ("Strong Buy", "Buy", "Hold", "Reduce", "Avoid")
     assert sum(s["max"] for s in sc["sections"]) == 100
+
+
+def test_short_horizon_models_and_portfolios(world):
+    from engine.pipeline import allocate
+    bundles, idx, panel = world
+    sp = pd.concat([P.short_panel(b, idx) for b in bundles], ignore_index=True)
+    assert sp["is_live"].sum() == 60
+    sm = M.run_short_market(sp, "US", {b["meta"]["id"]: 0.001 for b in bundles})
+    assert set(sm["horizons"]) == {"1", "3", "5", "21"}
+    for h in sm["horizons"].values():
+        assert 0 <= h["calibration_slope"] <= 1 and len(h["live"]) == 60
+    mm = M.run_market(panel, "US", 0.05)
+    ctx = {"rf": 0.04, "erp": 0.05, "crp": {"United States": 0.0}, "home_country": "United States", "home_crp": 0.0,
+           "index_ret": idx, "index_name": "test index", "factors": None, "factor_freq": 252, "factor_cols": [],
+           "factor_premia": {}, "factor_source": "", "roe_star": {"_market": 0.1}, "hvz": {"ok": False},
+           "peer_multiples": {"_market": {"pe": 15.0, "ev_ebitda": 10.0, "pb": 2.0}}, "median_fv_gap": 0.0,
+           "fx": 1.0, "hvz_fx": 1.0, "iv": None, "insider_npr": None, "short_ratio": None, "short_note": "",
+           "market_model": mm, "short_model": sm}
+    results = []
+    for b in bundles[:12]:
+        b["meta"]["sector"] = ["Financials", "Industrials", "Utilities"][int(b["meta"]["symbol"][1:]) % 3]
+        r = A.analyze(b, ctx)
+        r["scorecard"] = SC.scorecard(r, mm)
+        r["scorecard"]["rating"] = "Buy"  # let every test stock be eligible
+        r["sizing_inputs"]["adv_value"] = 1e9
+        results.append(r)
+    st = results[0]["short_term"]["horizons"]
+    assert set(st) == {"1", "3", "5", "21"}
+    # short-horizon spread grows with the horizon, roughly like sqrt(days)
+    assert st["1"]["sigma"] < st["5"]["sigma"] < st["21"]["sigma"]
+    assert results[0]["sizing_by_horizon"]["252"]["mu_excess"] < results[0]["forecast"]["expected_total_return"]
+    pf = allocate.build(results, {b["meta"]["id"]: b["prices"]["adjclose"] for b in bundles}, "US")
+    for h, hv in pf["horizons"].items():
+        for prof, p in hv["profiles"].items():
+            assert abs(p["invested"] + p["cash"] - 1) < 1e-9
+            assert all(x["weight"] <= 0.15 + 1e-6 for x in p["positions"])
+            for sec, w in p["sectors"].items():
+                assert w <= 0.35 + 1e-6

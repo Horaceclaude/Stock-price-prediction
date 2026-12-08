@@ -15,7 +15,7 @@ import pandas as pd
 from ..equations import combine as C
 from ..equations import evaluation as E
 from ..equations import timeseries as TS
-from .panel import FEATURES
+from .panel import FEATURES, SHORT_FEATURES, SHORT_HORIZONS
 
 log = logging.getLogger(__name__)
 T_HURDLE = 3.0
@@ -38,27 +38,33 @@ def prepare(panel: pd.DataFrame) -> pd.DataFrame:
     return p
 
 
-def select_signals(train: pd.DataFrame) -> tuple[list[str], dict]:
+MODELS = ("fm", "enet", "gbt", "mlp")
+MAX_TEST_YEARS = 15  # walk-forward over the most recent 15 years (keeps the nightly run within its time limit)
+
+
+def select_signals(train: pd.DataFrame, features=None, target: str = "y", nw_lags: int = NW_LAGS,
+                   min_dates: int = 36) -> tuple[list[str], dict]:
     table, chosen = {}, []
-    for f in FEATURES:
-        ic = C.ic_series(train, "z_" + f, "y")
-        s = C.ic_summary(ic, NW_LAGS)
+    for f in (features or FEATURES):
+        ic = C.ic_series(train, "z_" + f, target)
+        s = C.ic_summary(ic, nw_lags)
         table[f] = s
-        if s.get("n", 0) >= 36 and np.isfinite(s.get("t_nw", np.nan)) and abs(s["t_nw"]) > T_HURDLE:
+        if s.get("n", 0) >= min_dates and np.isfinite(s.get("t_nw", np.nan)) and abs(s["t_nw"]) > T_HURDLE:
             chosen.append(f)
     return chosen, table
 
 
-def _fit_predict(train: pd.DataFrame, test: pd.DataFrame, feats: list[str]) -> dict:
+def _fit_predict(train: pd.DataFrame, test: pd.DataFrame, feats: list[str], target: str = "y",
+                 nw_lags: int = NW_LAGS) -> dict:
     if not feats:
         z = np.zeros(len(test))
-        return {"fm": z, "enet": z, "gbt": z}
+        return {k: z for k in MODELS}
     cols = ["z_" + f for f in feats]
-    tr = train.dropna(subset=["y"])
+    tr = train.dropna(subset=[target])
     Xtr = tr[cols].fillna(0.0).values
     Xte = test[cols].fillna(0.0).values
     out = {}
-    fm = C.fama_macbeth(tr, cols, "y", nw_lags=NW_LAGS)
+    fm = C.fama_macbeth(tr, cols, target, nw_lags=nw_lags)
     if fm.get("ok"):
         g = np.array([fm["premium"][c] for c in cols])
         out["fm"] = Xte @ g
@@ -66,11 +72,13 @@ def _fit_predict(train: pd.DataFrame, test: pd.DataFrame, feats: list[str]) -> d
         out["fm"] = np.zeros(len(test))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        out["enet"] = C.fit_elastic_net(Xtr, tr["y"].values, alpha=1e-4).predict(Xte)
+        out["enet"] = C.fit_elastic_net(Xtr, tr[target].values, alpha=1e-4).predict(Xte)
         if len(tr) > 2000:
-            out["gbt"] = C.fit_gbt(tr[cols].values, tr["y"].values).predict(test[cols].values)
+            out["gbt"] = C.fit_gbt(tr[cols].values, tr[target].values).predict(test[cols].values)
+            out["mlp"] = C.fit_mlp(Xtr, tr[target].values).predict(Xte)
         else:
             out["gbt"] = out["enet"]
+            out["mlp"] = out["enet"]
     return out
 
 
@@ -116,7 +124,7 @@ def run_market(panel: pd.DataFrame, market: str, erp: float) -> dict:
     oos = []
     selections = {}
     ou_c = []
-    for Y in [y for y in years if y >= first_test]:
+    for Y in [y for y in years if y >= max(first_test, years[-1] - MAX_TEST_YEARS + 1)]:
         cutoff = pd.Timestamp(year=Y - 1, month=1, day=31)
         train = p[(p["date"] <= cutoff) & p["y"].notna()]
         test = p[(p["date"] >= pd.Timestamp(year=Y, month=1, day=1)) & (p["date"] <= pd.Timestamp(year=Y, month=12, day=31))]
@@ -142,7 +150,7 @@ def run_market(panel: pd.DataFrame, market: str, erp: float) -> dict:
         return out
     o = pd.concat(oos, ignore_index=True)
     # Eq 56: Bates-Granger weights from out-of-sample MSE
-    mse = {k: float(np.nanmean((o["y"] - o[k]) ** 2)) for k in ("fm", "enet", "gbt")}
+    mse = {k: float(np.nanmean((o["y"] - o[k]) ** 2)) for k in MODELS}
     w = C.bates_granger_weights(mse)
     o["combo"] = sum(w[k] * o[k] for k in w)
     lab = o.dropna(subset=["y"])
@@ -160,7 +168,7 @@ def run_market(panel: pd.DataFrame, market: str, erp: float) -> dict:
         "model_mse": mse, "bates_granger_weights": w,
     })
     # Eq 30 / 59: long-short portfolio of each model, deflated for the number of models tried
-    ls = {k: _long_short(o, k) for k in ("fm", "enet", "gbt", "combo")}
+    ls = {k: _long_short(o, k) for k in MODELS + ("combo",)}
     srs = [s.mean() / s.std(ddof=1) for s in ls.values() if len(s) > 12 and s.std(ddof=1) > 0]
     combo_ls = ls["combo"]
     if len(combo_ls) > 12:
@@ -217,3 +225,94 @@ def ou_panel(p: pd.DataFrame) -> dict:
     if not res.get("ok"):
         return {"ok": False, "closure_1y": 0.0}
     return res
+
+
+# ====================================================================== short horizons (1, 3, 5, 21 days)
+def run_short_market(sp: pd.DataFrame, market: str, costs: dict) -> dict:
+    """Weekly cross-sectional models for the next 1, 3, 5 and 21 trading days, tested walk-forward.
+
+    `costs` maps stock id -> round-trip trading cost; the long-short test is reported before and after it.
+    """
+    p = sp[sp["market"] == market].copy()
+    if p.empty:
+        return {"status": "no data", "horizons": {}}
+    live_date = p.loc[p["is_live"], "date"].max()
+    p.loc[p["is_live"], "date"] = live_date  # rank all live rows together
+    for f in SHORT_FEATURES:
+        rnk = p.groupby("date")[f].rank(pct=True)
+        cnt = p.groupby("date")[f].transform("count")
+        p["z_" + f] = np.where(cnt >= 10, rnk - 0.5, np.nan)
+    p["cost"] = p["id"].map(costs).fillna(np.nanmedian(list(costs.values())) if costs else 0.002)
+    dates = np.sort(p.loc[~p["is_live"], "date"].unique())
+    years = sorted({pd.Timestamp(d).year for d in dates})
+    out = {"market": market, "status": "ok", "horizons": {}, "live_date": str(pd.Timestamp(live_date).date()),
+           "n_stocks": int(p.loc[p["is_live"], "id"].nunique())}
+    if len(dates) < 150:
+        out["status"] = "insufficient history"
+        return out
+    test_years = [y for y in years if y >= years[0] + 3][-3:]
+    for hz in SHORT_HORIZONS:
+        tcol = f"fwd_{hz}d"
+        q = p.copy()
+        q["y"] = q[tcol] - q.groupby("date")[tcol].transform("mean")
+        lo, hi = q["y"].quantile([0.005, 0.995])
+        q["y"] = q["y"].clip(lo, hi)
+        lags = max(0, int(np.ceil(hz / 5)) - 1)
+        purge = pd.Timedelta(days=int(np.ceil(hz / 5)) * 7 + 7)
+        oos = []
+        for Y in test_years:
+            start = pd.Timestamp(year=Y, month=1, day=1)
+            train = q[(q["date"] < start - purge) & q["y"].notna() & ~q["is_live"]]
+            test = q[(q["date"] >= start) & (q["date"] <= pd.Timestamp(year=Y, month=12, day=31)) & ~q["is_live"]]
+            if train["date"].nunique() < 100 or test.empty:
+                continue
+            feats, _ = select_signals(train, SHORT_FEATURES, "y", lags, min_dates=100)
+            preds = _fit_predict(train, test, feats, "y", lags)
+            t = test[["id", "date", "y", tcol, "cost"]].copy()
+            for k, v in preds.items():
+                t[k] = v
+            oos.append(t)
+        res: dict = {"days": hz}
+        if oos:
+            o = pd.concat(oos, ignore_index=True).dropna(subset=["y"])
+            mse = {k: float(np.nanmean((o["y"] - o[k]) ** 2)) for k in MODELS}
+            w = C.bates_granger_weights(mse)
+            o["combo"] = sum(w[k] * o[k] for k in w)
+            ic = C.ic_series(o, "combo", "y")
+            slope, cal = _calibration_slope(o, "combo")
+            hit = float(np.mean(np.sign(o["combo"]) == np.sign(o["y"]))) if (o["combo"] != 0).any() else 0.5
+            res.update({"test_years": f"{min(test_years)}-{max(test_years)}", "n_predictions": int(len(o)),
+                        "ic": C.ic_summary(ic, lags), "r2_oos": E.r2_oos(o["y"], o["combo"], np.zeros(len(o))),
+                        "diebold_mariano": E.diebold_mariano(o["y"] - o["combo"], o["y"], h=max(1, lags + 1)),
+                        "calibration_slope": slope, "calibration": cal, "direction_hit_rate": hit,
+                        "bates_granger_weights": w, "model_mse": mse})
+            if hz <= 5:  # weekly rebalanced top-minus-bottom decile, before and after trading costs
+                rows = []
+                for d, g in o.dropna(subset=["combo", tcol]).groupby("date"):
+                    if len(g) < 30:
+                        continue
+                    qq = g["combo"].rank(pct=True)
+                    top, bot = g[qq >= 0.9], g[qq <= 0.1]
+                    gross = top[tcol].mean() - bot[tcol].mean()
+                    rows.append((gross, gross - top["cost"].mean() - bot["cost"].mean()))
+                if len(rows) > 20:
+                    arr = np.array(rows)
+                    res["long_short"] = {"periods": len(arr), "gross_mean": float(arr[:, 0].mean()),
+                                         "net_mean": float(arr[:, 1].mean()),
+                                         "gross_hit_rate": float((arr[:, 0] > 0).mean()),
+                                         "net_hit_rate": float((arr[:, 1] > 0).mean())}
+        else:
+            res.update({"calibration_slope": 0.0, "bates_granger_weights": {}})
+        # live model on all labelled weeks
+        train = q[q["y"].notna() & ~q["is_live"]]
+        feats, table = select_signals(train, SHORT_FEATURES, "y", lags, min_dates=100)
+        live = q[q["is_live"]]
+        preds = _fit_predict(train, live, feats, "y", lags)
+        w = res.get("bates_granger_weights") or {k: 1 / len(MODELS) for k in MODELS}
+        alpha = sum(w.get(k, 0) * preds[k] for k in MODELS) if feats else np.zeros(len(live))
+        res["selected"] = feats
+        res["ic_table"] = {k: {"mean_ic": v.get("mean_ic"), "t_nw": v.get("t_nw")} for k, v in table.items()}
+        res["live"] = {i: float(a) for i, a in zip(live["id"], np.asarray(alpha, float)) if np.isfinite(a)}
+        out["horizons"][str(hz)] = res
+        log.info("%s %sd model: selected=%s", market, hz, feats)
+    return out

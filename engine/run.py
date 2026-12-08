@@ -29,6 +29,9 @@ from .data.prices import price_history
 from .data.universe import build_universe
 from .equations import quality as Q
 from .equations import valuation as V
+from .data import sectors
+from .equations import microstructure as MS
+from .pipeline import allocate
 from .pipeline import analyze as A
 from .pipeline import collect as COL
 from .pipeline import models as M
@@ -271,6 +274,18 @@ def main(argv=None):
         else:
             c = (b["meta"].get("country") or "").strip()
             b["meta"]["country_of_risk"] = "United States" if not c or len(c) == 2 or c in ("DE", "NY", "CA") else c
+        # sector labels: official SIC code for US; estimated from the results announcement for HK
+        if b["meta"]["market"] == "US":
+            sec = sectors.sic_to_sector(b["meta"].get("sic"))
+            b["meta"]["sector"] = sec or "Mixed / unclear"
+            b["meta"]["sector_source"] = "SEC industry code" if sec else "unknown"
+        else:
+            ri = b.get("report_info") or {}
+            if ri.get("sector"):
+                b["meta"]["sector"], b["meta"]["sector_source"] = ri["sector"], "estimated from results announcement"
+            else:
+                sec, _ = sectors.hk_sector(b["meta"].get("name", ""), None, bool(b["meta"].get("is_reit")))
+                b["meta"]["sector"], b["meta"]["sector_source"] = sec or "Mixed / unclear", "estimated from company name"
 
     # per-stock information series
     def insider_for(b):
@@ -321,6 +336,18 @@ def main(argv=None):
             log.warning("panel %s failed: %s", b["meta"]["id"], exc)
     panel = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
     log.info("panel rows: %d (%.0fs)", len(panel), time.time() - t0)
+    # weekly panel for 1-day ... 1-month horizons, and each stock's round-trip trading cost (Eq 63)
+    sframes, costs = [], {}
+    for b in bundles:
+        px = b["prices"]
+        costs[b["meta"]["id"]] = MS.round_trip_cost(b["meta"]["market"],
+                                                   MS.spread_estimate(px["high"], px["low"], px["close"], b["meta"]["market"]))
+        try:
+            sframes.append(P.short_panel(b, idx_ret[b["meta"]["market"]]))
+        except Exception as exc:
+            log.warning("short panel %s failed: %s", b["meta"]["id"], exc)
+    spanel = pd.concat(sframes, ignore_index=True) if sframes else pd.DataFrame()
+    log.info("weekly panel rows: %d (%.0fs)", len(spanel), time.time() - t0)
 
     # ---------------- 3. market models
     ctx_m, models = {}, {}
@@ -351,6 +378,11 @@ def main(argv=None):
         models[m]["rf_source"] = rf["source"].get(m)
         models[m]["hvz_r2"] = hvz.get("r2")
         log.info("%s model: %s, selected=%s", m, models[m].get("status"), models[m].get("selected"))
+        sm = M.run_short_market(spanel, m, costs) if len(spanel) else {"status": "no data", "horizons": {}}
+        ctx_m[m]["short_model"] = sm
+        models[m]["short"] = {"status": sm.get("status"), "live_date": sm.get("live_date"),
+                              "horizons": {h: {k: v for k, v in hv.items() if k != "live"} for h, hv in sm.get("horizons", {}).items()}}
+        log.info("%s short-horizon models done (%.0fs)", m, time.time() - t0)
 
     # HK option IV matched to stocks by name and spot price
     iv_map = {}
@@ -395,12 +427,18 @@ def main(argv=None):
                 r["fair_value"]["upside_vs_market"] = math.exp(math.log(r["fair_value"]["value"] / r["price"]) - med) - 1
                 r["fair_value"]["market_median_gap"] = med
                 r["scorecard"] = SC.scorecard(r, models[m])
-    export(ok, models, rf, http, markets, a.phase, t0)
+    alloc = {}
+    adj = {b["meta"]["id"]: b["prices"]["adjclose"] for b in bundles}
+    for m in markets:
+        alloc[m] = allocate.build(ok, adj, m)
+        log.info("%s portfolios built", m)
+    export(ok, models, rf, http, markets, a.phase, t0, alloc)
     archive(ok, mw)
     log.info("done in %.0fs", time.time() - t0)
 
 
-def export(results: list[dict], models: dict, rf: dict, http: Http, markets, phase: str, t0: float):
+def export(results: list[dict], models: dict, rf: dict, http: Http, markets, phase: str, t0: float,
+           alloc: dict | None = None):
     build = Path(config.BUILD)
     if build.exists():
         shutil.rmtree(build)
@@ -411,7 +449,9 @@ def export(results: list[dict], models: dict, rf: dict, http: Http, markets, pha
         index.append({"id": r["id"], "s": r["symbol"], "n": r["name"], "m": r["market"], "c": r["currency"],
                       "p": r["price"], "sc": sc["score"], "rt": sc["rating"], "cf": sc["confidence"],
                       "er": fc["expected_total_return"], "pu": fc["prob_price_up"],
-                      "up": (r.get("fair_value") or {}).get("upside"), "mc": r.get("market_cap")})
+                      "up": (r.get("fair_value") or {}).get("upside"), "mc": r.get("market_cap"),
+                      "sec": r.get("sector"),
+                      "w1": ((r.get("short_term") or {}).get("horizons", {}).get("5") or {}).get("expected_net")})
         jdump(r, build / "data" / "stocks" / (r["id"].replace(":", "_") + ".json"))
     index.sort(key=lambda x: -(x["sc"] or 0))
     jdump(index, build / "data" / "index.json")
@@ -419,6 +459,8 @@ def export(results: list[dict], models: dict, rf: dict, http: Http, markets, pha
         mm = dict(models.get(m, {}))
         mm.pop("live", None)
         jdump(mm, build / "data" / "markets" / f"{m}.json")
+        if alloc and m in alloc:
+            jdump(alloc[m], build / "data" / "portfolios" / f"{m}.json")
     jdump({"generated_utc": datetime.now(timezone.utc).isoformat(timespec="minutes"), "phase": phase,
            "n_stocks": len(results), "risk_free": rf, "runtime_seconds": round(time.time() - t0),
            "sec_configured": bool(config.SEC_CONTACT_EMAIL), "http": http.stats,
