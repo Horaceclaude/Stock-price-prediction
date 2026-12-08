@@ -238,6 +238,13 @@ def run_short_market(sp: pd.DataFrame, market: str, costs: dict) -> dict:
         return {"status": "no data", "horizons": {}}
     live_date = p.loc[p["is_live"], "date"].max()
     p.loc[p["is_live"], "date"] = live_date  # rank all live rows together
+    # Eq 73: sector momentum and within-sector reversal (unclear sectors count as their own group)
+    grp = np.where(p["sector"].eq("Mixed / unclear"), "u:" + p["id"], p["sector"])
+    p["_g"] = grp
+    p["sector_mom_1m"] = p.groupby(["date", "_g"])["ret_1m"].transform("mean")
+    p.loc[p.groupby(["date", "_g"])["ret_1m"].transform("count") < 3, "sector_mom_1m"] = np.nan
+    p["ind_rev_1w"] = -(p["ret_1w"] - p.groupby(["date", "_g"])["ret_1w"].transform("mean"))
+    p.loc[p.groupby(["date", "_g"])["ret_1w"].transform("count") < 3, "ind_rev_1w"] = np.nan
     for f in SHORT_FEATURES:
         rnk = p.groupby("date")[f].rank(pct=True)
         cnt = p.groupby("date")[f].transform("count")

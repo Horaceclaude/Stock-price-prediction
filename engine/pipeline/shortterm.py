@@ -14,6 +14,7 @@ import zlib
 import numpy as np
 
 from ..equations import combine as C
+from ..equations import evaluation as E
 from ..equations import microstructure as MS
 
 HORIZONS = {1: "Next trading day", 3: "3 trading days", 5: "1 week", 21: "1 month"}
@@ -48,11 +49,43 @@ def _simulate(h: int, garch: dict | None, jumps: dict, target_var: float, mean_l
     return (cum - cum.mean()) * (math.sqrt(target_var) / sd if sd > 0 else 1.0) + mean_log
 
 
+def range_coverage(log_returns, h: int, lam: float = 0.94, window: int = 500) -> dict:
+    """Honest check of short-term ranges: for each past day, forecast volatility with EWMA (no fitted
+    parameters, so no look-ahead), draw the 80% range for the next h days and count how often the
+    actual move landed inside. Kupiec test (Eq 57) on the misses."""
+    r = np.asarray(log_returns, float)
+    r = r[np.isfinite(r)]
+    if len(r) < window + 100:
+        return {"ok": False}
+    s2 = np.var(r[:60])
+    var = np.empty(len(r))
+    for i, x in enumerate(r):
+        var[i] = s2               # forecast for day i made with data up to i-1
+        s2 = lam * s2 + (1 - lam) * x * x
+    start = len(r) - window
+    hits = n = 0
+    for i in range(start, len(r) - h + 1, h):  # non-overlapping windows
+        move = r[i: i + h].sum()
+        inside = abs(move) <= 1.2816 * math.sqrt(var[i] * h)
+        hits += inside
+        n += 1
+    if n < 20:
+        return {"ok": False}
+    k = E.kupiec_pof(n, n - hits, 0.20)
+    return {"ok": True, "inside_rate": hits / n, "n": n, "kupiec_pvalue": k["pvalue"], "pass": k["pass"]}
+
+
 def short_term(sid: str, market: str, price: float, rf: float, re_annual: float, var_1y: float,
                garch_t: dict, gjr: dict, har: dict, ewma_daily: float, jumps: dict, spread: float,
-               short_model: dict | None, n_paths: int = 20000) -> dict:
+               short_model: dict | None, n_paths: int = 20000, event: dict | None = None,
+               log_returns=None) -> dict:
     cost = MS.round_trip_cost(market, spread)
-    out = {"round_trip_cost": cost, "spread": spread, "fees_per_side": MS.FEES_PER_SIDE[market], "horizons": {}}
+    event = event or {}
+    out = {"round_trip_cost": cost, "spread": spread, "fees_per_side": MS.FEES_PER_SIDE[market], "horizons": {},
+           "next_results_date": event.get("next_date"), "results_in_trading_days": event.get("days"),
+           "results_day_variance_ratio": event.get("ratio"), "results_events_used": event.get("n_events")}
+    if log_returns is not None:
+        out["range_check"] = {str(h): range_coverage(log_returns, h) for h in (1, 5)}
     for h, label in HORIZONS.items():
         comps = {}
         for name, m in (("gjr_t", gjr), ("garch_t", garch_t)):
@@ -63,6 +96,11 @@ def short_term(sid: str, market: str, price: float, rf: float, re_annual: float,
         if np.isfinite(ewma_daily):
             comps["ewma"] = float(ewma_daily * h)
         var_h = float(np.mean(list(comps.values()))) if comps else var_1y * h / 252
+        # Eq 77: if results are due inside this holding period, add the typical extra results-day variance
+        d = event.get("days")
+        includes_results = bool(d is not None and np.isfinite(d) and 0 <= d < h and event.get("jump_var"))
+        if includes_results:
+            var_h += float(event["jump_var"])
         prior = (math.log1p(re_annual) - 0.5 * var_1y) * h / 252
         hm = ((short_model or {}).get("horizons") or {}).get(str(h), {})
         alpha = (hm.get("live") or {}).get(sid, 0.0)
@@ -87,6 +125,7 @@ def short_term(sid: str, market: str, price: float, rf: float, re_annual: float,
             "signal_to_noise": float(abs(gross.mean()) / math.sqrt(var_h)) if var_h > 0 else 0.0,
             "cost_to_expected_gain": float(cost / gross.mean()) if gross.mean() > 0 else None,
             "alpha": float(alpha), "model_weight": float(bl["weights"].get("short-term model", 0.0)),
+            "includes_results": includes_results,
             "sizing": {"mu_excess": float(net.mean() - cash), "sigma2": float(np.var(net)), "param_var": float(bl["var"]),
                        "es99": float(-srt[: int(0.01 * len(srt))].mean())},
         }

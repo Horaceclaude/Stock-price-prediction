@@ -11,6 +11,7 @@ import logging
 import numpy as np
 import pandas as pd
 
+from ..equations import events as EV
 from ..equations import quality as Q
 from ..equations import text_signals
 from ..equations import valuation as V
@@ -19,7 +20,8 @@ log = logging.getLogger(__name__)
 
 FEATURES = ["mom_12_1", "rev_1m", "vol_yz_3m", "ivol_3m", "beta_1y", "amihud_3m", "log_mcap", "bm", "ep",
             "fv_gap", "icc_spread", "gp_a", "accruals", "fscore", "zscore", "mscore", "roe", "asset_growth", "sue",
-            "tone", "similarity", "insider_npr", "short_ratio"]
+            "tone", "similarity", "insider_npr", "short_ratio", "rev_growth", "earn_growth", "margin_chg",
+            "net_issuance", "tone_chg"]
 FEATURE_LABELS = {
     "mom_12_1": "12-1 month momentum (Eq 18)", "rev_1m": "1-month reversal (Eq 35)",
     "vol_yz_3m": "Yang-Zhang volatility, 3m (Eq 47)", "ivol_3m": "Idiosyncratic volatility (Eq 36)",
@@ -30,10 +32,41 @@ FEATURE_LABELS = {
     "mscore": "Beneish M-score (Eq 13)", "roe": "Return on equity (Eq 9)", "asset_growth": "Asset growth (CMA)",
     "sue": "Standardised unexpected earnings (Eq 14)", "tone": "Report tone (Eq 49)",
     "similarity": "Report similarity (Eq 50)", "insider_npr": "Insider net purchases (Eq 51)",
-    "short_ratio": "Short-selling pressure (Eq 52)",
+    "short_ratio": "Short-selling pressure (Eq 52)", "rev_growth": "Revenue growth vs last year (Eq 76)",
+    "earn_growth": "Earnings growth vs last year (Eq 76)", "margin_chg": "Margin change vs last year (Eq 76)",
+    "net_issuance": "Net share issuance (Eq 75)", "tone_chg": "Change in report tone (Eq 49)",
 }
 PANEL_ERP = 0.05      # equity premium used only to build the historical fair-value feature
 PANEL_ROE_STAR = 0.10  # long-run ROE the fade model reverts to in the panel
+
+
+def _asof(left: pd.DataFrame, right: pd.DataFrame, on_right: str, cols: list[str], tol_days: int | None = None) -> pd.DataFrame:
+    """Attach the latest `cols` whose `on_right` date is on/before each row's date (point-in-time)."""
+    r = right.dropna(subset=[on_right]).copy()
+    r[on_right] = pd.to_datetime(r[on_right]).astype("datetime64[ns]")
+    r = r.sort_values(on_right)[[on_right] + cols].rename(columns={on_right: "_k"})
+    l = left.sort_values("date").drop(columns=[c for c in cols if c in left.columns])
+    kw = {"tolerance": pd.Timedelta(days=tol_days)} if tol_days else {}
+    return pd.merge_asof(l, r, left_on="date", right_on="_k", direction="backward", **kw).drop(columns=["_k"])
+
+
+def report_features(bundle: dict, frame: pd.DataFrame) -> pd.DataFrame:
+    """Eq 75-76 (growth, margin change, net issuance) and the change in report tone, point-in-time."""
+    cols = ["rev_growth", "earn_growth", "margin_chg", "net_issuance"]
+    g = EV.growth_table(bundle.get("fund"))
+    if len(g):
+        frame = _asof(frame, g, "available", cols, tol_days=550)
+    else:
+        for c in cols:
+            frame[c] = np.nan
+    tx = pd.DataFrame(bundle.get("texts", []))
+    if len(tx) and "tone" in tx:
+        tx = tx.sort_values("date")
+        tx["tone_chg"] = tx["tone"] - tx.groupby("kind")["tone"].shift(1)
+        frame = _asof(frame, tx[["date", "tone_chg"]].rename(columns={"date": "tdate"}), "tdate", ["tone_chg"], tol_days=550)
+    else:
+        frame["tone_chg"] = np.nan
+    return frame
 
 
 def _month_ends(idx: pd.DatetimeIndex) -> pd.DatetimeIndex:
@@ -200,6 +233,7 @@ def stock_panel(bundle: dict, index_ret: pd.Series, rf_month: pd.Series, fx_seri
     # short selling (Eq 52)
     m["short_ratio"] = short.reindex(m["date"], method="ffill", tolerance=pd.Timedelta(days=21)).values \
         if short is not None and len(short) else np.nan
+    m = report_features(bundle, m)
     m["id"] = meta["id"]
     m["market"] = meta["market"]
     keep = ["id", "market", "date", "close", "mcap", "rf", "fv_ps", "adv_value_20d", "adv_shares_20d", "fwd_12m",
@@ -220,19 +254,26 @@ def hk_short_series(code: int, positions: pd.DataFrame, adv_shares: pd.Series | 
 
 # ====================================================================== short horizons
 SHORT_FEATURES = ["rev_1d", "rev_1w", "rev_1m", "mom_12_1", "high_52w", "max_1m", "vol_1m", "ivol_1m",
-                  "amihud_1m", "abn_volume", "sue_recent"]
+                  "amihud_1m", "abn_volume", "sue_recent", "overnight_1m", "intraday_1m", "seasonal", "rev_growth",
+                  "earn_growth", "margin_chg", "net_issuance", "tone_chg", "results_soon", "sector_mom_1m",
+                  "ind_rev_1w"]
 SHORT_LABELS = {
     "rev_1d": "Yesterday's move, reversed (Eq 35)", "rev_1w": "Last week's move, reversed (Eq 35)",
     "rev_1m": "Last month's move, reversed (Eq 35)", "mom_12_1": "12-1 month momentum (Eq 18)",
     "high_52w": "Distance from 52-week high (Eq 65)", "max_1m": "Largest daily jump last month (Eq 64)",
     "vol_1m": "1-month volatility (Eq 47)", "ivol_1m": "1-month idiosyncratic volatility (Eq 36)",
     "amihud_1m": "Illiquidity (Eq 34)", "abn_volume": "Unusual trading volume",
-    "sue_recent": "Recent earnings surprise (Eq 14)",
+    "sue_recent": "Recent earnings surprise (Eq 14)", "overnight_1m": "Overnight returns, last month (Eq 72)",
+    "intraday_1m": "Daytime returns, last month (Eq 72)", "seasonal": "Same-calendar-month history (Eq 74)",
+    "rev_growth": "Revenue growth vs last year (Eq 76)", "earn_growth": "Earnings growth vs last year (Eq 76)",
+    "margin_chg": "Margin change vs last year (Eq 76)", "net_issuance": "Net share issuance (Eq 75)",
+    "tone_chg": "Change in report tone (Eq 49)", "results_soon": "Results due within 2 weeks (Eq 77)",
+    "sector_mom_1m": "Sector's return last month (Eq 73)", "ind_rev_1w": "Last week's move vs its sector, reversed (Eq 73)",
 }
 SHORT_HORIZONS = (1, 3, 5, 21)
 
 
-def short_panel(bundle: dict, index_ret: pd.Series, years: int = 7) -> pd.DataFrame:
+def short_panel(bundle: dict, index_ret: pd.Series, years: int = 10) -> pd.DataFrame:
     """Weekly rows (last trading day of each week) plus one live row at the latest date.
     Targets: log return over the next 1, 3, 5 and 21 trading days."""
     px = bundle["prices"]
@@ -257,6 +298,11 @@ def short_panel(bundle: dict, index_ret: pd.Series, years: int = 7) -> pd.DataFr
     d["amihud_1m"] = (r.abs() / dv.where(dv > 0)).rolling(21, min_periods=15).mean() * 1e6
     vol = px["volume"].where(px["volume"] > 0)
     d["abn_volume"] = np.log(vol.rolling(5, min_periods=3).mean() / vol.rolling(63, min_periods=40).mean())
+    # Eq 72: overnight (close -> next open) vs daytime (open -> close) returns over the last month
+    d["overnight_1m"] = np.log(o / c.shift(1)).rolling(21, min_periods=15).sum()
+    d["intraday_1m"] = np.log(c / o).rolling(21, min_periods=15).sum()
+    d["ret_1w"] = la - la.shift(5)
+    d["ret_1m"] = la - la.shift(21)
     for hz in SHORT_HORIZONS:
         d[f"fwd_{hz}d"] = la.shift(-hz) - la
     d["sue_recent"] = np.nan
@@ -280,8 +326,26 @@ def short_panel(bundle: dict, index_ret: pd.Series, years: int = 7) -> pd.DataFr
     out = pd.concat([wk[wk.index != live.index[0]], live])
     out = out.reset_index().rename(columns={out.index.name or "index": "date"})
     out["date"] = pd.to_datetime(out["date"]).astype("datetime64[ns]")
+    # Eq 74: average return of the coming calendar month in previous years (needs >= 3 years)
+    mret = px["adjclose"].resample("ME").last().pct_change().dropna()
+    mdf = pd.DataFrame({"y": mret.index.year, "m": mret.index.month, "r": mret.values})
+    seas = []
+    for t in out["date"]:
+        mon = (t + pd.Timedelta(days=15)).month
+        h = mdf[(mdf["m"] == mon) & (mdf["y"] < t.year)]
+        seas.append(h["r"].mean() if len(h) >= 3 else np.nan)
+    out["seasonal"] = seas
+    # Eq 77: a results announcement is expected within the next 2 weeks (calendar from past announcements)
+    ev = (bundle.get("events") or {}).get("results_dates", [])
+    evd = [pd.Timestamp(x) for x in ev]
+    out["results_soon"] = [
+        (lambda dd: float(0 <= dd <= 14) if np.isfinite(dd) else np.nan)(EV.days_to_next_results([e for e in evd if e < t], t))
+        for t in out["date"]]
+    out = report_features(bundle, out)
     out["is_live"] = False
     out.loc[out.index[-1], "is_live"] = True
     out["id"] = meta["id"]
     out["market"] = meta["market"]
-    return out[["id", "market", "date", "is_live"] + SHORT_FEATURES + [f"fwd_{hz}d" for hz in SHORT_HORIZONS]]
+    out["sector"] = meta.get("sector") or "Mixed / unclear"
+    own = [f for f in SHORT_FEATURES if f not in ("sector_mom_1m", "ind_rev_1w")]
+    return out[["id", "market", "sector", "date", "is_live", "ret_1w", "ret_1m"] + own + [f"fwd_{hz}d" for hz in SHORT_HORIZONS]]

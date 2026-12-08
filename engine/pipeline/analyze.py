@@ -18,7 +18,9 @@ from ..equations import simulation as S
 from ..equations import timeseries as TS
 from ..equations import valuation as V
 from ..equations import volatility as VOL
+from ..equations import events as EV
 from ..equations import microstructure as MS
+from . import financials as FIN
 from .panel import interim_eps
 from .shortterm import short_term
 
@@ -505,13 +507,48 @@ def analyze(bundle: dict, ctx: dict) -> dict:
 
     # ---------------- Eq 63-66: trading costs, short-horizon signals and forecasts
     spread = MS.spread_estimate(px["high"], px["low"], px["close"], meta["market"])
+    # Eq 77: results calendar and results-day risk
+    ev_dates = (bundle.get("events") or {}).get("results_dates", [])
+    evv = EV.event_variance(r, ev_dates) if ev_dates else {"ok": False}
+    nxt = EV.next_results_date(ev_dates, px.index[-1]) if ev_dates else None
+    tdays = int(np.busday_count(px.index[-1].date(), nxt.date())) if nxt is not None else None
+    event = {"next_date": str(nxt.date()) if nxt is not None else None, "days": tdays,
+             "jump_var": evv.get("jump_var") if evv.get("ok") else None, "ratio": evv.get("ratio"),
+             "n_events": evv.get("n_events")}
+    if evv.get("ok") or nxt is not None:
+        L.put(77, evv.get("ratio"), note=(f"results days move {evv['ratio']:.1f}x the normal variance; " if evv.get("ok") else "")
+              + (f"next results expected around {nxt.date()} ({(bundle.get('events') or {}).get('source', '')})" if nxt is not None else ""),
+              status="used")
+    else:
+        L.na(77, "no results-announcement dates available")
     st = guard(lambda: short_term(meta["id"], meta["market"], price, rf, re_capm, var_1y, garch_t, gjr, har, ew, jumps,
-                                  spread, ctx.get("short_model"), n_paths=min(config.MC_PATHS, 20000)), "short-term")
+                                  spread, ctx.get("short_model"), n_paths=min(config.MC_PATHS, 20000), event=event,
+                                  log_returns=r.values), "short-term")
     cost = st["round_trip_cost"] if st else MS.round_trip_cost(meta["market"], spread)
     L.put(63, cost, note=f"round-trip trading cost: spread {spread:.3%} (Corwin-Schultz, floored at one tick) + fees",
           spread=spread, fees_per_side=MS.FEES_PER_SIDE[meta["market"]])
     L.put(64, MS.max_daily_return(r), note="largest daily return in the last month")
     L.put(65, MS.high_52w_ratio(px["close"]), note="price as a share of its 52-week high")
+    # Eq 72-76: short-term and report signals for this stock (their predictive weight is decided in the weekly model)
+    o_, c_ = px["open"] * ohlc_f, px["close"] * ohlc_f
+    L.put(72, float(np.log(o_ / c_.shift(1)).iloc[-21:].sum()), note="sum of overnight returns over the last month",
+          daytime=float(np.log(c_ / o_).iloc[-21:].sum()))
+    L.put(73, None, status="market level", note="sector momentum and within-sector reversal are computed across all stocks in the weekly model")
+    mret = adj.resample("ME").last().pct_change().dropna()
+    nm = (px.index[-1] + pd.Timedelta(days=15)).month
+    same = mret[(mret.index.month == nm) & (mret.index.year < px.index[-1].year)]
+    L.put(74, float(same.mean()) if len(same) >= 3 else None, status="used" if len(same) >= 3 else "not available",
+          note=f"average return in calendar month {nm} over {len(same)} past years")
+    gt = EV.growth_table(fund)
+    if len(gt):
+        lg = gt.sort_values("available").iloc[-1]
+        L.put(75, lg["net_issuance"], note="change in shares outstanding vs a year earlier (log)")
+        L.put(76, lg["rev_growth"], note="revenue growth vs the same period last year", earnings_growth=lg["earn_growth"],
+              margin_change=lg["margin_chg"])
+    else:
+        L.na(75, "not enough reported periods")
+        L.na(76, "not enough reported periods")
+    out["financials"] = guard(lambda: FIN.summary(fund, bundle.get("texts", []), bundle.get("events"), fx), "financials") or {}
     mlp_w = (ev_m.get("bates_granger_weights") or {}).get("mlp")
     L.put(66, mlp_w, note="weight the neural network earned in the 1-year model (out-of-sample accuracy)")
     for n in (67, 68, 69, 70, 71):

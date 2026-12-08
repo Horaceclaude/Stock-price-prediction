@@ -127,7 +127,8 @@ def _hk_reports(http: Http, code: int, fund: pd.DataFrame, max_new_pdfs: int, me
     finals = sorted([t for t in texts if t["kind"] == "final"] or texts, key=lambda t: t["date"])
     sec, conf = sectors.hk_sector((meta or {}).get("name", ""), finals[-1]["text"] if finals else None,
                                   bool((meta or {}).get("is_reit")))
-    info.update(sector=sec, sector_confidence=conf)
+    info.update(sector=sec, sector_confidence=conf,
+                results_dates=sorted({str(a["released"].date()) for a in anns}))
     return fund, texts, info
 
 
@@ -162,6 +163,12 @@ def collect_stock(http: Http, row: dict, max_new_pdfs: int = 4) -> dict | None:
             fund = F.sec_fundamentals(facts) if facts else pd.DataFrame()
             prof = F.sec_profile(http, int(meta["cik"]))
             meta.update({k: prof.get(k) for k in ("sic", "sic_description", "country")})
+            fl = prof.get("filings") or {}
+            # results announcements = 8-K filings with item 2.02 ("Results of Operations and Financial Condition")
+            ev = sorted({d for f, it, d in zip(fl.get("form", []), fl.get("items", []), fl.get("filingDate", []))
+                         if f == "8-K" and "2.02" in str(it)})
+            if ev:
+                bundle["events"] = {"results_dates": ev, "source": "SEC 8-K item 2.02"}
             if prof.get("filings"):
                 texts = [{"date": t["filed"], "kind": "annual", "text": t["text"]}
                          for t in us_extra.sec_annual_report_texts(http, int(meta["cik"]), prof["filings"])]
@@ -172,6 +179,12 @@ def collect_stock(http: Http, row: dict, max_new_pdfs: int = 4) -> dict | None:
         fund = F.yahoo_fundamentals(http, meta["yahoo"], "HK")
         fund, texts, info = _hk_reports(http, int(meta["hk_code"]), fund, max_new_pdfs, meta)
         bundle["report_info"] = info
+        if info.get("results_dates"):
+            bundle["events"] = {"results_dates": info["results_dates"], "source": "HKEX results announcements"}
+    if "events" not in bundle and len(fund):
+        # fallback: dates the statements became available (exact for SEC/HKEX sources, estimated for Yahoo)
+        bundle["events"] = {"results_dates": sorted({str(pd.Timestamp(d).date()) for d in fund["available"].dropna()}),
+                            "source": "statement availability dates"}
     bundle["fund"] = fund
     bundle["texts"] = _text_features(texts)
     save_bundle(bundle)
