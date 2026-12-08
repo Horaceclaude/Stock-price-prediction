@@ -6,6 +6,7 @@ Eq 53 Information coefficient and the fundamental law of active management (Grin
 Eq 54 Fama-MacBeth (1973) cross-sectional regressions
 Eq 55 Gradient-boosted regression trees (Friedman 2001)
 Eq 56 Bates-Granger (1969) inverse-MSE forecast combination
+Eq 66 Neural network (3 hidden layers 32-16-8, "NN3" of Gu, Kelly & Xiu 2020)
 """
 from __future__ import annotations
 
@@ -77,6 +78,29 @@ def fit_gbt(X: np.ndarray, y: np.ndarray, seed: int = 0):
                                       n_iter_no_change=20, random_state=seed)
     m.fit(X, y)
     return m
+
+
+def fit_mlp(X: np.ndarray, y: np.ndarray, seed: int = 0, max_rows: int = 100_000):
+    """Eq 66: feed-forward network with ReLU layers of 32, 16 and 8 units, L2 penalty and early stopping.
+    Missing inputs are set to 0 (the cross-sectional median after rank-normalisation)."""
+    from sklearn.neural_network import MLPRegressor
+
+    X = np.nan_to_num(np.asarray(X, float))
+    y = np.asarray(y, float)
+    if len(X) > max_rows:
+        idx = np.random.default_rng(seed).choice(len(X), max_rows, replace=False)
+        X, y = X[idx], y[idx]
+    sd = y.std() or 1.0
+    m = MLPRegressor(hidden_layer_sizes=(32, 16, 8), alpha=1e-3, learning_rate_init=1e-3, batch_size=512,
+                     max_iter=60, early_stopping=True, validation_fraction=0.15, n_iter_no_change=6,
+                     random_state=seed)
+    m.fit(X, y / sd)
+
+    class _Scaled:
+        def predict(self, Z):
+            return m.predict(np.nan_to_num(np.asarray(Z, float))) * sd
+
+    return _Scaled()
 
 
 # ---------------------------------------------------------------- Eq 56

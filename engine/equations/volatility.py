@@ -69,18 +69,19 @@ def har_forecast(rv, horizon: int = TRADING_DAYS) -> dict:
     X = np.column_stack([np.ones(len(df)), df[["d", "w", "m"]].values])
     beta, *_ = np.linalg.lstsq(X, df["y"].values, rcond=None)
     if beta[1:].sum() >= 0.999:  # non-stationary fit: fall back to the long-run mean
-        return {"var_h": float(rv.mean() * horizon), "coef": beta.tolist(), "stationary": False}
+        return {"var_h": float(rv.mean() * horizon), "var_path": [float(rv.mean())] * horizon,
+                "coef": beta.tolist(), "stationary": False}
     hist = list(rv.values[-22:])
-    total = 0.0
     floor = rv.quantile(0.01)
+    path = []
     for _ in range(horizon):
         d = hist[-1]
         wk = np.mean(hist[-5:])
         mo = np.mean(hist[-22:])
         nxt = max(beta[0] + beta[1] * d + beta[2] * wk + beta[3] * mo, floor)
-        total += nxt
+        path.append(float(nxt))
         hist.append(nxt)
-    return {"var_h": float(total), "coef": [float(b) for b in beta], "stationary": True}
+    return {"var_h": float(sum(path)), "var_path": path, "coef": [float(b) for b in beta], "stationary": True}
 
 
 # ---------------------------------------------------------------- Eq 22 EWMA
@@ -146,6 +147,7 @@ def fit_garch(returns, kind: str = "gjr", dist: str = "t", horizon: int = TRADIN
         "current_var_daily": float((res.conditional_volatility.iloc[-1] / 100.0) ** 2),
         "next_var_daily": float(path[0]),
         "var_h": float(path.sum()),
+        "var_path": [float(v) for v in path],
         "loglik": float(res.loglikelihood),
         "aic": float(res.aic),
         "std_resid": std_resid,
