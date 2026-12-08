@@ -15,6 +15,25 @@
   const HORIZON_NAME = { "1": "Next trading day", "3": "3 trading days", "5": "1 week", "21": "1 month", "252": "1 year" };
 
   // ------------------------------------------------------------------ stock page: short-term card
+  // money results for a budget fully spent on this one stock (whole shares / board lots), per horizon
+  function budgetRows(r, budget) {
+    const st = r.short_term, fc = r.forecast, lot = Math.max(r.board_lot || 1, 1), lotValue = r.price * lot;
+    const lots = Math.floor(budget / lotValue), inv = lots * lotValue, left = budget - inv;
+    return { lots, shares: lots * lot, invested: inv, lotValue, rows: HORIZON_ORDER.map((h) => {
+      let net, lo, hi, pg, bad, cash;
+      if (h === "252") {
+        const cost = fc.round_trip_cost || st.round_trip_cost, q = fc.price_quantiles, dy = fc.dividend_yield || 0;
+        net = fc.expected_total_return - cost; lo = q["0.1"] / r.price - 1 + dy - cost; hi = q["0.9"] / r.price - 1 + dy - cost;
+        pg = fc.prob_net_gain; bad = fc.var_95 + cost; cash = fc.risk_free;
+      } else {
+        const x = st.horizons[h];
+        net = x.expected_net; lo = x.net_return_quantiles["0.1"]; hi = x.net_return_quantiles["0.9"]; pg = x.prob_net_gain; bad = x.var_95; cash = x.cash_return;
+      }
+      return { h, label: HORIZON_NAME[h], exp: inv * net + left * cash, lo: inv * lo + left * cash, hi: inv * hi + left * cash, pg: inv > 0 ? pg : null, bad: inv * bad,
+               results: h !== "252" && st.horizons[h] && st.horizons[h].includes_results };
+    }) };
+  }
+
   function shortTermCard(r) {
     const st = r.short_term;
     if (!st || !st.horizons) {
@@ -44,13 +63,42 @@
           <td class="num ${cls(x.net)}">${money(amt * x.net, c)}</td><td class="num">${pct(x.pg, 0)}</td>
           <td class="num">${money(x.lo, c)} – ${money(x.hi, c)}</td><td class="num">${pct(x.loss, 1)}</td></tr>`).join("")}</tbody>
       </table></div>
+      ${st.next_results_date ? `<p class="small">📅 Next results expected around <b>${esc(st.next_results_date)}</b>${isNum(st.results_day_variance_ratio) ? `; on past results days this stock moved about <b>${Math.sqrt(st.results_day_variance_ratio).toFixed(1)}×</b> as much as on a normal 2-day stretch` : ""}. Holding periods that include it carry that extra risk.</p>` : ""}
+      ${rangeCheck(st)}
+      <h3>If you spend your budget on this stock</h3>
+      <div class="controls"><label>Your budget (${esc(c)})<input id="st-budget" type="number" min="0" step="${r.market === "HK" ? 10000 : 1000}" value="${r.market === "HK" ? 100000 : 10000}"></label></div>
+      <div id="st-budget-out"></div>
       <p class="small muted">Trading cost assumed: ${pct(st.round_trip_cost, 2)} per round trip (estimated spread ${pct(st.spread, 2)} + fees ${pct(2 * st.fees_per_side, 3)}${r.market === "HK" ? ", including 0.1% stamp duty each way" : ""}).
         Short-term volatility comes from GJR-GARCH, GARCH and HAR forecasts (Eq 20, 21, 48); the short-term expected return blends the required return with the weekly model, weighted by its tested accuracy (Eq 31).</p>
     </div>`;
   }
 
+  function rangeCheck(st) {
+    const rc = st.range_check || {}, d = rc["1"], w = rc["5"];
+    if (!d || !d.ok) return "";
+    const line = (x, lab) => x && x.ok ? `${lab}: the price ended inside the "80% likely" range <b>${pct(x.inside_rate, 0)}</b> of the time (${x.n} tests; ${x.pass ? "consistent with 80%" : "not consistent with 80%"})` : "";
+    return `<p class="small">Accuracy check over the last 2 years. ${[line(d, "Next-day ranges"), line(w, "1-week ranges")].filter(Boolean).join("; ")}.</p>`;
+  }
+
+  function wireBudget(r) {
+    const inp = document.getElementById("st-budget"), out = document.getElementById("st-budget-out");
+    if (!inp || !out) return;
+    const c = r.currency;
+    const draw = () => {
+      const b = parseFloat(inp.value) || 0, x = budgetRows(r, b);
+      out.innerHTML = x.shares === 0 ? `<p class="small flag">${money(b, c, 0)} is not enough for one ${r.board_lot > 1 ? "board lot (" + r.board_lot + " shares)" : "share"}, which costs ${money(x.lotValue, c, 0)}.</p>` : `
+        <p class="small">You would buy <b>${x.shares.toLocaleString()} shares</b>${r.board_lot > 1 ? ` (${x.lots} board lots)` : ""} for <b>${money(x.invested, c, 0)}</b>${b - x.invested > 0.5 ? `; ${money(b - x.invested, c, 0)} is left over (earning cash interest)` : ""}.</p>
+        <div style="overflow:auto"><table class="small"><thead><tr><th>If you sell after</th><th class="num">Expected gain / loss</th><th class="num">8 in 10 chance between</th><th class="num">Chance of a gain</th><th class="num">Bad case (1 in 20)</th></tr></thead>
+        <tbody>${x.rows.map((y) => `<tr><td>${esc(y.label)}${y.results ? " 📅" : ""}</td><td class="num ${cls(y.exp)}"><b>${money(y.exp, c, 0)}</b></td>
+          <td class="num">${money(y.lo, c, 0)} to ${money(y.hi, c, 0)}</td><td class="num">${pct(y.pg, 0)}</td><td class="num neg">-${money(y.bad, c, 0).replace("-", "")}</td></tr>`).join("")}</tbody></table></div>
+        <p class="small muted">All amounts after trading costs (buying now and selling at the end). 📅 = a results announcement is expected within that period.</p>`;
+    };
+    inp.oninput = draw;
+    draw();
+  }
+
   // ------------------------------------------------------------------ invest page
-  const state = { market: "US", amount: { US: 10000, HK: 100000 }, horizon: "252", profile: "balanced", data: {} };
+  const state = { market: "US", amount: { US: 10000, HK: 100000 }, horizon: "252", profile: "balanced", mustBuy: true, data: {} };
 
   async function load(m) {
     if (state.data[m] === undefined) {
@@ -73,6 +121,7 @@
           <label>Amount to invest (${cur})<input id="iv-a" type="number" min="0" step="1000" value="${state.amount[state.market]}"></label>
           <label>How long will you hold?<select id="iv-h">${opts(HORIZON_NAME, state.horizon)}</select></label>
           <label>${T("risk_profile", "Risk profile")}<select id="iv-p">${opts({ conservative: "Conservative", balanced: "Balanced", aggressive: "Aggressive" }, state.profile)}</select></label>
+          <label style="flex-direction:row;align-items:center;gap:8px"><input id="iv-must" type="checkbox" ${state.mustBuy ? "checked" : ""}> I must invest the whole budget</label>
         </div></div>
       <div id="iv-out"></div>`;
     const rerender = () => render(d, cur);
@@ -80,6 +129,7 @@
     app.querySelector("#iv-a").oninput = (e) => { state.amount[state.market] = parseFloat(e.target.value) || 0; rerender(); };
     app.querySelector("#iv-h").onchange = (e) => { state.horizon = e.target.value; rerender(); };
     app.querySelector("#iv-p").onchange = (e) => { state.profile = e.target.value; rerender(); };
+    app.querySelector("#iv-must").onchange = (e) => { state.mustBuy = e.target.checked; rerender(); };
     rerender();
   }
 
@@ -127,7 +177,7 @@
     return { shares: sh, enb: pos.length ? 1 / pos.reduce((t, x) => t + x * x, 0) : 0 };
   }
   // round each suggested amount to the NEAREST whole lot, but never above the per-stock or sector limit
-  function executable(P, A) {
+  function executable(P, A, fill) {
     let budget = A;
     const secAmt = {};
     const rows = P.positions.map((x, i) => {
@@ -140,13 +190,37 @@
       secAmt[sec] = (secAmt[sec] || 0) + amount;
       return Object.assign({}, x, { i, lots, shares: lots * lot, amount, lotValue, needFull: lotValue / Math.min(x.weight, P.max_weight) });
     });
+    if (fill) {
+      // must buy: spend what is left one lot at a time, always on the stock furthest below its target weight
+      for (let guard = 0; guard < 2000; guard++) {
+        const left = A - rows.reduce((t, x) => t + x.amount, 0);
+        const c = rows.filter((x) => x.lotValue <= left).sort((a, b) => (a.amount / A - a.weight) - (b.amount / A - b.weight))[0];
+        if (!c) break;
+        c.lots += 1; c.shares = c.lots * (c.lot || 1); c.amount = c.lots * c.lotValue;
+      }
+    }
     return rows;
+  }
+  function horizonTable(d, A, cur) {
+    // gain / loss in money for every holding period, each with its own fully invested portfolio
+    const rows = ["1", "3", "5", "21", "252"].map((h) => {
+      const P = d.horizons[h] && d.horizons[h].profiles[state.profile] && d.horizons[h].profiles[state.profile].forced;
+      if (!P || !P.positions || !P.positions.length) return `<tr><td>${HORIZON_NAME[h]}</td><td colspan="4" class="muted">not available</td></tr>`;
+      const ex = executable(P, A, true), hold = ex.filter((x) => x.shares > 0);
+      const s = simulate(hold, P.corr || [], d.horizons[h].cash_return, A, 3000);
+      return `<tr class="${h === state.horizon ? "plain" : ""}"><td>${HORIZON_NAME[h]}</td><td class="num ${cls(s.expected)}"><b>${money(A * s.expected, cur, 0)}</b></td>
+        <td class="num">${money(A * s.quantiles["0.1"], cur, 0)} to ${money(A * s.quantiles["0.9"], cur, 0)}</td><td class="num">${pct(s.prob_gain, 0)}</td><td class="num neg">${money(-A * s.var_95, cur, 0)}</td></tr>`;
+    }).join("");
+    return `<div class="card"><h2>If you must invest ${money(A, cur, 0)}: gain or loss by holding period</h2>
+      <div style="overflow:auto"><table class="small"><thead><tr><th>Hold for</th><th class="num">Expected gain / loss</th><th class="num">8 in 10 chance between</th><th class="num">Chance of a gain</th><th class="num">Bad case (1 in 20)</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="small muted">After trading costs (buy now, sell at the end), for the best fully invested mix at each holding period (${esc(state.profile)} profile). Short holding periods usually show an expected loss: the trading cost is larger than the expected gain.</p></div>`;
   }
 
   function render(d, cur) {
     const out = document.getElementById("iv-out");
     if (!d) { out.innerHTML = `<div class="card"><p class="muted">Portfolio suggestions appear after the next nightly update.</p></div>`; return; }
-    const H = d.horizons[state.horizon], P = H && H.profiles[state.profile];
+    const H = d.horizons[state.horizon], P0 = H && H.profiles[state.profile];
+    const P = P0 && state.mustBuy && P0.forced && P0.forced.positions && P0.forced.positions.length ? P0.forced : P0;
     const A = state.amount[state.market];
     if (!P) { out.innerHTML = `<div class="card"><p class="muted">No suggestion available for this choice.</p></div>`; return; }
     const short = state.horizon !== "252";
@@ -155,7 +229,8 @@
         ${short ? `<p class="small">This is expected over short periods: after trading costs, the typical stock's expected gain over ${esc(HORIZON_NAME[state.horizon].toLowerCase())} is smaller than the cost of buying and selling. Try a longer holding period.</p>` : ""}</div>` + footer();
       return;
     }
-    const rows = executable(P, A), hold = rows.filter((x) => x.shares > 0), skipped = rows.filter((x) => x.shares === 0);
+    const rows = executable(P, A, state.mustBuy), hold = rows.filter((x) => x.shares > 0), skipped = rows.filter((x) => x.shares === 0);
+    const overCap = hold.filter((x) => x.amount / A > P.max_weight * 1.0001);
     const invested = hold.reduce((t, x) => t + x.amount, 0), cash = A - invested;
     const core = rows.filter((x) => x.weight >= 0.03);
     const fullNeed = Math.max(...(core.length ? core : rows).map((x) => x.needFull));  // to buy every main suggestion (>= 3%)
@@ -173,7 +248,10 @@
         Over ${esc(HORIZON_NAME[state.horizon].toLowerCase())}, the average expected result for your whole ${money(A, cur, 0)} is <b class="${cls(s.expected)}">${money(A * s.expected, cur, 0)}</b> (${pct(s.expected, 2, true)}, after trading costs).
         In 8 out of 10 simulated futures it ends between <b>${money(A * s.quantiles["0.1"], cur, 0)}</b> and <b>${money(A * s.quantiles["0.9"], cur, 0)}</b>; the chance of a gain is <b>${pct(s.prob_gain, 0)}</b>.
         In a bad case (1 in 20) you could lose about <b>${money(A * s.var_95, cur, 0)}</b>; in a very bad case (1 in 100) about <b>${money(A * s.es_99, cur, 0)}</b>.</p>
-        <p class="small">These numbers are for what you can actually buy after rounding to whole ${state.market === "HK" ? "board lots" : "shares"}. The holdings behave like about <b>${rs.enb.toFixed(1)}</b> independent bets.</p>`}
+        <p class="small">These numbers are for what you can actually buy after rounding to whole ${state.market === "HK" ? "board lots" : "shares"}. The holdings behave like about <b>${rs.enb.toFixed(1)}</b> independent bets.</p>
+        ${state.mustBuy && s.expected < H.cash_return ? `<p class="small flag">Because you must invest, the site picked the best available mix, but over ${esc(HORIZON_NAME[state.horizon].toLowerCase())} its expected result is below simply keeping cash (${pct(H.cash_return, 2, true)}).</p>` : ""}
+        ${overCap.length ? `<p class="small flag">To spend the whole budget, ${overCap.length} stock(s) go above the usual ${pct(P.max_weight, 0)} limit (board lots are large compared with your budget), so this mix is more concentrated and riskier.</p>` : ""}
+        ${(P.relaxed || []).length ? `<p class="small flag">Limits relaxed: ${esc(P.relaxed.join("; "))}.</p>` : ""}`}
         ${skipped.length && hold.length ? `<p class="small flag">${skipped.length} of the ${rows.length} suggested stocks can't be bought with this amount without breaking the ${pct(P.max_weight, 0)}-per-stock limit (one ${state.market === "HK" ? "board lot" : "share"} costs too much). To buy all the main suggestions you'd need about ${money(fullNeed, cur, 0)}.</p>` : ""}
         <p class="small muted">Stocks rated Hold can still belong in a spread-out portfolio: they're expected to earn about a normal market return. Stocks rated Reduce or Avoid are never suggested. Not personal advice.</p></div>
       <div class="card"><h2>What to buy</h2><div style="overflow:auto"><table class="small">
@@ -193,7 +271,7 @@
           ${[["0.01", "Very bad (1 in 100)"], ["0.05", "Bad (1 in 20)"], ["0.1", "Poor (1 in 10)"], ["0.5", "Middle"], ["0.9", "Good (1 in 10)"], ["0.95", "Very good (1 in 20)"]]
             .map(([q, l]) => `<tr><td>${l}</td><td class="num ${cls(s.quantiles[q])}">${money(A * s.quantiles[q], cur, 0)}</td><td class="num muted">${pct(s.quantiles[q], 1, true)}</td></tr>`).join("")}
           </tbody></table><p class="small muted">Correlated simulation of the holdings with fat tails (Eq 70), after trading costs; cash earns the risk-free rate.</p></div>
-      </div>` : ""}` + footer();
+      </div>` : ""}` + (state.mustBuy ? horizonTable(d, A, cur) : "") + footer();
     out.querySelectorAll("tr[data-id]").forEach((tr) => tr.onclick = () => { location.hash = "#/stock/" + encodeURIComponent(tr.dataset.id); });
   }
   function footer() {
@@ -216,5 +294,5 @@
       <tbody>${rows}</tbody></table></div>`;
   }
 
-  window.INVEST = { shortTermCard, investPage, shortTrack, HORIZON_NAME };
+  window.INVEST = { shortTermCard, investPage, shortTrack, HORIZON_NAME, wireBudget };
 })();

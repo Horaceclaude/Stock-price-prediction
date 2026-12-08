@@ -28,7 +28,7 @@ def ledoit_wolf_corr(returns: np.ndarray) -> np.ndarray:
 
 
 def kelly_portfolio(mu, cov, kelly_fraction: float, cap: float, sectors=None, sector_cap: float = 1.0,
-                    param_var=None, max_total: float = 1.0) -> np.ndarray:
+                    param_var=None, max_total: float = 1.0, fully_invested: bool = False) -> np.ndarray:
     """Eq 68. Long-only fractional-Kelly weights with position, sector and budget limits (rest = cash)."""
     mu = np.asarray(mu, float)
     S = np.asarray(cov, float) + (np.diag(param_var) if param_var is not None else 0.0)
@@ -43,7 +43,10 @@ def kelly_portfolio(mu, cov, kelly_fraction: float, cap: float, sectors=None, se
     def grad(w):
         return -(mu - lam * S @ w)
 
-    cons = [{"type": "ineq", "fun": lambda w: max_total - w.sum(), "jac": lambda w: -np.ones(n)}]
+    if fully_invested:  # "must buy": every dollar goes into the stocks
+        cons = [{"type": "eq", "fun": lambda w: w.sum() - 1.0, "jac": lambda w: np.ones(n)}]
+    else:
+        cons = [{"type": "ineq", "fun": lambda w: max_total - w.sum(), "jac": lambda w: -np.ones(n)}]
     if sectors is not None:
         sectors = np.asarray(sectors)
         for s in np.unique(sectors):
@@ -54,7 +57,9 @@ def kelly_portfolio(mu, cov, kelly_fraction: float, cap: float, sectors=None, se
                             options={"maxiter": 500, "ftol": 1e-12})
     w = np.clip(res.x, 0.0, cap)
     w[w < 0.005] = 0.0  # positions under 0.5% are not worth the trading cost
-    if w.sum() > max_total:
+    if fully_invested and w.sum() > 0:
+        w = w / w.sum()
+    elif w.sum() > max_total:
         w *= max_total / w.sum()
     return w
 

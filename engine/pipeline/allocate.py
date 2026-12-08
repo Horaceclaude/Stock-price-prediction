@@ -57,6 +57,18 @@ def build(results: list[dict], prices: dict[str, pd.Series], market: str) -> dic
                 rows.append({"r": r, "mu": mu, "sig": sig, "pvar": pvar, "cost": cost, "excess": ex, "cash": cash})
         rows.sort(key=lambda z: -z["excess"] / z["sig"])
         rows = rows[:MAX_CANDIDATES]
+        # "must buy": the best available stocks even when none is expected to beat cash after costs
+        forced_rows = []
+        for r in pool:
+            x = _inputs(r, h)
+            if x is None:
+                continue
+            mu, sig, pvar, cost, rf = x
+            if sig > 0:
+                forced_rows.append({"r": r, "mu": mu, "sig": sig, "pvar": pvar, "cost": cost, "cash": rf * int(h) / 252,
+                                    "excess": (mu - cost - rf * int(h) / 252) * RATING_FACTOR.get(r["scorecard"]["rating"], 0.0)})
+        forced_rows.sort(key=lambda z: -z["excess"] / z["sig"])
+        forced_rows = forced_rows[:MAX_CANDIDATES]
         cash_h = (pool[0]["forecast"]["risk_free"] if pool else 0.0) * int(h) / 252
         hout = {"label": label, "days": int(h), "n_candidates": len(rows), "cash_return": cash_h, "profiles": {}}
         if len(rows) >= 3:
@@ -79,6 +91,7 @@ def build(results: list[dict], prices: dict[str, pd.Series], market: str) -> dic
                     hout["profiles"][prof] = _describe(w, rows, cov, secs, cash_h, prof, corr)
         for prof in sizing.PROFILES:
             hout["profiles"].setdefault(prof, _describe(np.zeros(0), [], np.zeros((0, 0)), [], cash_h, prof, None))
+            hout["profiles"][prof]["forced"] = _forced(forced_rows, prices, prof, cash_h)
         out["horizons"][h] = hout
     return out
 
@@ -115,3 +128,38 @@ def _describe(w, rows, cov, secs, cash_h, prof, corr) -> dict:
             "sectors": dict(sorted(sec_w.items(), key=lambda kv: -kv[1])), "enb": rc["enb"],
             "hhi": PF.herfindahl(list(sec_w.values())), "portfolio_sigma": rc["vol"], **limits,
             "corr": [[round(float(v), 4) for v in row] for row in sub]}
+
+
+def _forced(rows: list, prices: dict, prof: str, cash_h: float) -> dict:
+    """Fully invested portfolio (Eq 68 with sum w = 1). Limits are relaxed only if they make full
+    investment impossible (too few stocks or sectors), and the relaxation is reported."""
+    ids = [z["r"]["id"] for z in rows]
+    rets = pd.DataFrame({i: np.log(prices[i]).diff() for i in ids if i in prices}).iloc[-504:]
+    keep = [i for i in ids if i in rets and rets[i].notna().sum() >= 250]
+    rows = [z for z in rows if z["r"]["id"] in keep]
+    if len(rows) < 2:
+        return {"positions": [], "note": "Not enough tradable stocks for a fully invested portfolio."}
+    rets = rets[keep].fillna(0.0)
+    corr = PF.ledoit_wolf_corr(rets.values)
+    sig = np.array([z["sig"] for z in rows])
+    cov = np.outer(sig, sig) * corr
+    mu_ex = np.array([z["excess"] for z in rows])
+    pvar = np.array([z["pvar"] for z in rows])
+    secs = [z["r"].get("sector") or "Mixed / unclear" for z in rows]
+    groups = [s if s != "Mixed / unclear" else "unclear:" + z["r"]["id"] for s, z in zip(secs, rows)]
+    pp = sizing.PROFILES[prof]
+    cap, scap, relaxed = pp["max_weight"], SECTOR_CAP[prof], []
+    n = len(rows)
+    if n * cap < 1:
+        cap = 1.0 / n + 1e-3
+        relaxed.append(f"per-stock limit raised to {cap:.0%} (only {n} suitable stocks)")
+    counts = pd.Series(groups).value_counts()
+    if sum(min(scap, c * cap) for c in counts) < 1:
+        scap = 1.0
+        relaxed.append("sector limit removed (not enough different sectors)")
+    w = PF.kelly_portfolio(mu_ex, cov, pp["kelly_fraction"], cap, groups, scap, pvar, fully_invested=True)
+    d = _describe(w, rows, cov, secs, cash_h, prof, corr)
+    d["max_weight"], d["sector_cap"] = cap, scap
+    d["relaxed"] = relaxed
+    d["expected_beats_cash"] = bool(d["stats"]["expected"] > cash_h) if d.get("stats") else False
+    return d

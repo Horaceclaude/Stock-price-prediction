@@ -10,7 +10,6 @@ Every row is one fiscal period with `available` = the first date the numbers wer
 from __future__ import annotations
 
 import logging
-import time
 from datetime import timedelta
 
 import numpy as np
@@ -49,7 +48,7 @@ def yahoo_fundamentals(http: Http, symbol: str, market: str) -> pd.DataFrame:
     for prefix, ptype in [("annual", "FY"), ("quarterly", "I")]:
         types = ",".join(prefix + t for t in YAHOO_TYPES)
         j = http.get_json(f"https://query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/{symbol}",
-                          {"type": types, "period1": "946684800", "period2": str(int(time.time() // 86400 * 86400))},
+                          {"type": types, "period1": "946684800", "period2": "4102444800"},  # fixed end date: stable cache key
                           max_age=6 * 86400)
         rows = {}
         for res in ((j or {}).get("timeseries", {}) or {}).get("result", []) or []:

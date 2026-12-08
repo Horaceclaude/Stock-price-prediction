@@ -1,6 +1,6 @@
 # Stock Price Prediction: US & Hong Kong
 
-A website that analyses every covered US and Hong Kong stock with **71 equations from university
+A website that analyses every covered US and Hong Kong stock with **77 equations from university
 quantitative-finance courses and published research**. For each stock it gives:
 
 - a **1-year forecast**: expected return, median target price, 50/80/95% price ranges, probability of a gain;
@@ -105,7 +105,7 @@ python -m http.server -d build 8000   # open http://localhost:8000
 ## Project layout
 
 ```
-engine/equations/   the 71 equations (pure functions, unit-tested in tests/)
+engine/equations/   the 77 equations (pure functions, unit-tested in tests/)
 engine/data/        downloaders: Yahoo, SEC, HKEX/HKEXnews, SFC, FINRA, Treasury, HKMA, Ken French, Damodaran
 engine/pipeline/    collect → panel → models → analyze → score
 engine/run.py       the nightly job

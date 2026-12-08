@@ -187,6 +187,18 @@ def collect_stock(http: Http, row: dict, max_new_pdfs: int = 4) -> dict | None:
                             "source": "statement availability dates"}
     bundle["fund"] = fund
     bundle["texts"] = _text_features(texts)
+    # never replace good data with nothing: if a source failed tonight, keep the previous copy (marked stale)
+    prev = load_bundle(meta["id"])
+    if prev is not None:
+        if (fund is None or not len(fund)) and len(prev.get("fund", [])):
+            bundle["fund"] = prev["fund"]
+            bundle["fund_stale"] = True
+        if not bundle["texts"] and prev.get("texts"):
+            bundle["texts"] = prev["texts"]
+        if "events" not in bundle and prev.get("events"):
+            bundle["events"] = prev["events"]
+        if not bundle.get("report_info") and prev.get("report_info"):
+            bundle["report_info"] = prev["report_info"]
     save_bundle(bundle)
     return bundle
 

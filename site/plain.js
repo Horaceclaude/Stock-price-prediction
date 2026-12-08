@@ -137,7 +137,7 @@
     const g = Object.values(GLOSSARY).sort((a, b) => a[0].localeCompare(b[0]));
     return `
       <div class="card"><h2>Beginner's guide</h2>
-        <p>This site looks at large US and Hong Kong companies every night and, for each one, estimates what might happen to its share price over the next day, week, month and year. It uses 71 methods taught in university finance courses and research, but you don't need to understand them to use it. Each page explains its numbers in plain words.</p></div>
+        <p>This site looks at large US and Hong Kong companies every night and, for each one, estimates what might happen to its share price over the next day, week, month and year. It uses 77 methods taught in university finance courses and research, but you don't need to understand them to use it. Each page explains its numbers in plain words.</p></div>
       <div class="card"><h2>The basics in five points</h2><ol>
         <li><b>A share is a small piece of a company.</b> If the company makes more money over time, its shares usually become worth more.</li>
         <li><b>Prices move every day</b> with news, interest rates and investors' moods. Nobody can predict exactly where a price will go, so the site gives <i>ranges</i> and <i>odds</i>, not a single promise.</li>
@@ -187,5 +187,37 @@
   document.addEventListener("click", (e) => { const t = e.target.closest && e.target.closest(".term"); if (t) show(t); else hide(); });
   window.addEventListener("scroll", hide, { passive: true });
 
-  window.PLAIN = { term, summary, guide, strengthsWeaknesses, SECTION_PLAIN, CRITERIA, RATING_PLAIN, CONFIDENCE_PLAIN, GLOSSARY };
+  // Financial report analysis card (five years of reports, in plain words)
+  function financialCard(r) {
+    const F = r.financials;
+    if (!F || !F.years || !F.years.length) return "";
+    const ys = F.years, last = ys[ys.length - 1], first = ys[0], c = F.currency || "";
+    const big = (x) => isNum(x) ? (Math.abs(x) >= 1e9 ? (x / 1e9).toFixed(1) + "B" : Math.abs(x) >= 1e6 ? (x / 1e6).toFixed(0) + "M" : x.toFixed(0)) : "–";
+    const p1 = (x) => isNum(x) ? (x * 100).toFixed(1) + "%" : "–";
+    const notes = [];
+    if (isNum(F.revenue_cagr)) notes.push(`Sales ${F.revenue_cagr >= 0 ? "grew" : "shrank"} about <b>${p1(Math.abs(F.revenue_cagr))} a year</b> over the last ${ys.length - 1} years.`);
+    const lc = F.latest_change || {};
+    if (isNum(lc.rev_growth)) notes.push(`In the latest ${esc(lc.type || "")} results (to ${esc(lc.period_end)}), sales were <b>${lc.rev_growth >= 0 ? "up" : "down"} ${p1(Math.abs(lc.rev_growth))}</b>${isNum(lc.earn_growth) ? ` and profit was <b>${lc.earn_growth >= 0 ? "up" : "down"} ${p1(Math.abs(lc.earn_growth))}</b>` : ""} compared with a year earlier.`);
+    if (isNum(last.net_margin)) notes.push(`It keeps <b>${p1(last.net_margin)}</b> of its sales as profit${isNum(first.net_margin) && ys.length > 1 ? ` (${last.net_margin > first.net_margin + 0.01 ? "up from" : last.net_margin < first.net_margin - 0.01 ? "down from" : "about the same as"} ${p1(first.net_margin)} in ${esc(first.year.slice(0, 4))})` : ""}.`);
+    if (isNum(last.roe)) notes.push(`Return on shareholders' money (ROE) is <b>${p1(last.roe)}</b>${last.roe > 0.15 ? ", which is strong" : last.roe < 0.05 ? ", which is weak" : ""}.`);
+    if (isNum(last.debt_to_equity)) notes.push(`Debt is <b>${last.debt_to_equity.toFixed(2)}×</b> its equity${last.debt_to_equity > 2 ? " (high; normal for banks and insurers, risky for others)" : last.debt_to_equity < 0.5 ? " (low)" : ""}.`);
+    if (isNum(last.cash_conversion)) notes.push(last.cash_conversion >= 0.9 ? "Profits are backed by real cash coming in." : `Only ${p1(last.cash_conversion)} of profit came in as operating cash, so watch the quality of earnings.`);
+    if (isNum(lc.net_issuance) && Math.abs(lc.net_issuance) > 0.01) notes.push(lc.net_issuance > 0 ? `It issued about <b>${p1(Math.exp(lc.net_issuance) - 1)}</b> more shares in a year (dilution).` : `It reduced its share count by about <b>${p1(1 - Math.exp(lc.net_issuance))}</b> (buybacks).`);
+    const tn = F.report_tone || {};
+    if (isNum(tn.tone)) notes.push(`The latest report's wording is ${tn.tone > 0.1 ? "positive" : tn.tone < -0.1 ? "negative" : "neutral"}${isNum(tn.previous) ? ` (${tn.tone > tn.previous + 0.05 ? "more positive" : tn.tone < tn.previous - 0.05 ? "more negative" : "similar to"} than the previous one)` : ""}.`);
+    const row = (lab, f, fmt) => `<tr><td>${lab}</td>${ys.map((y) => `<td class="num">${fmt(y[f])}</td>`).join("")}</tr>`;
+    return `<div class="card"><h2>Financial report analysis</h2>
+      <ul class="small">${notes.map((n) => `<li>${n}</li>`).join("")}</ul>
+      <div style="overflow:auto"><table class="small"><thead><tr><th>Year ending</th>${ys.map((y) => `<th class="num">${esc(y.year)}</th>`).join("")}</tr></thead><tbody>
+        ${row("Revenue (" + esc(c) + ")", "revenue", big)}${row("Net profit (" + esc(c) + ")", "net_income", big)}
+        ${row("Gross margin", "gross_margin", p1)}${row("Operating margin", "operating_margin", p1)}${row("Net margin", "net_margin", p1)}
+        ${row("Return on equity", "roe", p1)}${row("Return on assets", "roa", p1)}
+        ${row("Debt / equity", "debt_to_equity", (x) => isNum(x) ? x.toFixed(2) : "–")}${row("Current ratio", "current_ratio", (x) => isNum(x) ? x.toFixed(2) : "–")}
+        ${row("Cash conversion (cash / profit)", "cash_conversion", (x) => isNum(x) ? x.toFixed(2) : "–")}${row("Free cash flow (" + esc(c) + ")", "free_cash_flow", big)}
+        ${row("Dividend payout", "payout", p1)}
+      </tbody></table></div>
+      <p class="small muted">From ${esc(F.source || "company reports")}${F.last_results ? `; latest results ${esc(F.last_results)}` : ""}. Amounts in the reporting currency (${esc(c)}).</p></div>`;
+  }
+
+  window.PLAIN = { term, summary, guide, financialCard, strengthsWeaknesses, SECTION_PLAIN, CRITERIA, RATING_PLAIN, CONFIDENCE_PLAIN, GLOSSARY };
 })();

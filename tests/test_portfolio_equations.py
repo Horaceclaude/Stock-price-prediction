@@ -67,3 +67,11 @@ def test_neural_network_learns_nonlinear_signal():
     y = np.sin(X[:, 0]) * X[:, 1] + RNG.normal(0, 0.3, 6000)
     m = combine.fit_mlp(X[:5000], y[:5000])
     assert np.corrcoef(m.predict(X[5000:]), y[5000:])[0, 1] > 0.6
+
+
+def test_fully_invested_portfolio_sums_to_one_even_with_negative_returns():
+    mu = np.array([-0.002, -0.001, -0.003, -0.0005])
+    vol = np.array([0.02, 0.03, 0.025, 0.02])
+    cov = np.outer(vol, vol) * (np.full((4, 4), 0.2) + 0.8 * np.eye(4))
+    w = PF.kelly_portfolio(mu, cov, 0.5, cap=0.4, fully_invested=True)
+    assert w.sum() == pytest.approx(1.0) and w.max() <= 0.4 + 1e-6

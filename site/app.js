@@ -269,6 +269,8 @@
         <p class="small muted">Rating rules: Strong Buy ≥ 75 with positive expected excess return, ≥ 55% chance of beating cash and no red flags; Buy ≥ 60 with positive expected excess return; Hold 45–60; Reduce 30–45; Avoid below 30 (or both distress and manipulation flags).</p>
       </div>
 
+      ${window.PLAIN.financialCard(r)}
+
       <div class="grid g2">
         <div class="card"><h2>${T("fair_value", "Fair value")}</h2>
           <p class="small">What one share seems to be worth based on the company's cash, profits, dividends and similar companies. Different methods disagree, so they are averaged. The market can stay away from "fair value" for years.</p>
@@ -300,6 +302,7 @@
       <div class="card"><h2>Model track record (${esc(r.market)} market)</h2>${trackTable(mm)}</div>
       ${r.errors && r.errors.length ? `<div class="card"><details><summary>Technical notes (${r.errors.length})</summary>${r.errors.map((e) => `<div class="small mono">${esc(e)}</div>`).join("")}</details></div>` : ""}`;
     fanChart(document.getElementById("fan"), fc.fan, r.price, ccy);
+    window.INVEST.wireBudget(r);
     const upd = () => {
       const pv = parseFloat(document.getElementById("pv").value) || 0, prof = document.getElementById("prof").value;
       const hz = (document.getElementById("hz") || {}).value || "252";
