@@ -1,11 +1,14 @@
 # Stock Price Prediction: US & Hong Kong
 
-A website that analyses every covered US and Hong Kong stock with **62 equations from university
+A website that analyses every covered US and Hong Kong stock with **71 equations from university
 quantitative-finance courses and published research**. For each stock it gives:
 
 - a **1-year forecast**: expected return, median target price, 50/80/95% price ranges, probability of a gain;
 - a **score out of 100** with a written rubric, and a rating (Strong Buy / Buy / Hold / Reduce / Avoid);
-- a **suggested position size** (how much to buy) for your portfolio value and risk profile;
+- a **suggested position size** (how much to buy) for your portfolio value, holding period and risk profile;
+- **short-term outlooks** (next day, 3 days, 1 week, 1 month) reported *after trading costs*, with their measured accuracy;
+- an **"Invest my money"** page: type an amount (USD for US stocks, HKD for Hong Kong stocks) and get a diversified
+  list of what to buy, rounded to whole shares / board lots, with the expected result and the bad-case loss;
 - a fair value from discounted cash flow, residual income, dividend discount and peer multiples;
 - every equation's result for that stock, plus the model's own out-of-sample track record.
 
@@ -49,6 +52,9 @@ download (polite, cached) → point-in-time monthly panel → per-market models 
 | Combination | Black-Litterman, elastic net, IC, Fama-MacBeth, boosted trees, Bates-Granger | 31-32, 53-56 |
 | Honesty checks | OOS R², Diebold-Mariano, Kupiec, pinball loss, deflated Sharpe, Newey-West | 33, 57-60 |
 | Position size | Bayesian fractional Kelly, expected-shortfall risk budget | 61-62 |
+| Short term & costs | Corwin-Schultz spread + fee/stamp-duty cost model, MAX effect, 52-week high; 1-day/3-day/1-week/1-month forecasts | 63-65 |
+| Machine learning | Neural network (NN3), weighted only by out-of-sample accuracy | 66 |
+| Portfolio ("Invest my money") | Ledoit-Wolf correlations, constrained fractional-Kelly optimisation, risk contributions, correlated Monte Carlo, HHI | 67-71 |
 
 The full list with formulas, reasons and sources is on the site's **Method & equations** page
 (`site/equations.js`) and in `engine/equations/`.
@@ -99,7 +105,7 @@ python -m http.server -d build 8000   # open http://localhost:8000
 ## Project layout
 
 ```
-engine/equations/   the 62 equations (pure functions, unit-tested in tests/)
+engine/equations/   the 71 equations (pure functions, unit-tested in tests/)
 engine/data/        downloaders: Yahoo, SEC, HKEX/HKEXnews, SFC, FINRA, Treasury, HKMA, Ken French, Damodaran
 engine/pipeline/    collect → panel → models → analyze → score
 engine/run.py       the nightly job

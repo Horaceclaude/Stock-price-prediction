@@ -84,7 +84,8 @@
     const tab = (k, label) => `<button class="${state.market === k ? "on" : ""}" data-m="${k}">${label}</button>`;
     const rtab = (k) => `<button class="${state.rating === k ? "on" : ""}" data-r="${k}">${k === "ALL" ? "All ratings" : k}</button>`;
     app.innerHTML = `
-      <div class="card plain"><b>New to investing?</b> Start with the <a href="#/learn">Beginner's guide</a>. Then type a company name or code in the search box. Every stock page begins with a summary in plain words.</div>
+      <div class="card plain"><b>Have an amount to invest?</b> <a href="#/invest">Invest my money</a> suggests which stocks to buy and how much of each (US in USD, Hong Kong in HKD), with the risk and return in plain words.<br>
+        <b>New to investing?</b> Start with the <a href="#/learn">Beginner's guide</a>. Then type a company name or code in the search box. Every stock page begins with a summary in plain words.</div>
       <div class="notice small">Every number here is produced by a quantitative model from public data and is refreshed nightly.
         Forecasts are probability ranges, not promises, and this is not investment advice. Use the search box to open any covered stock.</div>
       <div class="card"><div class="grid g4">
@@ -162,7 +163,8 @@
     const p = sc.sizing.profiles[profileName];
     const den = si.sigma2 + Math.max(si.param_var, 0);
     const full = den > 0 ? si.mu_excess / den : 0;
-    const lim = { kelly: full * p.kelly_fraction * Math.min(Math.max(sc.confidence_multiplier, 0), 1), concentration_cap: p.max_weight };
+    const rf = sc.sizing.rating_factor !== undefined ? sc.sizing.rating_factor : (sc.sizing.allowed ? 1 : 0);
+    const lim = { kelly: full * p.kelly_fraction * Math.min(Math.max(sc.confidence_multiplier, 0), 1) * rf, concentration_cap: p.max_weight };
     if (si.es99 > 0) lim.expected_shortfall_cap = p.es_budget / si.es99;
     if (si.adv_value > 0 && portfolio > 0) lim.liquidity_cap = sc.sizing.liquidity_share_of_adv * si.adv_value / portfolio;
     let binding = Object.keys(lim).reduce((a, b) => lim[a] <= lim[b] ? a : b);
@@ -175,8 +177,8 @@
   const BINDING_TEXT = {
     kelly: "the Kelly fraction (expected return vs risk, Eq 61)", concentration_cap: "the concentration cap for this risk profile",
     expected_shortfall_cap: "the expected-shortfall budget (Eq 62): a 1-in-100 bad year must not cost more than the profile's budget",
-    liquidity_cap: "liquidity: at most 2% of the stock's average daily traded value", rating_not_buy: "the rating is not Buy / Strong Buy",
-    expected_return_below_cash: "the expected return does not beat cash",
+    liquidity_cap: "liquidity: at most 2% of the stock's average daily traded value", rating_not_buy: "the rating is Reduce or Avoid",
+    expected_return_below_cash: "the expected return does not beat cash after trading costs",
   };
 
   // ---------------------------------------------------------------- equation value formatting
@@ -243,6 +245,7 @@
         <div class="card"><h2>How much to buy?</h2>
           <div class="controls">
             <label>Portfolio value (${esc(ccy)})<input id="pv" type="number" min="0" step="1000" value="100000"></label>
+            <label>Holding period<select id="hz">${["1", "3", "5", "21", "252"].filter((h) => (r.sizing_by_horizon || { "252": 1 })[h]).map((h) => `<option value="${h}" ${h === "252" ? "selected" : ""}>${window.INVEST.HORIZON_NAME[h]}</option>`).join("")}</select></label>
             <label>${T("risk_profile", "Risk profile")}<select id="prof">${Object.keys(sc.sizing.profiles).map((k) => `<option value="${k}" ${k === "balanced" ? "selected" : ""}>${PROFILE_NAMES[k]}</option>`).join("")}</select></label>
           </div>
           <div id="sizeout"></div>
@@ -250,6 +253,8 @@
           <p class="small muted">Method: fractional ${T("kelly", "Kelly")} (Eq 61), capped by the expected-shortfall budget (Eq 62), a concentration cap and liquidity, then rounded down to whole ${r.board_lot > 1 ? T("board_lot", "board lots") + " of " + r.board_lot + " shares" : "shares"}. Lower confidence scales the Kelly part down.</p>
         </div>
       </div>
+
+      ${window.INVEST.shortTermCard(r)}
 
       <div class="card"><h2>Price forecast: 1-year fan chart</h2><div id="fan"></div>
         <p class="small">How to read it: the line in the middle is the most typical path; darker bands are more likely, lighter bands less likely but possible. The wider the fan, the less certain the future.</p>
@@ -297,17 +302,26 @@
     fanChart(document.getElementById("fan"), fc.fan, r.price, ccy);
     const upd = () => {
       const pv = parseFloat(document.getElementById("pv").value) || 0, prof = document.getElementById("prof").value;
-      const s = positionSize(r.sizing_inputs, sc, prof, pv);
+      const hz = (document.getElementById("hz") || {}).value || "252";
+      const si = Object.assign({}, r.sizing_inputs, (r.sizing_by_horizon || {})[hz] || {});
+      const s = positionSize(si, sc, prof, pv);
+      const stH = hz === "252" ? null : ((r.short_term || {}).horizons || {})[hz];
+      const expRet = stH ? stH.expected_net : fc.expected_total_return - (fc.round_trip_cost || 0);
+      const badLoss = stH ? stH.es_99 : fc.es_99;
       document.getElementById("sizeout").innerHTML = s.shares > 0 ? `
         <div class="grid g4" style="grid-template-columns:repeat(3,1fr)">
           <div class="stat"><div class="label">Buy</div><div class="value">${s.shares.toLocaleString()} shares</div>${r.board_lot > 1 ? `<div class="muted small">${s.lots} lots × ${r.board_lot}</div>` : ""}</div>
           <div class="stat"><div class="label">Amount</div><div class="value">${money(s.amount, ccy, 0)}</div></div>
           <div class="stat"><div class="label">Of portfolio</div><div class="value">${pct(s.actual, 1)}</div></div></div>
-        <p class="small">Limited by ${BINDING_TEXT[s.binding]}. Full Kelly would be ${pct(s.full, 0)}; target after caps ${pct(s.w, 1)}.</p>
-        <p class="small">Expected gain on this position over a year: <b class="${cls(fc.expected_total_return)}">${money(s.amount * fc.expected_total_return, ccy, 0)}</b>; in a 1-in-100 bad year it could lose about ${money(s.amount * fc.es_99, ccy, 0)}.</p>`
-        : `<div class="stat"><div class="value">0 shares</div></div><p class="small">No purchase suggested: ${BINDING_TEXT[s.binding] || "the target is smaller than one " + (r.board_lot > 1 ? "board lot" : "share")}.${s.w > 0 ? " (Target " + pct(s.w, 2) + " of the portfolio is less than one lot.)" : ""}${!sc.sizing.allowed && (sc.rating === "Reduce" || sc.rating === "Avoid") ? " If you already own it, the model's view is negative." : ""}</p>`;
+        <p class="small">Limited by ${BINDING_TEXT[s.binding]}. Full Kelly would be ${pct(s.full, 0)}; target after caps ${pct(s.w, 1)}.${sc.rating === "Hold" ? " Rated Hold, so the size is halved: buy it only as part of a spread-out portfolio." : ""}</p>
+        <p class="small">Expected gain on this position over ${esc(window.INVEST.HORIZON_NAME[hz].toLowerCase())}, after trading costs: <b class="${cls(expRet)}">${money(s.amount * expRet, ccy, 0)}</b>; in a 1-in-100 bad case it could lose about ${money(s.amount * badLoss, ccy, 0)}.</p>`
+        : `<div class="stat"><div class="value">0 shares</div></div><p class="small">${s.w > 0
+            ? `The suggested amount, ${money(s.w * pv, ccy, 0)} (${pct(s.w, 1)} of your portfolio, limited by ${BINDING_TEXT[s.binding]}), is less than one ${r.board_lot > 1 ? "board lot" : "share"} (${money(si.price * Math.max(r.board_lot, 1), ccy, 0)}), so no purchase.`
+            : `No purchase suggested: ${BINDING_TEXT[s.binding] || "the target is zero"}.`}${!sc.sizing.allowed && (sc.rating === "Reduce" || sc.rating === "Avoid") ? " If you already own it, the model's view is negative." : ""}</p>`;
     };
-    document.getElementById("pv").oninput = upd; document.getElementById("prof").onchange = upd; upd();
+    document.getElementById("pv").oninput = upd; document.getElementById("prof").onchange = upd;
+    if (document.getElementById("hz")) document.getElementById("hz").onchange = upd;
+    upd();
   }
   function scoreRing(s) {
     const r = 50, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, s / 100));
@@ -371,8 +385,10 @@
     app.innerHTML = `<div class="card"><h2>Live track record</h2>
       ${lt.status === "ok" ? `<p>Forecasts made one year ago: ${pct(lt.inside_80pct_band, 1)} of prices ended inside the 80% range (target 80%); direction right ${pct(lt.direction_hit_rate, 1)} of the time (n = ${lt.n}).</p>`
         : `<p class="muted">${esc(lt.status || "")}${lt.first_archive ? " (first archived forecast: " + esc(lt.first_archive) + ")" : ""}.</p>`}</div>
-      <div class="card"><h2>United States: walk-forward backtest</h2>${trackTable(us)}</div>
-      <div class="card"><h2>Hong Kong: walk-forward backtest</h2>${trackTable(hk)}</div>`;
+      <div class="card"><h2>United States: 1-year model, walk-forward backtest</h2>${trackTable(us)}</div>
+      <div class="card"><h2>United States: short-term models (1 day to 1 month)</h2>${window.INVEST.shortTrack(us)}</div>
+      <div class="card"><h2>Hong Kong: 1-year model, walk-forward backtest</h2>${trackTable(hk)}</div>
+      <div class="card"><h2>Hong Kong: short-term models (1 day to 1 month)</h2>${window.INVEST.shortTrack(hk)}</div>`;
   }
 
   // ---------------------------------------------------------------- router
@@ -383,6 +399,7 @@
       if (h.startsWith("#/stock/")) await stockPage(h.slice(8));
       else if (h === "#/method") methodPage();
       else if (h === "#/learn") app.innerHTML = window.PLAIN.guide();
+      else if (h === "#/invest") await window.INVEST.investPage(app);
       else if (h === "#/track") await trackPage();
       else await home();
     } catch (e) {

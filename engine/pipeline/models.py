@@ -280,7 +280,8 @@ def run_short_market(sp: pd.DataFrame, market: str, costs: dict) -> dict:
             o["combo"] = sum(w[k] * o[k] for k in w)
             ic = C.ic_series(o, "combo", "y")
             slope, cal = _calibration_slope(o, "combo")
-            hit = float(np.mean(np.sign(o["combo"]) == np.sign(o["y"]))) if (o["combo"] != 0).any() else 0.5
+            made = o[(o["combo"] != 0) & (o["y"] != 0)]  # only score real predictions (0 = model had no view)
+            hit = float(np.mean(np.sign(made["combo"]) == np.sign(made["y"]))) if len(made) else None
             res.update({"test_years": f"{min(test_years)}-{max(test_years)}", "n_predictions": int(len(o)),
                         "ic": C.ic_summary(ic, lags), "r2_oos": E.r2_oos(o["y"], o["combo"], np.zeros(len(o))),
                         "diebold_mariano": E.diebold_mariano(o["y"] - o["combo"], o["y"], h=max(1, lags + 1)),

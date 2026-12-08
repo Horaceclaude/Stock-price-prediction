@@ -532,6 +532,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         "prior_expected_return": re_capm, "alpha_cross_sectional": alpha, "view_weights": bl["weights"],
     }
     out["forecast"]["round_trip_cost"] = cost
+    out["forecast"]["prob_net_gain"] = float(np.mean(tr > cost))  # same definition as the short horizons
     out["sizing_inputs"] = {
         "mu_excess": exp_tr - cost - rf,  # after one round trip of trading costs
         "sigma2": float(np.var(tr)),

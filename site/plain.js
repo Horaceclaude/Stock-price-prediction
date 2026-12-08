@@ -21,7 +21,7 @@
     score: ["Score", "A 0-100 summary of all the checks on the page. Above 60 is good; below 45 is weak."],
     rating: ["Rating", "What the score and the forecast suggest: Strong Buy, Buy, Hold, Reduce or Avoid."],
     confidence: ["Confidence", "How much to trust this page. It depends on how much data was available and how well the model did in its own past tests."],
-    coverage: ["Data coverage", "The share of the 62 equations that had enough data for this stock. Missing ones are left out, never guessed."],
+    coverage: ["Data coverage", "The share of the equations that had enough data for this stock. Missing ones are left out, never guessed."],
     beta: ["Beta", "How strongly the stock follows the whole market: 1 moves with the market, 2 moves twice as much, 0.5 half as much."],
     pe: ["P/E ratio", "Share price divided by one year's profit per share. A P/E of 15 means paying 15 years of today's profit."],
     book_value: ["Book value", "What the company owns minus what it owes, according to its accounts."],
@@ -38,6 +38,11 @@
     short_selling: ["Short selling", "Borrowing shares to sell now and buy back later; it makes money if the price falls."],
     insider: ["Insiders", "Directors and senior managers of the company itself."],
     sector: ["Sector", "The kind of business a company is in, for example banks, technology, property or utilities."],
+    trading_cost: ["Trading cost", "What you pay to buy and later sell: the gap between buying and selling prices, broker and exchange fees, and in Hong Kong 0.1% stamp duty each way."],
+    spread: ["Bid-ask spread", "The gap between the price buyers offer and the price sellers ask. You lose about this much on every round trip."],
+    stamp_duty: ["Stamp duty", "A Hong Kong government tax of 0.1% of the value on every share purchase and every sale."],
+    correlation: ["Correlation", "How much two stocks tend to move together. Stocks that move together don't protect each other in a fall."],
+    holding_period: ["Holding period", "How long you plan to keep an investment before selling."],
   };
 
   function term(key, label) {
@@ -85,7 +90,7 @@
   const RATING_PLAIN = {
     "Strong Buy": "it scores well on most checks and the model expects it to beat cash with good odds.",
     "Buy": "there are more positives than negatives, and the model expects it to beat cash.",
-    "Hold": "the positives and negatives roughly balance, so there is no strong reason to buy more or to sell.",
+    "Hold": "the positives and negatives roughly balance. It can be part of a spread-out portfolio (at half the usual size), but it is not a standout buy.",
     "Reduce": "there are more negatives than positives. If you own it, the model would hold less.",
     "Avoid": "there are many warning signs. The model would stay away.",
   };
@@ -132,13 +137,16 @@
     const g = Object.values(GLOSSARY).sort((a, b) => a[0].localeCompare(b[0]));
     return `
       <div class="card"><h2>Beginner's guide</h2>
-        <p>This site looks at large US and Hong Kong companies every night and, for each one, estimates what might happen to its share price over the next year. It uses 62 methods taught in university finance courses, but you don't need to understand them to use it. Each page explains its numbers in plain words.</p></div>
+        <p>This site looks at large US and Hong Kong companies every night and, for each one, estimates what might happen to its share price over the next day, week, month and year. It uses 71 methods taught in university finance courses and research, but you don't need to understand them to use it. Each page explains its numbers in plain words.</p></div>
       <div class="card"><h2>The basics in five points</h2><ol>
         <li><b>A share is a small piece of a company.</b> If the company makes more money over time, its shares usually become worth more.</li>
         <li><b>Prices move every day</b> with news, interest rates and investors' moods. Nobody can predict exactly where a price will go, so the site gives <i>ranges</i> and <i>odds</i>, not a single promise.</li>
         <li><b>Your return = price change + dividends.</b> Some companies pay part of their profit to shareholders in cash.</li>
         <li><b>Higher expected return usually means higher risk.</b> A stock that could double can usually also halve.</li>
         <li><b>Time helps.</b> Over one year almost anything can happen; over many years, a spread of good companies has historically beaten cash.</li></ol></div>
+      <div class="card"><h2>Short term or long term?</h2>
+        <p>Over one day, a typical large stock moves about 1.5–2% up or down, while its average expected gain is only about 0.01–0.06%. That's 30 to 100 times smaller than the noise. Buying and selling once costs about 0.05% in the US and about 0.3% in Hong Kong (because of stamp duty). So a one-day trade is mostly luck, and costs usually eat the expected gain.</p>
+        <p>Over a year, the expected gain is much larger compared with the noise and the cost is paid only once. That's why the site gives short-term numbers honestly, but its suggestions usually favour holding for months or years.</p></div>
       <div class="card"><h2>How to read a stock page</h2><ul>
         <li><b>In plain words</b>: a summary of everything below, in everyday language.</li>
         <li><b>1-year forecast</b>: the average expected return, the middle ("median") price, and ranges such as "80% likely".</li>

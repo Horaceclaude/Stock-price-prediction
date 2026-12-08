@@ -51,6 +51,9 @@ RUBRIC = [
 ]
 
 
+RATING_FACTOR = {"Strong Buy": 1.0, "Buy": 1.0, "Hold": 0.5, "Reduce": 0.0, "Avoid": 0.0}
+
+
 def _clip01(x):
     return float(min(1.0, max(0.0, x)))
 
@@ -162,10 +165,13 @@ def scorecard(res: dict, market_model: dict) -> dict:
         confidence = "Low"
     conf_mult = {"High": 1.0, "Medium": 0.75, "Low": 0.5}[confidence]
     si = res["sizing_inputs"]
-    allowed = rating in ("Strong Buy", "Buy")
+    # one rule for both the single-stock calculator and the portfolio page:
+    # Buy / Strong Buy at full size, Hold at half size (only as part of a spread-out portfolio), never Reduce / Avoid
+    rating_factor = RATING_FACTOR.get(rating, 0.0)
+    allowed = rating_factor > 0
     example = sizing.position_size(si["mu_excess"], si["sigma2"], si["param_var"], si["es99"], si["price"],
-                                   si["lot_size"], 100_000.0, si["adv_value"], "balanced", conf_mult, allowed)
+                                   si["lot_size"], 100_000.0, si["adv_value"], "balanced", conf_mult * rating_factor, allowed)
     return {"score": round(total, 1), "rating": rating, "confidence": confidence, "confidence_multiplier": conf_mult,
             "coverage": round(coverage, 2), "red_flags": flags, "sections": sections,
-            "sizing": {"allowed": allowed, "profiles": sizing.PROFILES,
+            "sizing": {"allowed": allowed, "rating_factor": rating_factor, "profiles": sizing.PROFILES,
                        "liquidity_share_of_adv": sizing.LIQUIDITY_SHARE_OF_ADV, "example_100k_balanced": example}}

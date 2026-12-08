@@ -16,6 +16,7 @@ import pandas as pd
 
 from ..equations import portfolio as PF
 from ..equations import sizing
+from .score import RATING_FACTOR
 
 log = logging.getLogger(__name__)
 HORIZONS = {"1": "Next trading day", "3": "3 trading days", "5": "1 week", "21": "1 month", "252": "1 year"}
@@ -40,7 +41,7 @@ def _inputs(r: dict, h: str):
 def build(results: list[dict], prices: dict[str, pd.Series], market: str) -> dict:
     """prices: id -> adjusted close series (for correlations)."""
     out = {"market": market, "currency": "USD" if market == "US" else "HKD", "horizons": {}}
-    pool = [r for r in results if r["market"] == market and r["scorecard"]["rating"] != "Avoid"
+    pool = [r for r in results if r["market"] == market and r["scorecard"]["rating"] not in ("Avoid", "Reduce")
             and r.get("stale_days", 0) <= 5 and (r["sizing_inputs"].get("adv_value") or 0) >= MIN_ADV[market]]
     for h, label in HORIZONS.items():
         rows = []
@@ -50,7 +51,8 @@ def build(results: list[dict], prices: dict[str, pd.Series], market: str) -> dic
                 continue
             mu, sig, pvar, cost, rf = x
             cash = rf * int(h) / 252
-            ex = mu - cost - cash
+            # same rule as the single-stock calculator: Hold-rated stocks count at half strength
+            ex = (mu - cost - cash) * RATING_FACTOR.get(r["scorecard"]["rating"], 0.0)
             if ex > 0 and sig > 0:
                 rows.append({"r": r, "mu": mu, "sig": sig, "pvar": pvar, "cost": cost, "excess": ex, "cash": cash})
         rows.sort(key=lambda z: -z["excess"] / z["sig"])
@@ -70,21 +72,24 @@ def build(results: list[dict], prices: dict[str, pd.Series], market: str) -> dic
                 mu_ex = np.array([z["excess"] for z in rows])
                 pvar = np.array([z["pvar"] for z in rows])
                 secs = [z["r"].get("sector") or "Mixed / unclear" for z in rows]
+                # an unknown sector is not one big sector: each unclear stock is its own group for the cap
+                groups = [s if s != "Mixed / unclear" else "unclear:" + z["r"]["id"] for s, z in zip(secs, rows)]
                 for prof, pp in sizing.PROFILES.items():
-                    w = PF.kelly_portfolio(mu_ex, cov, pp["kelly_fraction"], pp["max_weight"], secs, SECTOR_CAP[prof], pvar)
-                    hout["profiles"][prof] = _describe(w, rows, cov, secs, cash_h, prof)
+                    w = PF.kelly_portfolio(mu_ex, cov, pp["kelly_fraction"], pp["max_weight"], groups, SECTOR_CAP[prof], pvar)
+                    hout["profiles"][prof] = _describe(w, rows, cov, secs, cash_h, prof, corr)
         for prof in sizing.PROFILES:
-            hout["profiles"].setdefault(prof, _describe(np.zeros(0), [], np.zeros((0, 0)), [], cash_h, prof))
+            hout["profiles"].setdefault(prof, _describe(np.zeros(0), [], np.zeros((0, 0)), [], cash_h, prof, None))
         out["horizons"][h] = hout
     return out
 
 
-def _describe(w, rows, cov, secs, cash_h, prof) -> dict:
+def _describe(w, rows, cov, secs, cash_h, prof, corr) -> dict:
     w = np.asarray(w, float)
-    pos = [i for i in range(len(w)) if w[i] > 0]
+    pos = sorted([i for i in range(len(w)) if w[i] > 0], key=lambda i: -w[i])
+    limits = {"max_weight": sizing.PROFILES[prof]["max_weight"], "sector_cap": SECTOR_CAP[prof]}
     if not pos:
         mc = PF.portfolio_monte_carlo(np.zeros(0), np.zeros(0), np.zeros((0, 0)), np.zeros(0), cash_h)
-        return {"invested": 0.0, "cash": 1.0, "positions": [], "stats": mc, "sectors": {}, "enb": 0.0, "hhi": 0.0,
+        return {"invested": 0.0, "cash": 1.0, "positions": [], "stats": mc, "sectors": {}, "enb": 0.0, "hhi": 0.0, **limits,
                 "note": "No stock's expected return beats cash after trading costs and risk at this horizon, so the suggestion is to keep the money in cash."}
     wp = w[pos]
     cv = cov[np.ix_(pos, pos)]
@@ -103,7 +108,10 @@ def _describe(w, rows, cov, secs, cash_h, prof) -> dict:
                           "lot": r.get("board_lot", 1), "rating": r["scorecard"]["rating"], "score": r["scorecard"]["score"],
                           "expected_gross": rows[k]["mu"], "cost": rows[k]["cost"], "sigma": rows[k]["sig"],
                           "risk_share": float(rc["share"][i])})
-    positions.sort(key=lambda z: -z["weight"])
+    # correlations among the positions (same order) so the browser can re-simulate the portfolio that can
+    # actually be bought after rounding to whole shares / board lots
+    sub = np.asarray(corr)[np.ix_(pos, pos)] if corr is not None else np.eye(len(pos))
     return {"invested": float(wp.sum()), "cash": float(1 - wp.sum()), "positions": positions, "stats": mc,
             "sectors": dict(sorted(sec_w.items(), key=lambda kv: -kv[1])), "enb": rc["enb"],
-            "hhi": PF.herfindahl(list(sec_w.values())), "portfolio_sigma": rc["vol"]}
+            "hhi": PF.herfindahl(list(sec_w.values())), "portfolio_sigma": rc["vol"], **limits,
+            "corr": [[round(float(v), 4) for v in row] for row in sub]}
