@@ -67,6 +67,8 @@ jobs:
         if: always()
         run: |
           [ -d store ] || exit 0
+          # keep a copy of tonight's website data so design-only updates can reuse it
+          if [ -d build/data ]; then rm -rf store/site_data && cp -r build/data store/site_data; fi
           cd store
           rm -rf .git
           git init -q -b data
@@ -85,6 +87,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

@@ -1,0 +1,54 @@
+name: Update website design
+
+# Republishes the website when only its design (site/) changes, reusing the latest forecast data,
+# so there is no need to wait for the nightly model run.
+on:
+  push:
+    branches: [main]
+    paths: ["site/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Combine the new design with the latest forecast data
+        run: |
+          mkdir -p build && cp -r site/* build/
+          if git ls-remote --exit-code --heads origin data >/dev/null 2>&1 \
+             && git clone -q --depth 1 --branch data "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" store \
+             && [ -d store/site_data ]; then
+            cp -r store/site_data build/data
+            echo "Using the data saved by the last nightly run."
+          else
+            pip install -q requests
+            python scripts/fetch_live_data.py build/data
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
