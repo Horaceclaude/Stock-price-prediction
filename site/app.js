@@ -22,6 +22,7 @@
   const cls = (x) => isNum(x) ? (x > 0 ? "pos" : x < 0 ? "neg" : "") : "";
   const badge = (r) => r ? `<span class="badge"><span class="dot" style="background:${RATING_COLOR[r]}"></span>${RATING_ICON[r]} ${esc(r)}</span>` : "";
   const fileId = (id) => id.replace(":", "_");
+  const T = (k, label) => window.PLAIN.term(k, label);
 
   async function getJSON(path) {
     const r = await fetch("data/" + path, { cache: "no-cache" });
@@ -83,6 +84,7 @@
     const tab = (k, label) => `<button class="${state.market === k ? "on" : ""}" data-m="${k}">${label}</button>`;
     const rtab = (k) => `<button class="${state.rating === k ? "on" : ""}" data-r="${k}">${k === "ALL" ? "All ratings" : k}</button>`;
     app.innerHTML = `
+      <div class="card plain"><b>New to investing?</b> Start with the <a href="#/learn">Beginner's guide</a>. Then type a company name or code in the search box. Every stock page begins with a summary in plain words.</div>
       <div class="notice small">Every number here is produced by a quantitative model from public data and is refreshed nightly.
         Forecasts are probability ranges, not promises, and this is not investment advice. Use the search box to open any covered stock.</div>
       <div class="card"><div class="grid g4">
@@ -215,49 +217,56 @@
           <div class="muted small">${esc(r.market === "HK" ? "Hong Kong · " + r.symbol + ".HK" : "United States · " + r.symbol)} · ${esc(r.peer_group || "")}</div>
           <h1>${esc(r.name)} <span class="muted">(${esc(r.symbol)})</span></h1>
           <div style="font-size:22px;margin-top:4px"><b>${money(r.price, ccy)}</b> <span class="muted small">close ${esc(r.price_date)}${r.stale_days > 1 ? ` · <span class="flag">price ${r.stale_days} days old</span>` : ""}</span></div>
-          <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">${badge(sc.rating)}<span class="badge">Confidence: ${esc(sc.confidence)}</span><span class="badge">Data coverage ${pct(sc.coverage, 0)}</span></div>
+          <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">${badge(sc.rating)}<span class="badge"><span>${T("confidence", "Confidence")}: ${esc(sc.confidence)}</span></span><span class="badge"><span>${T("coverage", "Data coverage")} ${pct(sc.coverage, 0)}</span></span></div>
           ${sc.red_flags.length ? `<div style="margin-top:8px">${sc.red_flags.map((f) => `<div class="flag">⚠ ${esc(f)}</div>`).join("")}</div>` : ""}
         </div>
-        <div style="text-align:center">${scoreRing(sc.score)}<div class="muted small">Score out of 100</div></div>
+        <div style="text-align:center">${scoreRing(sc.score)}<div class="muted small">${T("score", "Score")} out of 100</div></div>
       </div></div>
+
+      <div class="card plain"><h2>In plain words</h2>${window.PLAIN.summary(r)}</div>
 
       <div class="grid g2">
         <div class="card"><h2>1-year forecast</h2>
           <div class="grid g4" style="grid-template-columns:repeat(2,1fr)">
-            <div class="stat"><div class="label">Expected total return</div><div class="value ${cls(fc.expected_total_return)}">${pct(fc.expected_total_return, 1, true)}</div><div class="muted small">incl. dividends (${pct(fc.dividend_yield, 1)})</div></div>
-            <div class="stat"><div class="label">Median target price</div><div class="value">${money(qn["0.5"], ccy)}</div><div class="muted small">${pct(qn["0.5"] / r.price - 1, 1, true)} vs today</div></div>
+            <div class="stat"><div class="label">${T("expected_return", "Expected total return")}</div><div class="value ${cls(fc.expected_total_return)}">${pct(fc.expected_total_return, 1, true)}</div><div class="muted small">incl. ${T("dividend", "dividends")} (${pct(fc.dividend_yield, 1)})</div></div>
+            <div class="stat"><div class="label">${T("median_price", "Median target price")}</div><div class="value">${money(qn["0.5"], ccy)}</div><div class="muted small">${pct(qn["0.5"] / r.price - 1, 1, true)} vs today</div></div>
             <div class="stat"><div class="label">Probability price is higher</div><div class="value">${pct(fc.prob_price_up, 0)}</div></div>
-            <div class="stat"><div class="label">Probability of beating cash (${pct(fc.risk_free, 1)})</div><div class="value">${pct(fc.prob_beat_cash, 0)}</div></div>
+            <div class="stat"><div class="label">Probability of beating ${T("cash", "cash")} (${pct(fc.risk_free, 1)})</div><div class="value">${pct(fc.prob_beat_cash, 0)}</div></div>
           </div>
-          <table style="margin-top:12px"><thead><tr><th>Range (1 year)</th><th class="num">Low</th><th class="num">High</th></tr></thead><tbody>
+          <table style="margin-top:12px"><thead><tr><th>${T("range", "Likely range in 1 year")}</th><th class="num">Low</th><th class="num">High</th></tr></thead><tbody>
             <tr><td>50% likely</td><td class="num">${money(qn["0.25"], ccy)}</td><td class="num">${money(qn["0.75"], ccy)}</td></tr>
             <tr><td>80% likely</td><td class="num">${money(qn["0.1"], ccy)}</td><td class="num">${money(qn["0.9"], ccy)}</td></tr>
             <tr><td>95% likely</td><td class="num">${money(qn["0.025"], ccy)}</td><td class="num">${money(qn["0.975"], ccy)}</td></tr>
           </tbody></table>
-          <p class="small muted">Bad year: 1-in-20 loss ${pct(fc.var_95, 0)}, 1-in-100 average loss ${pct(fc.es_99, 0)} (expected shortfall). Volatility ${pct(fc.volatility.sigma_1y, 0)}/yr.</p>
+          <p class="small muted">Bad year: ${T("var", "1-in-20 loss")} ${pct(fc.var_95, 0)}, ${T("es", "1-in-100 average loss")} ${pct(fc.es_99, 0)}. ${T("volatility", "Volatility")} ${pct(fc.volatility.sigma_1y, 0)} a year.</p>
         </div>
         <div class="card"><h2>How much to buy?</h2>
           <div class="controls">
             <label>Portfolio value (${esc(ccy)})<input id="pv" type="number" min="0" step="1000" value="100000"></label>
-            <label>Risk profile<select id="prof">${Object.keys(sc.sizing.profiles).map((k) => `<option value="${k}" ${k === "balanced" ? "selected" : ""}>${PROFILE_NAMES[k]}</option>`).join("")}</select></label>
+            <label>${T("risk_profile", "Risk profile")}<select id="prof">${Object.keys(sc.sizing.profiles).map((k) => `<option value="${k}" ${k === "balanced" ? "selected" : ""}>${PROFILE_NAMES[k]}</option>`).join("")}</select></label>
           </div>
           <div id="sizeout"></div>
-          <p class="small muted">Position size = fractional Kelly (Eq 61), capped by the expected-shortfall budget (Eq 62), a concentration cap and liquidity, then rounded down to whole ${r.board_lot > 1 ? "board lots of " + r.board_lot + " shares" : "shares"}. Lower confidence scales the Kelly part down.</p>
+          <p class="small">In plain words: it puts more money into stocks with a better expected return for their risk, but never so much that one very bad year in this stock could seriously hurt your whole ${T("portfolio", "portfolio")}, and never more than a set share of it, so you stay ${T("diversification", "diversified")}.</p>
+          <p class="small muted">Method: fractional ${T("kelly", "Kelly")} (Eq 61), capped by the expected-shortfall budget (Eq 62), a concentration cap and liquidity, then rounded down to whole ${r.board_lot > 1 ? T("board_lot", "board lots") + " of " + r.board_lot + " shares" : "shares"}. Lower confidence scales the Kelly part down.</p>
         </div>
       </div>
 
       <div class="card"><h2>Price forecast: 1-year fan chart</h2><div id="fan"></div>
+        <p class="small">How to read it: the line in the middle is the most typical path; darker bands are more likely, lighter bands less likely but possible. The wider the fan, the less certain the future.</p>
         <p class="small muted">${fc.fan.length ? "Simulated from " + (fc.n_paths || 0).toLocaleString() + " paths: GJR-GARCH volatility with fat tails, jumps and calm/stressed regimes, centred on the Bayesian expected return. Dividends are taken out of the price path." : ""}</p></div>
 
       <div class="card"><h2>Scorecard: ${num(sc.score, 1)} / 100</h2>
         ${sc.sections.map((s) => `<h3>${esc(s.section)} <span class="muted small">${num(s.score, 1)} / ${s.max}${s.data_available < 1 ? " · data for " + pct(s.data_available, 0) + " of points (rescaled)" : ""}</span></h3>
+          <div class="small muted">${esc(window.PLAIN.SECTION_PLAIN[s.section] || "")}</div>
           <div class="bar"><span style="width:${(s.score / s.max * 100).toFixed(1)}%"></span></div>
-          <table class="small" style="margin-top:6px"><tbody>${s.criteria.map((c) => `<tr><td>${esc(c.description)}</td><td class="num" style="white-space:nowrap">${c.points === null ? '<span class="muted">no data</span>' : num(c.points, 1) + " / " + c.max}</td></tr>`).join("")}</tbody></table>`).join("")}
+          <table class="small" style="margin-top:6px"><tbody>${s.criteria.map((c) => `<tr><td>${esc((window.PLAIN.CRITERIA[c.criterion] || [c.description])[0])}<div class="muted" style="font-size:12px">${esc(c.description)}</div></td><td class="num" style="white-space:nowrap">${c.points === null ? '<span class="muted">no data</span>' : num(c.points, 1) + " / " + c.max}</td></tr>`).join("")}</tbody></table>`).join("")}
+        <p class="small">${Object.entries(window.PLAIN.RATING_PLAIN).map(([k, v]) => `<b>${esc(k)}</b>: ${esc(v)}`).join("<br>")}</p>
         <p class="small muted">Rating rules: Strong Buy ≥ 75 with positive expected excess return, ≥ 55% chance of beating cash and no red flags; Buy ≥ 60 with positive expected excess return; Hold 45–60; Reduce 30–45; Avoid below 30 (or both distress and manipulation flags).</p>
       </div>
 
       <div class="grid g2">
-        <div class="card"><h2>Fair value</h2>
+        <div class="card"><h2>${T("fair_value", "Fair value")}</h2>
+          <p class="small">What one share seems to be worth based on the company's cash, profits, dividends and similar companies. Different methods disagree, so they are averaged. The market can stay away from "fair value" for years.</p>
           ${fv.value ? `<div class="stat"><div class="label">Weighted fair value</div><div class="value">${money(fv.value, ccy)}</div><div class="${cls(fv.upside)}">${pct(fv.upside, 1, true)} vs price</div>
             ${isNum(fv.upside_vs_market) ? `<div class="muted small">${pct(fv.upside_vs_market, 1, true)} relative to the typical ${esc(r.market)} stock (median gap ${pct(Math.exp(fv.market_median_gap) - 1, 0, true)}); the scorecard uses this relative figure.</div>` : ""}</div>` : '<p class="muted">Not enough financial data for a fair value.</p>'}
           <table style="margin-top:10px"><thead><tr><th>Model</th><th class="num">Value / share</th><th class="num">Weight</th></tr></thead><tbody>
@@ -267,6 +276,7 @@
           <p class="small muted">Statements: ${esc(r.fundamentals_source || "n/a")}${r.fiscal_year_end ? ", fiscal year ending " + esc(r.fiscal_year_end) : ""}${r.reporting_currency && r.reporting_currency !== ccy ? `, reported in ${esc(r.reporting_currency)} (converted at ${num(r.fx_reporting_to_trading, 4)})` : ""}.</p>
         </div>
         <div class="card"><h2>How the expected return was built</h2>
+          <p class="small">Start with the return investors normally demand for this much risk, then adjust it by each model's opinion, but only as much as that kind of opinion has proven reliable in the past.</p>
           <table class="small"><tbody>
             <tr><td>Required return (CAPM + country premium, Eq 16, 41)</td><td class="num">${pct(fc.prior_expected_return, 2)}</td></tr>
             <tr><td>Cross-sectional model alpha (Eq 53–56)</td><td class="num ${cls(fc.alpha_cross_sectional)}">${pct(fc.alpha_cross_sectional, 2, true)}</td></tr>
@@ -278,7 +288,7 @@
       </div>
 
       <div class="card"><h2>All equations for ${esc(r.symbol)}</h2>
-        <p class="small muted">Value = this stock's result. “not available” means the free data needed was missing, and the equation was left out instead of guessed.</p>
+        <p class="small">Each method is explained in one sentence; click "show the maths" for the formula. "Value" is this stock's result. "not available" means the free data needed was missing, so the method was left out instead of guessed.</p>
         ${equationTable(r, ccy)}
       </div>
 
@@ -313,7 +323,7 @@
     return cats.map((c) => `<h3>${esc(c)}</h3><table class="small"><thead><tr><th style="width:42px">#</th><th>Equation</th><th class="num">Value</th><th>Status</th><th>Notes</th></tr></thead><tbody>
       ${window.EQUATIONS.filter((e) => e.c === c).map((e) => {
         const v = r.equations[String(e.n)] || { status: "not available" };
-        return `<tr><td>${e.n}</td><td><b>${esc(e.name)}</b><div class="mono muted">${esc(e.f)}</div></td><td class="num">${eqValue(e.n, v, ccy)}</td>
+        return `<tr><td>${e.n}</td><td><b>${esc(e.name)}</b><div>${esc(e.p || "")}</div><details><summary class="small muted">show the maths</summary><div class="mono">${esc(e.f)}</div><div class="small muted">Source: ${esc(e.src)}</div></details></td><td class="num">${eqValue(e.n, v, ccy)}</td>
           <td><span class="eq-status">${esc(v.status)}</span></td><td>${esc(v.note || "")}${v.detail ? `<details><summary class="small">details</summary>${detailList(v.detail)}</details>` : ""}</td></tr>`;
       }).join("")}</tbody></table>`).join("");
   }
@@ -321,7 +331,8 @@
     if (!mm) return '<p class="muted">No market model available.</p>';
     if (mm.status !== "ok") return `<p class="muted">${esc(mm.status || "not available")}. Until there is enough history, forecasts rely on the required return (CAPM) and the time-series models only.</p>`;
     const ev = mm.evaluation || {}, ic = ev.ic || {}, b = ev.band_80 || {}, ls = ev.long_short || {}, dm = ev.diebold_mariano || {};
-    return `<table class="small"><tbody>
+    return `<p class="small">In plain words: the model was replayed on past years it had not seen, as if it had been used back then. These rows show how good its rankings were, whether its "80% likely" ranges really held about 80% of the time, and whether a strategy based on it would have made money after correcting for luck.</p>
+      <table class="small"><tbody>
       <tr><td>Out-of-sample test years</td><td class="num">${esc(ev.test_years || "–")} (${(ev.n_predictions || 0).toLocaleString()} stock-month forecasts)</td></tr>
       <tr><td>Signals passing t &gt; 3 (Eq 53, 54, 60)</td><td class="num">${(mm.selected || []).length ? esc(mm.selected.join(", ")) : "none"}</td></tr>
       <tr><td>Information coefficient (Eq 53)</td><td class="num">${num(ic.mean_ic, 3)} (t = ${num(ic.t_nw, 2)})</td></tr>
@@ -349,8 +360,8 @@
       </ol>
       <p class="small"><b>Valuation safeguards:</b> cost of equity ≥ risk-free + 3%; DCF terminal growth ≥ 3 points below the discount rate; residual income skipped when book value is too small to anchor a value (e.g. heavy buybacks); dividend model only when dividends are 40–100% of earnings; fair value scored relative to the market's median gap.</p>
       <p class="small muted">Limits, stated plainly: no model predicts prices exactly; free data has gaps (delisted stocks are missing, so backtests are somewhat optimistic; some HK reports cannot be parsed). Every gap is shown on the stock page instead of being filled with guesses.</p></div>
-      ${cats.map((c) => `<div class="card"><h2>${esc(c)}</h2><table class="small"><thead><tr><th>#</th><th>Equation</th><th>Why it is used</th><th>Source</th></tr></thead><tbody>
-        ${window.EQUATIONS.filter((e) => e.c === c).map((e) => `<tr><td>${e.n}</td><td><b>${esc(e.name)}</b><div class="mono muted">${esc(e.f)}</div></td><td>${esc(e.why)}</td><td class="muted">${esc(e.src)}</td></tr>`).join("")}
+      ${cats.map((c) => `<div class="card"><h2>${esc(c)}</h2><table class="small"><thead><tr><th>#</th><th>What it does</th><th>Why it is used</th><th>Source</th></tr></thead><tbody>
+        ${window.EQUATIONS.filter((e) => e.c === c).map((e) => `<tr><td>${e.n}</td><td><b>${esc(e.name)}</b><div>${esc(e.p || "")}</div><details><summary class="small muted">show the maths</summary><div class="mono">${esc(e.f)}</div></details></td><td>${esc(e.why)}</td><td class="muted">${esc(e.src)}</td></tr>`).join("")}
       </tbody></table></div>`).join("")}`;
   }
   async function trackPage() {
@@ -371,6 +382,7 @@
     try {
       if (h.startsWith("#/stock/")) await stockPage(h.slice(8));
       else if (h === "#/method") methodPage();
+      else if (h === "#/learn") app.innerHTML = window.PLAIN.guide();
       else if (h === "#/track") await trackPage();
       else await home();
     } catch (e) {

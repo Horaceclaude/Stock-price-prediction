@@ -124,8 +124,10 @@ def stock_panel(bundle: dict, index_ret: pd.Series, rf_month: pd.Series, fx_seri
     fund = bundle.get("fund", pd.DataFrame())
     if len(fund):
         fund = fund.copy()
-        fund["available"] = pd.to_datetime(fund["available"]).astype("datetime64[ns]")
-        fund["period_end"] = pd.to_datetime(fund["period_end"]).astype("datetime64[ns]")
+        for col in ("available", "period_end"):
+            d = pd.to_datetime(fund[col], errors="coerce")
+            fund[col] = d.where(d.between("1990-01-01", "2100-01-01")).astype("datetime64[ns]")
+        fund = fund.dropna(subset=["available", "period_end"])
     fym = fy_metrics(fund) if len(fund) else pd.DataFrame()
     if len(fym):
         fym = fym.sort_values("available")

@@ -200,8 +200,11 @@ def sec_fundamentals(facts: dict) -> pd.DataFrame:
             df[f] = np.nan
     df["total_debt"] = df["_ltd"].fillna(0) + df["_std"].fillna(0)
     df.loc[df["_ltd"].isna() & df["_std"].isna(), "total_debt"] = np.nan
-    df["period_end"] = pd.to_datetime(df["period_end"])
-    df["available"] = pd.to_datetime(df["available"])
+    df["period_end"] = pd.to_datetime(df["period_end"], errors="coerce")
+    df["available"] = pd.to_datetime(df["available"], errors="coerce")
+    # drop mistyped XBRL dates (e.g. year "0025") instead of letting one bad fact break the company
+    ok = df["period_end"].between("1990-01-01", pd.Timestamp.today() + pd.Timedelta(days=400))
+    df = df[ok & df["available"].notna()].copy()
     # shares outstanding: cover-page figure (dei) closest after period end
     dei = facts.get("facts", {}).get("dei", {}).get("EntityCommonStockSharesOutstanding", {}).get("units", {}).get("shares", [])
     if dei:

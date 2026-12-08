@@ -107,4 +107,18 @@ details summary { cursor: pointer; font-weight: 600; }
 code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
 .eq-status { font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); white-space: nowrap; }
 footer { text-align: center; color: var(--text-secondary); font-size: 13px; padding: 30px 20px; }
-@media (max-width: 640px) { main { padding: 14px; } .hero h1 { font-size: 21px; } }
+@media (max-width: 640px) {
+  main { padding: 14px; } .hero h1 { font-size: 21px; }
+  header.top { position: static; gap: 8px; padding: 10px 14px; }
+  header.top nav { margin-left: 0; gap: 12px; font-size: 14px; flex-wrap: wrap; order: 2; }
+  .search { order: 3; flex-basis: 100%; max-width: none; }
+}
+
+.plain { border-left: 4px solid var(--accent); }
+.plain p { margin: 8px 0; }
+.plain ul { margin: 6px 0; padding-left: 20px; }
+.term { border-bottom: 1px dotted var(--text-secondary); cursor: help; position: relative; outline: none; }
+#termtip { position: fixed; z-index: 50; display: none; max-width: min(320px, 86vw); font-size: 13px; line-height: 1.45;
+  text-align: left; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 10px; box-shadow: 0 6px 18px rgba(0,0,0,.18); pointer-events: none; }
+details > summary.small { font-weight: 400; }
