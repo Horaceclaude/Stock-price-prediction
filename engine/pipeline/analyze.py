@@ -508,7 +508,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     # ---------------- Eq 63-66: trading costs, short-horizon signals and forecasts
     spread = MS.spread_estimate(px["high"], px["low"], px["close"], meta["market"])
     # Eq 77: results calendar and results-day risk
-    ev_dates = (bundle.get("events") or {}).get("results_dates", [])
+    ev_dates = EV.trusted_dates(bundle.get("events"))
     evv = EV.event_variance(r, ev_dates) if ev_dates else {"ok": False}
     nxt = EV.next_results_date(ev_dates, px.index[-1]) if ev_dates else None
     tdays = int(np.busday_count(px.index[-1].date(), nxt.date())) if nxt is not None else None

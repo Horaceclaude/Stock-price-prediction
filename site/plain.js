@@ -204,7 +204,7 @@
     if (isNum(last.cash_conversion)) notes.push(last.cash_conversion >= 0.9 ? "Profits are backed by real cash coming in." : `Only ${p1(last.cash_conversion)} of profit came in as operating cash, so watch the quality of earnings.`);
     if (isNum(lc.net_issuance) && Math.abs(lc.net_issuance) > 0.01) notes.push(lc.net_issuance > 0 ? `It issued about <b>${p1(Math.exp(lc.net_issuance) - 1)}</b> more shares in a year (dilution).` : `It reduced its share count by about <b>${p1(1 - Math.exp(lc.net_issuance))}</b> (buybacks).`);
     const tn = F.report_tone || {};
-    if (isNum(tn.tone)) notes.push(`The latest report's wording is ${tn.tone > 0.1 ? "positive" : tn.tone < -0.1 ? "negative" : "neutral"}${isNum(tn.previous) ? ` (${tn.tone > tn.previous + 0.05 ? "more positive" : tn.tone < tn.previous - 0.05 ? "more negative" : "similar to"} than the previous one)` : ""}.`);
+    if (isNum(tn.tone)) notes.push(`The latest report's wording is ${tn.tone > 0.1 ? "positive" : tn.tone < -0.1 ? "negative" : "neutral"}${isNum(tn.previous) ? ` (${tn.tone > tn.previous + 0.05 ? "more positive than" : tn.tone < tn.previous - 0.05 ? "more negative than" : "similar to"} the previous one)` : ""}.`);
     const row = (lab, f, fmt) => `<tr><td>${lab}</td>${ys.map((y) => `<td class="num">${fmt(y[f])}</td>`).join("")}</tr>`;
     return `<div class="card"><h2>Financial report analysis</h2>
       <ul class="small">${notes.map((n) => `<li>${n}</li>`).join("")}</ul>

@@ -336,7 +336,7 @@ def short_panel(bundle: dict, index_ret: pd.Series, years: int = 10) -> pd.DataF
         seas.append(h["r"].mean() if len(h) >= 3 else np.nan)
     out["seasonal"] = seas
     # Eq 77: a results announcement is expected within the next 2 weeks (calendar from past announcements)
-    ev = (bundle.get("events") or {}).get("results_dates", [])
+    ev = EV.trusted_dates(bundle.get("events"))
     evd = [pd.Timestamp(x) for x in ev]
     out["results_soon"] = [
         (lambda dd: float(0 <= dd <= 14) if np.isfinite(dd) else np.nan)(EV.days_to_next_results([e for e in evd if e < t], t))

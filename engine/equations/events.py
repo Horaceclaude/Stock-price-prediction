@@ -15,6 +15,15 @@ import numpy as np
 import pandas as pd
 
 
+TRUSTED_SOURCES = ("SEC 8-K item 2.02", "HKEX results announcements")
+
+
+def trusted_dates(events: dict | None) -> list:
+    """Only real announcement dates; estimated statement-availability dates are not used as a calendar."""
+    ev = events or {}
+    return ev.get("results_dates", []) if ev.get("source") in TRUSTED_SOURCES else []
+
+
 def _dates(dates) -> list[pd.Timestamp]:
     out = sorted({pd.Timestamp(d).normalize() for d in (list(dates) if dates is not None else []) if d is not None and str(d) != "NaT"})
     return [d for d in out if pd.notna(d)]

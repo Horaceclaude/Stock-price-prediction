@@ -191,12 +191,33 @@
       return Object.assign({}, x, { i, lots, shares: lots * lot, amount, lotValue, needFull: lotValue / Math.min(x.weight, P.max_weight) });
     });
     if (fill) {
-      // must buy: spend what is left one lot at a time, always on the stock furthest below its target weight
-      for (let guard = 0; guard < 2000; guard++) {
+      // must buy: spend what is left one lot at a time, each time on the lot that is best for the SAME
+      // objective the optimiser uses (Eq 68): expected return after costs minus (1 / 2f) x portfolio variance.
+      // Adding to a position that is already large or moves with the others costs more variance, so the
+      // money spreads out instead of piling into one stock.
+      const lam = 1 / ({ conservative: 0.25, balanced: 0.5, aggressive: 0.75 }[state.profile] || 0.5);
+      const k = rows.length, R = P.corr || [];
+      const corr = (i, j) => ((R[rows[i].i] || [])[rows[j].i] ?? (i === j ? 1 : 0));
+      const a = rows.map((x) => x.amount / A);
+      const Sa = rows.map((_, i) => rows.reduce((t, y, j) => t + corr(i, j) * rows[i].sigma * y.sigma * a[j], 0));
+      for (let guard = 0; guard < 5000; guard++) {
         const left = A - rows.reduce((t, x) => t + x.amount, 0);
-        const c = rows.filter((x) => x.lotValue <= left).sort((a, b) => (a.amount / A - a.weight) - (b.amount / A - b.weight))[0];
-        if (!c) break;
-        c.lots += 1; c.shares = c.lots * (c.lot || 1); c.amount = c.lots * c.lotValue;
+        let best = -1;
+        // tiers: stay within the normal per-stock limit if any lot fits, then 2x, then 3x, then anything
+        for (const tier of [P.max_weight, 2 * P.max_weight, 3 * P.max_weight, Infinity]) {
+          let bestGain = -Infinity;
+          for (let c = 0; c < k; c++) {
+            if (rows[c].lotValue > left || (rows[c].amount + rows[c].lotValue) / A > tier + 1e-9) continue;
+            const d = rows[c].lotValue / A;
+            const gain = d * (rows[c].expected_gross - rows[c].cost) - 0.5 * lam * (2 * d * Sa[c] + d * d * rows[c].sigma * rows[c].sigma);
+            if (gain > bestGain) { bestGain = gain; best = c; }
+          }
+          if (best >= 0) break;
+        }
+        if (best < 0) break;
+        const d = rows[best].lotValue / A, x = rows[best];
+        x.lots += 1; x.shares = x.lots * (x.lot || 1); x.amount = x.lots * x.lotValue; a[best] += d;
+        for (let i = 0; i < k; i++) Sa[i] += corr(i, best) * rows[i].sigma * rows[best].sigma * d;
       }
     }
     return rows;
