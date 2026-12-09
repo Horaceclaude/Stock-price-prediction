@@ -169,7 +169,7 @@
       case 50: return `The latest report is ${P(v)} similar to the previous one. Big unexplained changes have tended to come before weaker returns.`;
       case 51: return v > 0.2 ? `Directors and other insiders bought more shares than they sold (ratio ${Number(v).toFixed(2)}): a good sign.` : v < -0.2 ? `Insiders sold more than they bought (ratio ${Number(v).toFixed(2)}). They sell for many reasons, so this is a weak signal.` : (d.trades === 0 ? "No insider trades reported recently (neutral)." : "Insider buying and selling roughly balance.");
       case 52: return r.market === "US" ? `${P(v)} of recent trading was short selling (bets that the price will fall).` : `It would take about ${Number(v).toFixed(1)} days of normal trading to buy back all the shares sold short.`;
-      case 55: return `The stock-ranking model's view: ${P(v, 1, true)} versus a typical stock over a year (only partly trusted, as tested).`;
+      case 55: return Math.abs(v) < 1e-9 ? "No signal passed the honest tests in this market, so the stock-ranking model has no view (the forecast rests on the required return)." : `The stock-ranking model's view: ${P(v, 1, true)} versus a typical stock over a year (only partly trusted, as tested).`;
       case 63: return `Buying and later selling once costs about ${P(v, 2)} of the amount (price gap between buyers and sellers, plus fees${r.market === "HK" && !r.is_etf ? " and stamp duty" : ""}).`;
       case 64: return `Its biggest one-day jump last month: ${P(v, 1, true)}. Stocks with lottery-like jumps have tended to do worse later.`;
       case 65: return `The price is ${P(v)} of its highest level in the past year${v > 0.95 ? " (near the top, which has tended to be a good sign)" : ""}.`;
