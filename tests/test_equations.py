@@ -339,3 +339,22 @@ def test_monte_carlo_keeps_expected_return_with_extreme_volatility():
     mc = S.monte_carlo_1y(100.0, mu, var, garch=garch, jumps={"lambda": 4.0, "mu_j": -0.05, "sigma_j": 0.15}, n_paths=20000, seed=3)
     assert abs(mc["expected_total_return"] - 0.10) < 0.02
     assert mc["price_quantiles"]["0.5"] < 60     # the median outcome is a large loss: volatility decay
+
+
+def test_monte_carlo_regimes_do_not_squeeze_the_distribution():
+    # a persistent GJR process plus a strongly stressed regime: the regime boost must not feed back into the
+    # GARCH variance (that made a few paths explode and squeezed every normal path toward the centre)
+    from engine.equations import simulation as S
+    var = 0.26 ** 2
+    mu = math.log(1.08) - 0.5 * var
+    garch = {"ok": True, "omega": 1e-6, "alpha": 0.02, "gamma": 0.06, "beta": 0.94, "nu": 3.2, "next_var_daily": var / 252}
+    regimes = {"ok": True, "transition": [[0.97, 0.03], [0.30, 0.70]], "sigma": [0.03, 0.12], "stationary_stress": 0.09,
+               "p_stress_now": 0.3}
+    mc = S.monte_carlo_1y(100.0, mu, var, garch=garch, jumps={"lambda": 2.7, "mu_j": -0.02, "sigma_j": 0.14},
+                          regimes=regimes, n_paths=20000, seed=5)
+    q = mc["price_quantiles"]
+    width = (math.log(q["0.9"]) - math.log(q["0.1"])) / (2 * 1.2816)
+    assert width > 0.75 * math.sqrt(var)            # the middle 80% is not squeezed
+    assert mc["excess_kurtosis"] < 10
+    assert 0.35 < mc["prob_price_up"] < 0.75
+    assert abs(mc["expected_total_return"] - 0.08) < 1e-9   # the model's expected return, reported as such

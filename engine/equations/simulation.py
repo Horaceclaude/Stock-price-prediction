@@ -108,7 +108,9 @@ def monte_carlo_1y(
     use_garch = bool(garch and garch.get("ok"))
     if use_garch:
         omega, alpha, gamma, beta = garch["omega"], garch["alpha"], garch.get("gamma", 0.0), garch["beta"]
-        nu = garch.get("nu") or 1e6
+        # at least 4 degrees of freedom: below that the t distribution has infinite kurtosis, and a year of
+        # compounding produces a few absurd paths (fitted values near 3 occur for stocks with one huge day)
+        nu = max(garch.get("nu") or 1e6, 4.0)
         h = np.full(n, garch["next_var_daily"])
     else:
         nu = 1e6
@@ -125,7 +127,8 @@ def monte_carlo_1y(
     checkpoints = {}
     for t in range(1, T + 1):
         z = rng.standard_t(nu, n) / t_scale if nu < 1e5 else rng.standard_normal(n)
-        eps = np.sqrt(h) * z * mult[state]
+        base = np.sqrt(h) * z          # the GARCH shock
+        eps = base * mult[state]       # scaled up or down by the calm / stressed regime
         r = eps
         if lam > 0:
             k = rng.poisson(lam, n)
@@ -133,7 +136,9 @@ def monte_carlo_1y(
             if has.any():
                 r = r + np.where(has, rng.normal(mu_j * k, sd_j * np.sqrt(np.maximum(k, 1))), 0.0)
         if use_garch:
-            h = omega + (alpha + gamma * (eps < 0)) * eps**2 + beta * h
+            # the GARCH variance is driven by its own shock only: feeding the regime boost back into it would
+            # count the same stress twice and make stressed paths explode
+            h = omega + (alpha + gamma * (base < 0)) * base**2 + beta * h
             h = np.minimum(h, 25 * sig_daily**2 + 1e-12)
         if stay is not None:
             flip = rng.random(n) > stay[state]
@@ -144,31 +149,34 @@ def monte_carlo_1y(
         if t % 21 == 0 or t == T:
             checkpoints[t] = cum.copy()
 
-    final = checkpoints[T]
+    # Robust centring and scaling: the most extreme 0.1% of paths on each side are pulled in to the 0.1% / 99.9%
+    # levels before the spread is matched to the volatility forecast. A few astronomically large simulated paths
+    # (very fat-tailed shocks compounding for a year) would otherwise squeeze every normal path toward the
+    # centre, or dominate an average.
+    final = tame(checkpoints[T])
     m, sd = final.mean(), final.std()
     scale = np.sqrt(target_var) / sd if sd > 0 else 1.0
-    # Keep the AVERAGE simple return equal to the model's expected return exp(mu + var/2). With fat tails and very
-    # high volatility (e.g. 3x leveraged funds) a handful of extreme paths would otherwise inflate the average;
-    # instead the whole distribution shifts, which lowers the median (the honest "volatility decay").
-    z = (final - m) * scale + target_mu_log
-    shift = float(target_mu_log + 0.5 * target_var - (np.log(np.mean(np.exp(z - z.max()))) + z.max()))
     qs = [0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.975]
     fan = []
     for t, x in sorted(checkpoints.items()):
         frac = t / T
-        adj = (x - x.mean()) * scale + (target_mu_log + shift) * frac - dividend_yield * frac
+        xw = tame(x)
+        adj = (xw - xw.mean()) * scale + target_mu_log * frac - dividend_yield * frac
         fan.append({"day": t, **{f"q{int(q * 1000)}": float(s0 * np.exp(np.quantile(adj, q))) for q in qs}})
-    total_log = z + shift
+    total_log = (final - m) * scale + target_mu_log
     price_log = total_log - dividend_yield
     total_ret = np.exp(total_log) - 1.0
     prices = s0 * np.exp(price_log)
+    # The expected (average) return is the model's own: exp(mu + var/2) - 1, i.e. the required return plus the
+    # tested views (Eq 31). Averaging simulated paths instead would let a few extreme paths decide it.
+    exp_tr = float(np.expm1(target_mu_log + 0.5 * target_var))
     return {
         "n_paths": n,
         "price_quantiles": {f"{q:g}": float(np.quantile(prices, q)) for q in qs},
-        "expected_price": float(prices.mean()),
-        "expected_total_return": float(total_ret.mean()),
+        "expected_price": float(s0 * np.exp(target_mu_log - dividend_yield + 0.5 * target_var)),
+        "expected_total_return": exp_tr,
         "median_total_return": float(np.median(total_ret)),
-        "expected_price_return": float(prices.mean() / s0 - 1.0),
+        "expected_price_return": float(np.expm1(target_mu_log - dividend_yield + 0.5 * target_var)),
         "prob_price_up": float(np.mean(prices > s0)),
         "total_return_sample": total_ret,
         "max_drawdown_median": float(np.median(np.exp(max_dd * scale) - 1.0)),
@@ -177,6 +185,13 @@ def monte_carlo_1y(
         "skew": float(stats.skew(total_log)),
         "excess_kurtosis": float(stats.kurtosis(total_log)),
     }
+
+
+def tame(x, q: float = 0.001) -> np.ndarray:
+    """Pull the most extreme q share of simulated outcomes on each side in to the q / 1-q quantiles."""
+    x = np.asarray(x, float)
+    lo, hi = np.quantile(x, [q, 1 - q])
+    return np.clip(x, lo, hi)
 
 
 # ---------------------------------------------------------------- Eq 29

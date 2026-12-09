@@ -24,6 +24,7 @@ import numpy as np
 from ..equations import combine as C
 from ..equations import evaluation as E
 from ..equations import microstructure as MS
+from ..equations.simulation import tame
 
 HORIZONS = {1: "Next trading day", 3: "3 trading days", 5: "1 week", 21: "1 month"}
 TAU = 0.05
@@ -58,7 +59,7 @@ def barrier_probability(b: float, mu: float, sigma: float, T: float) -> float:
 
 
 def _simulate(h: int, garch: dict | None, jumps: dict, target_var: float, mean_log: float, n: int, seed: int,
-              shocks=None, arith_log: float | None = None):
+              shocks=None):
     """Daily paths for h days, rescaled to the target variance and mean. With `shocks` (standardised GARCH
     residuals) the daily shocks are drawn from the stock's own history (filtered historical simulation,
     Eq 82; jumps are already in those shocks); otherwise Student-t shocks plus Merton jumps."""
@@ -99,16 +100,12 @@ def _simulate(h: int, garch: dict | None, jumps: dict, target_var: float, mean_l
             hv = om + (a + g * (eps < 0)) * eps**2 + b * hv
         cum += r
         paths[step] = cum
-    sd = cum.std()
+    # spread matched on the tamed end values (see simulation.tame); centre = the model's expected log return
+    sd = tame(cum).std()
     scale = math.sqrt(target_var) / sd if sd > 0 else 1.0
     # every point of the path is rescaled the same way as the end, so the path's low is consistent with it
     adj = (paths - paths.mean(axis=1, keepdims=True)) * scale + mean_log * (np.arange(1, h + 1)[:, None] / h)
-    if arith_log is not None:
-        # keep the average simple return at the model's expected return (see simulation.monte_carlo_1y)
-        e = adj[-1]
-        shift = arith_log - (np.log(np.mean(np.exp(e - e.max()))) + e.max())
-        adj = adj + shift * (np.arange(1, h + 1)[:, None] / h)
-    return adj[-1], np.minimum(adj.min(axis=0), 0.0)
+    return tame(adj[-1]), np.minimum(adj.min(axis=0), 0.0)
 
 
 def range_coverage(log_returns, h: int, lam: float = 0.94, window: int = 500) -> dict:
@@ -211,29 +208,30 @@ def short_term(sid: str, market: str, price: float, rf: float, re_annual: float,
         alpha = (hm.get("live") or {}).get(sid, 0.0)
         slope = hm.get("calibration_slope", 0.0) or 0.0
         bl = C.single_asset_bl(prior, TAU * var_h, [{"name": "short-term model", "value": prior + alpha, "slope": slope}])
-        # expected simple return over h days: the required return for h days times the model's view
         logr, low = _simulate(h, gjr if gjr and gjr.get("ok") else garch_t, jumps, var_h, bl["mean"], n_paths,
-                              seed=zlib.crc32(f"{sid}:{h}".encode()), shocks=shocks,
-                              arith_log=bl["mean"] + 0.5 * var_1y * h / 252)
+                              seed=zlib.crc32(f"{sid}:{h}".encode()), shocks=shocks)
         gross = np.expm1(logr)
+        # expected simple return over h days = the required return for h days times the tested view (Eq 31);
+        # taken from the model, not from averaging simulated paths (a few extreme paths could dominate that)
+        exp_g = math.expm1(bl["mean"] + 0.5 * var_1y * h / 252)
         net = gross - cost
         cash = rf * h / 252
         q = [0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95]
         srt = np.sort(net)
         out["horizons"][str(h)] = {
             "label": label, "days": h, "sigma": math.sqrt(var_h), "vol_components": {k: math.sqrt(v) for k, v in comps.items()},
-            "expected_gross": float(gross.mean()), "expected_net": float(net.mean()), "cash_return": cash,
+            "expected_gross": exp_g, "expected_net": exp_g - cost, "cash_return": cash,
             "price_quantiles": {f"{x:g}": float(price * math.exp(np.quantile(logr, x))) for x in q},
             "net_return_quantiles": {f"{x:g}": float(np.quantile(net, x)) for x in q},
             "prob_up": float(np.mean(gross > 0)), "prob_net_gain": float(np.mean(net > 0)),
             "prob_beat_cash": float(np.mean(net > cash)),
             "var_95": float(-np.quantile(net, 0.05)), "es_95": float(-srt[: int(0.05 * len(srt))].mean()),
             "es_99": float(-srt[: int(0.01 * len(srt))].mean()),
-            "signal_to_noise": float(abs(gross.mean()) / math.sqrt(var_h)) if var_h > 0 else 0.0,
-            "cost_to_expected_gain": float(cost / gross.mean()) if gross.mean() > 0 else None,
+            "signal_to_noise": float(abs(exp_g) / math.sqrt(var_h)) if var_h > 0 else 0.0,
+            "cost_to_expected_gain": float(cost / exp_g) if exp_g > 0 else None,
             "alpha": float(alpha), "model_weight": float(bl["weights"].get("short-term model", 0.0)),
             "includes_results": includes_results,
-            "sizing": {"mu_excess": float(net.mean() - cash), "sigma2": float(np.var(net)), "param_var": float(bl["var"]),
+            "sizing": {"mu_excess": float(exp_g - cost - cash), "sigma2": float(np.var(net)), "param_var": float(bl["var"]),
                        "es99": float(-srt[: int(0.01 * len(srt))].mean())},
             # for the leverage tool: end-of-period gross return and the path's lowest point (incl. the typical
             # intraday dip below the close), at the probabilities in LEV_GRID

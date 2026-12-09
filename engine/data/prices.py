@@ -146,5 +146,14 @@ def clean_prices(df: pd.DataFrame, kind: str = "stock") -> tuple[pd.DataFrame, d
             if len(out) - cut >= 260:
                 info["history_cut"] = str(out.index[cut].date())
                 out = out.iloc[cut:]
+    # the same distribution recorded twice a few days apart (seen in Yahoo data for some Hong Kong funds)
+    if "dividend" in out:
+        d = out["dividend"].fillna(0.0)
+        pay = d[d > 0]
+        dup = [b for a, b in zip(pay.index[:-1], pay.index[1:])
+               if (b - a).days <= 7 and abs(pay[b] - pay[a]) <= 0.02 * max(pay[a], pay[b])]
+        if dup:
+            out.loc[dup, "dividend"] = 0.0
+            info["duplicate_dividends_removed"] = len(dup)
     out.attrs.update(df.attrs)
     return out, info

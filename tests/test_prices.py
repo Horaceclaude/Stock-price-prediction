@@ -1,6 +1,7 @@
 """The price parser must drop a still-trading (partial) day and keep completed ones."""
 import numpy as np
 import pandas as pd
+import pytest
 
 from engine.data.prices import _parse_chart
 
@@ -64,3 +65,15 @@ def test_clean_prices_removes_bad_prints_and_breaks():
     real.iloc[700:, :5] *= 0.5        # a genuine 50% fall of a company's shares is kept
     out, info = clean_prices(real, "stock")
     assert len(out) == len(df) and info["history_cut"] is None
+
+
+def test_clean_prices_removes_duplicated_distribution():
+    from engine.data.prices import clean_prices
+    idx = pd.bdate_range("2024-01-01", periods=400)
+    p = np.full(len(idx), 60.0)
+    df = pd.DataFrame({"open": p, "high": p, "low": p, "close": p, "adjclose": p, "volume": 1e5, "dividend": 0.0}, index=idx)
+    df.iloc[100, df.columns.get_loc("dividend")] = 0.65
+    df.iloc[102, df.columns.get_loc("dividend")] = 0.65   # recorded again two days later
+    df.iloc[160, df.columns.get_loc("dividend")] = 0.65   # next quarter: a real one
+    out, info = clean_prices(df, "etf")
+    assert info["duplicate_dividends_removed"] == 1 and out["dividend"].sum() == pytest.approx(1.30)

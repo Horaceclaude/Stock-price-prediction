@@ -550,6 +550,10 @@ def analyze(bundle: dict, ctx: dict) -> dict:
 
     # ---------------- Eq 25, 28, 29: forecast distribution
     divs_1y = float(px["dividend"].iloc[-252:].sum()) if "dividend" in px else 0.0
+    if price > 0 and divs_1y / price > 0.15:
+        errors.append(f"distributions in the last year add up to {divs_1y / price:.0%} of the price. Covered-call funds and some "
+                      "high-yield funds really pay this much; otherwise the dividend data may be wrong, and the 1-year price range "
+                      "(which takes payouts out of the price) would then be too low. Expected total return is not affected.")
     q = math.log1p(divs_1y / price) if price > 0 else 0.0
     mc = S.monte_carlo_1y(price, bl["mean"], var_1y, garch=gjr if gjr.get("ok") else None, jumps=jumps,
                           regimes=reg, dividend_yield=q, n_paths=config.MC_PATHS, seed=zlib.crc32(meta["id"].encode()))
