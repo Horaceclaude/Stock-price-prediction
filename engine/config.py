@@ -32,6 +32,7 @@ HOST_INTERVAL = {
     "data.sec.gov": 0.15, "www.sec.gov": 0.15,                  # SEC fair access: <= 10 requests/second
     "query1.finance.yahoo.com": 1.2, "query2.finance.yahoo.com": 1.2,
     "www1.hkexnews.hk": 0.5, "www.hkexnews.hk": 0.5, "www.hkex.com.hk": 0.5, "di.hkex.com.hk": 0.5,
+    "www.youtube.com": 1.5,                                      # public channel feeds, ~15 requests a night
 }
 DEFAULT_INTERVAL = 0.5
 

@@ -247,6 +247,7 @@
       ${window.SIMPLE.verdictCard(r)}
 
       <div class="card plain"><h2>In plain words</h2>${window.PLAIN.summary(r)}</div>
+      <div id="experts-card"></div>
 
       ${window.INVEST.shortTermCard(r)}
 
@@ -329,6 +330,7 @@
       <div class="card"><details><summary class="expand">For experts: the model's track record in the ${esc(r.market)} market</summary>${trackTable(mm)}</details></div>
       ${r.errors && r.errors.length ? `<div class="card"><details><summary>Technical notes (${r.errors.length})</summary>${r.errors.map((e) => `<div class="small mono">${esc(e)}</div>`).join("")}</details></div>` : ""}`;
     fanChart(document.getElementById("fan"), fc.fan, r.price, ccy);
+    if (window.EXPERTS) window.EXPERTS.stockCard(document.getElementById("experts-card"), r);
     window.INVEST.wireBudget(r);
     window.INVEST.wireLeverage(r);
     const upd = () => {
@@ -468,6 +470,7 @@
       else if (h === "#/invest") await window.INVEST.investPage(app);
       else if (h.startsWith("#/maths")) await window.SCHOOL.page(app, h.length > 8 ? h.slice(8) : null);
       else if (h === "#/track") await trackPage();
+      else if (h === "#/experts") await window.EXPERTS.page(app);
       else await home();
     } catch (e) {
       app.innerHTML = `<div class="card"><h2>Data not available yet</h2><p class="muted">${esc(e.message)}. The nightly job may not have run yet.</p></div>`;

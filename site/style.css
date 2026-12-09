@@ -163,3 +163,5 @@ ol.toc li { margin: 3px 0; }
 .lesson h3 { font-size: 15px; margin: 14px 0 4px; }
 .tier { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--border); color: var(--text-secondary); margin-left: 6px; white-space: nowrap; font-weight: 400; }
 .formula > div { margin: 3px 0; }
+.tone { display: inline-block; font-size: 12px; padding: 0 6px; border-radius: 10px; border: 1px solid var(--border); white-space: nowrap; }
+.quote { font-style: italic; margin: 2px 0 4px; }

@@ -34,6 +34,7 @@ from .equations import microstructure as MS
 from .pipeline import allocate
 from .pipeline import analyze as A
 from .pipeline import collect as COL
+from .pipeline import experts as EXP
 from .pipeline import models as M
 from .pipeline import panel as P
 from .pipeline import score as SC
@@ -480,6 +481,13 @@ def main(argv=None):
         alloc[m] = allocate.build(ok, adj, m)
         log.info("%s portfolios built", m)
     export(ok, models, rf, http, markets, a.phase, t0, alloc)
+    # expert videos: what professional YouTube channels said about these securities (never stops the run)
+    try:
+        ex = EXP.run(http, ok, adj, idx_ret, config.STORE)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("expert videos step failed: %s", exc)
+        ex = {"status": f"not available tonight ({type(exc).__name__})", "channels": [], "securities": {}, "lists": {}}
+    jdump(ex, Path(config.BUILD) / "data" / "experts.json")
     archive(ok, mw)
     log.info("done in %.0fs", time.time() - t0)
 

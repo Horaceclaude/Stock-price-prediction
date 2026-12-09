@@ -14,6 +14,13 @@ or ETF it gives:
   calculator (Black-Scholes, Kelly, Basel traffic light, deflated Sharpe, DCF sensitivity, a 2,000-path Monte Carlo
   and more), names the banks and funds that use it, and ends with a check-yourself question. The last lesson walks
   through a whole analysis the way an investment-bank analyst does, with a valuation "football field" chart;
+- an **"Expert videos" page**: every night the site reads the public video feeds of 14 professional YouTube channels
+  (Goldman Sachs, Morgan Stanley, J.P. Morgan Asset Management, Morningstar, Professor Aswath Damodaran, Patrick Boyle,
+  Ben Felix, The Plain Bagel, Bloomberg, CNBC, CNBC International, Yahoo Finance, the Financial Times and the Wall
+  Street Journal), finds the stocks and ETFs each new video talks about, reads the tone of the sentence that mentions
+  them and any stated value ("worth $650"), and shows it next to the site's own rating: *worth a closer look* when the
+  experts and the site's numbers agree, *careful* when they disagree. Every mention is archived so a record of what
+  happened afterwards (versus the market, after 1 and 3 months) builds up per channel;
 - **bank-standard risk models**: Merton/Moody's KMV distance to default, Federal Reserve-style historical stress tests,
   Basel FRTB 97.5% 10-day Expected Shortfall and a Barra-style market vs company-specific risk split; every equation
   is labelled as a bank/industry standard, advanced research, an accuracy test or a simple baseline;
@@ -100,6 +107,16 @@ at least 3 points below the discount rate; residual income is skipped when book 
 a value (e.g. heavy buybacks); the dividend model is used only when dividends are 40-100% of earnings; fair
 value is scored relative to each market's median gap, so persistent market-wide discounts don't earn points.
 
+## Expert videos: how it works and how to change the channels
+
+The channels are listed in `expert_channels.json` with who the people are and why they are included. To add one, copy
+an entry and put in the channel's id (the `UC...` part of `https://www.youtube.com/channel/UC...`). The nightly job
+reads only YouTube's public feed for each channel (`https://www.youtube.com/feeds/videos.xml?channel_id=...`): titles,
+descriptions, dates and view counts. It does not download videos, audio or transcripts (YouTube's terms don't allow
+that, and its official API lets only channel owners download captions). Tone is read by fixed word rules, not by AI,
+so it can be wrong; most videos are news rather than calls. A security is listed as *worth a closer look* only when
+the experts sound positive **and** the site's own tested numbers rate it Buy or Strong Buy.
+
 ## Data sources (all free, no keys)
 
 | Data | Source |
@@ -113,6 +130,7 @@ value is scored relative to each market's median gap, so persistent market-wide 
 | Factors | Kenneth French Data Library (US daily; Asia Pacific ex Japan monthly) |
 | Risk-free rates | US Treasury, HKMA open API |
 | Country risk premiums | Damodaran |
+| Expert videos (titles and descriptions) | YouTube public channel feeds |
 
 The client identifies itself honestly, paces requests, backs off when a site refuses, and stops calling
 it for the rest of the run after repeated refusals. Stocks whose data could not be refreshed keep their last
