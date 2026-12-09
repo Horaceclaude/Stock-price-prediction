@@ -213,6 +213,8 @@
 
   async function investPage(app) {
     const d = await load(state.market);
+    const hasEtfs = !!(d && d.universes);
+    if (!hasEtfs) state.universe = "stocks";   // data from before ETFs were added
     const cur = state.market === "US" ? "USD" : "HKD";
     const opts = (o, v) => Object.entries(o).map(([k, l]) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc(l)}</option>`).join("");
     app.innerHTML = `
@@ -222,7 +224,7 @@
         <div class="controls">
           <label>Market<select id="iv-m">${opts({ US: "United States (USD)", HK: "Hong Kong (HKD)" }, state.market)}</select></label>
           <label>Amount to invest (${cur})<input id="iv-a" type="number" min="0" step="1000" value="${state.amount[state.market]}"></label>
-          <label>Choose from<select id="iv-u">${opts(UNIVERSE_NAME, state.universe)}</select></label>
+          <label>Choose from<select id="iv-u" ${hasEtfs ? "" : "disabled"}>${opts(hasEtfs ? UNIVERSE_NAME : { stocks: "Stocks only" }, state.universe)}</select></label>
           <label>How long will you hold?<select id="iv-h">${opts(HORIZON_NAME, state.horizon)}</select></label>
           <label>${T("risk_profile", "Risk profile")}<select id="iv-p">${opts({ conservative: "Conservative", balanced: "Balanced", aggressive: "Aggressive" }, state.profile)}</select></label>
           <label style="flex-direction:row;align-items:center;gap:8px"><input id="iv-must" type="checkbox" ${state.mustBuy ? "checked" : ""}> I must invest the whole budget</label>
