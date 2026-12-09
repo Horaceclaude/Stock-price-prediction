@@ -165,7 +165,7 @@ def short_term(sid: str, market: str, price: float, rf: float, re_annual: float,
                short_model: dict | None, n_paths: int = 20000, event: dict | None = None,
                log_returns=None, *, stamp_duty: bool = True, vol_weights: dict | None = None,
                backtest: dict | None = None, iv_near: dict | None = None, dip: float = 0.0,
-               gaps: dict | None = None, shocks=None) -> dict:
+               gaps: dict | None = None, shocks=None, extra_vol: dict | None = None) -> dict:
     cost = MS.round_trip_cost(market, spread, stamp_duty)
     event = event or {}
     out = {"round_trip_cost": cost, "spread": spread, "fees_per_side": MS.fees_per_side(market, stamp_duty),
@@ -189,6 +189,9 @@ def short_term(sid: str, market: str, price: float, rf: float, re_annual: float,
             comps["har"] = float(np.sum(har["var_path"][:h]))
         if np.isfinite(ewma_daily):
             comps["ewma"] = float(ewma_daily * h)
+        for k, v in (extra_vol or {}).items():   # e.g. the volatility-index model (Eq 27)
+            if v is not None and np.isfinite(v) and v > 0:
+                comps[k] = float(v * h)
         # Eq 78: weights earned out of sample (equal weights when no test was possible)
         wts = {k: (vol_weights or {}).get(k, 0.0 if vol_weights else 1.0) for k in comps}
         if sum(wts.values()) <= 0:

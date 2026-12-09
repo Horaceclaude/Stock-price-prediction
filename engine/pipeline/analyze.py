@@ -150,6 +150,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     if big:
         errors.append(f"price history: {big} day(s) in the last 10 years where the price doubled or halved; for a fund this is "
                       "usually a data error such as an unadjusted split. Short-term ranges cap such shocks (Eq 82).")
+    years_listed = len(r) / 252
     # ---------------- Eq 1-3, 18, 30, 34, 35: diagnostics and price signals
     L.put(1, r.iloc[-252:].mean() * 252, note="mean daily log return x 252 (last year)",
           vol_annual=r.iloc[-252:].std() * np.sqrt(252), n_days=len(r))
@@ -213,8 +214,11 @@ def analyze(bundle: dict, ctx: dict) -> dict:
               tstats=fr["tstats"], r2=fr["r2"])
         L.put(36, fr["ivol_annual"], note="std of factor-model residuals, annualised")
     else:
-        L.na(17, "not enough overlapping factor data")
-        L.na(36, "not enough overlapping factor data")
+        for n in (17, 36):
+            if years_listed < 3:
+                L.put(n, status="not applicable", note=f"listed too recently: needs 3 years of prices ({years_listed:.1f} available)")
+            else:
+                L.na(n, "not enough overlapping factor data")
 
     # ---------------- Eq 20-22, 44-48: volatility
     ohlc_f = (px["adjclose"] / px["close"]).replace([np.inf, -np.inf], np.nan).ffill().fillna(1.0)
@@ -232,20 +236,31 @@ def analyze(bundle: dict, ctx: dict) -> dict:
             L.put(n, np.sqrt(g["var_h"]), note="1-year volatility forecast", alpha=g["alpha"], beta=g["beta"],
                   gamma=g.get("gamma"), persistence=g["persistence"], long_run_vol=g["long_run_vol_annual"],
                   current_vol=np.sqrt(g["current_var_daily"] * 252))
+        elif g.get("too_short"):
+            L.put(n, status="not applicable", note=f"listed too recently: needs 2 years of daily prices ({years_listed:.1f} available)")
         else:
             L.na(n, g.get("reason", "fit failed"))
+    ewf = VOL.ewma_filtered(r.values)
     if garch_t.get("ok"):
         L.put(44, garch_t.get("nu"), note="Student-t degrees of freedom (lower = fatter tails)",
               aic_t=garch_t["aic"], aic_normal=g_n.get("aic") if g_n.get("ok") else None)
+    elif ewf.get("ok"):
+        from scipy import stats as _st
+        nu_fit = float(np.clip(_st.t.fit(np.clip(ewf["std_resid"], -15, 15))[0], 2.1, 100.0))
+        L.put(44, nu_fit, note="Student-t degrees of freedom (lower = fatter tails), fitted to returns scaled by their "
+              "EWMA volatility because the GARCH-t model could not be fitted")
     else:
-        L.na(44, "GARCH-t fit failed")
+        L.put(44, status="not applicable", note=f"listed too recently: needs 1 year of daily prices ({years_listed:.1f} available)")
     rv = VOL.daily_variance_proxy(o.values, h.values, lo.values, c.values)
     har = VOL.har_forecast(rv[-2520:], config.HORIZON_DAYS)
     gaps = MS.overnight_gaps(o, c)    # for the leverage tool: moves while the market is closed
     dip = MS.intraday_dip(lo, c)      # typical intraday low below the close on falling days
     # Eq 78: hold back the last VOL_TEST_DAYS days, fit every model on the days before, score with QLIKE
     rv_aligned = pd.Series(rv, index=px.index[1:]).reindex(r.index).values
-    oos = guard(lambda: VOL.oos_variance_forecasts(r.values, rv_aligned, VOL_TEST_DAYS), "volatility test") or {"ok": False}
+    ib = guard(lambda: VOL.implied_beta_variance(r, ctx["index_ret"], ctx.get("implied_index")), "implied beta") \
+        if ctx.get("implied_index") is not None else None
+    extra = {"vix_beta": ib["series"]} if ib and ib.get("ok") else None
+    oos = guard(lambda: VOL.oos_variance_forecasts(r.values, rv_aligned, VOL_TEST_DAYS, extra=extra), "volatility test") or {"ok": False}
     vol_w, backtest = None, None
     if oos.get("ok"):
         fcs, te = oos["forecasts"], oos["returns"]
@@ -260,16 +275,22 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         best = max(vol_w, key=vol_w.get)
         L.put(78, best, note=f"model weights earned on the last {len(te)} trading days, which the models had not seen",
               **{f"weight_{k}": v for k, v in vol_w.items()}, **{f"qlike_{k}": float(np.mean(v)) for k, v in loss_all.items()})
+    elif years_listed < 3:
+        L.put(78, status="not applicable", note=f"listed too recently: needs 3 years of prices to fit and then test the models ({years_listed:.1f} available)")
     else:
-        L.na(78, "not enough price history to hold back two years for testing")
+        L.na(78, "not enough clean price history to hold back a year for testing")
     L.put(48, np.sqrt(har["var_h"]) if np.isfinite(har.get("var_h", np.nan)) else None,
           note="1-year volatility forecast from daily range-based variance")
     base = gjr if gjr.get("ok") else (garch_t if garch_t.get("ok") else {})
+    if not base.get("ok") and ewf.get("ok"):
+        base = ewf   # no GARCH model: returns filtered by EWMA volatility instead (Hull & White 1998)
     evt = VOL.evt_tail(base["std_resid"]) if base.get("ok") else {"ok": False}
     if evt.get("ok"):
         sd_now = np.sqrt(base["next_var_daily"])
         L.put(45, evt["es_0.99"] * sd_now, note="1-day 99% expected shortfall from the GPD tail",
               var_99_1d=evt["var_0.99"] * sd_now, xi=evt["xi"])
+    elif years_listed < 1:
+        L.put(45, status="not applicable", note=f"listed too recently: needs 1 year of daily prices ({years_listed:.1f} available)")
     else:
         L.na(45, "not enough data for a tail fit")
     cands = {"gjr_t": gjr.get("var_h") if gjr.get("ok") else None, "garch_t": garch_t.get("var_h") if garch_t.get("ok") else None,
@@ -284,9 +305,19 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         call = S.bsm_price(iv["spot"], iv["spot"], t_years, rf, iv["atm_iv"])
         L.put(27, iv["atm_iv"], note=f"HKEX at-the-money implied volatility, {iv['days']} days",
               bsm_atm_call=call, iv_reinverted=S.implied_vol(call, iv["spot"], iv["spot"], t_years, rf))
+    elif ib and ib.get("ok"):
+        var_1y = var_ts   # a 30-day market forecast: used for the short horizons (Eq 78 decides its weight), not the year
+        L.put(27, ib["vol_annual"], note=f"forward-looking volatility from the options market: {ib['index_name']} "
+              f"{ib['index_level']:.1f} (its 30-day forecast for the whole market) x this stock's beta {ib['beta']:.2f}, "
+              f"plus its own non-market volatility {ib['idio_vol_annual']:.0%}",
+              weight_in_short_term=(vol_w or {}).get("vix_beta"))
     else:
         var_1y = var_ts
-        L.na(27, "no free option data for this stock (HK: only stocks with listed options; US: not available without a key)")
+        if meta["market"] == "HK":
+            L.put(27, status="not applicable", note="no options are listed on this stock in Hong Kong, so there is no "
+                  "option price to read the market's own volatility forecast from")
+        else:
+            L.na(27, "the market volatility index (VIX) could not be downloaded tonight")
     sigma_1y = float(np.sqrt(var_1y))
     vol_combo = {"sigma_1y": sigma_1y, "components": {k: float(np.sqrt(v)) for k, v in cands.items()},
                  "implied": iv["atm_iv"] if iv else None}
@@ -296,15 +327,19 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         L.put(46, reg["p_stress_now"], note="probability the stock is in its stressed regime now",
               calm_vol_weekly=reg["sigma"][0], stress_vol_weekly=reg["sigma"][1],
               stress_duration_weeks=reg["expected_duration_stress"])
+    elif reg.get("too_short") or years_listed < 3:
+        L.put(46, status="not applicable", note=f"listed too recently: needs 3 years of weekly prices ({years_listed:.1f} available)")
     else:
-        L.na(46, "regime model did not converge")
+        L.na(46, "the regime model found no stable calm/stressed split in this price history")
     jumps = S.merton_jump_estimate(base["std_resid"], r.values, None) if base.get("ok") else {"lambda": 0.0, "mu_j": 0.0, "sigma_j": 0.0, "n_jumps": 0}
     L.put(26, jumps["lambda"], note="jumps per year (|shock| > 3.5 sigma)", mean_jump=jumps["mu_j"], jump_sd=jumps["sigma_j"])
     ar = guard(lambda: TS.arima_forecast(monthly.iloc[-120:], 12), "ARIMA") or {"ok": False}
     if ar.get("ok"):
         L.put(19, ar["mean_h"], note=f"ARIMA{tuple(ar['order'])} 12-month log-return forecast")
+    elif years_listed < 3:
+        L.put(19, status="not applicable", note=f"listed too recently: needs 3 years of monthly prices ({years_listed:.1f} available)")
     else:
-        L.na(19, "not enough monthly history")
+        L.na(19, "the time-series model could not be fitted")
 
     # ---------------- fundamentals: valuation and quality
     fund = bundle.get("fund", pd.DataFrame())
@@ -407,6 +442,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
               note=ddm_note)
         pm = ctx["peer_multiples"].get(group) or ctx["peer_multiples"]["_market"]
         mult_vals = {}
+        ebitda = np.nan
         if np.isfinite(shares):
             eps = ni * fx / shares if np.isfinite(ni) else np.nan
             mult_vals["pe"] = V.multiple_value(eps, pm.get("pe"))
@@ -418,8 +454,12 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         mv = [v for v in mult_vals.values() if v is not None and np.isfinite(v) and v > 0]
         if mv:
             fair["multiples"] = float(np.median(mv))
-        L.put(10, fair.get("multiples"), status="used" if "multiples" in fair else "not available",
-              note=f"median of peer-multiple values (peers: {group})", peer_pe=pm.get("pe"),
+        loss_making = not (np.isfinite(ni) and ni > 0) and not (np.isfinite(ebitda) and ebitda > 0)
+        L.put(10, fair.get("multiples"),
+              status="used" if "multiples" in fair else ("not applicable" if loss_making and not financial else "not available"),
+              note=(f"median of peer-multiple values (peers: {group})" if "multiples" in fair or not (loss_making and not financial)
+                    else "not applicable: the company made a loss, so profit-based comparisons with other companies don't work"),
+              peer_pe=pm.get("pe"),
               peer_ev_ebitda=pm.get("ev_ebitda"), peer_pb=pm.get("pb"),
               **{k: v for k, v in mult_vals.items() if v is not None and np.isfinite(v)})
         # Eq 38 + 39
@@ -441,8 +481,12 @@ def analyze(bundle: dict, ctx: dict) -> dict:
             icc = V.implied_cost_of_capital(np.array([price / fx]), eq / shares, float(np.clip(froe1, -0.5, 0.6)),
                                             roe_star, payout)[0]
             L.put(39, icc, status="used" if np.isfinite(icc) else "not available",
-                  note="discount rate that makes the residual-income value equal today's price",
+                  note="discount rate that makes the residual-income value equal today's price" if np.isfinite(icc)
+                  else "no discount rate makes the model's value match today's price (price far from what profits imply)",
                   spread_vs_cost_of_equity=icc - re_capm if np.isfinite(icc) else None)
+        elif np.isfinite(eq) and eq <= 0:
+            L.put(39, status="not applicable", note="not applicable: shareholders' book value is negative (usually after large "
+                  "share buybacks), so a return on book value has no meaning")
         else:
             L.na(39, "book value or earnings unavailable")
         # quality
@@ -454,23 +498,50 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         except (TypeError, ValueError):
             pass
         az = Q.altman_z(cur, mcap / fx if np.isfinite(mcap) else np.nan, manufacturer)
-        L.put(12, az["z"], note=f"{az['variant']}: {az['zone']} zone" if az["zone"] else "not computable",
-              zone=az["zone"], status="used" if az["zone"] else "not available")
         bm_ = Q.beneish_m(cur, prev)
-        L.put(13, bm_["m"], status="used" if np.isfinite(bm_["m"]) else "not available",
-              note=("possible manipulation (M > -1.78)" if bm_.get("flag") else "no manipulation flag") if np.isfinite(bm_["m"]) else "needs 5+ components",
-              flagged=bm_.get("flag"), components=bm_.get("components", {}))
+        if financial and not az["zone"]:
+            L.put(12, status="not applicable", note="designed for non-financial companies: banks and insurers borrow and "
+                  "lend as their business, so the bankruptcy formula does not fit them")
+        else:
+            L.put(12, az["z"], note=f"{az['variant']}: {az['zone']} zone" if az["zone"] else "not computable: key balance-sheet lines missing",
+                  zone=az["zone"], status="used" if az["zone"] else "not available")
+        if financial and not np.isfinite(bm_["m"]):
+            L.put(13, status="not applicable", note="designed for non-financial companies (banks and insurers have no "
+                  "sales, stock or factories in the usual sense)")
+        else:
+            L.put(13, bm_["m"], status="used" if np.isfinite(bm_["m"]) else "not available",
+                  note=("possible manipulation (M > -1.78)" if bm_.get("flag") else "no manipulation flag") if np.isfinite(bm_["m"])
+                  else f"only {bm_.get('n_components', 0)} of the 8 accounting ratios could be computed (5 needed)",
+                  flagged=bm_.get("flag"), components=bm_.get("components", {}))
         L.put(42, Q.sloan_accruals(ni, g("cfo"), g("total_assets"), prev.get("total_assets", np.nan)),
               note="(net income - operating cash flow) / average assets")
         L.put(43, Q.gross_profitability(g("revenue"), g("cogs"), g("gross_profit"), g("total_assets")),
               note="gross profit / total assets")
         ie = interim_eps(fund)
+        sue_v = np.nan
         if len(ie) >= 6:
             lag = 4 if (ie["months"].astype(str) == "3M").mean() > 0.5 else 2
-            L.put(14, Q.sue(ie.sort_values("period_end")["eps"], lag, 2 * lag),
-                  note="latest EPS surprise vs the same period last year, in standard deviations")
+            sue_v = Q.sue(ie.sort_values("period_end")["eps"], lag, 2 * lag)
+        if np.isfinite(sue_v):
+            L.put(14, sue_v, note="latest EPS surprise vs the same period last year, in standard deviations")
         else:
-            L.na(14, "fewer than 6 interim periods of EPS")
+            # annual version: the latest full-year change in earnings per share, measured against how much it
+            # usually changes from year to year (Hong Kong firms report only twice a year)
+            eps_fy = []
+            for x in recs:
+                e = x.get("eps_diluted", np.nan)
+                if not np.isfinite(e):
+                    e = x.get("eps_basic", np.nan)
+                if not np.isfinite(e) and np.isfinite(x.get("net_income", np.nan)) and np.isfinite(x.get("shares_outstanding", np.nan)) \
+                        and x.get("shares_outstanding", 0) > 0:
+                    e = x["net_income"] / x["shares_outstanding"]
+                eps_fy.append(e)
+            sue_a = Q.sue(pd.Series(eps_fy, dtype=float), 1, 8)
+            if np.isfinite(sue_a):
+                L.put(14, sue_a, note="latest full-year change in earnings per share, in standard deviations of past yearly "
+                      "changes (half-year history too short for the usual version)", years_used=int(np.isfinite(eps_fy).sum()))
+            else:
+                L.na(14, "fewer than 5 years of earnings per share")
     else:
         for n in REPORT_EQS:
             if is_etf:
@@ -500,8 +571,10 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         last = sorted(tx, key=lambda x: x["date"])[-1]
         L.put(49, last["tone"], note=f"{last['lexicon']}; latest {last['kind']} report {pd.Timestamp(last['date']).date()}",
               words=last["n_words"])
-        L.put(50, last["similarity"], status="used" if last["similarity"] is not None and np.isfinite(last["similarity"]) else "not available",
-              note="cosine similarity with the previous report of the same kind (higher = fewer changes)")
+        has_sim = last["similarity"] is not None and np.isfinite(last["similarity"])
+        L.put(50, last["similarity"] if has_sim else None, status="used" if has_sim else "not applicable",
+              note="cosine similarity with the previous report of the same kind (higher = fewer changes)" if has_sim
+              else "only one report of this kind is on file so far, so there is nothing to compare it with yet")
     else:
         L.na(49, "no report text available")
         L.na(50, "no report text available")
@@ -511,6 +584,10 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         v = ctx.get(key)
         if v is not None and np.isfinite(v):
             L.put(n, v, note=why)
+        elif n == 51 and ctx.get("insider_data_ok"):
+            # the insider filings were downloaded and this company has none: that is information too (neutral)
+            L.put(51, 0.0, note="no buying or selling by directors or other insiders was reported in the last 6 months "
+                  "(counted as neutral)", trades=0)
         else:
             L.na(n, "no recent data for this stock")
 
@@ -588,13 +665,17 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         L.put(77, evv.get("ratio"), note=(f"results days move {evv['ratio']:.1f}x the normal variance; " if evv.get("ok") else "")
               + (f"next results expected around {nxt.date()} ({(bundle.get('events') or {}).get('source', '')})" if nxt is not None else ""),
               status="used")
+    elif meta["market"] == "US" and (meta.get("reporting_currency") or "USD") != "USD" or meta.get("foreign_filer"):
+        L.put(77, status="not applicable", note="foreign company listed in the US: it files its results as general "
+              "reports (form 6-K), so the results dates can't be picked out reliably")
     else:
         L.na(77, "no results-announcement dates available")
     st = guard(lambda: short_term(meta["id"], meta["market"], price, rf, re_capm, var_1y, garch_t, gjr, har, ew, jumps,
                                   spread, None if is_etf else ctx.get("short_model"), n_paths=min(config.MC_PATHS, 20000), event=event,
                                   log_returns=r.values, stamp_duty=stamp, vol_weights=vol_w, backtest=backtest,
                                   iv_near=ctx.get("iv"), dip=dip, gaps=gaps,
-                                  shocks=base.get("std_resid") if base.get("ok") else None), "short-term")
+                                  shocks=base.get("std_resid") if base.get("ok") else None,
+                                  extra_vol={"vix_beta": ib["var_daily_now"]} if ib and ib.get("ok") else None), "short-term")
     cost = st["round_trip_cost"] if st else MS.round_trip_cost(meta["market"], spread, stamp)
     L.put(63, cost, note=f"round-trip trading cost: spread {spread:.3%} (Corwin-Schultz, floored at one price step) + fees"
           + ("" if stamp or meta["market"] != "HK" else " (no stamp duty)"),
@@ -639,8 +720,9 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     mret = adj.resample("ME").last().pct_change().dropna()
     nm = (px.index[-1] + pd.Timedelta(days=15)).month
     same = mret[(mret.index.month == nm) & (mret.index.year < px.index[-1].year)]
-    L.put(74, float(same.mean()) if len(same) >= 3 else None, status="used" if len(same) >= 3 else "not available",
-          note=f"average return in calendar month {nm} over {len(same)} past years")
+    L.put(74, float(same.mean()) if len(same) >= 3 else None, status="used" if len(same) >= 3 else "not applicable",
+          note=f"average return in calendar month {nm} over {len(same)} past years" if len(same) >= 3
+          else f"listed too recently: needs the same calendar month in at least 3 past years ({len(same)} so far)")
     gt = EV.growth_table(fund) if not is_etf else pd.DataFrame()
     if is_etf:
         L.put(75, status="not applicable", note=ETF_NA)

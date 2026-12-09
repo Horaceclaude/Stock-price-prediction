@@ -393,7 +393,7 @@
       <div class="card"><h2>What to buy</h2><div style="overflow:auto"><table class="small">
         <thead><tr><th>${state.universe === "etfs" ? "ETF" : state.universe === "both" ? "Stock / ETF" : "Stock"}</th><th>${state.universe === "stocks" ? "Sector" : "Sector / fund type"}</th><th>Rating</th><th class="num">Buy</th><th class="num">Amount</th><th class="num">Of your money</th><th class="num">Expected over period</th><th class="num">Share of risk</th></tr></thead>
         <tbody>${rows.map((x) => `<tr class="click" data-id="${esc(x.id)}"><td><b>${esc(x.symbol)}</b>${x.is_etf ? ' <span class="tag">ETF</span>' : ""} <span class="muted">${esc(x.name)}</span></td>
-          <td>${esc(x.sector)}${x.sector_source && x.sector_source.startsWith("estimated") ? ' <span class="muted">(est.)</span>' : ""}</td><td>${esc(x.rating)}</td>
+          <td>${esc(x.sector)}${x.sector_source && x.sector_source.startsWith("estimated") ? ' <span class="muted">(est.)</span>' : ""}<div class="muted" style="font-size:12px">${esc(window.SIMPLE ? window.SIMPLE.holdingReason(x, H.days) : "")}</div></td><td>${esc(x.rating)}</td>
           <td class="num">${x.shares > 0 ? x.shares.toLocaleString() + (x.shares === 1 ? " share" : " shares") + (x.lot > 1 ? ` (${x.lots} lot${x.lots > 1 ? "s" : ""})` : "") : `<span class="muted">skip: 1 ${x.lot > 1 ? "lot" : "share"} = ${money(x.lotValue, cur, 0)}</span>`}</td>
           <td class="num">${money(x.amount, cur, 0)}</td><td class="num">${pct(A > 0 ? x.amount / A : 0, 1)}</td>
           <td class="num ${cls(x.expected_gross - x.cost)}">${pct(x.expected_gross - x.cost, 2, true)}</td><td class="num">${x.shares > 0 ? pct(x.risk, 0) : ""}</td></tr>`).join("")}
@@ -407,7 +407,7 @@
           ${[["0.01", "Very bad (1 in 100)"], ["0.05", "Bad (1 in 20)"], ["0.1", "Poor (1 in 10)"], ["0.5", "Middle"], ["0.9", "Good (1 in 10)"], ["0.95", "Very good (1 in 20)"]]
             .map(([q, l]) => `<tr><td>${l}</td><td class="num ${cls(s.quantiles[q])}">${money(A * s.quantiles[q], cur, 0)}</td><td class="num muted">${pct(s.quantiles[q], 1, true)}</td></tr>`).join("")}
           </tbody></table><p class="small muted">Correlated simulation of the holdings with fat tails (Eq 70), after trading costs; cash earns the risk-free rate.</p></div>
-      </div>` : ""}` + (state.mustBuy ? horizonTable(d, A, cur) : "") + footer();
+      </div>` : ""}` + (hold.length && window.SIMPLE ? window.SIMPLE.howToBuy(state.market, cur) : "") + (state.mustBuy ? horizonTable(d, A, cur) : "") + footer();
     out.querySelectorAll("tr[data-id]").forEach((tr) => tr.onclick = () => { location.hash = "#/stock/" + encodeURIComponent(tr.dataset.id); });
   }
   function footer() {

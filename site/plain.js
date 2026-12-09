@@ -50,6 +50,10 @@
     maintenance_margin: ["Maintenance margin", "The smallest share of the position's value that must be your own money. If falls push it below this (often 25-30%), the broker makes a margin call."],
     margin_interest: ["Margin interest", "The interest your broker charges on the money it lends you. It is paid every day you hold, win or lose."],
     overnight_gap: ["Overnight gap", "A jump between one day's closing price and the next day's opening price, often after news. Nobody can trade while the market is closed, so stop-losses and margin calls can't protect you from it."],
+    uncertainty: ["Uncertainty", "How sure we can be about the value estimate. Bumpier, less predictable businesses get a higher uncertainty, so they need a bigger discount before they look cheap."],
+    margin_of_safety: ["Margin of safety", "Buying only well below your estimate of value, so that if the estimate is too optimistic you are still unlikely to overpay. The idea comes from Benjamin Graham, Warren Buffett's teacher."],
+    limit_order: ["Limit order", "An order to buy (or sell) only at your chosen price or better, so you never pay more than you meant to."],
+    index_fund: ["Index fund", "A fund that simply holds all the companies in a market index (for example the S&P 500), at very low cost. Most professional funds fail to beat these over 15 years."],
     range_test: ["Accuracy test", "The models were fitted on older data, then asked to forecast days they had not seen. The test counts how often the real move landed inside the ranges they drew."],
     correlation: ["Correlation", "How much two stocks tend to move together. Stocks that move together don't protect each other in a fall."],
     holding_period: ["Holding period", "How long you plan to keep an investment before selling."],
@@ -177,7 +181,7 @@
       <p class="small muted">This is a statistical estimate from public data, not a promise and not personal advice. Never put money into one ${r.is_etf ? "fund" : "stock"} that you can't afford to lose${r.is_etf ? "" : ", and never borrow to buy what you can't afford to lose twice over"}.</p>`;
   }
 
-  function guide() {
+  function guide(extra = "") {
     const g = Object.values(GLOSSARY).sort((a, b) => a[0].localeCompare(b[0]));
     return `
       <div class="card"><h2>Beginner's guide</h2>
@@ -210,6 +214,7 @@
         <li><b>Expect some losing years.</b> Even a good forecast is wrong often; it is about the odds over many decisions.</li>
         <li><b>Watch costs.</b> Broker fees, stamp duty (Hong Kong) and currency conversion all eat into returns.</li>
         <li><b>This is not personal advice.</b> It does not know your situation, taxes or goals. When in doubt, ask a licensed adviser.</li></ul></div>
+      ${extra}
       <div class="card"><h2>Glossary</h2><table class="small"><tbody>${g.map((x) => `<tr><td style="width:220px"><b>${esc(x[0])}</b></td><td>${esc(x[1])}</td></tr>`).join("")}</tbody></table></div>`;
   }
 

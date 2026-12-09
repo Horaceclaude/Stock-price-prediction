@@ -96,8 +96,10 @@
     const rtab = (k) => `<button class="${state.rating === k ? "on" : ""}" data-r="${k}">${k === "ALL" ? "All ratings" : k}</button>`;
     const tag = (x) => x.t === "ETF" ? ` <span class="tag">ETF</span>${x.li ? ` <span class="tag warn">${isNum(x.lv) ? x.lv + "x" : "L/I"}</span>` : ""}` : "";
     app.innerHTML = `
-      <div class="card plain"><b>Have an amount to invest?</b> <a href="#/invest">Invest my money</a> suggests which stocks or ETFs to buy and how much of each (US in USD, Hong Kong in HKD), with the risk and return in plain words.<br>
-        <b>New to investing?</b> Start with the <a href="#/learn">Beginner's guide</a>. Then type a company name, ticker or ETF code in the search box. Every page begins with a summary in plain words, then the short-term outlook and a leverage check.</div>
+      <div class="card plain"><h2>New here? Start in 3 steps</h2><ol>
+        <li><b>Read the <a href="#/learn">Beginner's guide</a></b> (about 10 minutes). It explains the basics and how professionals invest, step by step.</li>
+        <li><b>Look up a company or fund</b> in the search box (for example AAPL, 0700, SPY or 2800) and read <b>The short answer</b> at the top: four plain questions with a traffic light each, plus a report card.</li>
+        <li><b>Have an amount to invest?</b> <a href="#/invest">Invest my money</a> builds a spread-out plan (US in USD, Hong Kong in HKD) and tells you exactly how many shares to buy, with what you might gain or lose.</li></ol></div>
       <div class="notice small">Every number here is produced by a quantitative model from public data and is refreshed nightly.
         Forecasts are probability ranges, not promises, and this is not investment advice. Short-term ranges (how much prices swing) are measured honestly on the Track record page; short-term direction is close to a coin flip.</div>
       <div class="card"><div class="grid g4">
@@ -242,6 +244,8 @@
         <div style="text-align:center">${scoreRing(sc.score)}<div class="muted small">${T("score", "Score")} out of 100</div></div>
       </div></div>
 
+      ${window.SIMPLE.verdictCard(r)}
+
       <div class="card plain"><h2>In plain words</h2>${window.PLAIN.summary(r)}</div>
 
       ${window.INVEST.shortTermCard(r)}
@@ -280,7 +284,7 @@
         <p class="small muted">${fc.fan.length ? "Simulated from " + (fc.n_paths || 0).toLocaleString() + " paths: GJR-GARCH volatility with fat tails, jumps and calm/stressed regimes, centred on the Bayesian expected return. Dividends are taken out of the price path." : ""}</p></div>
 
       <div class="card"><h2>Scorecard: ${num(sc.score, 1)} / 100</h2>
-        ${sc.sections.map((s) => `<h3>${esc(s.section)} <span class="muted small">${num(s.score, 1)} / ${s.max}${s.data_available < 1 ? " · data for " + pct(s.data_available, 0) + " of points (rescaled)" : ""}</span></h3>
+        ${sc.sections.map((s) => `<h3>${esc(s.section)} <span class="grade g-${window.SIMPLE.grade(s.score / s.max)}"><b>${window.SIMPLE.grade(s.score / s.max)}</b></span> <span class="muted small">${num(s.score, 1)} / ${s.max}${s.data_available < 1 ? " · data for " + pct(s.data_available, 0) + " of points (rescaled)" : ""}</span></h3>
           <div class="small muted">${esc(window.PLAIN.SECTION_PLAIN[s.section] || "")}</div>
           <div class="bar"><span style="width:${(s.score / s.max * 100).toFixed(1)}%"></span></div>
           <table class="small" style="margin-top:6px"><tbody>${s.criteria.map((c) => `<tr><td>${esc((window.PLAIN.CRITERIA[c.criterion] || [c.description])[0])}<div class="muted" style="font-size:12px">${esc(c.description)}</div></td><td class="num" style="white-space:nowrap">${c.points === null ? '<span class="muted">no data</span>' : num(c.points, 1) + " / " + c.max}</td></tr>`).join("")}</tbody></table>`).join("")}
@@ -293,6 +297,7 @@
       <div class="grid g2">
         ${r.is_etf ? etfCard(r) : `<div class="card"><h2>${T("fair_value", "Fair value")}</h2>
           <p class="small">What one share seems to be worth based on the company's cash, profits, dividends and similar companies. Different methods disagree, so they are averaged. The market can stay away from "fair value" for years.</p>
+          ${(() => { const st = window.SIMPLE.stars(r); return st ? `<p class="small"><span class="stars">${st.text}</span> price vs value (${esc(st.unc)} uncertainty: 5 stars needs a ${pct(st.D, 0)} discount)</p>` : ""; })()}
           ${fv.value ? `<div class="stat"><div class="label">Weighted fair value</div><div class="value">${money(fv.value, ccy)}</div><div class="${cls(fv.upside)}">${pct(fv.upside, 1, true)} vs price</div>
             ${isNum(fv.upside_vs_market) ? `<div class="muted small">${pct(fv.upside_vs_market, 1, true)} relative to the typical ${esc(r.market)} stock (median gap ${pct(Math.exp(fv.market_median_gap) - 1, 0, true)}); the scorecard uses this relative figure.</div>` : ""}</div>` : '<p class="muted">Not enough financial data for a fair value.</p>'}
           <table style="margin-top:10px"><thead><tr><th>Model</th><th class="num">Value / share</th><th class="num">Weight</th></tr></thead><tbody>
@@ -313,12 +318,14 @@
         </div>
       </div>
 
-      <div class="card"><h2>All equations for ${esc(r.symbol)}</h2>
-        <p class="small">Each method is explained in one sentence; click "show the maths" for the formula. "Value" is this stock's result. "not available" means the free data needed was missing, so the method was left out instead of guessed.</p>
-        ${equationTable(r, ccy)}
+      <div class="card"><h2>All ${window.EQUATIONS.length} methods for ${esc(r.symbol)}, in plain words</h2>
+        ${window.SIMPLE.coverageLine(r)}
+        <details><summary class="expand">Show every method and what it says about ${esc(r.symbol)}</summary>
+        <p class="small">Each line says what the method checks, what it found for this ${r.is_etf ? "fund" : "stock"}, and (behind "show the maths") the formula and its source.</p>
+        ${equationTable(r, ccy)}</details>
       </div>
 
-      <div class="card"><h2>Model track record (${esc(r.market)} market)</h2>${trackTable(mm)}</div>
+      <div class="card"><details><summary class="expand">For experts: the model's track record in the ${esc(r.market)} market</summary>${trackTable(mm)}</details></div>
       ${r.errors && r.errors.length ? `<div class="card"><details><summary>Technical notes (${r.errors.length})</summary>${r.errors.map((e) => `<div class="small mono">${esc(e)}</div>`).join("")}</details></div>` : ""}`;
     fanChart(document.getElementById("fan"), fc.fan, r.price, ccy);
     window.INVEST.wireBudget(r);
@@ -371,11 +378,12 @@
   function equationTable(r, ccy) {
     const cats = [];
     window.EQUATIONS.forEach((e) => { if (!cats.includes(e.c)) cats.push(e.c); });
-    return cats.map((c) => `<h3>${esc(c)}</h3><table class="small"><thead><tr><th style="width:42px">#</th><th>Equation</th><th class="num">Value</th><th>Status</th><th>Notes</th></tr></thead><tbody>
+    const S = window.SIMPLE;
+    return cats.map((c) => `<h3>${esc(c)}</h3><table class="small eq-table"><thead><tr><th style="width:34px">#</th><th style="width:34%">Method (what it checks)</th><th>What it says about ${esc(r.symbol)}</th><th class="num">Value</th></tr></thead><tbody>
       ${window.EQUATIONS.filter((e) => e.c === c).map((e) => {
         const v = r.equations[String(e.n)] || { status: "not available" };
-        return `<tr><td>${e.n}</td><td><b>${esc(e.name)}</b><div>${esc(e.p || "")}</div><details><summary class="small muted">show the maths</summary><div class="mono">${esc(e.f)}</div><div class="small muted">Source: ${esc(e.src)}</div></details></td><td class="num">${eqValue(e.n, v, ccy)}</td>
-          <td><span class="eq-status">${esc(v.status)}</span></td><td>${esc(v.note || "")}${v.detail ? `<details><summary class="small">details</summary>${detailList(v.detail)}</details>` : ""}</td></tr>`;
+        return `<tr><td>${e.n}</td><td><b>${esc(e.name)}</b><div class="muted">${esc(e.p || "")}</div><details><summary class="small muted">show the maths</summary><div class="mono">${esc(e.f)}</div><div class="small muted">Source: ${esc(e.src)}</div>${v.detail ? `<div class="small muted" style="margin-top:4px">Technical detail:</div>${detailList(v.detail)}` : ""}</details></td>
+          <td><span title="${esc(v.status)}">${S.STATUS_ICON[v.status] || ""}</span> ${S.explain(e.n, v, r)}</td><td class="num">${eqValue(e.n, v, ccy)}</td></tr>`;
       }).join("")}</tbody></table>`).join("");
   }
   function trackTable(mm) {
@@ -408,7 +416,8 @@
         <li><b>Per stock:</b> valuation (DCF, residual income, dividend discount, multiples), quality scores, volatility models, regimes and jumps.</li>
         <li><b>Black-Litterman</b> combines the required return with each view, weighted by its measured out-of-sample calibration. <b>Monte Carlo</b> turns it into a 1-year price distribution.</li>
         <li><b>Scorecard, rating and position size</b> follow the fixed rules shown on each stock page.</li>
-        <li><b>Short term (1 day to 1 month):</b> GJR-GARCH-t, GARCH-t, HAR and EWMA volatility forecasts are each tested on the last two years of days they had not seen (QLIKE loss) and combined with the weights they earned; Hong Kong stocks with listed options also use the near-month implied volatility. Paths are simulated from each stock's own past daily shocks (filtered historical simulation) and keep their lowest point, which gives the chance of a margin call for the leverage check.</li>
+        <li><b>Short term (1 day to 1 month):</b> GJR-GARCH-t, GARCH-t, HAR and EWMA volatility forecasts are each tested on the last two years of days they had not seen (QLIKE loss) and combined with the weights they earned; Hong Kong stocks with listed options also use the near-month implied volatility. Paths are simulated from each stock's own past daily shocks (filtered historical simulation) and keep their lowest point, which gives the chance of a margin call for the leverage check. For US stocks and ETFs a fifth, forward-looking model uses the VIX (the options market's 30-day forecast for the market) times the stock's beta plus its own volatility; it earns weight only if it forecast better in the honest test.</li>
+        <li><b>Gaps:</b> when data for a method is missing, backups are tried first: SEC tags chosen year by year, revenue from alternative fields or the company's own announcement, shorter fitting windows, EWMA-filtered shocks, annual instead of half-yearly surprises. A method that can't apply (for example a bankruptcy score for a bank) is marked "not applicable" with the reason, never guessed.</li>
         <li><b>ETFs:</b> no company accounts, so they are analysed from prices, risk and costs with their own beta and scorecard; leveraged and inverse funds get the daily-reset decay (Eq 80) and are never suggested for portfolios.</li>
       </ol>
       <p class="small"><b>Valuation safeguards:</b> cost of equity ≥ risk-free + 3%; DCF terminal growth ≥ 3 points below the discount rate; residual income skipped when book value is too small to anchor a value (e.g. heavy buybacks); dividend model only when dividends are 40–100% of earnings; fair value scored relative to the market's median gap.</p>
@@ -438,7 +447,7 @@
     try {
       if (h.startsWith("#/stock/")) await stockPage(h.slice(8));
       else if (h === "#/method") methodPage();
-      else if (h === "#/learn") app.innerHTML = window.PLAIN.guide();
+      else if (h === "#/learn") app.innerHTML = window.PLAIN.guide(window.SIMPLE.proGuide());
       else if (h === "#/invest") await window.INVEST.investPage(app);
       else if (h === "#/track") await trackPage();
       else await home();

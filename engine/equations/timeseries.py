@@ -134,17 +134,27 @@ def hamilton_regimes(returns) -> dict:
     """r_t = mu_{s_t} + sigma_{s_t} e_t,  P(s_t = j | s_{t-1} = i) = p_ij  (two regimes)."""
     from statsmodels.tsa.regime_switching.markov_regression import MarkovRegression
 
-    r = pd.Series(returns, dtype=float).dropna().reset_index(drop=True)
-    if len(r) < 150:
+    r_all = pd.Series(returns, dtype=float).dropna().reset_index(drop=True)
+    if len(r_all) < 150:
+        return {"ok": False, "too_short": True}
+    # the likelihood has several peaks: if the fit fails, retry with more random starts and on the last 5 years
+    res = None
+    for window, reps in ((len(r_all), 5), (len(r_all), 20), (min(len(r_all), 260), 20)):
+        r = r_all.iloc[-window:].reset_index(drop=True)
+        scale = r.std()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            try:
+                res = MarkovRegression(r / scale, k_regimes=2, trend="c", switching_variance=True).fit(
+                    disp=False, search_reps=reps)
+                if not np.all(np.isfinite(np.asarray(res.params))):
+                    res = None
+            except Exception:
+                res = None
+        if res is not None:
+            break
+    if res is None:
         return {"ok": False}
-    scale = r.std()
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        try:
-            res = MarkovRegression(r / scale, k_regimes=2, trend="c", switching_variance=True).fit(
-                disp=False, search_reps=5)
-        except Exception:
-            return {"ok": False}
     params = np.asarray(res.params)
     names = list(res.model.param_names)
 

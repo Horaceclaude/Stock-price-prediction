@@ -169,6 +169,8 @@ def collect_stock(http: Http, row: dict, max_new_pdfs: int = 4) -> dict | None:
             prof = F.sec_profile(http, int(meta["cik"]))
             meta.update({k: prof.get(k) for k in ("sic", "sic_description", "country")})
             fl = prof.get("filings") or {}
+            # foreign private issuers file annual 20-F / 40-F reports and results on general 6-K forms
+            meta["foreign_filer"] = any(f in ("20-F", "40-F", "6-K") for f in (fl.get("form") or [])[:200])
             # results announcements = 8-K filings with item 2.02 ("Results of Operations and Financial Condition")
             ev = sorted({d for f, it, d in zip(fl.get("form", []), fl.get("items", []), fl.get("filingDate", []))
                          if f == "8-K" and "2.02" in str(it)})

@@ -125,3 +125,20 @@ details > summary.small { font-weight: 400; }
 .tag { display: inline-block; font-size: 11px; font-weight: 650; padding: 0 6px; border-radius: 4px; line-height: 17px;
   border: 1px solid var(--border); color: var(--text-secondary); background: var(--surface-0); vertical-align: 1px; }
 .tag.warn { border-color: var(--serious); color: var(--bad-text); }
+.grades { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.grade { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 6px; font-size: 13px; border: 1px solid var(--border); background: var(--surface-0); }
+.grade b { font-size: 14px; }
+.g-A b, .g-B b { color: var(--good-text); }
+.g-C b { color: var(--text-primary); }
+.g-D b, .g-F b { color: var(--bad-text); }
+.stars { color: #c9a227; letter-spacing: 1px; font-size: 16px; }
+.verdict { border-left: 4px solid var(--accent); }
+.verdict-table td { vertical-align: top; padding: 8px 6px; }
+.verdict-table td.light { width: 28px; font-size: 18px; }
+.verdict .answer { font-size: 15px; font-weight: 650; margin: 2px 0; }
+.step { display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+.step-n { flex: 0 0 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; }
+.step h3 { margin: 2px 0 4px; }
+details.faq { border-top: 1px solid var(--border); padding: 8px 0; }
+summary.expand { cursor: pointer; font-weight: 650; color: var(--accent); padding: 4px 0; }
+.eq-table td { vertical-align: top; }

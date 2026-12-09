@@ -38,7 +38,9 @@ YAHOO_TYPES = {
     "StockholdersEquity": "equity", "RetainedEarnings": "retained_earnings", "CashAndCashEquivalents": "cash",
     "AccountsReceivable": "receivables", "NetPPE": "ppe", "TotalDebt": "total_debt",
     "OrdinarySharesNumber": "shares_outstanding", "EBIT": "_ebit", "ShareIssued": "_shares_issued",
+    "OperatingRevenue": "_op_revenue",
 }
+_DIAG = {"missing_revenue_logged": 0}
 POSITIVE_OUTFLOWS = {"capex", "dividends_paid", "buybacks", "interest_expense"}
 
 
@@ -51,7 +53,13 @@ def yahoo_fundamentals(http: Http, symbol: str, market: str) -> pd.DataFrame:
                           {"type": types, "period1": "946684800", "period2": "4102444800"},  # fixed end date: stable cache key
                           max_age=6 * 86400)
         rows = {}
-        for res in ((j or {}).get("timeseries", {}) or {}).get("result", []) or []:
+        results = ((j or {}).get("timeseries", {}) or {}).get("result", []) or []
+        got = {(res.get("meta", {}).get("type") or [""])[0] for res in results if res.get((res.get("meta", {}).get("type") or [""])[0])}
+        if prefix == "annual" and results and prefix + "TotalRevenue" not in got and _DIAG["missing_revenue_logged"] < 3:
+            _DIAG["missing_revenue_logged"] += 1
+            log.info("Yahoo %s: no annual total revenue; %d types returned: %s", symbol, len(got),
+                     ",".join(sorted(t[len(prefix):] for t in got))[:400])
+        for res in results:
             t = res.get("meta", {}).get("type", [""])[0]
             field = YAHOO_TYPES.get(t[len(prefix):])
             if not field:
@@ -74,6 +82,10 @@ def yahoo_fundamentals(http: Http, symbol: str, market: str) -> pd.DataFrame:
         if f not in df:
             df[f] = np.nan
     df["operating_income"] = df["operating_income"].fillna(df.get("_ebit"))
+    # revenue fallbacks: Yahoo's "operating revenue", then gross profit + cost of sales
+    if "_op_revenue" in df:
+        df["revenue"] = df["revenue"].fillna(df["_op_revenue"])
+    df["revenue"] = df["revenue"].fillna(df["gross_profit"] + df["cogs"].abs())
     df["shares_outstanding"] = df["shares_outstanding"].fillna(df.get("_shares_issued"))
     for f in POSITIVE_OUTFLOWS:
         df[f] = df[f].abs()
@@ -88,7 +100,11 @@ def yahoo_fundamentals(http: Http, symbol: str, market: str) -> pd.DataFrame:
 # ------------------------------------------------------------------ SEC
 SEC_CONCEPTS = {
     "revenue": ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet",
-                "RevenueFromContractWithCustomerIncludingAssessedTax", "RevenuesNetOfInterestExpense", "Revenue"],
+                "RevenueFromContractWithCustomerIncludingAssessedTax", "RevenuesNetOfInterestExpense", "Revenue",
+                # industry-specific totals (utilities, real estate, goods/services sellers, hospitals)
+                "RegulatedAndUnregulatedOperatingRevenue", "ElectricUtilityRevenue", "SalesRevenueGoodsNet",
+                "SalesRevenueServicesNet", "RealEstateRevenueNet", "OperatingLeasesIncomeStatementLeaseRevenue",
+                "HealthCareOrganizationRevenue"],
     "cogs": ["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold", "CostOfSales"],
     "gross_profit": ["GrossProfit"],
     "sga": ["SellingGeneralAndAdministrativeExpense"],
@@ -153,7 +169,10 @@ def sec_fundamentals(facts: dict) -> pd.DataFrame:
     rows: dict = {}
     currency = None
     for field, concepts in SEC_CONCEPTS.items():
-        for cname in concepts:
+        # Concepts are tried in priority order and the best one is chosen PERIOD BY PERIOD: companies switch
+        # tags over time (e.g. "SalesRevenueNet" until 2017, "RevenueFromContractWithCustomer..." from 2018),
+        # so stopping at the first tag with any data would leave recent years empty.
+        for pri, cname in enumerate(concepts):
             c = taxo.get(cname)
             if not c:
                 continue
@@ -162,7 +181,6 @@ def sec_fundamentals(facts: dict) -> pd.DataFrame:
                 continue
             if not field.startswith("eps") and ccy:
                 currency = currency or ccy
-            got = False
             for f in facts_list:
                 form = f.get("form", "")
                 end = f.get("end")
@@ -182,18 +200,19 @@ def sec_fundamentals(facts: dict) -> pd.DataFrame:
                         continue
                 key = (end, ptype)
                 r = rows.setdefault(key, {"period_end": end, "ptype": ptype, "available": f["filed"]})
-                prev = r.get(field + "__filed")
+                have = r.get(field + "__pri")
+                if have is not None and have < pri:
+                    continue  # a higher-priority tag already gives this period
+                prev = r.get(field + "__filed") if have == pri else None
                 if prev is None or f["filed"] < prev:  # first-reported value = point-in-time
                     r[field] = float(f["val"])
                     r[field + "__filed"] = f["filed"]
+                    r[field + "__pri"] = pri
                     r["available"] = min(r["available"], f["filed"])
-                    got = True
-            if got:
-                break
     if not rows:
         return pd.DataFrame()
     df = pd.DataFrame(rows.values())
-    df = df[[c for c in df.columns if not c.endswith("__filed")]]
+    df = df[[c for c in df.columns if not (c.endswith("__filed") or c.endswith("__pri"))]]
     for f in FIELDS + ["_ltd", "_std"]:
         if f not in df:
             df[f] = np.nan
@@ -219,6 +238,10 @@ def sec_fundamentals(facts: dict) -> pd.DataFrame:
     df["months"] = np.where(df["ptype"] == "FY", "12M", "3M")
     df["ptype"] = df["ptype"].replace({"Q": "I"})
     df["source"] = "SEC EDGAR"
+    # many filers never tag total liabilities: assets minus shareholders' equity is the same figure
+    # (it then includes minority interests, a small difference for most companies)
+    df["total_liabilities"] = df["total_liabilities"].fillna(df["total_assets"] - df["equity"])
+    df.loc[df["total_liabilities"] <= 0, "total_liabilities"] = np.nan
     df = df.dropna(subset=["revenue", "net_income", "total_assets"], how="all")
     return df[["period_end", "ptype", "months", "available", "currency", "source"] + FIELDS].sort_values("period_end")
 
@@ -234,6 +257,14 @@ def sec_profile(http: Http, cik: int) -> dict:
     return {"sic": j.get("sic"), "sic_description": j.get("sicDescription"), "name": j.get("name"),
             "country": biz.get("stateOrCountryDescription") or biz.get("stateOrCountry"),
             "filings": j.get("filings", {}).get("recent", {})}
+
+
+def _num(x):
+    try:
+        x = float(x)
+    except (TypeError, ValueError):
+        return None
+    return x if np.isfinite(x) else None
 
 
 # ------------------------------------------------------------------ HK PDF history
@@ -263,6 +294,21 @@ def merge_hk_pdf_history(yahoo: pd.DataFrame, pdf_rows: list[dict]) -> tuple[pd.
     if checked == 0 or matched < checked:
         return yahoo, info
     info["accepted"] = True
+    # years present in both: fill only the fields Yahoo is missing (the parser agreed with Yahoo on the others)
+    yahoo = yahoo.copy()
+    filled = 0
+    for _, r in pdf.iterrows():
+        idx = yahoo.index[(yahoo["ptype"] == "FY") & ((yahoo["period_end"] - r["period_end"]).abs() <= timedelta(days=10))]
+        for i in idx:
+            for k in FIELDS:
+                if k not in yahoo:
+                    continue
+                v, cur = _num(r.get(k)), _num(yahoo.at[i, k])
+                if v is not None and cur is None:
+                    yahoo.at[i, k] = v
+                    filled += 1
+    info["pdf_values_filled"] = filled
+    fy = yahoo[yahoo["ptype"] == "FY"]
     have = set(fy["period_end"].dt.normalize()) if len(fy) else set()
     add = pdf[~pdf["period_end"].dt.normalize().isin(have)].copy()
     if add.empty:

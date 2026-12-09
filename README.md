@@ -3,6 +3,11 @@
 A website that analyses every covered US and Hong Kong stock and the most traded **ETFs** with **82 equations
 from university quantitative-finance courses and published research**. For each stock or ETF it gives:
 
+- **written for complete beginners**: every page opens with *The short answer* (keep it for a year? quick trade? borrow
+  to buy it? how bumpy?) with traffic lights and money examples, a report card of A-F grades, Morningstar-style value
+  stars with a margin of safety, a plain-English meaning for every equation's result, and a step-by-step guide to
+  investing the way professionals do (including what paid "AI prediction" sites really show and why top investors earn
+  so much);
 - **short-term outlooks first** (next day, 3 days, 1 week, 1 month), *after trading costs*: typical move, 80% range,
   1-in-20 loss, chance of a gain, with an **honest out-of-sample accuracy test** of the ranges (models fitted on
   older prices, scored on days they never saw, weighted by QLIKE loss);

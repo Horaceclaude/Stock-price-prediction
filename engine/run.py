@@ -40,6 +40,7 @@ from .pipeline import score as SC
 
 log = logging.getLogger("engine")
 INDEX = {"US": ("^GSPC", "S&P 500"), "HK": ("^HSI", "Hang Seng Index")}
+VOL_INDEX = {"US": ("^VIX", "VIX"), "HK": ("^VHSI", "VHSI")}
 HOME = {"US": "United States", "HK": "Hong Kong"}
 
 
@@ -222,9 +223,15 @@ def main(argv=None):
     ap_f = macro.factors_apxj_monthly(http) if "HK" in markets else None
     rf_m = monthly_rf(http, us_f)
     idx_ret = {}
+    implied = {}   # the options market's 30-day volatility forecast for the whole market (Eq 27 per stock)
     for m in markets:
         ix = price_history(http, INDEX[m][0])
         idx_ret[m] = np.log(ix["adjclose"] / ix["adjclose"].shift(1)).dropna() if ix is not None else pd.Series(dtype=float)
+        vsym, vname = VOL_INDEX[m]
+        vx = price_history(http, vsym)
+        if vx is not None and len(vx) > 250:
+            implied[m] = (vx["close"] / 100.0).rename(vname)
+        log.info("%s volatility index %s: %s", m, vsym, "ok" if m in implied else "not available")
 
     uni = build_universe(http, a.phase, markets)
     uni = uni.drop_duplicates("id").reset_index(drop=True) if len(uni) else uni
@@ -407,7 +414,9 @@ def main(argv=None):
                     "factor_premia": premia, "factor_source": src, "roe_star": agg["roe_star"] or {"_market": 0.10},
                     "peer_multiples": agg["peer_multiples"] or {"_market": {}}, "hvz": hvz, "median_fv_gap": med_gap,
                     "short_note": ("FINRA short volume / total volume, last 20 days" if m == "US"
-                                   else "days to cover: SFC short position / 20-day average volume")}
+                                   else "days to cover: SFC short position / 20-day average volume"),
+                    "implied_index": implied.get(m),
+                    "insider_data_ok": bool(len(mw.get("us_insider" if m == "US" else "hk_insider", pd.DataFrame())))}
         models[m]["erp"] = agg["erp"]
         models[m]["erp_note"] = agg["erp_note"]
         models[m]["rf"] = rf[m]

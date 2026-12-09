@@ -108,10 +108,27 @@ def fit_garch(returns, kind: str = "gjr", dist: str = "t", horizon: int = TRADIN
     """
     from arch import arch_model
 
-    r = pd.Series(returns, dtype=float).dropna()
-    if len(r) < 500:
-        return {"ok": False, "reason": "need >= 500 daily returns"}
-    r = r.iloc[-2520:] * 100.0  # last ~10 years, in percent for numerical stability
+    r_all = pd.Series(returns, dtype=float).dropna()
+    if len(r_all) < 500:
+        return {"ok": False, "reason": "need >= 500 daily returns", "too_short": True}
+    # Fit on the last ~10 years; if that fit is unusable (e.g. a structural break makes volatility look
+    # permanent), try the last 5, 3 and 2 years before giving up.
+    last = {"ok": False, "reason": "fit failed"}
+    for window in (2520, 1260, 750, 500):
+        if window > len(r_all) and window != 2520:
+            continue
+        out = _fit_garch_window(r_all.iloc[-window:], kind, dist, horizon)
+        if out.get("ok"):
+            out["window_days"] = int(min(window, len(r_all)))
+            return out
+        last = out
+    return last
+
+
+def _fit_garch_window(r, kind: str, dist: str, horizon: int) -> dict:
+    from arch import arch_model
+
+    r = r * 100.0  # percent for numerical stability
     model = arch_model(r, mean="Constant", vol="GARCH", p=1, o=1 if kind == "gjr" else 0, q=1,
                        dist="t" if dist == "t" else "normal", rescale=False)
     with warnings.catch_warnings():
@@ -157,6 +174,22 @@ def fit_garch(returns, kind: str = "gjr", dist: str = "t", horizon: int = TRADIN
 
 
 # ---------------------------------------------------------------- Eq 45 EVT
+def ewma_filtered(returns, lam: float = 0.94) -> dict:
+    """Returns divided by their EWMA volatility forecast from the day before (Hull & White 1998): the
+    filter used for the tail fit and for filtered historical simulation when no GARCH model can be fitted."""
+    r = np.asarray(returns, float)
+    r = r[np.isfinite(r)]
+    if len(r) < 250:
+        return {"ok": False}
+    s2 = float(np.var(r[:30]))
+    var = np.empty(len(r))
+    for i, x in enumerate(r):
+        var[i] = s2
+        s2 = lam * s2 + (1 - lam) * x * x
+    z = r / np.sqrt(np.maximum(var, 1e-12))
+    return {"ok": True, "kind": "ewma", "std_resid": z[30:], "next_var_daily": float(s2)}
+
+
 def evt_tail(std_resid, threshold_q: float = 0.95, levels=(0.99, 0.995)) -> dict:
     """Peaks-over-threshold on standardised losses: G(x) = 1 - (1 + xi x / b)^(-1/xi).
 
@@ -167,8 +200,10 @@ def evt_tail(std_resid, threshold_q: float = 0.95, levels=(0.99, 0.995)) -> dict
     z = z[np.isfinite(z)]
     losses = -z
     n = len(losses)
-    if n < 500:
+    if n < 250:
         return {"ok": False}
+    if n < 500:
+        threshold_q = min(threshold_q, 0.90)   # keep about 25 tail points with a shorter history
     u = np.quantile(losses, threshold_q)
     exc = losses[losses > u] - u
     if len(exc) < 25:
@@ -233,12 +268,14 @@ def har_filter(fit, rv, start: int) -> np.ndarray:
     return out
 
 
-def oos_variance_forecasts(r, rv=None, test: int = 500, lam: float = 0.94) -> dict:
+def oos_variance_forecasts(r, rv=None, test: int = 500, lam: float = 0.94, extra: dict | None = None) -> dict:
     """Daily variance forecasts for the last `test` days from GJR-GARCH-t, GARCH-t, HAR and EWMA, with every
     parameter estimated only on the days BEFORE the test window, so the test is honest (no look-ahead)."""
     r = np.asarray(r, float)
     n = len(r)
-    if n < test + 750 or not np.all(np.isfinite(r[-test:])):
+    if n < test + 750 and n >= 250 + 500:
+        test = 250        # shorter history: hold back one year instead of two
+    if n < test + 500 or not np.all(np.isfinite(r[-test:])):
         return {"ok": False}
     train, te = r[: n - test], r[n - test:]
     fc, models = {}, {}
@@ -257,6 +294,11 @@ def oos_variance_forecasts(r, rv=None, test: int = 500, lam: float = 0.94) -> di
         hf = har_fit(np.asarray(rv, float)[: n - test])
         if hf is not None:
             fc["har"] = har_filter(hf, rv, n - test)
+    # forecasts made without fitted parameters elsewhere (e.g. option-implied), already one-step-ahead
+    for k, v in (extra or {}).items():
+        v = np.asarray(v, float)
+        if len(v) == n:
+            fc[k] = v[n - test:]
     fc = {k: v for k, v in fc.items() if np.all(np.isfinite(v)) and np.all(v > 0)}
     # the training-window fit (parameters and standardised shocks) lets the range SHAPE be tested honestly too
     return {"ok": bool(fc), "forecasts": fc, "returns": te, "train_model": models.get("gjr_t") or models.get("garch_t")}
@@ -284,3 +326,38 @@ def combination_weights(losses: dict, lags: int = 5) -> dict:
         raw[k] = float(norm.sf(np.nanmean(d) / se)) if np.isfinite(se) and se > 0 else 0.0
     tot = sum(raw.values())
     return {k: v / tot for k, v in raw.items()}
+
+
+# ---------------------------------------------------------------- Eq 27 (market-implied, per stock)
+def implied_beta_variance(r: pd.Series, m: pd.Series, implied: pd.Series, window: int = 252, lam: float = 0.94) -> dict:
+    """Forward-looking daily variance of one stock from the options market's forecast for the whole market:
+        sigma^2_t = (beta_t x IV_market,t-1)^2 / 252 + own_t
+    beta_t from the previous `window` days, own_t = EWMA of the stock's non-market moves. Every value for day t
+    uses only information up to day t-1 (no fitted parameters), so it can be scored out of sample (Eq 78).
+    `implied` = the market's implied volatility as a decimal (VIX / 100), indexed by date."""
+    if implied is None or len(implied) < 250:
+        return {"ok": False}
+    r = pd.Series(r, dtype=float)
+    df = pd.DataFrame({"r": r})
+    df["m"] = pd.Series(m, dtype=float).reindex(df.index).fillna(0.0)
+    iv = pd.Series(implied, dtype=float).sort_index()
+    df["iv"] = iv.reindex(df.index.union(iv.index)).ffill().reindex(df.index)
+    if df["iv"].iloc[-60:].isna().any() or len(df) < window:
+        return {"ok": False}
+    beta = df["r"].rolling(window, min_periods=120).cov(df["m"]) / df["m"].rolling(window, min_periods=120).var()
+    beta_prev = beta.shift(1)
+    resid = (df["r"] - beta_prev * df["m"]).values
+    s2 = float(np.nanvar(resid[~np.isnan(resid)][:60])) if np.isfinite(resid).sum() >= 60 else np.nan
+    own = np.full(len(resid), np.nan)
+    for i, e in enumerate(resid):
+        own[i] = s2
+        if np.isfinite(e) and np.isfinite(s2):
+            s2 = lam * s2 + (1 - lam) * e * e
+    series = beta_prev.values ** 2 * df["iv"].shift(1).values ** 2 / 252 + own
+    b_now, iv_now = float(beta.iloc[-1]), float(df["iv"].iloc[-1])
+    if not (np.isfinite(b_now) and np.isfinite(iv_now) and np.isfinite(s2)):
+        return {"ok": False}
+    var_now = b_now ** 2 * iv_now ** 2 / 252 + s2
+    return {"ok": True, "series": series, "var_daily_now": float(var_now), "vol_annual": float(np.sqrt(var_now * 252)),
+            "beta": b_now, "index_level": iv_now * 100, "idio_vol_annual": float(np.sqrt(s2 * 252)),
+            "index_name": str(getattr(implied, "name", None) or "VIX")}
