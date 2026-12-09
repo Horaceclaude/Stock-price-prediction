@@ -227,6 +227,7 @@ def main(argv=None):
         idx_ret[m] = np.log(ix["adjclose"] / ix["adjclose"].shift(1)).dropna() if ix is not None else pd.Series(dtype=float)
 
     uni = build_universe(http, a.phase, markets)
+    uni = uni.drop_duplicates("id").reset_index(drop=True) if len(uni) else uni
     log.info("universe candidates: %d", len(uni))
     mw = COL.market_wide(http, markets)
 
