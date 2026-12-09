@@ -204,13 +204,33 @@ def person_of(sentence: str, start: int, end: int) -> bool:
     return bool(re.match(r"\s*['’]s?\s+[A-Z][a-z]+(?:[\s-][A-Z][\w'’-]+)+", sentence[end:end + 60]))
 
 
-def is_affiliation(sentence: str, start: int) -> bool:
-    """'co-head of M&A at JPMorgan', 'chief strategist at Goldman Sachs': the company is a guest's employer."""
+# a guest credit: 'Headline — Liz Ann Sonders, Charles Schwab', 'with Jan Hatzius (Goldman Sachs)'
+GUEST = re.compile(r"(?:[—–|•:]\s*|\s-\s+|\b(?i:with|featuring|guests?|joined by|speaks? (?:to|with)|talks? (?:to|with)|"
+                   r"interviews?)\s+)((?:[A-Z][a-z'’\-]+\.?\s+){1,3}[A-Z][a-z'’\-]+)\s*[,(]\s*$")
+
+
+def is_affiliation(sentence: str, start: int, spans: list[tuple[int, int]] = ()) -> bool:
+    """'co-head of M&A at JPMorgan', 'chief strategist at Goldman Sachs', '— Veronica Clark, Citi Research': the
+    company is a guest's employer. `spans` are the other securities named in the sentence: 'Wells Fargo, Citigroup'
+    is a list of companies, not a person and their employer."""
     before = sentence[max(0, start - 70):start]
     if re.search(r"\b(at|of|from|with)\s+(the\s+)?$", before, re.I) and ROLE.search(before):
         return True
+    g = GUEST.search(sentence[:start])
+    if g and not any(a < g.end(1) and b > g.start(1) for a, b in spans):
+        return True
     after = sentence[start:start + 90]
-    return bool(re.match(r"[\w.&\- ]+?['’]s\s+(?:[\w\-]+\s+){0,4}?" + ROLE.pattern, after, re.I))
+    if re.match(r"[\w.&\- ]+?['’]s\s+(?:[\w\-]+\s+){0,4}?" + ROLE.pattern, after, re.I):
+        return True
+    # a bank's research about something else: "JPMorgan's note on Nvidia", "Goldman's price target for Apple"
+    return bool(re.match(r"[\w.&\- ]+?['’]s\s+(?:[\w\-]+\s+){0,2}?(?:notes?|reports?|research|calls?|upgrade|downgrade|"
+                         r"price targets?|ratings?|survey|team|desk|forecasts?|outlook)\s+(?:on|for|of|about)\b", after, re.I))
+
+
+def is_figure_of_speech(sentence: str, start: int, end: int) -> bool:
+    """'the Goldman Sachs of Turkey', 'the Nvidia of China': a comparison, not news about that company."""
+    return bool(re.search(r"\bthe\s+$", sentence[max(0, start - 6):start], re.I)
+                and re.match(r"\s+(?:of|for)\s+(?:the\s+)?[A-Z]", sentence[end:end + 30]))
 
 
 # ---------------------------------------------------------------------------------------------- tone
@@ -302,17 +322,33 @@ def sentences(title: str, description: str) -> list[tuple[str, bool]]:
     return out
 
 
+EVIDENCE_CHARS = 240
+
+
+def _window(s: str, a: int, b: int, size: int = EVIDENCE_CHARS) -> str:
+    """At most `size` characters of the sentence around the mention at [a, b), so the quote always contains it."""
+    if len(s) <= size:
+        return s
+    lo = max(0, min(a - (size - (b - a)) // 2, len(s) - size))
+    hi = lo + size
+    return ("…" if lo else "") + s[lo:hi].strip() + ("…" if hi < len(s) else "")
+
+
 def analyse_video(v: dict, al: dict, self_ids: set[str], prices: dict) -> dict:
     """Mentions in one video: {id: {tone, evidence, in_title, value}}."""
     found: dict[str, dict] = {}
     for s, is_title in sentences(v["title"], v.get("description", "")):
-        ms = [(sid, a, b) for sid, a, b in find_mentions(s, al) if sid not in self_ids and not is_affiliation(s, a)]
+        named = find_mentions(s, al)
+        spans = [(a, b) for _, a, b in named]
+        ms = [(sid, a, b) for sid, a, b in named if sid not in self_ids and not is_affiliation(s, a, spans)
+              and not is_figure_of_speech(s, a, b)]
         if not ms:
             continue
         ids_here = {sid for sid, _, _ in ms}
         val = stated_value(s) if len(ids_here) == 1 else None
-        tone_of = {}
+        tone_of, span_of = {}, {}
         for sid, a, b in ms:  # the tone around each mention, not of the whole sentence
+            span_of.setdefault(sid, (a, b))
             t = "neutral" if person_of(s, a, b) else tone(clause_at(s, a, b))
             if tone_of.get(sid) in (None, "neutral", "question"):
                 tone_of[sid] = t
@@ -327,10 +363,10 @@ def analyse_video(v: dict, al: dict, self_ids: set[str], prices: dict) -> dict:
                 ref = p.get("market_cap") if val[1] else (p.get("price") if p.get("market") == "US" else None)
                 if ref and ref > 0:
                     rec["value"] = {"stated": val[0], "whole_company": val[1], "upside": val[0] / ref - 1}
-                    rec["evidence"], rec["_ev_tone"] = s[:240], "value"   # the sentence with the value is the evidence
+                    rec["evidence"], rec["_ev_tone"] = _window(s, *span_of[sid]), "value"   # the sentence with the value
             if rec.get("_ev_tone") != "value" and (rec["evidence"] is None or (
                     t in ("positive", "negative") and rec.get("_ev_tone") not in ("positive", "negative"))):
-                rec["evidence"] = s[:240]
+                rec["evidence"] = _window(s, *span_of[sid])
                 rec["_ev_tone"] = t
     out = {}
     for sid, rec in found.items():
@@ -390,6 +426,31 @@ def track_record(arch: pd.DataFrame, adj: dict, idx_level: dict, market_of: dict
 
 
 # ---------------------------------------------------------------------------------------------- nightly step
+def still_named(row, al: dict, self_ids: set[str], known: set[str], seen: dict) -> bool:
+    """Does an archived mention still pass tonight's rules? It is checked against its own stored quote and the video
+    title, so improvements to the rules also clean up the record of videos that have left the feed."""
+    if row.id in self_ids:
+        return False
+    if row.id not in known:
+        return True                  # not in tonight's universe: keep its history untouched
+    texts = [t for t in (row.evidence, row.title) if isinstance(t, str) and t]
+    named_anywhere = False
+    for text in texts:
+        if text not in seen:
+            named = find_mentions(text, al)
+            spans = [(x, y) for _, x, y in named]
+            seen[text] = ({sid for sid, _, _ in named},
+                          {sid for sid, x, y in named
+                           if not is_affiliation(text, x, spans) and not is_figure_of_speech(text, x, y)})
+        anywhere, passing = seen[text]
+        if row.id in passing:
+            return True
+        named_anywhere |= row.id in anywhere
+    # not named at all: a quote cut at a fixed length (older archive rows) may have lost the mention, so keep it
+    ev = row.evidence if isinstance(row.evidence, str) else ""
+    return not named_anywhere and len(ev) >= EVIDENCE_CHARS
+
+
 def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today: date | None = None) -> dict:
     """Fetch every expert channel's feed, find the securities each video talks about, archive the mentions and
     return the website's experts.json."""
@@ -405,14 +466,16 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
     sym_to_id = {}
     for r in results:
         sym_to_id.setdefault(f"{r['market']}:{r['symbol']}", r["id"])
-    channels, new_rows = [], []
+    channels, new_rows, fetched, self_by_channel = [], [], set(), {}
     fails = 0
     for ch in cfg.get("channels", []):
         vids = YT.fetch_channel(http, ch["id"]) if fails < 3 else []   # YouTube unreachable: don't keep trying
         fails = 0 if vids else fails + 1
         self_ids = {sym_to_id.get(f"US:{t}") for t in ch.get("self", [])} - {None}
+        self_by_channel[ch["name"]] = self_ids
         items = []
         for v in vids:
+            fetched.add(v["video_id"])
             ments = analyse_video(v, al, self_ids, info)
             items.append({"video_id": v["video_id"], "title": v["title"], "url": v["url"], "published": v["published"][:10],
                           "views": v.get("views"),
@@ -422,7 +485,7 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
                 new_rows.append({"video_id": v["video_id"], "channel": ch["name"], "published": v["published"][:10],
                                  "id": sid, "tone": m["tone"], "in_title": m["in_title"],
                                  "upside": (m["value"] or {}).get("upside"), "title": v["title"][:200],
-                                 "url": v["url"], "evidence": (m["evidence"] or "")[:240]})
+                                 "url": v["url"], "evidence": m["evidence"] or ""})
         channels.append({k: ch.get(k) for k in ("name", "id", "kind", "focus", "who", "why")} |
                         {"url": f"https://www.youtube.com/channel/{ch['id']}", "ok": bool(vids),
                          "videos": [{k: x[k] for k in ("video_id", "title", "url", "published", "views", "mentions")} for x in items[:8]]})
@@ -431,6 +494,14 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "mentions.csv.gz"
     old = pd.read_csv(path) if path.exists() else pd.DataFrame()
+    rechecked_out = 0
+    if len(old):
+        old = old[~old["video_id"].isin(fetched)]   # videos still in the feed were re-analysed tonight
+        known, seen, n0 = set(info), {}, len(old)
+        if n0:
+            old = old[[still_named(r, al, self_by_channel.get(r.channel, set()), known, seen)
+                       for r in old.itertuples(index=False)]]
+        rechecked_out = n0 - len(old)
     arch = pd.concat([old, pd.DataFrame(new_rows)], ignore_index=True) if new_rows else old
     if len(arch):
         arch = arch.drop_duplicates(subset=["video_id", "id"], keep="last").sort_values("published")
@@ -474,4 +545,5 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
              sum(c["ok"] for c in channels), len({r["video_id"] for r in new_rows}), len(by_sec), RECENT_DAYS)
     return {"generated": datetime.now(timezone.utc).isoformat(timespec="minutes"), "criteria": cfg.get("criteria", []),
             "recent_days": RECENT_DAYS, "channels": channels, "securities": by_sec, "lists": lists,
-            "track_record": record, "archive_since": first, "n_archived_mentions": int(len(arch))}
+            "track_record": record, "archive_since": first, "n_archived_mentions": int(len(arch)),
+            "rechecked_out": int(rechecked_out)}

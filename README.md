@@ -114,8 +114,11 @@ an entry and put in the channel's id (the `UC...` part of `https://www.youtube.c
 reads only YouTube's public feed for each channel (`https://www.youtube.com/feeds/videos.xml?channel_id=...`): titles,
 descriptions, dates and view counts. It does not download videos, audio or transcripts (YouTube's terms don't allow
 that, and its official API lets only channel owners download captions). Tone is read by fixed word rules, not by AI,
-so it can be wrong; most videos are news rather than calls. A security is listed as *worth a closer look* only when
-the experts sound positive **and** the site's own tested numbers rate it Buy or Strong Buy.
+so it can be wrong; most videos are news rather than calls. A guest's employer ("— Liz Ann Sonders, Charles Schwab"),
+a bank's research on another stock ("JPMorgan's note on Nvidia"), comparisons ("the Goldman Sachs of Turkey") and a
+channel's own company don't count as mentions. Every night each saved mention is checked again against its stored
+quote with the current rules, so a fix to the rules also cleans up older records. A security is listed as *worth a
+closer look* only when the experts sound positive **and** the site's own tested numbers rate it Buy or Strong Buy.
 
 ## Data sources (all free, no keys)
 
