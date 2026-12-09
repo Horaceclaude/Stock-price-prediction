@@ -56,6 +56,24 @@ def list_securities(http: Http) -> pd.DataFrame:
     }).reset_index(drop=True)
 
 
+def chinese_names(http: Http) -> dict[int, str]:
+    """Official Chinese short names by stock code (騰訊控股, 小米集團－Ｗ), from HKEX's Chinese securities list.
+    Used to recognise Hong Kong securities in Chinese video titles; empty when the list is unavailable."""
+    raw = http.get("https://www.hkex.com.hk/chi/services/trading/securities/securitieslists/ListOfSecurities_c.xlsx",
+                   max_age=7 * 86400)
+    if raw is None:
+        return {}
+    try:
+        df = pd.read_excel(io.BytesIO(raw), header=2)
+        df.columns = [str(c).split("\n")[0].strip() for c in df.columns]
+        code = pd.to_numeric(df["股份代號"], errors="coerce")
+        keep = code.notna() & df["分類"].isin(["股本", "交易所買賣產品", "房地產投資信託基金"])
+        return dict(zip(code[keep].astype(int), df.loc[keep, "股份名稱"].astype(str).str.strip()))
+    except (KeyError, ValueError) as e:
+        log.warning("HKEX Chinese securities list not readable: %s", e)
+        return {}
+
+
 def list_etps(http: Http) -> pd.DataFrame:
     """Exchange traded products (ETFs and leveraged & inverse products) from the same HKEX list.
     ETF trades are exempt from Hong Kong stamp duty; the list's own column is used for that."""

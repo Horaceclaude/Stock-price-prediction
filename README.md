@@ -14,10 +14,10 @@ or ETF it gives:
   calculator (Black-Scholes, Kelly, Basel traffic light, deflated Sharpe, DCF sensitivity, a 2,000-path Monte Carlo
   and more), names the banks and funds that use it, and ends with a check-yourself question. The last lesson walks
   through a whole analysis the way an investment-bank analyst does, with a valuation "football field" chart;
-- an **"Expert videos" page**: every night the site reads the public video feeds of 14 professional YouTube channels
+- an **"Expert videos" page**: every night the site reads the public video feeds of 15 professional YouTube channels
   (Goldman Sachs, Morgan Stanley, J.P. Morgan Asset Management, Morningstar, Professor Aswath Damodaran, Patrick Boyle,
-  Ben Felix, The Plain Bagel, Bloomberg, CNBC, CNBC International, Yahoo Finance, the Financial Times and the Wall
-  Street Journal), finds the stocks and ETFs each new video talks about, reads the tone of the sentence that mentions
+  Ben Felix, The Plain Bagel, Bloomberg, CNBC, CNBC International, Yahoo Finance, the Financial Times, the Wall
+  Street Journal and, for Hong Kong in Chinese, etnet 經濟通), finds the stocks and ETFs each new video talks about, reads the tone of the sentence that mentions
   them and any stated value ("worth $650"), and shows it next to the site's own rating: *worth a closer look* when the
   experts and the site's numbers agree, *careful* when they disagree. Every mention is archived so a record of what
   happened afterwards (versus the market, after 1 and 3 months) builds up per channel;
@@ -114,7 +114,11 @@ an entry and put in the channel's id (the `UC...` part of `https://www.youtube.c
 reads only YouTube's public feed for each channel (`https://www.youtube.com/feeds/videos.xml?channel_id=...`): titles,
 descriptions, dates and view counts. It does not download videos, audio or transcripts (YouTube's terms don't allow
 that, and its official API lets only channel owners download captions). Tone is read by fixed word rules, not by AI,
-so it can be wrong; most videos are news rather than calls. A guest's employer ("— Liz Ann Sonders, Charles Schwab"),
+so it can be wrong; most videos are news rather than calls. Chinese titles and descriptions are read too (the Hong
+Kong channel, etnet 經濟通): HKEX's official Chinese names and the usual press nicknames (騰訊, 新地, 潤地), Chinese
+and Cantonese advice words (推介, 增持, 值博 / 減持, 看淡, 不宜沾, with 唔好買 as negative) and target prices
+(首望40元, compared with today's HKD price). Shows paid for by a sponsor (特約) are skipped, and so are ETF picks when
+a guest comes from the fund house that issues them. A guest's employer ("— Liz Ann Sonders, Charles Schwab"),
 a bank's research on another stock ("JPMorgan's note on Nvidia"), comparisons ("the Goldman Sachs of Turkey") and a
 channel's own company don't count as mentions. Every night each saved mention is checked again against its stored
 quote with the current rules, so a fix to the rules also cleans up older records. A security is listed as *worth a
@@ -127,7 +131,7 @@ closer look* only when the experts sound positive **and** the site's own tested 
 | Daily prices, dividends, HK/US fundamentals (fallback) | Yahoo Finance public chart & fundamentals endpoints |
 | US statements (exact filing dates), insider trades, 10-K text | SEC EDGAR |
 | HK results announcements (release times, text, older statements) | HKEXnews |
-| HK board lots, short-selling turnover, stock-option implied volatility, director dealings | HKEX |
+| HK board lots, short-selling turnover, stock-option implied volatility, director dealings, Chinese names | HKEX |
 | HK short positions | SFC aggregated reportable short positions |
 | US short volume | FINRA Reg SHO daily files |
 | Factors | Kenneth French Data Library (US daily; Asia Pacific ex Japan monthly) |

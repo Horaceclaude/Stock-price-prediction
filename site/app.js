@@ -441,9 +441,9 @@
       <ul class="small">${Object.entries(window.TIER_INFO || {}).map(([k, i]) => `<li>${i.icon} <b>${esc(i.label)}</b> (${Object.values(window.EQ_TIER || {}).filter((x) => x === k).length}): ${esc(i.text)}</li>`).join("")}</ul>
       <p class="small">Being advanced isn't the goal in itself: a model only earns weight in the forecasts by forecasting better on data it had not seen. Every equation links to a lesson that works it through step by step (<a href="#/maths">Learn the maths</a>).</p>
       <p class="small muted">Limits, stated plainly: no model predicts prices exactly; free data has gaps (delisted stocks are missing, so backtests of the 1-year ranking model are optimistic: see survivorship bias on the Track record page; some HK reports cannot be parsed). Every gap is shown on the stock page instead of being filled with guesses.</p></div>
-      ${cats.map((c) => `<div class="card"><h2>${esc(c)}</h2><table class="small"><thead><tr><th>#</th><th>What it does</th><th>Why it is used</th><th>Who uses it</th><th>Source</th></tr></thead><tbody>
+      ${cats.map((c) => `<div class="card"><h2>${esc(c)}</h2><div style="overflow:auto"><table class="small"><thead><tr><th>#</th><th>What it does</th><th>Why it is used</th><th>Who uses it</th><th>Source</th></tr></thead><tbody>
         ${window.EQUATIONS.filter((e) => e.c === c).map((e) => `<tr><td>${e.n}</td><td><b>${esc(e.name)}</b>${tierTag(e.n)}<div>${esc(e.p || "")}</div>${lessonLink(e.n, "")}<details><summary class="small muted">show the maths</summary><div class="mono">${esc(e.f)}</div></details></td><td>${esc(e.why)}</td><td>${esc((window.USED_BY || {})[e.n] || "")}</td><td class="muted">${esc(e.src)}</td></tr>`).join("")}
-      </tbody></table></div>`).join("")}`;
+      </tbody></table></div></div>`).join("")}`;
   }
   async function trackPage() {
     await loadIndex();

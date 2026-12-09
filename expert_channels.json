@@ -1,5 +1,5 @@
 {
-  "about": "Professional YouTube channels the nightly job reads through YouTube's public video feeds (no key, no login, no video or transcript downloads). To add a channel: copy one entry, set its name and its channel id (the 'UC...' part of https://www.youtube.com/channel/UC...), and say who the people are and why they are trustworthy. 'self' lists the channel's own company tickers, which are ignored (a bank talking about itself is not a stock call).",
+  "about": "Professional YouTube channels the nightly job reads through YouTube's public video feeds (no key, no login, no video or transcript downloads). To add a channel: copy one entry, set its name and its channel id (the 'UC...' part of https://www.youtube.com/channel/UC...), and say who the people are and why they are trustworthy. 'self' lists the channel's own company tickers (a US ticker, or 'HK:0423' for Hong Kong), which are ignored (a bank talking about itself is not a stock call). Chinese titles and descriptions are read too, so Hong Kong channels in Chinese can be added the same way.",
   "criteria": [
     "The people speaking are professionals with verifiable credentials: investment banks' and asset managers' own research teams, an independent research firm, a finance professor, CFA charterholders, a former hedge-fund manager.",
     "Or the channel is a major financial newsroom with editorial standards, which interviews fund managers, strategists and chief executives.",
@@ -47,6 +47,9 @@
      "why": "One of the most respected financial newspapers.", "self": []},
     {"name": "The Wall Street Journal", "id": "UCK7tptUDHh-RYDsdxO1-5QQ", "kind": "Financial news", "focus": "US",
      "who": "WSJ reporters on companies and markets.",
-     "why": "One of the most respected financial newspapers.", "self": ["NWSA", "NWS"]}
+     "why": "One of the most respected financial newspapers.", "self": ["NWSA", "NWS"]},
+    {"name": "etnet 經濟通", "id": "UCmMV_kEiVCf8Mgsep0Ncfqw", "kind": "Financial news (Hong Kong)", "focus": "Hong Kong",
+     "who": "The financial news service of the Hong Kong Economic Times group: daily live shows (開市Good Morning, Hot Talk 1點鐘) with named analysts from licensed brokers, and interviews with economists such as Dong Tao (陶冬).",
+     "why": "A mainstream Hong Kong financial newsroom; every guest is named with firm and job title. Read in Chinese: shows paid for by a sponsor (特約) are skipped, and so are ETF picks when a guest comes from the fund house that issues them.", "self": ["HK:0423"]}
   ]
 }

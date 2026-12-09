@@ -166,3 +166,72 @@ def test_stored_quote_always_contains_the_mention():
     m = X.analyse_video({"title": "Daily wrap", "description": long}, al, set(), {"US:NVDA": {"market": "US", "price": 1.0}})
     ev = m["US:NVDA"]["evidence"]
     assert "Nvidia" in ev and ev.startswith("…") and ev.endswith("…") and len(ev) <= X.EVIDENCE_CHARS + 2
+
+
+ZH_SECS = [
+    {"id": "HK:0700", "symbol": "0700", "name": "TENCENT", "market": "HK", "is_etf": False, "name_zh": "騰訊控股"},
+    {"id": "HK:1810", "symbol": "1810", "name": "XIAOMI-W", "market": "HK", "is_etf": False, "name_zh": "小米集團－Ｗ"},
+    {"id": "HK:0019", "symbol": "0019", "name": "SWIRE PACIFIC A", "market": "HK", "is_etf": False, "name_zh": "太古股份公司Ａ"},
+    {"id": "HK:0087", "symbol": "0087", "name": "SWIRE PACIFIC B", "market": "HK", "is_etf": False, "name_zh": "太古股份公司Ｂ"},
+    {"id": "HK:0300", "symbol": "0300", "name": "MIDEA GROUP", "market": "HK", "is_etf": False, "name_zh": "美的集團"},
+    {"id": "HK:0005", "symbol": "0005", "name": "HSBC HOLDINGS", "market": "HK", "is_etf": False, "name_zh": "匯豐控股"},
+    {"id": "HK:0016", "symbol": "0016", "name": "SHK PPT", "market": "HK", "is_etf": False, "name_zh": "新鴻基地產"},
+    {"id": "HK:3033", "symbol": "3033", "name": "CSOP HS TECH", "market": "HK", "is_etf": True, "name_zh": "南方恒生科技"},
+    {"id": "US:QCOM", "symbol": "QCOM", "name": "QUALCOMM INC/DE", "market": "US", "is_etf": False},
+    {"id": "US:PANW", "symbol": "PANW", "name": "Palo Alto Networks, Inc.", "market": "US", "is_etf": False},
+    {"id": "US:CRWD", "symbol": "CRWD", "name": "CrowdStrike Holdings, Inc.", "market": "US", "is_etf": False},
+    {"id": "HK:1398", "symbol": "1398", "name": "ICBC", "market": "HK", "is_etf": False, "name_zh": "工商銀行"},
+    {"id": "HK:3328", "symbol": "3328", "name": "BANKCOMM", "market": "HK", "is_etf": False, "name_zh": "交通銀行"},
+]
+
+
+def test_chinese_names():
+    al = X.build_aliases(ZH_SECS)
+
+    def zids(text):
+        return ids(X.norm(text), al)
+
+    assert zids("騰訊業績勝預期") == {"HK:0700"}                 # 騰訊控股 shortened
+    assert zids("小米新車熱賣") == {"HK:1810"}                   # 小米集團－Ｗ: suffix and 集團 removed
+    assert zids("騰訊控股（００７００）績後急升") == {"HK:0700"}  # full-width code, as Chinese media write it
+    assert zids("太古A(00019)可續持") == {"HK:0019"}             # 太古 alone is Swire A by convention
+    assert zids("完美的一年") == set()                           # 美的 is also 'beautiful': not used alone
+    assert zids("高通脹環境下") == set() and zids("高通業績") == {"US:QCOM"}   # 高通脹 = high inflation
+    assert zids("新地標落成") == set() and zids("新地賣樓") == {"HK:0016"}     # 新地標 = new landmark
+    assert zids("化工行業前景") == set() and zids("工行業績") == {"HK:1398"}   # 化工行業 = chemical industry
+    assert zids("成交行情淡靜") == set() and zids("交行業績") == {"HK:3328"}   # 成交行情 = trading conditions
+    assert zids("究竟CRWD、PANW與NET誰最具備實力") == {"US:CRWD", "US:PANW"}   # bare tickers in Chinese text
+    assert zids("Palo Alto Networks(US.PANW)待430美元以下買入") == {"US:PANW"}
+
+
+def test_chinese_tone():
+    assert X.tone("分析師推介騰訊") == "positive"
+    assert X.tone("唔好買入美團") == "negative"            # Cantonese 'don't buy'
+    assert X.tone("不看好小米") == "negative"
+    assert X.tone("不妨趁低吸納") == "positive"            # 不妨 = 'might as well', not a negation
+    assert X.tone("非常看好匯豐") == "positive"            # 非常 = 'very'
+    assert X.tone("未來看好港股") == "positive"            # 未來 = 'future'
+    assert X.tone("江南布衣暫不宜沾") == "negative"
+    assert X.tone("地產股點睇") == "question" and X.tone("可吼網安股？") == "question"
+    assert X.tone("恒指10天線爭持") == "neutral"
+
+
+def test_chinese_videos():
+    al = X.build_aliases(ZH_SECS)
+    info = {s["id"]: {"market": s["market"], "price": 100.0, "currency": "HKD" if s["market"] == "HK" else "USD",
+                      "is_etf": s["is_etf"]} for s in ZH_SECS}
+
+    def found(title, desc=""):
+        return X.analyse_video({"title": title, "description": desc}, al, set(), info)
+
+    m = found("Palo Alto Networks(US.PANW)待430美元以下買入")
+    assert m["US:PANW"]["tone"] == "positive"                   # the call after the code belongs to the company
+    m = found("太古A(00019)可續持 料可達115元左右")
+    assert m["HK:0019"]["tone"] == "positive" and abs(m["HK:0019"]["value"]["upside"] - 0.15) < 1e-9
+    assert set(found("匯豐料騰訊業績理想")) == {"HK:0700"}       # a bank's research, not its own shares
+    assert set(found("匯豐業績勝預期")) == {"HK:0005"}
+    assert found("Global X ETFs特約 Hot Talk：騰訊點睇") == {}  # a sponsored show
+    guests = "【嘉賓】\n匯豐環球研究分析師 陳大文\n南方東英分銷銷售部副總裁 張健朗\n\n【內容簡介】\n可關注南方恒生科技，騰訊亦值得關注。"
+    m = found("ETF攻略", guests)
+    assert set(m) == {"HK:0700"}       # guest lines are not mentions; the fund house's own ETF is not a pick
+    assert m["HK:0700"]["tone"] == "positive"

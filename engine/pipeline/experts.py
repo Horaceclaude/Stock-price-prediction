@@ -5,13 +5,16 @@ Rule-based, no AI: it reads only each video's title and description (from YouTub
 recognised by its everyday or legal name, or by an explicit ticker ($NVDA, NYSE: XOM, (MSFT), 0700.HK). The tone is
 read from the sentence that mentions it: advice words (buy, undervalued, top pick / sell, overvalued, avoid), with
 negations ("not a buy") flipped and questions kept as questions. A stated value ("worth $650") is compared with
-today's price. Every mention is archived, so each channel's record (how the stocks it sounded positive or negative
+today's price. Chinese titles and descriptions (Hong Kong channels) are read the same way: HKEX's official Chinese
+names and the usual press nicknames, Cantonese/Chinese advice words (推介, 增持 / 看淡, 減持), negation (唔好買) and
+question words (點睇, 邊隻). Every mention is archived, so each channel's record (how the stocks it sounded positive or negative
 about did against the market afterwards) builds up night after night."""
 from __future__ import annotations
 
 import logging
 import math
 import re
+import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -19,6 +22,7 @@ import numpy as np
 import pandas as pd
 
 from .. import config
+from ..data import hkex as HKX
 from ..data import youtube as YT
 
 log = logging.getLogger(__name__)
@@ -69,15 +73,15 @@ MANUAL = {
     "HK:1211": ["BYD", "比亞迪"], "HK:9618": ["JD.com", "京東"], "HK:9888": ["Baidu", "百度"], "HK:9999": ["NetEase", "網易"],
     "HK:2015": ["Li Auto", "理想汽車"], "HK:9866": ["NIO", "蔚來"], "HK:9868": ["XPeng", "Xpeng", "小鵬"], "HK:1024": ["Kuaishou", "快手"],
     "HK:0005": ["HSBC", "匯豐"], "HK:1299": ["AIA", "友邦"], "HK:0941": ["China Mobile", "中國移動", "中移動"],
-    "HK:2318": ["Ping An", "中國平安"], "HK:3750": ["CATL", "寧德時代"], "HK:0981": ["SMIC", "中芯"], "HK:0992": ["Lenovo", "聯想"],
-    "HK:0175": ["Geely", "吉利"], "HK:2020": ["Anta", "安踏"], "HK:2331": ["Li Ning", "李寧"], "HK:9992": ["Pop Mart", "泡泡瑪特"],
+    "HK:2318": ["Ping An", "中國平安"], "HK:3750": ["CATL", "寧德時代"], "HK:0981": ["SMIC", "中芯"], "HK:0992": ["Lenovo", "聯想集團"],
+    "HK:0175": ["Geely", "(?<!大)吉利(?!是)"], "HK:2020": ["Anta", "安踏"], "HK:2331": ["Li Ning", "李寧"], "HK:9992": ["Pop Mart", "泡泡瑪特"],
     "HK:0388": ["Hong Kong Exchanges", "HKEX", "港交所"], "HK:0016": ["Sun Hung Kai Properties", "新鴻基地產"],
     "HK:0001": ["CK Hutchison", "長和"], "HK:0823": ["Link REIT", "領展"], "HK:0027": ["Galaxy Entertainment", "銀河娛樂"],
     "HK:1928": ["Sands China", "金沙中國"], "HK:0011": ["Hang Seng Bank", "恒生銀行"], "HK:2888": ["Standard Chartered", "渣打"],
     "HK:1398": ["ICBC", "工商銀行"], "HK:0939": ["China Construction Bank", "建設銀行"], "HK:3988": ["Bank of China", "中國銀行"],
     "HK:0857": ["PetroChina", "中石油"], "HK:0883": ["CNOOC", "中海油"], "HK:0386": ["Sinopec", "中石化"],
     "HK:0728": ["China Telecom", "中國電信"], "HK:0762": ["China Unicom", "中國聯通"], "HK:9961": ["Trip.com", "攜程"],
-    "HK:9626": ["Bilibili", "嗶哩嗶哩"], "HK:2899": ["Zijin Mining", "紫金礦業"], "HK:0300": ["Midea", "美的"],
+    "HK:9626": ["Bilibili", "嗶哩嗶哩"], "HK:2899": ["Zijin Mining", "紫金礦業"], "HK:0300": ["Midea", "美的集團"],
     "HK:6690": ["Haier", "海爾"], "HK:2800": ["Tracker Fund", "盈富基金"], "HK:2382": ["Sunny Optical", "舜宇"],
     "HK:0688": ["China Overseas Land", "中國海外發展"], "HK:2628": ["China Life", "中國人壽"],
 }
@@ -85,10 +89,74 @@ MANUAL = {
 STOP_UPPER = set("""AI CEO CFO CIO COO CTO ETF ETFS IPO GDP CPI PCE PPI FED FOMC ECB BOJ BOE PBOC USA US UK EU IT TV PM AM ET
 PT EST LIVE NEW NOW ALL ONE TWO BIG WSJ FT CNBC AND THE FOR ARE CAN OUT YOU WHY HOW WHAT WILL BUY SELL HOLD RSI EPS PE
 PEG ROE ROI DCF SEC NYSE IRA AT ON SO GO BE DO NO OR IF IN IS TO OF BY MY WE UP AN AS IRS DOJ FTC FDA NATO OPEC IMF
-LLC INC USD HKD CNY JPY EUR GBP Q1 Q2 Q3 Q4 FY YTD M&A AGI GPU CPU EV EVS VC PE HR OK TBD ESG CEOS""".split())
+LLC INC USD HKD CNY JPY EUR GBP Q1 Q2 Q3 Q4 FY YTD M&A AGI GPU CPU EV EVS VC PE HR OK TBD ESG CEOS PB PS ROA ROIC EBIT
+EBITDA NAV AUM HIBOR LIBOR SOFR QE QT RRR LPR MLF PMI YOY MOM HK CN ADR AH KOL VIX DJ ATH OTC MQ IG FB YT KK HSI HSCEI
+TECH SPX NDX DXY GOLD OIL REIT REITS APP""".split())
 ISSUER = re.compile(r"^(?:[\s'’s]*[A-Z][\w&.\-]*){0,5}\s+(?:ETFs?|Funds?|Trust)\b")
 ROLE = re.compile(r"\b(ceo|cfo|cio|coo|cto|chief|head|co-head|strategist|economist|analyst|president|chair|chairman|"
                   r"chairwoman|partner|founder|director|executive|manager|trader|banker|officer|vice)\b", re.I)
+
+
+# ---------------------------------------------------------------------------------------------- Chinese (Hong Kong)
+CJK = "\u4e00-\u9fff"
+HAS_CJK = re.compile(f"[{CJK}]")
+ZH_SUFFIX = re.compile(r"(?:-[A-Z]{1,3}|[A-Z])$")                 # 小米集團-W, 太古股份公司A (after normalising)
+ZH_GENERIC = ("控股有限公司", "股份有限公司", "有限公司", "股份公司", "控股", "集團", "股份")
+# short forms that are everyday words, places, or shared by several companies: never used on their own
+ZH_COMMON = set("""美的 北京 上海 中信 上美 聯想 中國 香港 國際 環球 亞洲 東方 時代 世界 未來 創新 中華 平安 華夏 南方 光大
+安信 理想 電能 煤氣 創科 中生 國泰 金融 科技 能源 銀行 地產 保險 證券 首程 思科""".split())
+# usual Hong Kong press names (checked against HKEX's official Chinese names) and Chinese names of US companies.
+# A '(?!...)' tail keeps a name from matching inside an everyday word (高通脹 = high inflation, 新地標 = new landmark).
+# US banks and brokers are left out: in Chinese financial news they are nearly always the source of a research note.
+ZH_NAMES = {
+    "HK:0016": ["新地(?!方|盤|標|區|段|產|皮)"], "HK:0012": ["恒地"], "HK:1113": ["長實"], "HK:0004": ["九倉"],
+    "HK:0066": ["港鐵"], "HK:0002": ["中電(?!信|網|力|子|池|動|視)"], "HK:0003": ["中華煤氣"], "HK:0019": ["太古(?!地產|城|廣場)"],
+    "HK:0027": ["銀娛"], "HK:0880": ["澳博"], "HK:2282": ["美高梅"], "HK:1128": ["永利"], "HK:0939": ["建行(?!人)"],
+    "HK:1398": ["(?<![化加施手人分員勞])工行"], "HK:3988": ["(?<![集空途])中行(?!動|走|駛|程|情)"], "HK:1288": ["農行"], "HK:3328": ["(?<![成外社])交行(?!情|動|為)"], "HK:3968": ["招行"],
+    "HK:2318": ["平保"], "HK:2628": ["國壽"], "HK:2601": ["太保"], "HK:1339": ["(?<![個老病投])人保(?!險|障|護)"], "HK:1088": ["神華"],
+    "HK:1347": ["華虹"], "HK:2018": ["瑞聲"], "HK:9863": ["零跑"], "HK:9988": ["阿里(?!健康|影業|山)"], "HK:9626": ["B站"],
+    "HK:2319": ["蒙牛"], "HK:2313": ["申洲"], "HK:9926": ["康方"], "HK:3692": ["翰森"], "HK:1109": ["潤地"],
+    "HK:0014": ["希慎"], "HK:0083": ["信置"], "HK:0688": ["中海外"], "HK:1997": ["九置"], "HK:0728": ["中電信"],
+    "HK:2800": ["盈富"], "HK:3908": ["中金(?!所|黃金)"], "HK:2899": ["紫金"], "HK:1928": ["金沙"], "HK:0778": ["置富"],
+    "HK:2778": ["冠君"], "HK:0005": ["匯控", "滙控", "滙豐"],
+    "US:NVDA": ["英偉達", "輝達"], "US:AAPL": ["蘋果(?!日報)"], "US:MSFT": ["微軟"], "US:TSLA": ["特斯拉"],
+    "US:AMZN": ["亞馬遜"], "US:GOOGL": ["谷歌"], "US:AVGO": ["博通"], "US:MU": ["美光"], "US:AMD": ["超微(?!電腦)"],
+    "US:INTC": ["英特爾"], "US:ORCL": ["甲骨文"], "US:NFLX": ["網飛"], "US:TSM": ["台積電"], "US:QCOM": ["高通(?!脹)"],
+    "US:ASML": ["阿斯麥"], "US:ARM": ["安謀"], "US:LLY": ["禮來"], "US:PFE": ["輝瑞"], "US:BA": ["波音"],
+    "US:DIS": ["迪士尼"], "US:SBUX": ["星巴克"], "US:KO": ["可口可樂"], "US:MCD": ["麥當勞"], "US:WMT": ["沃爾瑪"],
+    "US:COST": ["好市多"], "US:NKE": ["耐克"], "US:XOM": ["埃克森美孚"], "US:CVX": ["雪佛龍"], "US:MA": ["萬事達"],
+    "US:BRK-B": ["巴郡"], "US:PDD": ["拼多多"], "US:FUTU": ["富途"], "US:UNH": ["聯合健康"], "US:SMCI": ["超微電腦"],
+    "US:MSTR": ["微策略"], "US:CSCO": ["思科"], "US:NVO": ["諾和諾德"],
+}
+# banks and brokers: "匯豐料…" / "中金指…" is their research speaking, not news about their own shares
+ZH_BROKERS = {"HK:0005", "HK:2888", "HK:0011", "HK:2388", "HK:0023", "HK:3988", "HK:1398", "HK:0939", "HK:1288",
+              "HK:3328", "HK:3968", "HK:0998", "HK:6030", "HK:3908", "HK:6837", "HK:2611", "HK:6881", "HK:1776",
+              "HK:6066", "HK:3699", "HK:1428", "HK:0665"}
+ZH_SPEECH = re.compile(r"\s*(?:研究|研報|報告|料|預料|預期|預計|指|認為|表示|稱|唱好|唱淡|看好|看淡|睇好|睇淡|給予|評級|維持|"
+                       r"上調|下調|調高|調低|首予|發表|策略師|分析師|經濟師|環球|首席)")
+ZH_ROLE = re.compile(r"[^\s,;:|()。、]{0,14}?(?:主席|行政總裁|總裁|董事|總經理|經理|總監|主管|策略師|分析師|經濟師|研究部|首席|"
+                     r"負責人|合夥人|創辦人|發言人)")
+
+
+def norm(text: str) -> str:
+    """Full-width letters, digits and punctuation to plain ones (ＡＢＣ１２３，？｜ → ABC123,?|), as in HKEX names."""
+    return unicodedata.normalize("NFKC", text or "")
+
+
+def _clean_zh(name: str, etf: bool = False) -> list[str]:
+    """Chinese aliases from an HKEX short name: 騰訊控股 → 騰訊控股, 騰訊; 小米集團－Ｗ → 小米集團, 小米."""
+    n = re.sub(r"\s+", "", ZH_SUFFIX.sub("", norm(name).strip()))
+    if not HAS_CJK.search(n) or (etf and (len(n) < 4 or re.match(r"[A-Z]{1,3}二", n))):
+        return []                    # leveraged and inverse products (XL二…) are never named that way in a video
+    out = {n} if (len(n) >= 3 or n not in ZH_COMMON) and len(n) >= 2 else set()
+    if not etf:
+        for g in ZH_GENERIC:
+            if n.endswith(g) and len(n) - len(g) >= 2:
+                short = n[: -len(g)]
+                if short not in ZH_COMMON:
+                    out.add(short)
+                break
+    return sorted(out)
 
 
 def _clean_name(name: str) -> list[str]:
@@ -102,9 +170,11 @@ def _clean_name(name: str) -> list[str]:
 
 
 def build_aliases(securities: list[dict]) -> dict:
-    """securities: [{'id', 'symbol', 'name', 'market', 'is_etf'}]. Returns matchers for find_mentions."""
+    """securities: [{'id', 'symbol', 'name', 'market', 'is_etf', 'name_zh'}]. Returns matchers for find_mentions."""
     ids = {s["id"] for s in securities}
     multi, single, tick_us, tick_hk, etf = [], [], {}, {}, set()
+    zh_owner: dict[str, set] = {}                       # Chinese alias -> securities it could mean
+    brokers = set(ZH_BROKERS)
     for s in securities:
         sid, sym = s["id"], str(s["symbol"])
         if s["market"] == "US":
@@ -113,6 +183,11 @@ def build_aliases(securities: list[dict]) -> dict:
                 etf.add(sym.upper())
         else:
             tick_hk[sym.zfill(4)] = sid
+        if s.get("name_zh"):
+            for z in _clean_zh(s["name_zh"], etf=bool(s.get("is_etf"))):
+                zh_owner.setdefault(z, set()).add(sid)
+            if re.search(r"證券|証券|銀行", norm(s["name_zh"])):
+                brokers.add(sid)
         toks = _clean_name(s.get("name") or "")
         if s.get("is_etf") or not toks:
             continue
@@ -121,21 +196,26 @@ def build_aliases(securities: list[dict]) -> dict:
         elif (s["market"] == "US" and len(toks) == 1 and len(toks[0]) >= 5 and toks[0] not in COMMON
               and not toks[0].isdigit()):
             single.append((toks[0], sid))
-    for sid, names in MANUAL.items():
+    zh_pats = {}                                         # Chinese alias (plain or regex) -> security
+    for z, owners in zh_owner.items():
+        if len(owners) == 1:                             # a name shared by two securities says nothing
+            zh_pats[re.escape(z)] = next(iter(owners))
+    for sid, names in list(MANUAL.items()) + list(ZH_NAMES.items()):
         if sid not in ids:
             continue
         for n in names:
-            if re.search(r"[一-鿿]", n):
-                multi.append(([n], sid))            # Chinese names: plain substring
+            if HAS_CJK.search(n):
+                n = norm(n)
+                zh_pats[n if "(?" in n else re.escape(n)] = sid   # an explicit name wins over a derived one
             elif " " in n:
                 multi.append((n.replace("&", " and ").lower().split(), sid))
             else:
                 single.append((n, sid))
     pats = []
+    for z, sid in zh_pats.items():                       # Chinese: no spaces between words, so a plain search
+        body = re.sub(r"\(\?<?[!=].*?\)", "", z).replace("\\", "")
+        pats.append((re.compile(z), sid, len(body) * 3))
     for toks, sid in multi:
-        if re.search(r"[一-鿿]", toks[0]):
-            pats.append((re.compile(re.escape(toks[0])), sid, len(toks[0]) * 3))
-            continue
         body = r"[\s\-]+".join(r"(?:and|&)" if t == "and" else re.escape(t) for t in toks)
         pats.append((re.compile(r"(?<![\w$])" + body + r"(?![\w])", re.I), sid, len(" ".join(toks))))
     for w, sid in single:
@@ -143,7 +223,7 @@ def build_aliases(securities: list[dict]) -> dict:
         if w.lower() in MANUAL_CASED:
             forms = {MANUAL_CASED[w.lower()], MANUAL_CASED[w.lower()].upper()}
         pats.append((re.compile(r"(?<![\w$])(?:" + "|".join(re.escape(f) for f in sorted(forms)) + r")(?![\w])"), sid, len(w)))
-    return {"patterns": pats, "us": tick_us, "hk": tick_hk, "etf": etf}
+    return {"patterns": pats, "us": tick_us, "hk": tick_hk, "etf": etf, "brokers": brokers}
 
 
 # names whose capitalisation matters (short names that are everyday words in lower case)
@@ -162,6 +242,9 @@ TICKER_FORMS = [
     (re.compile(r"\b(\d{1,5})\.HK\b"), "hk"),
     (re.compile(r"\b(?:HKEX|HK|SEHK)\s*:\s*(\d{1,5})\b"), "hk"),
     (re.compile(r"\b(\d{4})\s+HK\b"), "hk"),
+    (re.compile(r"\(\s*(0\d{4})(?:\.HK)?\s*\)"), "hk"),
+    (re.compile(r"\bUS\.([A-Z]{1,5})\b"), "us"),             # broker-app style: US.PANW, HK.00700
+    (re.compile(r"\bHK\.(\d{4,5})\b"), "hk"),
 ]
 
 
@@ -182,9 +265,16 @@ def find_mentions(sentence: str, al: dict) -> list[tuple[str, int, int]]:
                     continue
                 sid = al["us"].get(t)
             else:
-                sid = al["hk"].get(t.zfill(4))
+                sid = al["hk"].get(str(int(t)).zfill(4))        # 00019, 0019 and 19 are the same code
             if sid:
                 hits.append((m.start(), m.end(), sid, 100))
+    # in Chinese text a ticker stands out on its own: "CRWD、PANW與NET誰最具備…"
+    if HAS_CJK.search(sentence):
+        for m in re.finditer(r"(?<![A-Za-z0-9$&])([A-Z]{2,5})(?![A-Za-z0-9&])", sentence):
+            t = m.group(1)
+            near = sentence[max(0, m.start() - 1):m.start()] + sentence[m.end():m.end() + 1]
+            if t in al["us"] and t not in STOP_UPPER and re.search(f"[{CJK}、]", near):
+                hits.append((m.start(), m.end(), al["us"][t], 60))
     # ETF tickers on their own (rarely English words), e.g. "SPY", "QQQ", "SOXL"
     for m in re.finditer(r"(?<![\w$])([A-Z]{3,5})(?![\w])", sentence):
         t = m.group(1)
@@ -200,7 +290,10 @@ def find_mentions(sentence: str, al: dict) -> list[tuple[str, int, int]]:
 
 
 def person_of(sentence: str, start: int, end: int) -> bool:
-    """'Microsoft's Amy Hood on ...': an executive speaking; what follows is their topic, not a call on the stock."""
+    """'Microsoft's Amy Hood on ...', '騰訊總裁劉熾平表示…': an executive speaking; what follows is their topic, not a
+    call on the stock."""
+    if HAS_CJK.search(sentence[end:end + 2]) and ZH_ROLE.match(sentence[end:end + 24]):
+        return True
     return bool(re.match(r"\s*['’]s?\s+[A-Z][a-z]+(?:[\s-][A-Z][\w'’-]+)+", sentence[end:end + 60]))
 
 
@@ -209,10 +302,14 @@ GUEST = re.compile(r"(?:[—–|•:]\s*|\s-\s+|\b(?i:with|featuring|guests?|joi
                    r"interviews?)\s+)((?:[A-Z][a-z'’\-]+\.?\s+){1,3}[A-Z][a-z'’\-]+)\s*[,(]\s*$")
 
 
-def is_affiliation(sentence: str, start: int, spans: list[tuple[int, int]] = ()) -> bool:
+def is_affiliation(sentence: str, start: int, spans: list[tuple[int, int]] = (), sid: str | None = None,
+                   end: int | None = None, brokers: set[str] = frozenset()) -> bool:
     """'co-head of M&A at JPMorgan', 'chief strategist at Goldman Sachs', '— Veronica Clark, Citi Research': the
     company is a guest's employer. `spans` are the other securities named in the sentence: 'Wells Fargo, Citigroup'
-    is a list of companies, not a person and their employer."""
+    is a list of companies, not a person and their employer. In Chinese, a bank or broker followed by 'says',
+    'expects', 'research' or a job title (匯豐料…, 光大證券國際策略師…) is its research or its staff."""
+    if sid in brokers and end is not None and HAS_CJK.search(sentence) and ZH_SPEECH.match(sentence[end:end + 16]):
+        return True
     before = sentence[max(0, start - 70):start]
     if re.search(r"\b(at|of|from|with)\s+(the\s+)?$", before, re.I) and ROLE.search(before):
         return True
@@ -245,9 +342,22 @@ NEG = [r"\bsell(?:s|ing)?\b(?![\s-]?offs?)", r"\bsold\b(?!\s+(?:out|off))", r"\b
        r"\bunderperform(?:s|ing)?\b", r"\bunderweight\b", r"\bexpensive\b", r"\bbubble\b", r"\boverpriced\b",
        r"\bcut (?:its |the |our )?(?:stock'?s )?(?:fair value|price target|guidance|outlook)\b", r"\bstay away\b",
        r"\bred flags?\b", r"\bmiss(?:es|ed)? (?:estimates|expectations)\b", r"\bdumping\b"]
+# Chinese (Cantonese as used by Hong Kong financial media). 上調…目標價 also covers "上調騰訊目標價".
+POS_ZH = ["推介", "首選", "心水", "買入", "吸納", "低吸", "增持", "看好", "唱好", "睇好", "跑贏", "值博", "估值吸引", "撈底",
+          "加倉", "上調.{0,8}目標價", "調高.{0,8}目標價", "目標價.{0,2}上調", "看高", "可關注", "值得關注", "可留意", "可吼",
+          "上車", "上升空間", "重估空間", "跑出", "可?續持", "看升", "上望", "首望", "料可達", "可追", "可吸", "可買", "可博"]
+NEG_ZH = ["沽出", "減持", "看淡", "唱淡", "睇淡", "跑輸", "避開", "高估", "下調.{0,8}目標價", "調低.{0,8}目標價",
+          "目標價.{0,2}下調", "止蝕", "減磅", "看低", "小心", "慎防", "沽貨", "走貨", "降級", "下望", "看跌",
+          "不宜(?:沾|追|買|吸|入|博|持)", "有機會(?:落|跌|下試)"]
+# a negation just before the advice word flips it (唔好買入, 不看好); 不妨/未來/非常 etc. are not negations
+ZH_NEGATION = re.compile(r"唔|未(?!來)|無(?!論|疑)|冇|沒|非(?!常)|勿|別(?!具)|莫|不(?!妨|錯|斷|少|過|僅|但|同)")
+ZH_HEDGE = re.compile(r"點睇|點部署|點揀|點買|點走|邊隻|邊個|會否|能否|可否|是否|係咪|好唔好|值唔值|吼唔吼|買唔買|揸唔揸|"
+                      r"走唔走|有冇|有無|何時|定係|還是|抑或|誰")
 NEGATION = re.compile(r"\b(?:not|no longer|never|stop|don'?t|doesn'?t|isn'?t|aren'?t|won'?t|wasn'?t|no)\b(?:\s+\w+){0,2}\s*$", re.I)
 POS_RE = [re.compile(p, re.I) for p in POS]
 NEG_RE = [re.compile(p, re.I) for p in NEG]
+POS_ZH_RE = [re.compile(p) for p in POS_ZH]
+NEG_ZH_RE = [re.compile(p) for p in NEG_ZH]
 VALUE_BEFORE = re.compile(r"(?:US)?\$\s?([\d,]+(?:\.\d+)?)\s*(trillion|billion|million|tn|bn|t|b|m)?\s+(?:per[\s-]share\s+)?"
                           r"(?:fair[\s-]value|price target|target price|valuation)\b", re.I)
 VALUE_RE = re.compile(r"(?:\bworth|\bfair value(?: estimate)?(?: of| is| at| to)?|\bvalued?\b (?:it |the stock |the company |"
@@ -258,7 +368,8 @@ SCALE = {"trillion": 1e12, "tn": 1e12, "t": 1e12, "billion": 1e9, "bn": 1e9, "b"
 
 HEDGE = re.compile(r"\b(?:find out (?:if|whether)|whether|wonder(?:s|ing)? (?:if|whether)|should you|is it time|"
                    r"is now the time|ask(?:s|ed)? (?:if|whether))\b", re.I)
-CLAUSE = re.compile(r"\s*(?:[,;:()\[\]—–]|\s-\s|\bbut\b|\bwhile\b|\bwhereas\b|\balthough\b|\bthough\b)\s*", re.I)
+CLAUSE = re.compile(r"\s*(?:[,;:()\[\]—–|、。【】「」『』]|\s-\s|\bbut\b|\bwhile\b|\bwhereas\b|\balthough\b|\bthough\b|"
+                    r"但(?:係|是)?|不過|然而|惟|與|及)\s*", re.I)
 
 
 def clause_at(sentence: str, start: int, end: int) -> str:
@@ -272,8 +383,8 @@ def clause_at(sentence: str, start: int, end: int) -> str:
 
 def tone(sentence: str) -> str:
     """positive / negative / mixed / question / neutral, from advice words in one sentence (or clause)."""
-    s = re.sub(r"#\w+", " ", sentence).strip()          # hashtags such as '#shorts' are not advice
-    if "?" in s or HEDGE.search(s):
+    s = re.sub(r"#\w+", " ", norm(sentence)).strip()    # hashtags such as '#shorts' are not advice
+    if "?" in s or HEDGE.search(s) or ZH_HEDGE.search(s):
         return "question"
     pos = neg = 0
     for rx, sign in [(r, 1) for r in POS_RE] + [(r, -1) for r in NEG_RE]:
@@ -283,9 +394,25 @@ def tone(sentence: str) -> str:
                 pos += 1
             else:
                 neg += 1
+    for rx, sign in [(r, 1) for r in POS_ZH_RE] + [(r, -1) for r in NEG_ZH_RE]:
+        for m in rx.finditer(s):
+            flip = ZH_NEGATION.search(s[max(0, m.start() - 2):m.start()]) is not None
+            if (sign > 0) != flip:
+                pos += 1
+            else:
+                neg += 1
     if pos and neg:
         return "mixed"
     return "positive" if pos else "negative" if neg else "neutral"
+
+
+ZH_VALUE = re.compile(r"(?:目標價?|首望|上望|料可達|可達|睇|望)\s*(?:HK)?\$?\s*(\d+(?:\.\d+)?)\s*(?:港?元|蚊)")
+
+
+def stated_value_zh(sentence: str) -> float | None:
+    """A target price in Hong Kong dollars: '首望40元', '料可達115元左右', '目標價450元'."""
+    m = ZH_VALUE.search(norm(sentence))
+    return float(m.group(1)) if m else None
 
 
 def stated_value(sentence: str) -> tuple[float, bool] | None:
@@ -307,17 +434,46 @@ PROMO = re.compile(r"@\w|#\w|subscribe|sponsor|use code|promo|discount|% off|fol
                    r"podcast app|apple podcasts|spotify|instagram|linkedin|facebook|tiktok", re.I)
 
 
+ZH_PROMO = re.compile(r"訂閱|讚好|按Like|立即|優惠|►|追蹤我們|節目重溫|更多精彩|一按即睇|免責聲明|特約|贊助|開戶|─{3,}")
+HEAD = re.compile(r"^\s*【\s*([^】]{1,8}?)\s*】")                      # etnet-style section headings: 【嘉賓】, 【內容簡介】
+GUEST_HEAD = re.compile(r"嘉賓|主持|主講|講者|關鍵詞|標籤")
+SPONSORED = re.compile(r"特約|贊助|sponsored by|paid (?:promotion|partnership)|#ad\b", re.I)
+# a guest from a fund house: what they say about ETFs is their own products' marketing
+FUND_HOUSE = re.compile(r"基金|資產管理|資管|東英|Global\s*X|iShares|安碩|ETF|Asset Management|Investments?\b|Funds?\b", re.I)
+SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'“])|(?<=[。])|(?<=[!?])(?=[" + CJK + r"「『【])")
+
+
+def guest_lines(description: str) -> str:
+    """The guests listed under an 【嘉賓】 heading (name, firm and job title)."""
+    out, on = [], False
+    for line in norm(description).splitlines():
+        head = HEAD.match(line)
+        if head:
+            on = bool(re.match(r"嘉賓|主講|講者", head.group(1)))
+            line = line[head.end():]
+        if on and line.strip():
+            out.append(line.strip())
+    return " ".join(out)
+
+
 def sentences(title: str, description: str) -> list[tuple[str, bool]]:
-    """(sentence, is_title). Promotional and link lines are dropped; chapter timestamps are stripped."""
-    out = [(title.strip(), True)]
-    for line in (description or "").splitlines():
+    """(sentence, is_title). Promotional, link and guest-list lines are dropped; chapter timestamps are stripped."""
+    out = [(norm(title).strip(), True)]
+    skip = False
+    for line in norm(description).splitlines():
+        head = HEAD.match(line)
+        if head:                      # guests and keywords name firms and people, not calls
+            skip = bool(GUEST_HEAD.match(head.group(1)))
+            line = line[head.end():]
+        if skip:
+            continue
         line = re.sub(r"^\s*\d{1,2}:\d{2}(?::\d{2})?\s*[-–—:]?\s*", "", line)
         line = re.sub(r"https?://\S+|www\.\S+", " ", line).strip()   # keep the words around a link
-        if not line or PROMO.search(line):
+        if not line or PROMO.search(line) or ZH_PROMO.search(line):
             continue
-        for s in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'“])", line):
+        for s in SPLIT.split(line):
             s = s.strip()
-            if len(s) >= 12:
+            if len(s) >= (6 if HAS_CJK.search(s) else 12):
                 out.append((s, False))
     return out
 
@@ -335,21 +491,29 @@ def _window(s: str, a: int, b: int, size: int = EVIDENCE_CHARS) -> str:
 
 
 def analyse_video(v: dict, al: dict, self_ids: set[str], prices: dict) -> dict:
-    """Mentions in one video: {id: {tone, evidence, in_title, value}}."""
+    """Mentions in one video: {id: {tone, evidence, in_title, value}}. Sponsored videos are skipped, and so are ETFs
+    when a guest comes from a fund house (they would be talking about their own products)."""
+    if SPONSORED.search(norm(v["title"])):
+        return {}
+    fund_guest = bool(FUND_HOUSE.search(guest_lines(v.get("description", ""))))
     found: dict[str, dict] = {}
     for s, is_title in sentences(v["title"], v.get("description", "")):
         named = find_mentions(s, al)
         spans = [(a, b) for _, a, b in named]
-        ms = [(sid, a, b) for sid, a, b in named if sid not in self_ids and not is_affiliation(s, a, spans)
-              and not is_figure_of_speech(s, a, b)]
+        ms = [(sid, a, b) for sid, a, b in named if sid not in self_ids
+              and not is_affiliation(s, a, spans, sid, b, al.get("brokers", set()))
+              and not is_figure_of_speech(s, a, b)
+              and not (fund_guest and (prices.get(sid) or {}).get("is_etf"))]
         if not ms:
             continue
         ids_here = {sid for sid, _, _ in ms}
         val = stated_value(s) if len(ids_here) == 1 else None
+        zval = stated_value_zh(s) if len(ids_here) == 1 and val is None and HAS_CJK.search(s) else None
         tone_of, span_of = {}, {}
         for sid, a, b in ms:  # the tone around each mention, not of the whole sentence
             span_of.setdefault(sid, (a, b))
-            t = "neutral" if person_of(s, a, b) else tone(clause_at(s, a, b))
+            code = re.match(r"\s*\([^()]{1,15}\)", s[b:])  # 'Palo Alto Networks(US.PANW)待430美元以下買入'
+            t = "neutral" if person_of(s, a, b) else tone(clause_at(s, a, b + (code.end() if code else 0)))
             if tone_of.get(sid) in (None, "neutral", "question"):
                 tone_of[sid] = t
         for sid in ids_here:
@@ -358,11 +522,16 @@ def analyse_video(v: dict, al: dict, self_ids: set[str], prices: dict) -> dict:
             rec["tones"].append((t, is_title))
             if is_title:
                 rec["in_title"] = True
-            if val and rec["value"] is None:
+            if (val or zval) and rec["value"] is None:
                 p = prices.get(sid) or {}
-                ref = p.get("market_cap") if val[1] else (p.get("price") if p.get("market") == "US" else None)
+                if val:
+                    stated, whole = val
+                    ref = p.get("market_cap") if whole else (p.get("price") if p.get("market") == "US" else None)
+                else:                         # a Chinese target price is Hong Kong dollars per share
+                    stated, whole = zval, False
+                    ref = p.get("price") if p.get("market") == "HK" and p.get("currency") in ("HKD", None) else None
                 if ref and ref > 0:
-                    rec["value"] = {"stated": val[0], "whole_company": val[1], "upside": val[0] / ref - 1}
+                    rec["value"] = {"stated": stated, "whole_company": whole, "upside": stated / ref - 1}
                     rec["evidence"], rec["_ev_tone"] = _window(s, *span_of[sid]), "value"   # the sentence with the value
             if rec.get("_ev_tone") != "value" and (rec["evidence"] is None or (
                     t in ("positive", "negative") and rec.get("_ev_tone") not in ("positive", "negative"))):
@@ -429,11 +598,11 @@ def track_record(arch: pd.DataFrame, adj: dict, idx_level: dict, market_of: dict
 def still_named(row, al: dict, self_ids: set[str], known: set[str], seen: dict) -> bool:
     """Does an archived mention still pass tonight's rules? It is checked against its own stored quote and the video
     title, so improvements to the rules also clean up the record of videos that have left the feed."""
-    if row.id in self_ids:
+    if row.id in self_ids or (isinstance(row.title, str) and SPONSORED.search(norm(row.title))):
         return False
     if row.id not in known:
         return True                  # not in tonight's universe: keep its history untouched
-    texts = [t for t in (row.evidence, row.title) if isinstance(t, str) and t]
+    texts = [norm(t) for t in (row.evidence, row.title) if isinstance(t, str) and t]
     named_anywhere = False
     for text in texts:
         if text not in seen:
@@ -441,7 +610,8 @@ def still_named(row, al: dict, self_ids: set[str], known: set[str], seen: dict) 
             spans = [(x, y) for _, x, y in named]
             seen[text] = ({sid for sid, _, _ in named},
                           {sid for sid, x, y in named
-                           if not is_affiliation(text, x, spans) and not is_figure_of_speech(text, x, y)})
+                           if not is_affiliation(text, x, spans, sid, y, al.get("brokers", set()))
+                           and not is_figure_of_speech(text, x, y)})
         anywhere, passing = seen[text]
         if row.id in passing:
             return True
@@ -456,7 +626,9 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
     return the website's experts.json."""
     today = today or date.today()
     cfg = YT.load_channels()
-    secs = [{"id": r["id"], "symbol": r["symbol"], "name": r["name"], "market": r["market"], "is_etf": r.get("is_etf")}
+    zh = HKX.chinese_names(http) if any(r["market"] == "HK" for r in results) else {}
+    secs = [{"id": r["id"], "symbol": r["symbol"], "name": r["name"], "market": r["market"], "is_etf": r.get("is_etf"),
+             "name_zh": zh.get(int(r["symbol"])) if r["market"] == "HK" and str(r["symbol"]).isdigit() else None}
             for r in results]
     al = build_aliases(secs)
     info = {r["id"]: {"symbol": r["symbol"], "name": r["name"], "market": r["market"], "price": r["price"],
@@ -471,7 +643,7 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
     for ch in cfg.get("channels", []):
         vids = YT.fetch_channel(http, ch["id"]) if fails < 3 else []   # YouTube unreachable: don't keep trying
         fails = 0 if vids else fails + 1
-        self_ids = {sym_to_id.get(f"US:{t}") for t in ch.get("self", [])} - {None}
+        self_ids = {sym_to_id.get(t if ":" in t else f"US:{t}") for t in ch.get("self", [])} - {None}
         self_by_channel[ch["name"]] = self_ids
         items = []
         for v in vids:
