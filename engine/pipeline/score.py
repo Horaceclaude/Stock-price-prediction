@@ -61,7 +61,7 @@ ETF_RUBRIC = [
         ("volatility_abs", 8, "Volatility: 60% a year or more = 0, 10% or less = full (Eq 47)"),
         ("tail_risk", 8, "1-year 99% expected shortfall: 80% loss = 0, 0% = full (Eq 29)"),
         ("regime", 4, "Probability of NOT being in a stressed regime (Eq 46)"),
-        ("liquidity_abs", 5, "Average daily traded value: under 1 million = 0, 100 million or more = full"),
+        ("liquidity_abs", 5, "Average daily traded value: under US$1 million = 0, US$100 million or more = full"),
     ]),
     ("C. Cost & structure", 15, [
         ("trading_cost", 7.5, "Round-trip trading cost: 1% or more = 0, 0.05% or less = full (Eq 63)"),
@@ -148,6 +148,8 @@ def etf_criterion_scores(res: dict) -> dict:
     pst = _eqv(res, 46)
     s["regime"] = (1 - pst) if pst is not None else None
     adv = (res.get("sizing_inputs") or {}).get("adv_value")
+    if adv and res.get("market") == "HK":
+        adv = adv / 7.8   # the thresholds are in US dollars (HKD is pegged at about 7.8 per USD)
     s["liquidity_abs"] = _clip01((math.log10(adv) - 6) / 2) if adv and adv > 0 else None
     cost = fc.get("round_trip_cost")
     s["trading_cost"] = _clip01((0.01 - cost) / 0.0095) if cost is not None else None
