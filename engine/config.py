@@ -24,6 +24,8 @@ MC_PATHS = int(os.environ.get("SPP_MC_PATHS", "20000"))
 PHASE = os.environ.get("SPP_PHASE", "phase1")
 PHASE_SIZES = {"phase1": {"US": 500, "HK": 500}, "all": {"US": 100000, "HK": 100000},
                "test": {"US": 25, "HK": 25}}
+# ETFs per market (US: from the curated list in engine/data/universe.py; HK: the most traded HKD products)
+ETF_SIZES = {"phase1": {"US": 100, "HK": 60}, "all": {"US": 100, "HK": 300}, "test": {"US": 6, "HK": 6}}
 
 # Polite request pacing (seconds between requests to the same host)
 HOST_INTERVAL = {

@@ -1,4 +1,7 @@
-"""Full analysis of one stock: every equation that has data, combined into a 1-year forecast."""
+"""Full analysis of one stock or ETF: every equation that has data, combined into short-term and 1-year forecasts.
+
+ETFs are funds that hold many securities: they have no company financial statements, so the report-based
+equations are marked "not applicable" and the analysis uses prices, risk models and the market model."""
 from __future__ import annotations
 
 import logging
@@ -22,7 +25,7 @@ from ..equations import events as EV
 from ..equations import microstructure as MS
 from . import financials as FIN
 from .panel import interim_eps
-from .shortterm import short_term
+from .shortterm import margin_call_level, short_term
 
 log = logging.getLogger(__name__)
 FIN_WORDS = ("BANK", "INSUR", "ASSURANCE", "LIFE", "SECURITIES", "FINANCIAL", "CAPITAL", "CREDIT", "BROKER")
@@ -30,6 +33,9 @@ TAU = 0.05            # Black-Litterman uncertainty of the prior mean (as a shar
 ARIMA_SLOPE = 0.05    # time-series return forecasts barely beat the mean (Goyal & Welch 2008): small fixed weight
 MIN_EQUITY_PREMIUM = 0.03  # floor on (cost of equity - risk-free): very low betas must not imply near-riskless equity
 MIN_DCF_SPREAD = 0.03      # terminal growth is kept at least 3 points below the discount rate
+ETF_NA = "not applicable to an ETF: a fund holding many securities has no company financial statements of its own"
+REPORT_EQS = (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 37, 38, 39, 42, 43)
+VOL_TEST_DAYS = 500        # Eq 78: days held back to test the volatility models out of sample
 
 
 def _f(x):
@@ -114,10 +120,17 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     adj = px["adjclose"]
     r = R.log_returns(adj)
     rf = ctx["rf"]
+    is_etf = bool(meta.get("is_etf"))
+    lev = meta.get("leverage")
+    lev = float(lev) if lev is not None and np.isfinite(lev) else None
+    li = bool(meta.get("leveraged_inverse")) if is_etf else False
+    etp, stamp = MS.cost_flags(meta)
     out = {"id": meta["id"], "symbol": meta["symbol"], "name": meta.get("name"), "market": meta["market"],
            "currency": meta.get("price_currency") or meta.get("trading_currency"), "price": price,
            "price_date": str(px.index[-1].date()), "board_lot": int(meta.get("board_lot") or 1),
-           "stale_days": int(meta.get("stale_days") or 0)}
+           "stale_days": int(meta.get("stale_days") or 0), "is_etf": is_etf}
+    if is_etf:
+        out["etf"] = {"category": meta.get("etf_category"), "leverage": lev, "leveraged_inverse": li}
 
     def guard(fn, label):
         try:
@@ -127,6 +140,16 @@ def analyze(bundle: dict, ctx: dict) -> dict:
             log.debug("%s %s failed: %s", meta["id"], label, traceback.format_exc())
             return None
 
+    pc = meta.get("price_cleaning") or {}
+    if pc.get("spikes_removed") or pc.get("history_cut") or pc.get("last_print_dropped"):
+        errors.append("price data cleaned: " + "; ".join(x for x in (
+            f"{pc['spikes_removed']} one-day bad prints removed" if pc.get("spikes_removed") else "",
+            f"history before {pc['history_cut']} not used (data break)" if pc.get("history_cut") else "",
+            "the latest price looked wrong and was not used" if pc.get("last_print_dropped") else "") if x))
+    big = int((r.iloc[-2520:].abs() > math.log(2)).sum())
+    if big:
+        errors.append(f"price history: {big} day(s) in the last 10 years where the price doubled or halved; for a fund this is "
+                      "usually a data error such as an unadjusted split. Short-term ranges cap such shocks (Eq 82).")
     # ---------------- Eq 1-3, 18, 30, 34, 35: diagnostics and price signals
     L.put(1, r.iloc[-252:].mean() * 252, note="mean daily log return x 252 (last year)",
           vol_annual=r.iloc[-252:].std() * np.sqrt(252), n_days=len(r))
@@ -160,9 +183,16 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         L.na(23, "not enough overlapping history")
     country = meta.get("country_of_risk") or ctx["home_country"]
     crp_adj = max(0.0, ctx["crp"].get(country, ctx["home_crp"]) - ctx["home_crp"])
-    re_capm = max(FA.capm(rf, beta_adj, ctx["erp"]) + crp_adj, rf + MIN_EQUITY_PREMIUM)
-    L.put(16, re_capm, note="cost of equity = rf + beta x ERP (+ country premium)", rf=rf, erp=ctx["erp"],
-          crp_adjustment=crp_adj, country=country)
+    if is_etf:
+        # a fund's beta is set by what it holds (a 3x fund has beta ~3, an inverse fund a negative beta), so the
+        # raw beta is used without shrinking it toward 1, and without the stock floor on the premium
+        beta_adj = bb["beta_raw"] if np.isfinite(bb.get("beta_raw", np.nan)) else 1.0
+        crp_adj = 0.0
+        re_capm = FA.capm(rf, beta_adj, ctx["erp"])
+    else:
+        re_capm = max(FA.capm(rf, beta_adj, ctx["erp"]) + crp_adj, rf + MIN_EQUITY_PREMIUM)
+    L.put(16, re_capm, note="required return = rf + beta x ERP" + ("" if is_etf else " (+ country premium)"),
+          rf=rf, erp=ctx["erp"], crp_adjustment=crp_adj, country=country, beta_used=beta_adj)
     L.put(40, ctx["erp"], note=ctx.get("erp_note", "implied equity risk premium of this market"))
     L.put(41, crp_adj, note=f"country of risk: {country}; premium relative to {ctx['home_country']}",
           crp_country=ctx["crp"].get(country), crp_home=ctx["home_crp"])
@@ -211,6 +241,27 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         L.na(44, "GARCH-t fit failed")
     rv = VOL.daily_variance_proxy(o.values, h.values, lo.values, c.values)
     har = VOL.har_forecast(rv[-2520:], config.HORIZON_DAYS)
+    gaps = MS.overnight_gaps(o, c)    # for the leverage tool: moves while the market is closed
+    dip = MS.intraday_dip(lo, c)      # typical intraday low below the close on falling days
+    # Eq 78: hold back the last VOL_TEST_DAYS days, fit every model on the days before, score with QLIKE
+    rv_aligned = pd.Series(rv, index=px.index[1:]).reindex(r.index).values
+    oos = guard(lambda: VOL.oos_variance_forecasts(r.values, rv_aligned, VOL_TEST_DAYS), "volatility test") or {"ok": False}
+    vol_w, backtest = None, None
+    if oos.get("ok"):
+        fcs, te = oos["forecasts"], oos["returns"]
+        half = len(te) // 2
+        loss_all = {k: VOL.qlike(v, te**2) for k, v in fcs.items()}
+        vol_w = VOL.combination_weights(loss_all)
+        # weights from the first half only, so the coverage check on the second half is out of sample too
+        w1 = VOL.combination_weights({k: VOL.qlike(v[:half], te[:half] ** 2) for k, v in fcs.items()})
+        tm = oos.get("train_model") or {}
+        backtest = {"var": sum(w1[k] * fcs[k][half:] for k in w1), "returns": te[half:],
+                    "garch": tm if tm.get("ok") else None, "shocks": tm.get("std_resid")}
+        best = max(vol_w, key=vol_w.get)
+        L.put(78, best, note=f"model weights earned on the last {len(te)} trading days, which the models had not seen",
+              **{f"weight_{k}": v for k, v in vol_w.items()}, **{f"qlike_{k}": float(np.mean(v)) for k, v in loss_all.items()})
+    else:
+        L.na(78, "not enough price history to hold back two years for testing")
     L.put(48, np.sqrt(har["var_h"]) if np.isfinite(har.get("var_h", np.nan)) else None,
           note="1-year volatility forecast from daily range-based variance")
     base = gjr if gjr.get("ok") else (garch_t if garch_t.get("ok") else {})
@@ -257,14 +308,14 @@ def analyze(bundle: dict, ctx: dict) -> dict:
 
     # ---------------- fundamentals: valuation and quality
     fund = bundle.get("fund", pd.DataFrame())
-    cur, prev, recs = latest_fy(fund)
+    cur, prev, recs = latest_fy(fund) if not is_etf else ({}, {}, [])
     fx = ctx.get("fx", 1.0) or 1.0
     shares = np.nan
     if len(fund) and fund["shares_outstanding"].notna().any():
         shares = float(fund.dropna(subset=["shares_outstanding"]).sort_values("available")["shares_outstanding"].iloc[-1])
     mcap = price * shares if np.isfinite(shares) else np.nan
-    financial = is_financial(meta, cur)
-    group = peer_group(meta, financial)
+    financial = is_financial(meta, cur) if not is_etf else False
+    group = peer_group(meta, financial) if not is_etf else "ETF"
     out.update({"financial": financial, "peer_group": group, "market_cap": _f(mcap),
                 "reporting_currency": cur.get("currency"), "fx_reporting_to_trading": _f(fx),
                 "fundamentals_source": cur.get("source"), "fiscal_year_end": str(pd.Timestamp(cur["period_end"]).date()) if cur else None})
@@ -421,8 +472,11 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         else:
             L.na(14, "fewer than 6 interim periods of EPS")
     else:
-        for n in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 37, 38, 39, 42, 43):
-            L.na(n, "no financial statements available")
+        for n in REPORT_EQS:
+            if is_etf:
+                L.put(n, status="not applicable", note=ETF_NA)
+            else:
+                L.na(n, "no financial statements available")
 
     fv = None
     if fair:
@@ -439,7 +493,10 @@ def analyze(bundle: dict, ctx: dict) -> dict:
 
     # ---------------- Eq 49-52: information signals
     tx = bundle.get("texts", [])
-    if tx:
+    if is_etf:
+        for n in (49, 50, 51):
+            L.put(n, status="not applicable", note=ETF_NA)
+    elif tx:
         last = sorted(tx, key=lambda x: x["date"])[-1]
         L.put(49, last["tone"], note=f"{last['lexicon']}; latest {last['kind']} report {pd.Timestamp(last['date']).date()}",
               words=last["n_words"])
@@ -449,6 +506,8 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         L.na(49, "no report text available")
         L.na(50, "no report text available")
     for n, key, why in ((51, "insider_npr", "net purchase ratio, last 6 months"), (52, "short_ratio", ctx.get("short_note", ""))):
+        if is_etf and n == 51:
+            continue
         v = ctx.get(key)
         if v is not None and np.isfinite(v):
             L.put(n, v, note=why)
@@ -466,6 +525,10 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     L.put(55, alpha, note="combined model alpha for this stock (12-month, relative to the market)")
     L.put(32, ev_m.get("model_mse", {}).get("enet"), note="elastic-net out-of-sample MSE (market level)")
     L.put(56, None, note="Bates-Granger weights", **(ev_m.get("bates_granger_weights") or {}))
+    if is_etf:
+        alpha = 0.0
+        for n in (32, 53, 54, 55, 56):
+            L.put(n, status="not applicable", note="the stock-ranking model was trained on company shares, so it is not applied to ETFs")
 
     # ---------------- Eq 31: Bayesian combination of views
     prior_mean = math.log1p(re_capm) - 0.5 * var_1y
@@ -506,7 +569,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         L.put(n, None, status="market level", note="see the market's model track record")
 
     # ---------------- Eq 63-66: trading costs, short-horizon signals and forecasts
-    spread = MS.spread_estimate(px["high"], px["low"], px["close"], meta["market"])
+    spread = MS.spread_estimate(px["high"], px["low"], px["close"], meta["market"], etp=etp)
     # Eq 77: results calendar and results-day risk
     ev_dates = EV.trusted_dates(bundle.get("events"))
     evv = EV.event_variance(r, ev_dates) if ev_dates else {"ok": False}
@@ -515,18 +578,53 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     event = {"next_date": str(nxt.date()) if nxt is not None else None, "days": tdays,
              "jump_var": evv.get("jump_var") if evv.get("ok") else None, "ratio": evv.get("ratio"),
              "n_events": evv.get("n_events")}
-    if evv.get("ok") or nxt is not None:
+    if is_etf:
+        L.put(77, status="not applicable", note="ETFs do not announce company results")
+    elif evv.get("ok") or nxt is not None:
         L.put(77, evv.get("ratio"), note=(f"results days move {evv['ratio']:.1f}x the normal variance; " if evv.get("ok") else "")
               + (f"next results expected around {nxt.date()} ({(bundle.get('events') or {}).get('source', '')})" if nxt is not None else ""),
               status="used")
     else:
         L.na(77, "no results-announcement dates available")
     st = guard(lambda: short_term(meta["id"], meta["market"], price, rf, re_capm, var_1y, garch_t, gjr, har, ew, jumps,
-                                  spread, ctx.get("short_model"), n_paths=min(config.MC_PATHS, 20000), event=event,
-                                  log_returns=r.values), "short-term")
-    cost = st["round_trip_cost"] if st else MS.round_trip_cost(meta["market"], spread)
-    L.put(63, cost, note=f"round-trip trading cost: spread {spread:.3%} (Corwin-Schultz, floored at one tick) + fees",
-          spread=spread, fees_per_side=MS.FEES_PER_SIDE[meta["market"]])
+                                  spread, None if is_etf else ctx.get("short_model"), n_paths=min(config.MC_PATHS, 20000), event=event,
+                                  log_returns=r.values, stamp_duty=stamp, vol_weights=vol_w, backtest=backtest,
+                                  iv_near=ctx.get("iv"), dip=dip, gaps=gaps,
+                                  shocks=base.get("std_resid") if base.get("ok") else None), "short-term")
+    cost = st["round_trip_cost"] if st else MS.round_trip_cost(meta["market"], spread, stamp)
+    L.put(63, cost, note=f"round-trip trading cost: spread {spread:.3%} (Corwin-Schultz, floored at one price step) + fees"
+          + ("" if stamp or meta["market"] != "HK" else " (no stamp duty)"),
+          spread=spread, fees_per_side=MS.fees_per_side(meta["market"], stamp))
+    if base.get("ok"):
+        L.put(82, len(base["std_resid"]), note="short-term paths are driven by this many of the stock's own past standardised daily shocks "
+              "(filtered historical simulation), so their shape is the stock's real one", model=base.get("kind"))
+    else:
+        L.na(82, "no volatility model fitted, so Student-t shocks are used instead")
+    mx = (st or {}).get("margin_example")
+    if mx:
+        L.put(79, mx["p_simulated"], note=f"chance of a margin call within {mx['days']} trading days at {mx['leverage']:g}x leverage "
+              f"(maintenance margin {mx['maintenance']:.0%}), from the lowest point of each simulated path",
+              closed_form_normal=mx["p_closed_form"], call_level=margin_call_level(mx["leverage"], mx["maintenance"]) - 1)
+    else:
+        L.na(79, "short-term simulation unavailable")
+    # Eq 80: daily-reset leverage drag ("volatility decay") of leveraged and inverse funds
+    if is_etf and li and lev is not None:
+        drag = (1 - 1 / lev) / 2 * var_1y
+        out["etf"].update(decay_1y=-math.expm1(-drag), decay_1m=-math.expm1(-drag * 21 / 252))
+        L.put(80, out["etf"]["decay_1y"], note=f"{lev:+g}x daily fund: loss over a year from daily resetting alone if the index ends flat "
+              "with its usual ups and downs", per_month=out["etf"]["decay_1m"], leverage=lev, volatility_1y=sigma_1y)
+    elif is_etf and li:
+        L.na(80, "leverage factor could not be read from the product name")
+    else:
+        L.put(80, status="not applicable", note="only for leveraged and inverse funds")
+    # Eq 81: time-series momentum (Moskowitz, Ooi & Pedersen 2012): own 12-month excess return and its sign
+    if len(adj) > 253:
+        r12 = float(adj.iloc[-1] / adj.iloc[-253] - 1)
+        L.put(81, r12 - rf, note="last 12 months' return minus cash" + (" (used in the ETF scorecard)" if is_etf
+              else " (stocks use the cross-sectional momentum of Eq 18 instead)"), signal=1.0 if r12 > rf else -1.0,
+              vol_scaled_position=min(0.40 / sigma_1y, 2.0) if sigma_1y > 0 else None)
+    else:
+        L.na(81, "less than a year of prices")
     L.put(64, MS.max_daily_return(r), note="largest daily return in the last month")
     L.put(65, MS.high_52w_ratio(px["close"]), note="price as a share of its 52-week high")
     # Eq 72-76: short-term and report signals for this stock (their predictive weight is decided in the weekly model)
@@ -539,8 +637,11 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     same = mret[(mret.index.month == nm) & (mret.index.year < px.index[-1].year)]
     L.put(74, float(same.mean()) if len(same) >= 3 else None, status="used" if len(same) >= 3 else "not available",
           note=f"average return in calendar month {nm} over {len(same)} past years")
-    gt = EV.growth_table(fund)
-    if len(gt):
+    gt = EV.growth_table(fund) if not is_etf else pd.DataFrame()
+    if is_etf:
+        L.put(75, status="not applicable", note=ETF_NA)
+        L.put(76, status="not applicable", note=ETF_NA)
+    elif len(gt):
         lg = gt.sort_values("available").iloc[-1]
         L.put(75, lg["net_issuance"], note="change in shares outstanding vs a year earlier (log)")
         L.put(76, lg["rev_growth"], note="revenue growth vs the same period last year", earnings_growth=lg["earn_growth"],
@@ -548,7 +649,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     else:
         L.na(75, "not enough reported periods")
         L.na(76, "not enough reported periods")
-    out["financials"] = guard(lambda: FIN.summary(fund, bundle.get("texts", []), bundle.get("events"), fx), "financials") or {}
+    out["financials"] = {} if is_etf else (guard(lambda: FIN.summary(fund, bundle.get("texts", []), bundle.get("events"), fx), "financials") or {})
     mlp_w = (ev_m.get("bates_granger_weights") or {}).get("mlp")
     L.put(66, mlp_w, note="weight the neural network earned in the 1-year model (out-of-sample accuracy)")
     for n in (67, 68, 69, 70, 71):

@@ -1,4 +1,5 @@
 """The price parser must drop a still-trading (partial) day and keep completed ones."""
+import numpy as np
 import pandas as pd
 
 from engine.data.prices import _parse_chart
@@ -41,3 +42,25 @@ def test_fallback_uses_exchange_close_time():
     assert len(df) == 2
     # 23:00 UTC = after the New York close -> keep the bar
     assert len(_parse_chart(j, now=T0 + 2 * DAY + 23 * 3600)) == 3
+
+
+def test_clean_prices_removes_bad_prints_and_breaks():
+    from engine.data.prices import clean_prices
+    idx = pd.bdate_range("2015-01-01", periods=1200)
+    rng = np.random.default_rng(1)
+    p = 100 * np.exp(np.cumsum(rng.normal(0, 0.01, len(idx))))
+    df = pd.DataFrame({"open": p, "high": p, "low": p, "close": p, "adjclose": p, "volume": 1e5}, index=idx)
+    bad = df.copy()
+    bad.iloc[500, :5] /= 7.8          # another counter's price mixed in for one day
+    bad.iloc[-1, :5] /= 7.8           # and on the latest day
+    out, info = clean_prices(bad, "etf")
+    assert info["spikes_removed"] == 1 and info["last_print_dropped"] and len(out) == len(df) - 2
+    assert np.abs(np.diff(np.log(out["adjclose"].values))).max() < 0.1
+    brk = df.copy()
+    brk.iloc[:300, :5] *= 8.0         # early history on a different scale
+    out, info = clean_prices(brk, "etf")
+    assert info["history_cut"] == str(idx[300].date()) and len(out) == len(df) - 300
+    real = df.copy()
+    real.iloc[700:, :5] *= 0.5        # a genuine 50% fall of a company's shares is kept
+    out, info = clean_prices(real, "stock")
+    assert len(out) == len(df) and info["history_cut"] is None

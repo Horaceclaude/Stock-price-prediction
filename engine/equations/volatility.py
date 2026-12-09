@@ -7,6 +7,8 @@ Eq 44 Student-t innovations for GARCH
 Eq 45 Extreme value theory: generalised Pareto tail (McNeil & Frey 2000)
 Eq 47 Yang-Zhang range-based volatility  (Yang & Zhang 2000)
 Eq 48 HAR model of realised variance      (Corsi 2009)
+Eq 78 QLIKE loss (Patton 2011) to test every volatility model on days it has not seen, and forecast
+      combination weights = the chance that each model is really as good as the best one
 """
 from __future__ import annotations
 
@@ -187,3 +189,98 @@ def evt_tail(std_resid, threshold_q: float = 0.95, levels=(0.99, 0.995)) -> dict
 def standardized_t_ppf(q, nu):
     """Quantile of a unit-variance Student-t."""
     return stats.t.ppf(q, nu) / np.sqrt(nu / (nu - 2))
+
+
+# ---------------------------------------------------------------- Eq 78 out-of-sample test and combination
+def qlike(var_fc, r2):
+    """Patton (2011) QLIKE loss up to a constant: r^2 / sigma^2 + ln sigma^2. It ranks variance forecasts
+    correctly even though the squared return is a very noisy measure of the true variance."""
+    v = np.maximum(np.asarray(var_fc, float), 1e-12)
+    return np.asarray(r2, float) / v + np.log(v)
+
+
+def garch_filter(m: dict, r, start_var: float) -> np.ndarray:
+    """One-step-ahead variances over r with FIXED parameters: out[t] uses data up to day t-1 only."""
+    om, a, g, b, mu = m["omega"], m["alpha"], m.get("gamma", 0.0), m["beta"], m.get("mu_daily", 0.0)
+    out = np.empty(len(r))
+    h = start_var
+    for t, x in enumerate(np.asarray(r, float)):
+        out[t] = h
+        e = x - mu
+        h = om + (a + g * (e < 0)) * e * e + b * h
+    return out
+
+
+def har_fit(rv):
+    rv = pd.Series(rv, dtype=float).dropna()
+    rv = rv[rv > 0]
+    if len(rv) < 300:
+        return None
+    df = pd.DataFrame({"y": rv.shift(-1), "d": rv, "w": rv.rolling(5).mean(), "m": rv.rolling(22).mean()}).dropna()
+    X = np.column_stack([np.ones(len(df)), df[["d", "w", "m"]].values])
+    beta, *_ = np.linalg.lstsq(X, df["y"].values, rcond=None)
+    if beta[1:].sum() >= 0.999:
+        return None
+    return beta, float(rv.quantile(0.01))
+
+
+def har_filter(fit, rv, start: int) -> np.ndarray:
+    beta, floor = fit
+    x = pd.Series(rv, dtype=float).where(lambda v: v > 0).ffill().bfill().values
+    out = np.empty(len(x) - start)
+    for k, i in enumerate(range(start, len(x))):
+        out[k] = max(beta[0] + beta[1] * x[i - 1] + beta[2] * x[i - 5:i].mean() + beta[3] * x[i - 22:i].mean(), floor)
+    return out
+
+
+def oos_variance_forecasts(r, rv=None, test: int = 500, lam: float = 0.94) -> dict:
+    """Daily variance forecasts for the last `test` days from GJR-GARCH-t, GARCH-t, HAR and EWMA, with every
+    parameter estimated only on the days BEFORE the test window, so the test is honest (no look-ahead)."""
+    r = np.asarray(r, float)
+    n = len(r)
+    if n < test + 750 or not np.all(np.isfinite(r[-test:])):
+        return {"ok": False}
+    train, te = r[: n - test], r[n - test:]
+    fc, models = {}, {}
+    for name, kind in (("gjr_t", "gjr"), ("garch_t", "garch")):
+        m = fit_garch(train, kind, "t", horizon=1)
+        if m.get("ok"):
+            fc[name] = garch_filter(m, te, m["next_var_daily"])
+            models[name] = m
+    s2 = float(np.var(r[:60]))
+    ew = np.empty(n)
+    for i, x in enumerate(r):
+        ew[i] = s2
+        s2 = lam * s2 + (1 - lam) * x * x
+    fc["ewma"] = ew[n - test:]
+    if rv is not None and len(rv) == n:
+        hf = har_fit(np.asarray(rv, float)[: n - test])
+        if hf is not None:
+            fc["har"] = har_filter(hf, rv, n - test)
+    fc = {k: v for k, v in fc.items() if np.all(np.isfinite(v)) and np.all(v > 0)}
+    # the training-window fit (parameters and standardised shocks) lets the range SHAPE be tested honestly too
+    return {"ok": bool(fc), "forecasts": fc, "returns": te, "train_model": models.get("gjr_t") or models.get("garch_t")}
+
+
+def combination_weights(losses: dict, lags: int = 5) -> dict:
+    """Weight of each model = chance that it is at least as good as the best model, judged by a one-sided
+    test on the daily loss differences (Newey-West standard error). Models that are indistinguishable
+    get equal weight; a model that is clearly worse gets almost none."""
+    from scipy.stats import norm
+
+    from .evaluation import newey_west_var_of_mean
+
+    L = {k: np.asarray(v, float) for k, v in losses.items() if len(v)}
+    if not L:
+        return {}
+    best = min(L, key=lambda k: np.nanmean(L[k]))
+    raw = {}
+    for k, v in L.items():
+        if k == best:
+            raw[k] = 0.5
+            continue
+        d = v - L[best]
+        se = np.sqrt(newey_west_var_of_mean(d, lags))
+        raw[k] = float(norm.sf(np.nanmean(d) / se)) if np.isfinite(se) and se > 0 else 0.0
+    tot = sum(raw.values())
+    return {k: v / tot for k, v in raw.items()}

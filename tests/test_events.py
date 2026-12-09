@@ -44,3 +44,15 @@ def test_event_variance_is_unbiased_without_an_effect():
     r = pd.Series(rng.standard_t(4, len(idx)) * 0.01, index=idx)
     ratios = [EV.event_variance(r, idx[k::63])["ratio"] for k in range(5, 60, 6)]
     assert 0.75 < np.mean(ratios) < 1.25
+
+
+def test_etf_universe_parsers():
+    from engine.data.universe import hk_etf_category, hk_li_leverage, us_etfs
+    assert hk_li_leverage("FL2 CSOP HSI") == 2.0 and hk_li_leverage("FI CSOP HSI") == -1.0
+    assert hk_li_leverage("XI2CSOPHSTECH") == -2.0 and hk_li_leverage("XLQCSOPKIOXIA") is None
+    assert hk_etf_category("TRACKER FUND").startswith("Hong Kong large companies")
+    assert hk_etf_category("CSOP HS TECH") == "Hang Seng TECH" and hk_etf_category("CSOP A50 ETF") == "China A-shares"
+    assert hk_etf_category("CSOPNVDA", single_stock=True) == "Single stock: NVIDIA"
+    u = us_etfs()
+    assert u["symbol"].is_unique and set(u.loc[u.symbol == "SQQQ", "leverage"]) == {-3.0}
+    assert not u.loc[u.symbol == "SPY", "leveraged_inverse"].iloc[0]

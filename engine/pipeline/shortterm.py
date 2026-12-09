@@ -1,10 +1,18 @@
-"""Short-horizon forecasts for one stock: next trading day, 3 days, 1 week (5 days) and 1 month (21 days).
+"""Short-horizon forecasts for one stock or ETF: next trading day, 3 days, 1 week (5 days) and 1 month (21 days).
 
-Volatility at these horizons is forecast with the day-by-day term structures of GJR-GARCH-t, GARCH-t and
-HAR (these models are at their most accurate over days), the expected return is the required return
-scaled to the horizon plus the weekly cross-sectional model's view weighted by its measured calibration
-(Black-Litterman), and the distribution comes from simulating the GJR-GARCH-t process with jumps.
-Everything is reported after the round-trip trading cost (Eq 63).
+Volatility at these horizons is forecast with the day-by-day term structures of GJR-GARCH-t, GARCH-t, HAR
+and EWMA (these models are at their most accurate over days), combined with weights earned in an honest
+out-of-sample test (Eq 78) and, for Hong Kong stocks with listed options, blended with the near-month
+implied volatility. The expected return is the required return scaled to the horizon plus the weekly
+cross-sectional model's view weighted by its measured calibration (Black-Litterman), and the distribution
+comes from filtered historical simulation (Eq 82): the GJR-GARCH volatility process driven by this stock's
+own past standardised daily shocks, so the shape of the ranges (how peaked, how fat the tails) is the
+stock's real one. Tested out of sample, this matched the 1-in-20 and 1-in-100 loss levels far better than
+Student-t shocks plus separate jumps, which counted fat tails twice. Everything is reported after the
+round-trip trading cost (Eq 63).
+
+For borrowed money (margin), the simulation also keeps each path's LOWEST point, so the chance of a
+margin call before the end of the holding period can be computed (Eq 79), not just the end result.
 """
 from __future__ import annotations
 
@@ -19,10 +27,51 @@ from ..equations import microstructure as MS
 
 HORIZONS = {1: "Next trading day", 3: "3 trading days", 5: "1 week", 21: "1 month"}
 TAU = 0.05
+IV_WEIGHT = 0.5         # near-month implied volatility's share in the 1-week and 1-month variance (HK options)
+# probabilities at which the end-of-period and lowest-point distributions are exported for the leverage tool
+LEV_GRID = [0.001, 0.002, 0.005, 0.01, 0.02, 0.03, 0.05, 0.075, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7,
+            0.75, 0.8, 0.85, 0.9, 0.925, 0.95, 0.97, 0.98, 0.99, 0.995, 0.998, 0.999]
+# typical maintenance margin (equity / position value below which the broker calls); editable on the site
+MAINTENANCE = {"US": 0.25, "HK": 0.30}
+SHOCK_CAP = 10.0        # standardised shocks beyond this are treated as data errors in filtered historical simulation
 
 
-def _simulate(h: int, garch: dict | None, jumps: dict, target_var: float, mean_log: float, n: int, seed: int):
+def margin_call_level(leverage: float, maintenance: float) -> float:
+    """Price fall (as 1 + return) at which a position bought with `leverage` x your own money hits the
+    maintenance margin: equity / position = m  <=>  (1+R) = (L-1) / (L (1-m))."""
+    if leverage <= 1:
+        return 0.0
+    return (leverage - 1) / (leverage * (1 - maintenance))
+
+
+def barrier_probability(b: float, mu: float, sigma: float, T: float) -> float:
+    """Eq 79 closed form: chance that Brownian motion with drift mu and volatility sigma (per day) falls to
+    log-level b < 0 at some time before T days (reflection principle)."""
+    from scipy.stats import norm
+
+    if b >= 0:
+        return 1.0
+    if sigma <= 0 or T <= 0:
+        return 0.0
+    sT = sigma * math.sqrt(T)
+    return float(min(1.0, norm.cdf((b - mu * T) / sT) + math.exp(2 * mu * b / sigma**2) * norm.cdf((b + mu * T) / sT)))
+
+
+def _simulate(h: int, garch: dict | None, jumps: dict, target_var: float, mean_log: float, n: int, seed: int,
+              shocks=None, arith_log: float | None = None):
+    """Daily paths for h days, rescaled to the target variance and mean. With `shocks` (standardised GARCH
+    residuals) the daily shocks are drawn from the stock's own history (filtered historical simulation,
+    Eq 82; jumps are already in those shocks); otherwise Student-t shocks plus Merton jumps."""
     rng = np.random.default_rng(seed)
+    pool = None
+    if shocks is not None:
+        sh = np.asarray(shocks, float)
+        sh = sh[np.isfinite(sh)]
+        # cap at 10 standard deviations: a bigger "shock" is almost always a data error (e.g. an unadjusted
+        # split), and one such value would inflate the spread estimate and squeeze every normal day's range
+        sh = np.clip(sh, -SHOCK_CAP, SHOCK_CAP)
+        if len(sh) >= 250 and sh.std() > 0:
+            pool = (sh - sh.mean()) / sh.std()
     if garch and garch.get("ok"):
         om, a, g, b = garch["omega"], garch["alpha"], garch.get("gamma", 0.0), garch["beta"]
         nu = garch.get("nu") or 1e6
@@ -32,10 +81,14 @@ def _simulate(h: int, garch: dict | None, jumps: dict, target_var: float, mean_l
         nu = 1e6
         hv = np.full(n, target_var / h)
     scale = math.sqrt(nu / (nu - 2)) if nu < 1e5 else 1.0
-    lam = (jumps or {}).get("lambda", 0.0) / 252
+    lam = (jumps or {}).get("lambda", 0.0) / 252 if pool is None else 0.0
     cum = np.zeros(n)
-    for _ in range(h):
-        z = rng.standard_t(nu, n) / scale if nu < 1e5 else rng.standard_normal(n)
+    paths = np.empty((h, n))
+    for step in range(h):
+        if pool is not None:
+            z = pool[rng.integers(0, len(pool), n)]
+        else:
+            z = rng.standard_t(nu, n) / scale if nu < 1e5 else rng.standard_normal(n)
         eps = np.sqrt(hv) * z
         r = eps
         if lam > 0:
@@ -45,8 +98,17 @@ def _simulate(h: int, garch: dict | None, jumps: dict, target_var: float, mean_l
         if om is not None:
             hv = om + (a + g * (eps < 0)) * eps**2 + b * hv
         cum += r
+        paths[step] = cum
     sd = cum.std()
-    return (cum - cum.mean()) * (math.sqrt(target_var) / sd if sd > 0 else 1.0) + mean_log
+    scale = math.sqrt(target_var) / sd if sd > 0 else 1.0
+    # every point of the path is rescaled the same way as the end, so the path's low is consistent with it
+    adj = (paths - paths.mean(axis=1, keepdims=True)) * scale + mean_log * (np.arange(1, h + 1)[:, None] / h)
+    if arith_log is not None:
+        # keep the average simple return at the model's expected return (see simulation.monte_carlo_1y)
+        e = adj[-1]
+        shift = arith_log - (np.log(np.mean(np.exp(e - e.max()))) + e.max())
+        adj = adj + shift * (np.arange(1, h + 1)[:, None] / h)
+    return adj[-1], np.minimum(adj.min(axis=0), 0.0)
 
 
 def range_coverage(log_returns, h: int, lam: float = 0.94, window: int = 500) -> dict:
@@ -75,17 +137,52 @@ def range_coverage(log_returns, h: int, lam: float = 0.94, window: int = 500) ->
     return {"ok": True, "inside_rate": hits / n, "n": n, "kupiec_pvalue": k["pvalue"], "pass": k["pass"]}
 
 
+def range_backtest(var_daily, returns, z: dict, h: int) -> dict:
+    """Out-of-sample check of the ranges exactly as the site draws them: the combined volatility forecast
+    made the day before (models fitted only on earlier data) times this stock's simulated quantile
+    multipliers. Counts how often the actual h-day move fell inside the 80% range and below the
+    1-in-20 and 1-in-100 loss levels; Kupiec test (Eq 57) on each."""
+    v = np.asarray(var_daily, float)
+    x = np.asarray(returns, float)
+    n = len(x) // h
+    if n < 20:
+        return {"ok": False}
+    inside = b05 = b01 = 0
+    for k in range(n):
+        i = k * h
+        sd = math.sqrt(v[i] * h)
+        move = float(x[i: i + h].sum())
+        inside += int(z["0.1"] * sd <= move <= z["0.9"] * sd)
+        b05 += int(move < z["0.05"] * sd)
+        b01 += int(move < z["0.01"] * sd)
+    k80 = E.kupiec_pof(n, n - inside, 0.20)
+    k05 = E.kupiec_pof(n, b05, 0.05)
+    k01 = E.kupiec_pof(n, b01, 0.01)
+    return {"ok": True, "n": n, "inside": inside, "breach_05": b05, "breach_01": b01, "inside_rate": inside / n,
+            "breach_05_rate": b05 / n, "breach_01_rate": b01 / n, "kupiec_pvalue": k80["pvalue"], "pass": k80["pass"],
+            "kupiec_05_pvalue": k05["pvalue"], "kupiec_01_pvalue": k01["pvalue"], "method": "out-of-sample combined model"}
+
+
 def short_term(sid: str, market: str, price: float, rf: float, re_annual: float, var_1y: float,
                garch_t: dict, gjr: dict, har: dict, ewma_daily: float, jumps: dict, spread: float,
                short_model: dict | None, n_paths: int = 20000, event: dict | None = None,
-               log_returns=None) -> dict:
-    cost = MS.round_trip_cost(market, spread)
+               log_returns=None, *, stamp_duty: bool = True, vol_weights: dict | None = None,
+               backtest: dict | None = None, iv_near: dict | None = None, dip: float = 0.0,
+               gaps: dict | None = None, shocks=None) -> dict:
+    cost = MS.round_trip_cost(market, spread, stamp_duty)
     event = event or {}
-    out = {"round_trip_cost": cost, "spread": spread, "fees_per_side": MS.FEES_PER_SIDE[market], "horizons": {},
+    out = {"round_trip_cost": cost, "spread": spread, "fees_per_side": MS.fees_per_side(market, stamp_duty),
+           "stamp_duty": bool(stamp_duty and market == "HK"), "horizons": {},
            "next_results_date": event.get("next_date"), "results_in_trading_days": event.get("days"),
-           "results_day_variance_ratio": event.get("ratio"), "results_events_used": event.get("n_events")}
-    if log_returns is not None:
-        out["range_check"] = {str(h): range_coverage(log_returns, h) for h in (1, 5)}
+           "results_day_variance_ratio": event.get("ratio"), "results_events_used": event.get("n_events"),
+           "vol_weights": vol_weights or {}, "lev_grid": LEV_GRID, "intraday_dip": float(dip),
+           "maintenance_default": MAINTENANCE[market], "gaps": gaps or {"ok": False}}
+    iv = (iv_near or {}).get("atm_iv_near")
+    if iv is not None and np.isfinite(iv) and iv > 0:
+        out["implied_vol_near"] = {"iv": float(iv), "days": (iv_near or {}).get("days_near"), "weight": IV_WEIGHT}
+    checks = {}
+    if not (backtest and len(backtest.get("returns", [])) >= 100) and log_returns is not None:
+        checks = {str(h): range_coverage(log_returns, h) for h in (1, 5)}
     for h, label in HORIZONS.items():
         comps = {}
         for name, m in (("gjr_t", gjr), ("garch_t", garch_t)):
@@ -95,7 +192,15 @@ def short_term(sid: str, market: str, price: float, rf: float, re_annual: float,
             comps["har"] = float(np.sum(har["var_path"][:h]))
         if np.isfinite(ewma_daily):
             comps["ewma"] = float(ewma_daily * h)
-        var_h = float(np.mean(list(comps.values()))) if comps else var_1y * h / 252
+        # Eq 78: weights earned out of sample (equal weights when no test was possible)
+        wts = {k: (vol_weights or {}).get(k, 0.0 if vol_weights else 1.0) for k in comps}
+        if sum(wts.values()) <= 0:
+            wts = {k: 1.0 for k in comps}
+        tot = sum(wts.values())
+        var_h = float(sum(wts[k] * comps[k] for k in comps) / tot) if comps else var_1y * h / 252
+        if "implied_vol_near" in out and h >= 5:
+            comps["implied"] = iv**2 * h / 252
+            var_h = (1 - IV_WEIGHT) * var_h + IV_WEIGHT * comps["implied"]
         # Eq 77: if results are due inside this holding period, add the typical extra results-day variance
         d = event.get("days")
         includes_results = bool(d is not None and np.isfinite(d) and 0 <= d < h and event.get("jump_var"))
@@ -106,8 +211,10 @@ def short_term(sid: str, market: str, price: float, rf: float, re_annual: float,
         alpha = (hm.get("live") or {}).get(sid, 0.0)
         slope = hm.get("calibration_slope", 0.0) or 0.0
         bl = C.single_asset_bl(prior, TAU * var_h, [{"name": "short-term model", "value": prior + alpha, "slope": slope}])
-        logr = _simulate(h, gjr if gjr and gjr.get("ok") else garch_t, jumps, var_h, bl["mean"], n_paths,
-                         seed=zlib.crc32(f"{sid}:{h}".encode()))
+        # expected simple return over h days: the required return for h days times the model's view
+        logr, low = _simulate(h, gjr if gjr and gjr.get("ok") else garch_t, jumps, var_h, bl["mean"], n_paths,
+                              seed=zlib.crc32(f"{sid}:{h}".encode()), shocks=shocks,
+                              arith_log=bl["mean"] + 0.5 * var_1y * h / 252)
         gross = np.expm1(logr)
         net = gross - cost
         cash = rf * h / 252
@@ -128,5 +235,29 @@ def short_term(sid: str, market: str, price: float, rf: float, re_annual: float,
             "includes_results": includes_results,
             "sizing": {"mu_excess": float(net.mean() - cash), "sigma2": float(np.var(net)), "param_var": float(bl["var"]),
                        "es99": float(-srt[: int(0.01 * len(srt))].mean())},
+            # for the leverage tool: end-of-period gross return and the path's lowest point (incl. the typical
+            # intraday dip below the close), at the probabilities in LEV_GRID
+            "lev": {"end": [round(float(v), 5) for v in np.quantile(gross, LEV_GRID)],
+                    "low": [round(float(v), 5) for v in np.quantile(np.expm1(np.minimum(low + dip, 0.0)), LEV_GRID)]},
         }
+        if h in (1, 5) and backtest and len(backtest.get("returns", [])) >= 100:
+            # the range shape for the test comes from the same method, using only data from BEFORE the test days
+            if backtest.get("garch") and backtest.get("shocks") is not None:
+                shape, _ = _simulate(h, backtest["garch"], None, 1e-4 * h, 0.0, min(n_paths, 20000),
+                                     seed=zlib.crc32(f"{sid}:bt:{h}".encode()), shocks=backtest["shocks"])
+            else:
+                shape = logr
+            sd_l = float(np.std(shape))
+            mu_l = float(np.mean(shape))
+            z = {f"{q:g}": (float(np.quantile(shape, q)) - mu_l) / sd_l for q in (0.01, 0.05, 0.1, 0.9)} if sd_l > 0 else None
+            if z:
+                checks[str(h)] = range_backtest(backtest["var"], backtest["returns"], z, h)
+        if h == 21:
+            # Eq 79 example for the ledger: 2x leverage, default maintenance margin, within 1 month
+            L, m = 2.0, MAINTENANCE[market]
+            b = math.log(margin_call_level(L, m))
+            out["margin_example"] = {"leverage": L, "maintenance": m, "days": h,
+                                     "p_simulated": float(np.mean(low + dip < b)),
+                                     "p_closed_form": barrier_probability(b - dip, bl["mean"] / h, math.sqrt(var_h / h), h)}
+    out["range_check"] = checks
     return out

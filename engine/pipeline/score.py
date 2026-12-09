@@ -51,6 +51,29 @@ RUBRIC = [
 ]
 
 
+# ETFs have no company accounts, so they get their own rubric (same 0-100 scale and rating rules).
+ETF_RUBRIC = [
+    ("A. Trend", 20, [
+        ("tsmom", 12, "Last 12 months' return minus cash: -20% = 0, +20% = full (time-series momentum, Eq 81)"),
+        ("high_52w", 8, "Price vs its 52-week high: 70% or less = 0, at the high = full (Eq 65)"),
+    ]),
+    ("B. Risk", 25, [
+        ("volatility_abs", 8, "Volatility: 60% a year or more = 0, 10% or less = full (Eq 47)"),
+        ("tail_risk", 8, "1-year 99% expected shortfall: 80% loss = 0, 0% = full (Eq 29)"),
+        ("regime", 4, "Probability of NOT being in a stressed regime (Eq 46)"),
+        ("liquidity_abs", 5, "Average daily traded value: under 1 million = 0, 100 million or more = full"),
+    ]),
+    ("C. Cost & structure", 15, [
+        ("trading_cost", 7.5, "Round-trip trading cost: 1% or more = 0, 0.05% or less = full (Eq 63)"),
+        ("structure", 7.5, "Plain fund = full; leveraged or inverse fund (resets daily, loses value in choppy markets, Eq 80) = 0"),
+    ]),
+    ("D. 1-year forecast", 40, [
+        ("expected_excess_return", 20, "Expected return minus cash: -10% = 0, +20% = full (Eq 28, 31)"),
+        ("prob_beat_cash", 20, "Probability of beating cash: 35% = 0, 70% = full (Eq 28)"),
+    ]),
+]
+
+
 RATING_FACTOR = {"Strong Buy": 1.0, "Buy": 1.0, "Hold": 0.5, "Reduce": 0.0, "Avoid": 0.0}
 
 
@@ -111,10 +134,34 @@ def criterion_scores(res: dict) -> dict:
     return s
 
 
+def etf_criterion_scores(res: dict) -> dict:
+    fc = res["forecast"]
+    rf = fc["risk_free"]
+    s: dict = {}
+    ts = _eqv(res, 81)
+    s["tsmom"] = _clip01((ts + 0.2) / 0.4) if ts is not None else None
+    h52 = _eqv(res, 65)
+    s["high_52w"] = _clip01((h52 - 0.7) / 0.3) if h52 is not None else None
+    vol = (fc.get("volatility") or {}).get("sigma_1y")
+    s["volatility_abs"] = _clip01((0.60 - vol) / 0.50) if vol is not None else None
+    s["tail_risk"] = _clip01(1 - fc["es_99"] / 0.8) if fc.get("es_99") is not None else None
+    pst = _eqv(res, 46)
+    s["regime"] = (1 - pst) if pst is not None else None
+    adv = (res.get("sizing_inputs") or {}).get("adv_value")
+    s["liquidity_abs"] = _clip01((math.log10(adv) - 6) / 2) if adv and adv > 0 else None
+    cost = fc.get("round_trip_cost")
+    s["trading_cost"] = _clip01((0.01 - cost) / 0.0095) if cost is not None else None
+    s["structure"] = 0.0 if (res.get("etf") or {}).get("leveraged_inverse") else 1.0
+    s["expected_excess_return"] = _clip01((fc["expected_total_return"] - rf + 0.10) / 0.30)
+    s["prob_beat_cash"] = _clip01((fc["prob_beat_cash"] - 0.35) / 0.35)
+    return s
+
+
 def scorecard(res: dict, market_model: dict) -> dict:
-    s = criterion_scores(res)
+    is_etf = bool(res.get("is_etf"))
+    s = etf_criterion_scores(res) if is_etf else criterion_scores(res)
     sections, total = [], 0.0
-    for name, mx, items in RUBRIC:
+    for name, mx, items in (ETF_RUBRIC if is_etf else RUBRIC):
         rows, earned, avail = [], 0.0, 0.0
         for key, pts, desc in items:
             frac = s.get(key)
@@ -142,6 +189,11 @@ def scorecard(res: dict, market_model: dict) -> dict:
         flags.append(f"price data is {res['stale_days']} days old")
     if coverage < 0.5:
         flags.append("less than half of the equations had data")
+    etf = res.get("etf") or {}
+    if etf.get("leveraged_inverse"):
+        lv = etf.get("leverage")
+        flags.append(("Leveraged/inverse fund ({:+g}x daily)".format(lv) if lv else "Leveraged/inverse fund")
+                     + ": it resets every day, so held for longer it can lose money even when the index ends where it started")
     if total >= 75 and excess > 0 and fc["prob_beat_cash"] >= 0.55 and not flags:
         rating = "Strong Buy"
     elif total >= 60 and excess > 0:
@@ -154,10 +206,14 @@ def scorecard(res: dict, market_model: dict) -> dict:
         rating = "Avoid"
     if len([f for f in flags if "Altman" in f or "Beneish" in f]) == 2:
         rating = "Avoid"
+    if etf.get("leveraged_inverse") and rating in ("Strong Buy", "Buy"):
+        rating = "Hold"  # the issuers themselves describe these as short-term trading tools
     ev = market_model.get("evaluation", {})
     band_ok = (ev.get("band_80") or {}).get("pass")
     model_ok = market_model.get("status") == "ok" and len(market_model.get("selected", [])) > 0
-    if model_ok and band_ok and coverage >= 0.8:
+    if is_etf:  # the tested stock-ranking model is not applied to ETFs, so their expected return is the plain prior
+        confidence = "Medium" if coverage >= 0.6 else "Low"
+    elif model_ok and band_ok and coverage >= 0.8:
         confidence = "High"
     elif coverage >= 0.6 and market_model.get("status") == "ok":
         confidence = "Medium"

@@ -16,8 +16,20 @@ def test_corwin_schultz_recovers_known_spread():
     close = mid[:, -1]
     est = MS.spread_estimate(high, low, close, "US", window=400)
     assert 0.0025 < est < 0.0075
-    # the floor: a ~HK$1 stock can never have a spread below one HK$0.01 tick (~1% of the price)
-    assert MS.spread_estimate(high / 100, low / 100, close / 100, "HK") >= 0.01 / (close[-1] / 100) - 1e-12
+    # the floor: a ~HK$1 stock can never have a spread below one price step (HK$0.005 since HKEX's
+    # August 2026 reduction, ~0.5% of the price); ETFs have a finer table (HK$0.001 below HK$1, 0.002 below HK$5)
+    assert MS.spread_estimate(high / 100, low / 100, close / 100, "HK") >= 0.005 / (close[-1] / 100) - 1e-12
+
+
+def test_hk_price_steps_and_stamp_duty():
+    assert MS.tick_size("HK", 0.8) == 0.005 and MS.tick_size("HK", 15) == 0.01 and MS.tick_size("HK", 30) == 0.02
+    assert MS.tick_size("HK", 60) == 0.05 and MS.tick_size("HK", 450) == 0.20
+    assert MS.tick_size("HK", 25, etp=True) == 0.02 and MS.tick_size("HK", 15, etp=True) == 0.01
+    assert MS.tick_size("HK", 3, etp=True) == 0.002 and MS.tick_size("US", 3, etp=True) == 0.01
+    # ETFs (and REITs) are exempt from the 0.1% stamp duty on each side
+    assert MS.round_trip_cost("HK", 0.001) - MS.round_trip_cost("HK", 0.001, stamp_duty=False) == pytest.approx(0.002)
+    assert MS.cost_flags({"is_etf": True, "stamp_duty": False}) == (True, False)
+    assert MS.cost_flags({"stamp_duty": None}) == (False, True)
 
 
 def test_round_trip_cost_hk_includes_stamp_duty():

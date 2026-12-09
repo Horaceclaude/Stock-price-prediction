@@ -1,4 +1,6 @@
 """Unit tests: each equation is checked against a textbook value or a simulation with known truth."""
+import math
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -327,3 +329,13 @@ def test_hk_statement_parser_on_tencent_excerpt():
     assert cur["revenue"] == pytest.approx(751_766e6) and pri["revenue"] == pytest.approx(660_257e6)
     assert cur["net_income"] == pytest.approx(224_842e6)
     assert cur["eps_diluted"] == pytest.approx(24.153)
+
+
+def test_monte_carlo_keeps_expected_return_with_extreme_volatility():
+    # a 3x-leveraged-fund-like case: 150% volatility, fat tails and jumps must not inflate the average
+    from engine.equations import simulation as S
+    mu, var = math.log(1.10) - 0.5 * 1.5**2, 1.5**2
+    garch = {"ok": True, "omega": 2e-4, "alpha": 0.08, "gamma": 0.05, "beta": 0.85, "nu": 4.0, "next_var_daily": var / 252}
+    mc = S.monte_carlo_1y(100.0, mu, var, garch=garch, jumps={"lambda": 4.0, "mu_j": -0.05, "sigma_j": 0.15}, n_paths=20000, seed=3)
+    assert abs(mc["expected_total_return"] - 0.10) < 0.02
+    assert mc["price_quantiles"]["0.5"] < 60     # the median outcome is a large loss: volatility decay

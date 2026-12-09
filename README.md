@@ -1,14 +1,25 @@
 # Stock Price Prediction: US & Hong Kong
 
-A website that analyses every covered US and Hong Kong stock with **77 equations from university
-quantitative-finance courses and published research**. For each stock it gives:
+A website that analyses every covered US and Hong Kong stock and the most traded **ETFs** with **82 equations
+from university quantitative-finance courses and published research**. For each stock or ETF it gives:
 
+- **short-term outlooks first** (next day, 3 days, 1 week, 1 month), *after trading costs*: typical move, 80% range,
+  1-in-20 loss, chance of a gain, with an **honest out-of-sample accuracy test** of the ranges (models fitted on
+  older prices, scored on days they never saw, weighted by QLIKE loss);
+- a **leverage check** for people who borrow to invest: for the leverage, loan rate and maintenance margin you enter,
+  the chance of a margin call and of losing everything before you sell (from each simulated path's lowest point),
+  the interest cost, the highest leverage with at most a 1-in-100 chance of a margin call, a Kelly check, and the
+  biggest overnight price gaps;
+- **ETFs** (84 widely traded US ETFs and the most traded Hong Kong ETFs, including leveraged & inverse products):
+  priced with their own beta, their own scorecard (trend, risk, cost & structure, forecast), the daily-reset
+  "volatility decay" of leveraged and inverse funds, and Hong Kong's finer ETF price steps and stamp-duty exemption;
 - a **1-year forecast**: expected return, median target price, 50/80/95% price ranges, probability of a gain;
 - a **score out of 100** with a written rubric, and a rating (Strong Buy / Buy / Hold / Reduce / Avoid);
 - a **suggested position size** (how much to buy) for your portfolio value, holding period and risk profile;
 - **short-term outlooks** (next day, 3 days, 1 week, 1 month) reported *after trading costs*, with their measured accuracy;
-- an **"Invest my money"** page: type an amount (USD for US stocks, HKD for Hong Kong stocks) and get a diversified
-  list of what to buy, rounded to whole shares / board lots, with the expected result and the bad-case loss;
+- an **"Invest my money"** page: type an amount (USD for US, HKD for Hong Kong) and choose stocks, ETFs or both to get a
+  diversified list of what to buy, rounded to whole shares / board lots, with the expected result and the bad-case
+  loss (leveraged and inverse ETFs are never suggested);
 - a fair value from discounted cash flow, residual income, dividend discount and peer multiples;
 - every equation's result for that stock, plus the model's own out-of-sample track record.
 
@@ -105,7 +116,7 @@ python -m http.server -d build 8000   # open http://localhost:8000
 ## Project layout
 
 ```
-engine/equations/   the 77 equations (pure functions, unit-tested in tests/)
+engine/equations/   the 82 equations (pure functions, unit-tested in tests/)
 engine/data/        downloaders: Yahoo, SEC, HKEX/HKEXnews, SFC, FINRA, Treasury, HKMA, Ken French, Damodaran
 engine/pipeline/    collect → panel → models → analyze → score
 engine/run.py       the nightly job

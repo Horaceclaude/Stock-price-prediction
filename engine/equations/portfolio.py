@@ -27,14 +27,16 @@ def ledoit_wolf_corr(returns: np.ndarray) -> np.ndarray:
     return c / np.outer(d, d)
 
 
-def kelly_portfolio(mu, cov, kelly_fraction: float, cap: float, sectors=None, sector_cap: float = 1.0,
+def kelly_portfolio(mu, cov, kelly_fraction: float, cap, sectors=None, sector_cap=1.0,
                     param_var=None, max_total: float = 1.0, fully_invested: bool = False) -> np.ndarray:
-    """Eq 68. Long-only fractional-Kelly weights with position, sector and budget limits (rest = cash)."""
+    """Eq 68. Long-only fractional-Kelly weights with position, sector and budget limits (rest = cash).
+    `cap` may be one number or one limit per asset; `sector_cap` one number or a {group: limit} dict."""
     mu = np.asarray(mu, float)
     S = np.asarray(cov, float) + (np.diag(param_var) if param_var is not None else 0.0)
     n = len(mu)
     if n == 0:
         return np.zeros(0)
+    caps = np.broadcast_to(np.asarray(cap, float), (n,)).copy()
     lam = 1.0 / max(kelly_fraction, 1e-6)
 
     def neg(w):
@@ -43,19 +45,20 @@ def kelly_portfolio(mu, cov, kelly_fraction: float, cap: float, sectors=None, se
     def grad(w):
         return -(mu - lam * S @ w)
 
-    if fully_invested:  # "must buy": every dollar goes into the stocks
+    if fully_invested:  # "must buy": every dollar goes into the holdings
         cons = [{"type": "eq", "fun": lambda w: w.sum() - 1.0, "jac": lambda w: np.ones(n)}]
     else:
         cons = [{"type": "ineq", "fun": lambda w: max_total - w.sum(), "jac": lambda w: -np.ones(n)}]
     if sectors is not None:
         sectors = np.asarray(sectors)
-        for s in np.unique(sectors):
-            m = (sectors == s).astype(float)
-            cons.append({"type": "ineq", "fun": lambda w, m=m: sector_cap - m @ w, "jac": lambda w, m=m: -m})
-    w0 = np.full(n, min(cap, max_total / n) * 0.5)
-    res = optimize.minimize(neg, w0, jac=grad, bounds=[(0.0, cap)] * n, constraints=cons, method="SLSQP",
+        for g in np.unique(sectors):
+            m = (sectors == g).astype(float)
+            c = sector_cap.get(g, 1.0) if isinstance(sector_cap, dict) else sector_cap
+            cons.append({"type": "ineq", "fun": lambda w, m=m, c=c: c - m @ w, "jac": lambda w, m=m: -m})
+    w0 = np.minimum(caps, max_total / n) * 0.5
+    res = optimize.minimize(neg, w0, jac=grad, bounds=[(0.0, float(c)) for c in caps], constraints=cons, method="SLSQP",
                             options={"maxiter": 500, "ftol": 1e-12})
-    w = np.clip(res.x, 0.0, cap)
+    w = np.clip(res.x, 0.0, caps)
     w[w < 0.005] = 0.0  # positions under 0.5% are not worth the trading cost
     if fully_invested and w.sum() > 0:
         w = w / w.sum()

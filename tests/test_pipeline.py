@@ -125,3 +125,75 @@ def test_short_horizon_models_and_portfolios(world):
             assert all(x["weight"] <= 0.15 + 1e-6 for x in p["positions"])
             for sec, w in p["sectors"].items():
                 assert w <= 0.35 + 1e-6
+    # ETFs: a separate universe; leveraged / inverse funds never suggested
+    etfs = []
+    for k, b in enumerate(bundles[12:16]):
+        eb = dict(b, fund=pd.DataFrame(), texts=[])
+        eb["meta"] = dict(b["meta"], is_etf=True, etf_category="US large companies (S&P 500)" if k < 3 else "S&P 500, 3x daily",
+                          leverage=1.0 if k < 3 else 3.0, leveraged_inverse=k >= 3, sector="ETF")
+        r = A.analyze(eb, ctx)
+        r["scorecard"] = SC.scorecard(r, mm)
+        r["scorecard"]["rating"] = "Buy"
+        r["sizing_inputs"]["adv_value"] = 1e9
+        etfs.append(r)
+    pf = allocate.build(results + etfs, {b["meta"]["id"]: b["prices"]["adjclose"] for b in bundles}, "US")
+    assert set(pf["universes"]) == {"stocks", "etfs", "both"}
+    leveraged = {r["id"] for r in etfs if r["etf"]["leveraged_inverse"]}
+    for u, uv in pf["universes"].items():
+        for h, hv in uv["horizons"].items():
+            for prof, p in hv["profiles"].items():
+                for q in (p, p.get("forced") or {}):
+                    ids = {x["id"] for x in q.get("positions", [])}
+                    assert not ids & leveraged
+                    if u == "stocks":
+                        assert not any(x["is_etf"] for x in q.get("positions", []))
+                    if u == "etfs":
+                        assert all(x["is_etf"] for x in q.get("positions", []))
+                    for x in q.get("positions", []):
+                        assert x["weight"] <= x["cap"] + 1e-6
+
+
+def test_etf_analysis_and_leverage_outputs(world):
+    bundles, idx, panel = world
+    mm = M.run_market(panel, "US", 0.05)
+    ctx = {"rf": 0.04, "erp": 0.05, "crp": {"United States": 0.0}, "home_country": "United States", "home_crp": 0.0,
+           "index_ret": idx, "index_name": "test index", "factors": None, "factor_freq": 252, "factor_cols": [],
+           "factor_premia": {}, "factor_source": "", "roe_star": {"_market": 0.1}, "hvz": {"ok": False},
+           "peer_multiples": {"_market": {}}, "median_fv_gap": 0.0, "fx": 1.0, "hvz_fx": 1.0, "iv": None,
+           "insider_npr": None, "short_ratio": None, "short_note": "", "market_model": mm}
+    b = dict(bundles[20], fund=pd.DataFrame(), texts=[])
+    b["meta"] = dict(b["meta"], is_etf=True, etf_category="Nasdaq-100, 3x daily", leverage=3.0, leveraged_inverse=True)
+    res = A.analyze(b, ctx)
+    eq = res["equations"]
+    for n in A.REPORT_EQS + (49, 50, 51, 75, 76, 77):
+        assert eq[str(n)]["status"] == "not applicable", n
+    assert eq["80"]["status"] == "used" and 0 < eq["80"]["value"] < 1   # daily-reset drag
+    assert eq["78"]["status"] == "used" and eq["79"]["status"] == "used"
+    sc = SC.scorecard(res, mm)
+    assert [s["section"] for s in sc["sections"]] == [s[0] for s in SC.ETF_RUBRIC]
+    assert sc["rating"] in ("Hold", "Reduce", "Avoid") and any("Leveraged" in f for f in sc["red_flags"])
+    st = res["short_term"]
+    assert len(st["lev_grid"]) == len(st["horizons"]["5"]["lev"]["end"])
+    for h in ("1", "3", "5", "21"):
+        lev = st["horizons"][h]["lev"]
+        assert np.all(np.diff(lev["end"]) >= 0) and np.all(np.diff(lev["low"]) >= 0)
+        assert all(lo <= 1e-12 for lo in lev["low"])               # a path's low is never above the start
+        assert lev["low"][0] <= lev["end"][0] + 1e-9
+    rc = st["range_check"]["1"]
+    assert rc["ok"] and rc["method"] == "out-of-sample combined model" and 0.6 < rc["inside_rate"] < 0.95
+    assert abs(sum(st["vol_weights"].values()) - 1) < 1e-9
+
+
+def test_margin_call_maths():
+    from engine.pipeline.shortterm import barrier_probability, margin_call_level
+    assert margin_call_level(1.0, 0.25) == 0.0
+    assert margin_call_level(2.0, 0.25) == pytest.approx(2 / 3)      # a 33% fall triggers the call at 2x
+    assert margin_call_level(3.0, 0.25) == pytest.approx(8 / 9)
+    # reflection principle vs a fine-grained simulated Brownian motion
+    rng = np.random.default_rng(0)
+    mu, sig, T, b = 0.0002, 0.02, 21, np.log(0.9)
+    steps = 50 * T
+    x = np.cumsum(rng.normal(mu / 50, sig / np.sqrt(50), (20000, steps)), axis=1)
+    p_sim = float(np.mean(x.min(axis=1) <= b))
+    assert barrier_probability(b, mu, sig, T) == pytest.approx(p_sim, abs=0.012)
+    assert barrier_probability(0.01, mu, sig, T) == 1.0

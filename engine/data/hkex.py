@@ -51,6 +51,32 @@ def list_securities(http: Http) -> pd.DataFrame:
         "board_lot": df["board_lot"], "currency": df["Trading Currency"].astype(str),
         "shortsell_eligible": df["Shortsell Eligible"].astype(str).eq("Y"),
         "is_reit": df["Category"].eq("Real Estate Investment Trusts"),
+        "stamp_duty": (df["Subject to Stamp Duty"].astype(str).str.strip().str.upper().eq("Y")
+                       if "Subject to Stamp Duty" in df else True),
+    }).reset_index(drop=True)
+
+
+def list_etps(http: Http) -> pd.DataFrame:
+    """Exchange traded products (ETFs and leveraged & inverse products) from the same HKEX list.
+    ETF trades are exempt from Hong Kong stamp duty; the list's own column is used for that."""
+    raw = http.get("https://www.hkex.com.hk/eng/services/trading/securities/securitieslists/ListOfSecurities.xlsx",
+                   max_age=86400)
+    if raw is None:
+        return pd.DataFrame()
+    df = pd.read_excel(io.BytesIO(raw), header=2)
+    df.columns = [str(c).split("\n")[0].strip() for c in df.columns]
+    df = df[df["Category"].eq("Exchange Traded Products")].copy()
+    df["code"] = pd.to_numeric(df["Stock Code"], errors="coerce")
+    df = df[df["code"].notna() & (df["code"] < 80000)]
+    df["code"] = df["code"].astype(int)
+    df["board_lot"] = pd.to_numeric(df["Board Lot"].astype(str).str.replace(",", ""), errors="coerce").fillna(1).astype(int)
+    stamp = df["Subject to Stamp Duty"].astype(str).str.strip().str.upper().eq("Y") if "Subject to Stamp Duty" in df else False
+    return pd.DataFrame({
+        "code": df["code"], "name": df["Name of Securities"].astype(str).str.strip(),
+        "board_lot": df["board_lot"], "currency": df["Trading Currency"].astype(str),
+        "shortsell_eligible": df["Shortsell Eligible"].astype(str).eq("Y"),
+        "leveraged_inverse": df["Sub-Category"].astype(str).str.contains("Leveraged|Inverse", case=False),
+        "stamp_duty": stamp,
     }).reset_index(drop=True)
 
 
@@ -421,6 +447,11 @@ def option_iv(http: Http, day: date) -> pd.DataFrame:
         target = g.loc[(g["days"] - 365).abs().idxmin(), "expiry"]
         ge = g[g["expiry"] == target]
         atm = ge.loc[(ge["strike"] - s).abs().nsmallest(4).index]
+        # near-month expiry (closest to 30 days): the options market's forecast for the coming weeks
+        near = g.loc[(g["days"] - 30).abs().idxmin(), "expiry"]
+        gn = g[g["expiry"] == near]
+        atm_n = gn.loc[(gn["strike"] - s).abs().nsmallest(4).index]
         out.append({"date": day, "cls": cls, "underlying": uname, "spot": s, "expiry": target,
-                    "days": int(ge["days"].iloc[0]), "atm_iv": float(atm["iv"].median())})
+                    "days": int(ge["days"].iloc[0]), "atm_iv": float(atm["iv"].median()),
+                    "expiry_near": near, "days_near": int(gn["days"].iloc[0]), "atm_iv_near": float(atm_n["iv"].median())})
     return pd.DataFrame(out)

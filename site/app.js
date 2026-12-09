@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   const app = document.getElementById("app");
-  const state = { index: null, meta: null, stocks: {}, markets: {}, market: "ALL", rating: "ALL" };
+  const state = { index: null, meta: null, stocks: {}, markets: {}, market: "ALL", rating: "ALL", kind: "ALL", sort: "sc" };
   const RATING_COLOR = { "Strong Buy": "var(--good)", "Buy": "var(--good)", "Hold": "var(--warning)",
     "Reduce": "var(--serious)", "Avoid": "var(--critical)" };
   const RATING_ICON = { "Strong Buy": "▲▲", "Buy": "▲", "Hold": "■", "Reduce": "▼", "Avoid": "▼▼" };
@@ -57,7 +57,7 @@
   }
   function renderSuggest() {
     sug.innerHTML = matches.map((x, i) => `<div class="${i === active ? "active" : ""}" data-id="${esc(x.id)}">
-      <span><b>${esc(x.s)}</b> <span class="muted">${esc(x.n)}</span></span><span class="muted small">${esc(x.m)} · ${esc(x.rt)}</span></div>`).join("");
+      <span><b>${esc(x.s)}</b>${x.t === "ETF" ? ' <span class="tag">ETF</span>' : ""} <span class="muted">${esc(x.n)}</span></span><span class="muted small">${esc(x.m)} · ${esc(x.rt)}</span></div>`).join("");
     sug.style.display = matches.length ? "block" : "none";
   }
   q.addEventListener("input", async () => { await loadIndex(); matches = search(q.value); active = -1; renderSuggest(); });
@@ -67,7 +67,7 @@
     else if (e.key === "Enter") {
       const pick = matches[active >= 0 ? active : 0];
       if (pick) go(pick.id);
-      else if (q.value.trim()) app.innerHTML = `<div class="card"><h2>Not covered</h2><p>“${esc(q.value)}” is not in the covered universe yet. The nightly job adds stocks over time; check the spelling (US: ticker like AAPL, HK: code like 0700).</p></div>`;
+      else if (q.value.trim()) app.innerHTML = `<div class="card"><h2>Not covered</h2><p>“${esc(q.value)}” is not in the covered universe yet. The nightly job adds stocks over time; check the spelling (US: ticker like AAPL or SPY, HK: code like 0700 or 2800).</p></div>`;
     } else if (e.key === "Escape") { sug.style.display = "none"; }
   });
   sug.addEventListener("click", (e) => { const d = e.target.closest("[data-id]"); if (d) go(d.dataset.id); });
@@ -75,40 +75,57 @@
   function go(id) { sug.style.display = "none"; q.value = ""; location.hash = "#/stock/" + encodeURIComponent(id); }
 
   // ---------------------------------------------------------------- home: rankings
+  const SORTS = {
+    sc: ["Score (high to low)", (x) => -(x.sc || 0)],
+    w1: ["1-week expected return after costs", (x) => -(isNum(x.w1) ? x.w1 : -9)],
+    calm: ["Calmest next day (smallest typical move)", (x) => isNum(x.s1) ? x.s1 : 9],
+    wild: ["Biggest next-day moves", (x) => -(isNum(x.s1) ? x.s1 : 0)],
+    er: ["1-year expected return", (x) => -(isNum(x.er) ? x.er : -9)],
+  };
   async function home() {
     await loadIndex();
     const meta = state.meta;
-    const counts = { US: 0, HK: 0 };
-    state.index.forEach((x) => counts[x.m] = (counts[x.m] || 0) + 1);
-    let rows = state.index.filter((x) => (state.market === "ALL" || x.m === state.market) && (state.rating === "ALL" || x.rt === state.rating));
+    const counts = { US: 0, HK: 0, ETF: 0 };
+    state.index.forEach((x) => { counts[x.m] = (counts[x.m] || 0) + 1; if (x.t === "ETF") counts.ETF += 1; });
+    let rows = state.index.filter((x) => (state.market === "ALL" || x.m === state.market) && (state.rating === "ALL" || x.rt === state.rating)
+      && (state.kind === "ALL" || (state.kind === "ETF") === (x.t === "ETF")));
+    const key = (SORTS[state.sort] || SORTS.sc)[1];
+    rows = rows.slice().sort((a, b) => key(a) - key(b));
     const tab = (k, label) => `<button class="${state.market === k ? "on" : ""}" data-m="${k}">${label}</button>`;
+    const ktab = (k, label) => `<button class="${state.kind === k ? "on" : ""}" data-k="${k}">${label}</button>`;
     const rtab = (k) => `<button class="${state.rating === k ? "on" : ""}" data-r="${k}">${k === "ALL" ? "All ratings" : k}</button>`;
+    const tag = (x) => x.t === "ETF" ? ` <span class="tag">ETF</span>${x.li ? ` <span class="tag warn">${isNum(x.lv) ? x.lv + "x" : "L/I"}</span>` : ""}` : "";
     app.innerHTML = `
-      <div class="card plain"><b>Have an amount to invest?</b> <a href="#/invest">Invest my money</a> suggests which stocks to buy and how much of each (US in USD, Hong Kong in HKD), with the risk and return in plain words.<br>
-        <b>New to investing?</b> Start with the <a href="#/learn">Beginner's guide</a>. Then type a company name or code in the search box. Every stock page begins with a summary in plain words.</div>
+      <div class="card plain"><b>Have an amount to invest?</b> <a href="#/invest">Invest my money</a> suggests which stocks or ETFs to buy and how much of each (US in USD, Hong Kong in HKD), with the risk and return in plain words.<br>
+        <b>New to investing?</b> Start with the <a href="#/learn">Beginner's guide</a>. Then type a company name, ticker or ETF code in the search box. Every page begins with a summary in plain words, then the short-term outlook and a leverage check.</div>
       <div class="notice small">Every number here is produced by a quantitative model from public data and is refreshed nightly.
-        Forecasts are probability ranges, not promises, and this is not investment advice. Use the search box to open any covered stock.</div>
+        Forecasts are probability ranges, not promises, and this is not investment advice. Short-term ranges (how much prices swing) are measured honestly on the Track record page; short-term direction is close to a coin flip.</div>
       <div class="card"><div class="grid g4">
-        <div class="stat"><div class="label">Stocks covered</div><div class="value">${state.index.length.toLocaleString()}</div><div class="muted small">US ${counts.US || 0} · HK ${counts.HK || 0}</div></div>
+        <div class="stat"><div class="label">Stocks and ETFs covered</div><div class="value">${state.index.length.toLocaleString()}</div><div class="muted small">US ${counts.US || 0} · HK ${counts.HK || 0} · of which ETFs ${counts.ETF}</div></div>
         <div class="stat"><div class="label">Last update (UTC)</div><div class="value" style="font-size:18px">${esc((meta.generated_utc || "").replace("T", " "))}</div></div>
         <div class="stat"><div class="label">Risk-free, 1 year</div><div class="value" style="font-size:18px">US ${pct(meta.risk_free.US, 2)} · HK ${pct(meta.risk_free.HK, 2)}</div></div>
         <div class="stat"><div class="label">Coverage stage</div><div class="value" style="font-size:18px">${meta.phase === "all" ? "All listed stocks" : meta.phase === "phase1" ? "Largest stocks (phase 1)" : esc(meta.phase)}</div></div>
       </div></div>
       <div class="card">
-        <h2>Rankings by score</h2>
+        <h2>Rankings</h2>
         <div class="tabs">${tab("ALL", "All markets")}${tab("US", "United States")}${tab("HK", "Hong Kong")}</div>
+        <div class="tabs">${ktab("ALL", "Stocks and ETFs")}${ktab("S", "Stocks")}${ktab("ETF", "ETFs")}</div>
         <div class="tabs">${["ALL", "Strong Buy", "Buy", "Hold", "Reduce", "Avoid"].map(rtab).join("")}</div>
+        <div class="controls"><label>Sort by<select id="sort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${k === state.sort ? "selected" : ""}>${v[0]}</option>`).join("")}</select></label></div>
         <div style="overflow:auto"><table>
-          <thead><tr><th>Stock</th><th>Market</th><th class="num">Price</th><th class="num">Score</th><th>Rating</th><th class="num">Expected 1-y return</th><th class="num">P(price up)</th><th class="num">Fair-value upside</th></tr></thead>
+          <thead><tr><th>Name</th><th>Market</th><th class="num">Price</th><th class="num">Score</th><th>Rating</th><th class="num">Typical 1-day move</th><th class="num">1-week expected (after costs)</th><th class="num">Expected 1-y return</th><th class="num">P(price up, 1 y)</th></tr></thead>
           <tbody>${rows.slice(0, 300).map((x) => `<tr class="click" data-id="${esc(x.id)}">
-            <td><b>${esc(x.s)}</b> <span class="muted">${esc(x.n)}</span></td><td>${esc(x.m)}</td>
+            <td><b>${esc(x.s)}</b>${tag(x)} <span class="muted">${esc(x.n)}</span></td><td>${esc(x.m)}</td>
             <td class="num">${money(x.p, x.c)}</td><td class="num"><b>${num(x.sc, 0)}</b></td><td>${badge(x.rt)}</td>
-            <td class="num ${cls(x.er)}">${pct(x.er, 1, true)}</td><td class="num">${pct(x.pu, 0)}</td><td class="num ${cls(x.up)}">${pct(x.up, 0, true)}</td></tr>`).join("")}</tbody>
+            <td class="num">${isNum(x.s1) ? "±" + pct(x.s1, 1) : "–"}</td><td class="num ${cls(x.w1)}">${pct(x.w1, 2, true)}</td>
+            <td class="num ${cls(x.er)}">${pct(x.er, 1, true)}</td><td class="num">${pct(x.pu, 0)}</td></tr>`).join("")}</tbody>
         </table></div>
-        <p class="muted small">${rows.length > 300 ? "Showing the top 300 of " + rows.length + ". " : ""}Click a row or search for any covered stock.</p>
+        <p class="muted small">${rows.length > 300 ? "Showing the first 300 of " + rows.length + ". " : ""}Click a row or search for anything covered. "Typical 1-day move" is one standard deviation: about 2 days in 3 move less than this. The orange tag marks leveraged or inverse ETFs.</p>
       </div>`;
     app.querySelectorAll("[data-m]").forEach((b) => b.onclick = () => { state.market = b.dataset.m; home(); });
+    app.querySelectorAll("[data-k]").forEach((b) => b.onclick = () => { state.kind = b.dataset.k; home(); });
     app.querySelectorAll("[data-r]").forEach((b) => b.onclick = () => { state.rating = b.dataset.r; home(); });
+    document.getElementById("sort").onchange = (e) => { state.sort = e.target.value; home(); };
     app.querySelectorAll("tr[data-id]").forEach((tr) => tr.onclick = () => go(tr.dataset.id));
   }
 
@@ -182,7 +199,7 @@
   };
 
   // ---------------------------------------------------------------- equation value formatting
-  const PCT = new Set([1, 5, 9, 16, 17, 18, 19, 20, 21, 22, 24, 27, 28, 29, 35, 36, 37, 39, 40, 41, 42, 43, 45, 46, 47, 48, 51, 55]);
+  const PCT = new Set([1, 5, 9, 16, 17, 18, 19, 20, 21, 22, 24, 27, 28, 29, 35, 36, 37, 39, 40, 41, 42, 43, 45, 46, 47, 48, 51, 55, 79, 80, 81]);
   const MONEY = new Set([6, 7, 8, 10, 25]);
   const BIG = new Set([4, 38]);
   function eqValue(n, e, ccy) {
@@ -216,7 +233,7 @@
     app.innerHTML = `
       <div class="card"><div class="hero">
         <div style="flex:1;min-width:260px">
-          <div class="muted small">${esc(r.market === "HK" ? "Hong Kong · " + r.symbol + ".HK" : "United States · " + r.symbol)} · ${esc(r.peer_group || "")}</div>
+          <div class="muted small">${esc(r.market === "HK" ? "Hong Kong · " + r.symbol + ".HK" : "United States · " + r.symbol)} · ${r.is_etf ? "ETF · " + esc((r.etf || {}).category || "") : esc(r.peer_group || "")}</div>
           <h1>${esc(r.name)} <span class="muted">(${esc(r.symbol)})</span></h1>
           <div style="font-size:22px;margin-top:4px"><b>${money(r.price, ccy)}</b> <span class="muted small">close ${esc(r.price_date)}${r.stale_days > 1 ? ` · <span class="flag">price ${r.stale_days} days old</span>` : ""}</span></div>
           <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">${badge(sc.rating)}<span class="badge"><span>${T("confidence", "Confidence")}: ${esc(sc.confidence)}</span></span><span class="badge"><span>${T("coverage", "Data coverage")} ${pct(sc.coverage, 0)}</span></span></div>
@@ -226,6 +243,10 @@
       </div></div>
 
       <div class="card plain"><h2>In plain words</h2>${window.PLAIN.summary(r)}</div>
+
+      ${window.INVEST.shortTermCard(r)}
+
+      ${window.INVEST.leverageCard(r)}
 
       <div class="grid g2">
         <div class="card"><h2>1-year forecast</h2>
@@ -254,8 +275,6 @@
         </div>
       </div>
 
-      ${window.INVEST.shortTermCard(r)}
-
       <div class="card"><h2>Price forecast: 1-year fan chart</h2><div id="fan"></div>
         <p class="small">How to read it: the line in the middle is the most typical path; darker bands are more likely, lighter bands less likely but possible. The wider the fan, the less certain the future.</p>
         <p class="small muted">${fc.fan.length ? "Simulated from " + (fc.n_paths || 0).toLocaleString() + " paths: GJR-GARCH volatility with fat tails, jumps and calm/stressed regimes, centred on the Bayesian expected return. Dividends are taken out of the price path." : ""}</p></div>
@@ -272,7 +291,7 @@
       ${window.PLAIN.financialCard(r)}
 
       <div class="grid g2">
-        <div class="card"><h2>${T("fair_value", "Fair value")}</h2>
+        ${r.is_etf ? etfCard(r) : `<div class="card"><h2>${T("fair_value", "Fair value")}</h2>
           <p class="small">What one share seems to be worth based on the company's cash, profits, dividends and similar companies. Different methods disagree, so they are averaged. The market can stay away from "fair value" for years.</p>
           ${fv.value ? `<div class="stat"><div class="label">Weighted fair value</div><div class="value">${money(fv.value, ccy)}</div><div class="${cls(fv.upside)}">${pct(fv.upside, 1, true)} vs price</div>
             ${isNum(fv.upside_vs_market) ? `<div class="muted small">${pct(fv.upside_vs_market, 1, true)} relative to the typical ${esc(r.market)} stock (median gap ${pct(Math.exp(fv.market_median_gap) - 1, 0, true)}); the scorecard uses this relative figure.</div>` : ""}</div>` : '<p class="muted">Not enough financial data for a fair value.</p>'}
@@ -281,12 +300,12 @@
             <td class="num">${money(v, ccy)}</td><td class="num">${fv.weights && fv.weights[k] !== undefined ? pct(fv.weights[k], 0) : '<span class="muted">excluded</span>'}</td></tr>`).join("")}
           </tbody></table>
           <p class="small muted">Statements: ${esc(r.fundamentals_source || "n/a")}${r.fiscal_year_end ? ", fiscal year ending " + esc(r.fiscal_year_end) : ""}${r.reporting_currency && r.reporting_currency !== ccy ? `, reported in ${esc(r.reporting_currency)} (converted at ${num(r.fx_reporting_to_trading, 4)})` : ""}.</p>
-        </div>
+        </div>`}
         <div class="card"><h2>How the expected return was built</h2>
           <p class="small">Start with the return investors normally demand for this much risk, then adjust it by each model's opinion, but only as much as that kind of opinion has proven reliable in the past.</p>
           <table class="small"><tbody>
-            <tr><td>Required return (CAPM + country premium, Eq 16, 41)</td><td class="num">${pct(fc.prior_expected_return, 2)}</td></tr>
-            <tr><td>Cross-sectional model alpha (Eq 53–56)</td><td class="num ${cls(fc.alpha_cross_sectional)}">${pct(fc.alpha_cross_sectional, 2, true)}</td></tr>
+            <tr><td>Required return (CAPM${r.is_etf ? ", with the fund's own beta" : " + country premium"}, Eq 16${r.is_etf ? "" : ", 41"})</td><td class="num">${pct(fc.prior_expected_return, 2)}</td></tr>
+            ${r.is_etf ? `<tr><td>Cross-sectional model alpha</td><td class="num muted">not used for ETFs</td></tr>` : `<tr><td>Cross-sectional model alpha (Eq 53–56)</td><td class="num ${cls(fc.alpha_cross_sectional)}">${pct(fc.alpha_cross_sectional, 2, true)}</td></tr>`}
             <tr><td>Posterior expected log return (Black-Litterman, Eq 31)</td><td class="num">${pct(fc.posterior_log_mean, 2, true)}</td></tr>
             ${Object.entries(fc.view_weights || {}).map(([k, v]) => `<tr><td class="muted">Weight: ${esc(k)}</td><td class="num">${pct(v, 1)}</td></tr>`).join("")}
           </tbody></table>
@@ -303,6 +322,7 @@
       ${r.errors && r.errors.length ? `<div class="card"><details><summary>Technical notes (${r.errors.length})</summary>${r.errors.map((e) => `<div class="small mono">${esc(e)}</div>`).join("")}</details></div>` : ""}`;
     fanChart(document.getElementById("fan"), fc.fan, r.price, ccy);
     window.INVEST.wireBudget(r);
+    window.INVEST.wireLeverage(r);
     const upd = () => {
       const pv = parseFloat(document.getElementById("pv").value) || 0, prof = document.getElementById("prof").value;
       const hz = (document.getElementById("hz") || {}).value || "252";
@@ -325,6 +345,20 @@
     document.getElementById("pv").oninput = upd; document.getElementById("prof").onchange = upd;
     if (document.getElementById("hz")) document.getElementById("hz").onchange = upd;
     upd();
+  }
+  function etfCard(r) {
+    const e = r.etf || {}, st = r.short_term || {}, fc = r.forecast;
+    return `<div class="card"><h2>About this ${T("etf", "ETF")}</h2>
+      <table class="small"><tbody>
+        <tr><td>What it holds</td><td>${esc(e.category || "–")}</td></tr>
+        <tr><td>Type</td><td>${e.leveraged_inverse ? `<span class="flag">${isNum(e.leverage) ? (e.leverage > 0 ? "+" : "") + e.leverage + "x daily " : ""}${isNum(e.leverage) && e.leverage < 0 ? T("inverse_etf", "inverse fund") : T("leveraged_etf", "leveraged fund")}</span>` : "Plain fund (no daily-reset leverage)"}</td></tr>
+        ${e.leveraged_inverse && isNum(e.decay_1y) ? `<tr><td>${T("volatility_decay", "Volatility decay")} (Eq 80)</td><td>about ${pct(e.decay_1y, 0)} a year / ${pct(e.decay_1m, 1)} a month lost from daily resetting if the index ends flat</td></tr>` : ""}
+        <tr><td>Beta to ${r.market === "HK" ? "the Hang Seng Index" : "the S&P 500"}</td><td>${num((r.signals || {}).beta, 2)}</td></tr>
+        <tr><td>Round-trip trading cost</td><td>${pct(st.round_trip_cost, 2)}${r.market === "HK" ? " (no stamp duty on ETFs)" : ""}</td></tr>
+        <tr><td>Volatility (1 year forecast)</td><td>${pct(fc.volatility.sigma_1y, 0)}</td></tr>
+      </tbody></table>
+      <p class="small">An ETF has no company accounts, so fair-value and report checks don't apply. Its expected return starts from what investors require for its market risk (its beta), and the stock-ranking model is not applied to it.</p>
+      <p class="small muted">Not included: the fund's yearly management fee (usually 0.03-1%, higher for leveraged funds), which the price already reflects day by day, and tracking differences against its index.</p></div>`;
   }
   function scoreRing(s) {
     const r = 50, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, s / 100));
@@ -374,6 +408,8 @@
         <li><b>Per stock:</b> valuation (DCF, residual income, dividend discount, multiples), quality scores, volatility models, regimes and jumps.</li>
         <li><b>Black-Litterman</b> combines the required return with each view, weighted by its measured out-of-sample calibration. <b>Monte Carlo</b> turns it into a 1-year price distribution.</li>
         <li><b>Scorecard, rating and position size</b> follow the fixed rules shown on each stock page.</li>
+        <li><b>Short term (1 day to 1 month):</b> GJR-GARCH-t, GARCH-t, HAR and EWMA volatility forecasts are each tested on the last two years of days they had not seen (QLIKE loss) and combined with the weights they earned; Hong Kong stocks with listed options also use the near-month implied volatility. Paths are simulated from each stock's own past daily shocks (filtered historical simulation) and keep their lowest point, which gives the chance of a margin call for the leverage check.</li>
+        <li><b>ETFs:</b> no company accounts, so they are analysed from prices, risk and costs with their own beta and scorecard; leveraged and inverse funds get the daily-reset decay (Eq 80) and are never suggested for portfolios.</li>
       </ol>
       <p class="small"><b>Valuation safeguards:</b> cost of equity ≥ risk-free + 3%; DCF terminal growth ≥ 3 points below the discount rate; residual income skipped when book value is too small to anchor a value (e.g. heavy buybacks); dividend model only when dividends are 40–100% of earnings; fair value scored relative to the market's median gap.</p>
       <p class="small muted">Limits, stated plainly: no model predicts prices exactly; free data has gaps (delisted stocks are missing, so backtests are somewhat optimistic; some HK reports cannot be parsed). Every gap is shown on the stock page instead of being filled with guesses.</p></div>
@@ -384,14 +420,15 @@
   async function trackPage() {
     await loadIndex();
     const [us, hk] = await Promise.all([loadMarket("US"), loadMarket("HK")]);
+    const ra = window.INVEST.rangeTrack;
     const lt = state.meta.live_track_record || {};
     app.innerHTML = `<div class="card"><h2>Live track record</h2>
       ${lt.status === "ok" ? `<p>Forecasts made one year ago: ${pct(lt.inside_80pct_band, 1)} of prices ended inside the 80% range (target 80%); direction right ${pct(lt.direction_hit_rate, 1)} of the time (n = ${lt.n}).</p>`
         : `<p class="muted">${esc(lt.status || "")}${lt.first_archive ? " (first archived forecast: " + esc(lt.first_archive) + ")" : ""}.</p>`}</div>
       <div class="card"><h2>United States: 1-year model, walk-forward backtest</h2>${trackTable(us)}</div>
-      <div class="card"><h2>United States: short-term models (1 day to 1 month)</h2>${window.INVEST.shortTrack(us)}</div>
+      <div class="card"><h2>United States: short-term models (1 day to 1 month)</h2>${ra(us)}<h3>Direction models</h3>${window.INVEST.shortTrack(us)}</div>
       <div class="card"><h2>Hong Kong: 1-year model, walk-forward backtest</h2>${trackTable(hk)}</div>
-      <div class="card"><h2>Hong Kong: short-term models (1 day to 1 month)</h2>${window.INVEST.shortTrack(hk)}</div>`;
+      <div class="card"><h2>Hong Kong: short-term models (1 day to 1 month)</h2>${ra(hk)}<h3>Direction models</h3>${window.INVEST.shortTrack(hk)}</div>`;
   }
 
   // ---------------------------------------------------------------- router

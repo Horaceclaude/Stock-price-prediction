@@ -155,6 +155,11 @@ def collect_stock(http: Http, row: dict, max_new_pdfs: int = 4) -> dict | None:
     meta["price_currency"] = px.attrs.get("currency") or meta.get("trading_currency")
     meta["stale_days"] = px.attrs.get("stale_days", 0)
     bundle = {"meta": meta, "prices": px, "collected": datetime.utcnow().isoformat(timespec="seconds")}
+    if meta.get("is_etf"):
+        # an ETF is a fund holding many securities: no company statements or results announcements to read
+        bundle.update(fund=pd.DataFrame(), texts=[], report_info={})
+        save_bundle(bundle)
+        return bundle
     fund = pd.DataFrame()
     texts: list = []
     if meta["market"] == "US":

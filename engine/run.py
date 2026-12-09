@@ -25,7 +25,7 @@ import pandas as pd
 from . import config
 from .data import macro
 from .data.http import Http
-from .data.prices import price_history
+from .data.prices import clean_prices, price_history
 from .data.universe import build_universe
 from .equations import quality as Q
 from .equations import valuation as V
@@ -247,16 +247,37 @@ def main(argv=None):
     log.info("collected %d bundles (%d left for the next run) in %.0fs", collected, skipped, time.time() - t0)
 
     bundles = [b for b in (COL.load_bundle(i) for i in uni["id"]) if b is not None]
-    # phase cut: keep the largest companies by market value
+    # tonight's universe decides what each security is (a cached bundle may predate a change, e.g. ETF tags)
+    rowmap = uni.set_index("id").to_dict("index")
+    for b in bundles:
+        row = rowmap.get(b["meta"]["id"], {})
+        for k in ("is_etf", "etf_category", "leverage", "leveraged_inverse", "stamp_duty", "board_lot"):
+            v = row.get(k)
+            if v is not None and not (isinstance(v, float) and np.isnan(v)):
+                b["meta"][k] = v
+        b["meta"]["is_etf"] = bool(b["meta"].get("is_etf"))
+        # remove obvious data errors (mixed-in prices of another trading counter, unadjusted splits)
+        kind = ("li" if b["meta"].get("leveraged_inverse") else "etf") if b["meta"]["is_etf"] else "stock"
+        b["prices"], b["meta"]["price_cleaning"] = clean_prices(b["prices"], kind)
+
+    # phase cut: keep the largest companies by market value, and the most traded ETFs
     def mcap_of(b):
         sh = b["fund"]["shares_outstanding"].dropna() if len(b.get("fund", [])) else pd.Series(dtype=float)
         return float(b["prices"]["close"].iloc[-1] * sh.iloc[-1]) if len(sh) else 0.0
+
+    def adv_of(b):
+        px = b["prices"]
+        v = float((px["close"] * px["volume"]).iloc[-20:].mean())
+        return v if np.isfinite(v) else 0.0
     keep = []
     for m in markets:
-        mb = sorted([b for b in bundles if b["meta"]["market"] == m], key=mcap_of, reverse=True)
+        mb = sorted([b for b in bundles if b["meta"]["market"] == m and not b["meta"]["is_etf"]], key=mcap_of, reverse=True)
         keep += mb[: config.PHASE_SIZES[a.phase][m]]
+        eb = sorted([b for b in bundles if b["meta"]["market"] == m and b["meta"]["is_etf"]], key=adv_of, reverse=True)
+        keep += [b for b in eb[: config.ETF_SIZES[a.phase][m]] if adv_of(b) > 0]
     bundles = keep
-    log.info("analysing %d stocks", len(bundles))
+    stocks_only = [b for b in bundles if not b["meta"]["is_etf"]]
+    log.info("analysing %d securities (%d ETFs)", len(bundles), len(bundles) - len(stocks_only))
 
     # FX: reporting currency -> trading currency
     fx_hist, fx_now = {}, {}
@@ -269,6 +290,11 @@ def main(argv=None):
         s = fx_hist[key]
         b["meta"]["reporting_currency"] = rep
         fx_now[b["meta"]["id"]] = float(s.iloc[-1]) if s is not None and len(s) else 1.0
+        if b["meta"]["is_etf"]:
+            b["meta"]["sector"] = "ETF: " + str(b["meta"].get("etf_category") or "other")
+            b["meta"]["sector_source"] = "fund category"
+            b["meta"]["country_of_risk"] = HOME[b["meta"]["market"]]
+            continue
         if b["meta"]["market"] == "HK":
             b["meta"]["country_of_risk"] = "China" if rep == "CNY" else "Hong Kong"
         else:
@@ -289,6 +315,8 @@ def main(argv=None):
 
     # per-stock information series
     def insider_for(b):
+        if b["meta"]["is_etf"]:
+            return None
         if b["meta"]["market"] == "US":
             ins = mw.get("us_insider", pd.DataFrame())
             if len(ins) and b["meta"].get("cik"):
@@ -320,6 +348,10 @@ def main(argv=None):
     ins_now, short_now = {}, {}
     for b in bundles:
         ins, sh = insider_for(b), short_for(b)
+        if b["meta"]["is_etf"]:  # ETFs are not part of the cross-sectional stock models
+            if sh is not None and len(sh) and sh.notna().any():
+                short_now[b["meta"]["id"]] = float(sh.dropna().iloc[-1])
+            continue
         if ins is not None and len(ins):
             last = ins.set_index("month").sort_index()
             recent = last[last.index >= last.index.max() - pd.DateOffset(months=6)]
@@ -340,8 +372,11 @@ def main(argv=None):
     sframes, costs = [], {}
     for b in bundles:
         px = b["prices"]
-        costs[b["meta"]["id"]] = MS.round_trip_cost(b["meta"]["market"],
-                                                   MS.spread_estimate(px["high"], px["low"], px["close"], b["meta"]["market"]))
+        etp, stamp = MS.cost_flags(b["meta"])
+        costs[b["meta"]["id"]] = MS.round_trip_cost(b["meta"]["market"], MS.spread_estimate(
+            px["high"], px["low"], px["close"], b["meta"]["market"], etp=etp), stamp)
+        if b["meta"]["is_etf"]:
+            continue
         try:
             sframes.append(P.short_panel(b, idx_ret[b["meta"]["market"]]))
         except Exception as exc:
@@ -352,7 +387,7 @@ def main(argv=None):
     # ---------------- 3. market models
     ctx_m, models = {}, {}
     for m in markets:
-        mb = [b for b in bundles if b["meta"]["market"] == m]
+        mb = [b for b in stocks_only if b["meta"]["market"] == m]
         agg = market_aggregates(mb, fx_now, m, rf[m], damo)
         models[m] = M.run_market(panel, m, agg["erp"]) if len(panel) else {"status": "no data", "live": {}, "selected": []}
         hvz = hvz_panel(mb, fx_now)
@@ -427,6 +462,8 @@ def main(argv=None):
                 r["fair_value"]["upside_vs_market"] = math.exp(math.log(r["fair_value"]["value"] / r["price"]) - med) - 1
                 r["fair_value"]["market_median_gap"] = med
                 r["scorecard"] = SC.scorecard(r, models[m])
+    for m in markets:
+        models[m]["range_accuracy"] = range_accuracy([r for r in ok if r["market"] == m])
     alloc = {}
     adj = {b["meta"]["id"]: b["prices"]["adjclose"] for b in bundles}
     for m in markets:
@@ -435,6 +472,33 @@ def main(argv=None):
     export(ok, models, rf, http, markets, a.phase, t0, alloc)
     archive(ok, mw)
     log.info("done in %.0fs", time.time() - t0)
+
+
+def range_accuracy(results: list[dict]) -> dict:
+    """Market-level, out-of-sample accuracy of the short-term ranges: every stock's held-back test days
+    pooled (stocks and ETFs separately). 80% ranges should contain the move 80% of the time; the 1-in-20
+    and 1-in-100 loss levels should be exceeded 5% and 1% of the time."""
+    out = {}
+    for kind, sel in (("stocks", lambda r: not r.get("is_etf")), ("etfs", lambda r: r.get("is_etf"))):
+        res = {}
+        for h in ("1", "5"):
+            n = inside = b05 = b01 = k = 0
+            for r in results:
+                if not sel(r):
+                    continue
+                x = ((r.get("short_term") or {}).get("range_check") or {}).get(h) or {}
+                if x.get("ok") and x.get("method") == "out-of-sample combined model":
+                    n += x["n"]
+                    inside += x["inside"]
+                    b05 += x["breach_05"]
+                    b01 += x["breach_01"]
+                    k += 1
+            if n:
+                res[h] = {"n": n, "n_securities": k, "inside_rate": inside / n, "breach_05_rate": b05 / n,
+                          "breach_01_rate": b01 / n}
+        if res:
+            out[kind] = res
+    return out
 
 
 def export(results: list[dict], models: dict, rf: dict, http: Http, markets, phase: str, t0: float,
@@ -451,7 +515,13 @@ def export(results: list[dict], models: dict, rf: dict, http: Http, markets, pha
                       "er": fc["expected_total_return"], "pu": fc["prob_price_up"],
                       "up": (r.get("fair_value") or {}).get("upside"), "mc": r.get("market_cap"),
                       "sec": r.get("sector"),
-                      "w1": ((r.get("short_term") or {}).get("horizons", {}).get("5") or {}).get("expected_net")})
+                      "w1": ((r.get("short_term") or {}).get("horizons", {}).get("5") or {}).get("expected_net"),
+                      "d1": ((r.get("short_term") or {}).get("horizons", {}).get("1") or {}).get("expected_net"),
+                      "s1": ((r.get("short_term") or {}).get("horizons", {}).get("1") or {}).get("sigma"),
+                      "s5": ((r.get("short_term") or {}).get("horizons", {}).get("5") or {}).get("sigma"),
+                      "t": "ETF" if r.get("is_etf") else "S",
+                      "li": bool((r.get("etf") or {}).get("leveraged_inverse")),
+                      "lv": (r.get("etf") or {}).get("leverage") if (r.get("etf") or {}).get("leveraged_inverse") else None})
         jdump(r, build / "data" / "stocks" / (r["id"].replace(":", "_") + ".json"))
     index.sort(key=lambda x: -(x["sc"] or 0))
     jdump(index, build / "data" / "index.json")

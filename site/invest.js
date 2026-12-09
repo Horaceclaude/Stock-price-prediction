@@ -7,6 +7,7 @@
   const money = (x, c, d) => {
     if (!isNum(x)) return "–";
     const dd = d === undefined ? (Math.abs(x) < 1000 ? 2 : 0) : d;
+    if (Math.abs(x) < 0.5 * Math.pow(10, -dd)) x = 0;   // no "-HKD 0"
     return (x < 0 ? "-" : "") + c + " " + Math.abs(x).toLocaleString(undefined, { minimumFractionDigits: dd, maximumFractionDigits: dd });
   };
   const cls = (x) => isNum(x) ? (x > 0 ? "pos" : x < 0 ? "neg" : "") : "";
@@ -49,17 +50,19 @@
       const x = st.horizons[h];
       return { h, label: x.label, net: x.expected_net, pg: x.prob_net_gain, lo: x.price_quantiles["0.1"], hi: x.price_quantiles["0.9"], loss: x.var_95, weight: x.model_weight, sigma: x.sigma, gross: x.expected_gross };
     });
+    const VW = { gjr_t: "GJR-GARCH-t", garch_t: "GARCH-t", har: "HAR", ewma: "EWMA" };
+    const vw = Object.entries(st.vol_weights || {}).filter(([, v]) => v > 0.005).sort((a, b) => b[1] - a[1]);
     const d1 = st.horizons["1"];
     const ratio = d1 && d1.expected_gross > 0 ? Math.round(d1.sigma / d1.expected_gross) : null;
-    return `<div class="card"><h2>Short-term outlook <span class="muted small">after ${T("trading_cost", "trading costs")}</span></h2>
+    return `<div class="card"><h2>Short-term outlook: next day to 1 month <span class="muted small">after ${T("trading_cost", "trading costs")}</span></h2>
       <p class="small"><b>In plain words:</b> over the next trading day the price typically moves about <b>±${pct(d1.sigma, 1)}</b>.
         The model's expected gain for that day is <b>${pct(d1.expected_gross, 3, true)}</b>${ratio ? `, about <b>1/${ratio}</b> of the typical move` : ""},
         while buying and selling once costs about <b>${pct(st.round_trip_cost, 2)}</b>. So one-day moves are mostly luck. The longer you hold, the more the
         expected return outweighs the random noise and the trading cost.</p>
       <div style="overflow:auto"><table class="small">
-        <thead><tr><th>Holding period</th><th class="num">Expected return after costs</th><th class="num">On ${money(amt, c, 0)}</th>
+        <thead><tr><th>Holding period</th><th class="num">Typical move (±)</th><th class="num">Expected return after costs</th><th class="num">On ${money(amt, c, 0)}</th>
           <th class="num">Chance of a gain after costs</th><th class="num">80% likely price range</th><th class="num">1-in-20 loss</th></tr></thead>
-        <tbody>${rows.map((x) => `<tr><td>${esc(x.label)}</td><td class="num ${cls(x.net)}">${pct(x.net, 2, true)}</td>
+        <tbody>${rows.map((x) => `<tr><td>${esc(x.label)}</td><td class="num">${x.h === "252" ? pct(fc.volatility.sigma_1y, 0) : pct(x.sigma, 1)}</td><td class="num ${cls(x.net)}">${pct(x.net, 2, true)}</td>
           <td class="num ${cls(x.net)}">${money(amt * x.net, c)}</td><td class="num">${pct(x.pg, 0)}</td>
           <td class="num">${money(x.lo, c)} – ${money(x.hi, c)}</td><td class="num">${pct(x.loss, 1)}</td></tr>`).join("")}</tbody>
       </table></div>
@@ -68,16 +71,113 @@
       <h3>If you spend your budget on this stock</h3>
       <div class="controls"><label>Your budget (${esc(c)})<input id="st-budget" type="number" min="0" step="${r.market === "HK" ? 10000 : 1000}" value="${r.market === "HK" ? 100000 : 10000}"></label></div>
       <div id="st-budget-out"></div>
-      <p class="small muted">Trading cost assumed: ${pct(st.round_trip_cost, 2)} per round trip (estimated spread ${pct(st.spread, 2)} + fees ${pct(2 * st.fees_per_side, 3)}${r.market === "HK" ? ", including 0.1% stamp duty each way" : ""}).
-        Short-term volatility comes from GJR-GARCH, GARCH and HAR forecasts (Eq 20, 21, 48); the short-term expected return blends the required return with the weekly model, weighted by its tested accuracy (Eq 31).</p>
+      <p class="small muted">Trading cost assumed: ${pct(st.round_trip_cost, 2)} per round trip (estimated spread ${pct(st.spread, 2)} + fees ${pct(2 * st.fees_per_side, 3)}${r.market === "HK" ? (st.stamp_duty !== false ? ", including 0.1% stamp duty each way" : ", no stamp duty") : ""}).
+        Short-term volatility: ${vw.length ? vw.map(([k, v]) => `${VW[k] || k} ${pct(v, 0)}`).join(", ") + " (weights earned in the out-of-sample test, Eq 78)" : "average of GJR-GARCH, GARCH, HAR and EWMA (Eq 20-22, 48)"}${st.implied_vol_near ? `, blended 50/50 with the options market's implied volatility (${pct(st.implied_vol_near.iv, 0)} a year) for 1 week and 1 month` : ""}.
+        The short-term expected return blends the required return with the weekly model, weighted by its tested accuracy (Eq 31).</p>
     </div>`;
   }
 
   function rangeCheck(st) {
     const rc = st.range_check || {}, d = rc["1"], w = rc["5"];
     if (!d || !d.ok) return "";
-    const line = (x, lab) => x && x.ok ? `${lab}: the price ended inside the "80% likely" range <b>${pct(x.inside_rate, 0)}</b> of the time (${x.n} tests; ${x.pass ? "consistent with 80%" : "not consistent with 80%"})` : "";
-    return `<p class="small">Accuracy check over the last 2 years. ${[line(d, "Next-day ranges"), line(w, "1-week ranges")].filter(Boolean).join("; ")}.</p>`;
+    if (!d.method) {  // older, simpler check
+      const line = (x, lab) => x && x.ok ? `${lab}: the price ended inside the "80% likely" range <b>${pct(x.inside_rate, 0)}</b> of the time (${x.n} tests; ${x.pass ? "consistent with 80%" : "not consistent with 80%"})` : "";
+      return `<p class="small">Accuracy check over the last 2 years. ${[line(d, "Next-day ranges"), line(w, "1-week ranges")].filter(Boolean).join("; ")}.</p>`;
+    }
+    const row = (x, lab) => x && x.ok ? `<tr><td>${lab}</td><td class="num">${x.n}</td><td class="num"><b>${pct(x.inside_rate, 0)}</b> <span class="muted">(aim 80%)</span></td>
+      <td class="num">${pct(x.breach_05_rate, 1)} <span class="muted">(aim 5%)</span></td><td class="num">${pct(x.breach_01_rate, 1)} <span class="muted">(aim 1%)</span></td></tr>` : "";
+    return `<h3>${T("range_test", "Honest accuracy test")}</h3>
+      <p class="small">The volatility models were fitted on older prices, then asked to draw ranges for the last year of days they had never seen, exactly as this page draws them.</p>
+      <div style="overflow:auto"><table class="small"><thead><tr><th>Range for</th><th class="num">Test periods</th><th class="num">Real move inside the 80% range</th><th class="num">Fell past the 1-in-20 loss</th><th class="num">Fell past the 1-in-100 loss</th></tr></thead>
+      <tbody>${row(d, "Next day")}${row(w, "1 week")}</tbody></table></div>
+      <p class="small muted">One stock's year is a small sample (a 1-week test has only about 50 periods), so a few points either way is normal. The pooled result for the whole market is on the Track record page.</p>`;
+  }
+
+  // ------------------------------------------------------------------ stock page: leverage check
+  const LEVELS = [1, 1.5, 2, 2.5, 3, 4, 5];
+  // value of a monotone quantile function at probability p (linear between the exported points)
+  function qAt(G, V, p) {
+    if (p <= G[0]) return V[0];
+    for (let i = 1; i < G.length; i++) if (p <= G[i]) return V[i - 1] + (V[i] - V[i - 1]) * (p - G[i - 1]) / (G[i] - G[i - 1]);
+    return V[V.length - 1];
+  }
+  // probability that the variable is at or below x (inverse of the above); clipped to the exported range
+  function cdfAt(G, V, x) {
+    if (x < V[0]) return G[0] / 2;
+    if (x >= V[V.length - 1]) return G[G.length - 1];
+    for (let i = 1; i < V.length; i++) if (x < V[i]) return G[i - 1] + (G[i] - G[i - 1]) * (V[i] - V[i - 1] > 0 ? (x - V[i - 1]) / (V[i] - V[i - 1]) : 0);
+    return G[G.length - 1];
+  }
+  const callLevel = (L, m) => L <= 1 ? -Infinity : (L - 1) / (L * (1 - m)) - 1;     // price return that triggers the call
+  const smallP = (p) => p < 0.001 ? "under 0.1%" : pct(p, p < 0.1 ? 1 : 0);
+
+  function leverageCard(r) {
+    const st = r.short_term;
+    if (!st || !st.horizons || !st.lev_grid || !(st.horizons["1"] || {}).lev) return "";
+    const c = r.currency, own = r.market === "HK" ? 100000 : 10000, e = r.etf || {};
+    return `<div class="card"><h2>Thinking of using leverage (borrowed money)?</h2>
+      <p class="small"><b>In plain words:</b> with ${T("leverage", "leverage")} your broker lends you money so you can buy more than your own money allows. Gains AND losses are multiplied, you pay ${T("margin_interest", "interest")} every day, and if the price falls far enough the broker makes a ${T("margin_call", "margin call")}: add money or it sells for you at the low.
+        The table uses this ${r.is_etf ? "fund" : "stock"}'s own simulated paths, including the <b>lowest point along the way</b>, not just where the price ends.</p>
+      ${e.leveraged_inverse ? `<p class="small flag">This fund already moves ${isNum(e.leverage) ? Math.abs(e.leverage) + "x" : "several times"} the index each day. Borrowing to buy it stacks a second layer of leverage on top.</p>` : ""}
+      <div class="controls">
+        <label>Your own money (${esc(c)})<input id="lv-own" type="number" min="0" step="${r.market === "HK" ? 10000 : 1000}" value="${own}"></label>
+        <label>${T("leverage", "Leverage")}<select id="lv-L">${LEVELS.map((L) => `<option value="${L}" ${L === 2 ? "selected" : ""}>${L === 1 ? "1x (no borrowing)" : L + "x"}</option>`).join("")}</select></label>
+        <label>Loan interest (% a year)<input id="lv-b" type="number" min="0" max="30" step="0.5" value="${r.market === "HK" ? 6 : 8}"></label>
+        <label>${T("maintenance_margin", "Maintenance margin")} (%)<input id="lv-m" type="number" min="5" max="90" step="5" value="${Math.round((st.maintenance_default || 0.25) * 100)}"></label>
+      </div>
+      <div id="lv-out"></div>
+      <p class="small muted">Lowest points come from the same simulations as the short-term outlook (GJR-GARCH driven by this ${r.is_etf ? "fund" : "stock"}'s own past daily shocks, Eq 82), shifted down by this ${r.is_etf ? "fund" : "stock"}'s typical intraday dip (${pct(st.intraday_dip, 2)}) because brokers watch live prices (Eq 79).
+        Margin call when your equity falls below the maintenance share of the position: price ≤ (L−1) / (L × (1 − m)). Interest and the round-trip trading cost (on the whole position) are included. Check your broker's real rates and rules:
+        ${r.market === "US" ? "US rules (Reg T) let you borrow at most half the purchase price (2x); more needs a special account." : "Hong Kong brokers lend a different share for each stock (often 0-70%); many smaller stocks can't be bought on margin at all."}</p>
+    </div>`;
+  }
+
+  function wireLeverage(r) {
+    const out = document.getElementById("lv-out");
+    if (!out) return;
+    const st = r.short_term, G = st.lev_grid, c = r.currency, cost = st.round_trip_cost;
+    const H = ["1", "3", "5", "21"].filter((h) => st.horizons[h] && st.horizons[h].lev);
+    const draw = () => {
+      const own = parseFloat(document.getElementById("lv-own").value) || 0;
+      const L = parseFloat(document.getElementById("lv-L").value) || 1;
+      const b = (parseFloat(document.getElementById("lv-b").value) || 0) / 100;
+      const m = Math.min(Math.max((parseFloat(document.getElementById("lv-m").value) || 25) / 100, 0.01), 0.95);
+      const xc = callLevel(L, m), xw = -1 / L;
+      if (L > 1 && 1 / L <= m + 1e-9) {
+        out.innerHTML = `<p class="small flag">At ${L}x your own money is only ${pct(1 / L, 0)} of the position, which is already at or below the ${pct(m, 0)} maintenance margin: you would get a margin call straight away, so a broker would not let you open it. Choose lower leverage.</p>`;
+        return;
+      }
+      const eq = (R, h) => L * (R - cost) - (L - 1) * b * h / 252;   // return on your own money
+      const rows = H.map((h) => {
+        const x = st.horizons[h], lv = x.lev, d = parseInt(h, 10);
+        const pCall = L > 1 ? cdfAt(G, lv.low, xc) : 0, pWipe = cdfAt(G, lv.low, xw);
+        return { h, label: x.label, exp: own * eq(x.expected_gross, d), lo: own * eq(qAt(G, lv.end, 0.1), d), hi: own * eq(qAt(G, lv.end, 0.9), d),
+                 bad: own * eq(qAt(G, lv.end, 0.05), d), pCall, pWipe };
+      });
+      // highest leverage with at most a 1-in-100 chance of a margin call before the period ends
+      const safe = H.map((h) => {
+        let best = 1;
+        for (let k = 11; k <= 50; k++) { const Lk = k / 10; if (cdfAt(G, st.horizons[h].lev.low, callLevel(Lk, m)) <= 0.01) best = Lk; else break; }
+        return `${esc(st.horizons[h].label.toLowerCase())}: <b>${best >= 5 ? "5x or more" : best.toFixed(1) + "x"}</b>`;
+      });
+      const m21 = st.horizons["21"];
+      const kelly = m21 && m21.sizing && m21.sizing.sigma2 > 0 ? (m21.expected_gross - cost - b * 21 / 252) / m21.sizing.sigma2 : null;
+      const lossAtCall = L > 1 ? 1 - (L - 1) * m / (1 - m) : null;
+      const gp = st.gaps || {};
+      out.innerHTML = `
+        <div style="overflow:auto"><table class="small"><thead><tr><th>Hold for</th><th class="num">Expected result</th><th class="num">8 in 10 chance between</th><th class="num">Bad case (1 in 20)</th>
+          <th class="num">Chance of a margin call</th><th class="num">Chance the price falls enough to wipe out your money</th></tr></thead>
+        <tbody>${rows.map((y) => `<tr><td>${esc(y.label)}</td><td class="num ${cls(y.exp)}"><b>${money(y.exp, c, 0)}</b></td><td class="num">${money(y.lo, c, 0)} to ${money(y.hi, c, 0)}</td>
+          <td class="num neg">${money(y.bad, c, 0)}</td><td class="num">${L > 1 ? smallP(y.pCall) : "none (no loan)"}</td><td class="num">${smallP(y.pWipe)}</td></tr>`).join("")}</tbody></table></div>
+        <ul class="small">
+          ${L > 1 ? `<li>At ${L}x you control ${money(own * L, c, 0)} with ${money(own, c, 0)} of your own money. A price fall of <b>${pct(-xc, 1)}</b> triggers a margin call; by then you have already lost about <b>${pct(lossAtCall, 0)}</b> of your own money. A fall of <b>${pct(-xw, 0)}</b> wipes it out completely, and a big enough overnight gap can make you owe the broker more than you put in.</li>` : `<li>Without borrowing there is no margin call; the most you can lose is what you put in.</li>`}
+          <li>Highest leverage that keeps the chance of a margin call at or below 1 in 100: ${safe.join(", ")}. These assume the price moves like it has in the past; in a crash, moves are bigger than usual.</li>
+          ${isNum(kelly) ? `<li>${T("kelly", "Kelly")} check over 1 month (the exposure that would grow money fastest on the model's own numbers): <b>${kelly <= 0 ? "none" : kelly.toFixed(2) + "x"}</b>. ${kelly < 1 ? "On these numbers, borrowing does not pay: the expected gain is smaller than the risk and the interest justify." : "Even so, real-world leverage near the Kelly level is extremely bumpy; professionals use a fraction of it."}</li>` : ""}
+          ${gp.ok ? `<li>${T("overnight_gap", "Overnight gaps")}: in the last ${Math.round(gp.n_days / 252)} years the price opened 5% or more below the previous close on <b>${gp.down_5pct}</b> day(s) (10% or more on ${gp.down_10pct}); the worst was <b>${pct(Math.expm1(gp.worst), 1)}</b> on ${esc(gp.worst_date)}. At ${L}x, that single gap would have cost <b>${pct(-L * Math.expm1(gp.worst), 0)}</b> of your money before anyone could react.</li>` : ""}
+        </ul>`;
+    };
+    ["lv-own", "lv-L", "lv-b", "lv-m"].forEach((id) => { const el = document.getElementById(id); el.oninput = draw; el.onchange = draw; });
+    draw();
   }
 
   function wireBudget(r) {
@@ -98,7 +198,10 @@
   }
 
   // ------------------------------------------------------------------ invest page
-  const state = { market: "US", amount: { US: 10000, HK: 100000 }, horizon: "252", profile: "balanced", mustBuy: true, data: {} };
+  const state = { market: "US", amount: { US: 10000, HK: 100000 }, horizon: "252", profile: "balanced", mustBuy: true, universe: "both", data: {} };
+  const UNIVERSE_NAME = { stocks: "Stocks only", etfs: "ETFs only", both: "Stocks and ETFs" };
+  const noun = (n) => (state.universe === "stocks" ? "stock" : state.universe === "etfs" ? "ETF" : "holding") + (n === 1 ? "" : "s");
+  const view = (d) => d && d.universes ? d.universes[state.universe] || d.universes.stocks : d;
 
   async function load(m) {
     if (state.data[m] === undefined) {
@@ -114,20 +217,22 @@
     const opts = (o, v) => Object.entries(o).map(([k, l]) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc(l)}</option>`).join("");
     app.innerHTML = `
       <div class="card plain"><h2>Invest my money</h2>
-        <p>Tell the site how much you want to invest. It suggests which stocks to buy and how much of each, spread across different kinds of business, and shows what you might gain or lose.
-        US stocks are bought in US dollars and Hong Kong stocks in Hong Kong dollars.</p>
+        <p>Tell the site how much you want to invest. It suggests what to buy (stocks, ${T("etf", "ETFs")} or both) and how much of each, spread across different kinds of business, and shows what you might gain or lose.
+        US stocks and ETFs are bought in US dollars, Hong Kong ones in Hong Kong dollars. Leveraged and inverse ETFs are never suggested.</p>
         <div class="controls">
           <label>Market<select id="iv-m">${opts({ US: "United States (USD)", HK: "Hong Kong (HKD)" }, state.market)}</select></label>
           <label>Amount to invest (${cur})<input id="iv-a" type="number" min="0" step="1000" value="${state.amount[state.market]}"></label>
+          <label>Choose from<select id="iv-u">${opts(UNIVERSE_NAME, state.universe)}</select></label>
           <label>How long will you hold?<select id="iv-h">${opts(HORIZON_NAME, state.horizon)}</select></label>
           <label>${T("risk_profile", "Risk profile")}<select id="iv-p">${opts({ conservative: "Conservative", balanced: "Balanced", aggressive: "Aggressive" }, state.profile)}</select></label>
           <label style="flex-direction:row;align-items:center;gap:8px"><input id="iv-must" type="checkbox" ${state.mustBuy ? "checked" : ""}> I must invest the whole budget</label>
         </div></div>
       <div id="iv-out"></div>`;
-    const rerender = () => render(d, cur);
+    const rerender = () => render(view(d), cur);
     app.querySelector("#iv-m").onchange = (e) => { state.market = e.target.value; investPage(app); };
     app.querySelector("#iv-a").oninput = (e) => { state.amount[state.market] = parseFloat(e.target.value) || 0; rerender(); };
     app.querySelector("#iv-h").onchange = (e) => { state.horizon = e.target.value; rerender(); };
+    app.querySelector("#iv-u").onchange = (e) => { state.universe = e.target.value; rerender(); };
     app.querySelector("#iv-p").onchange = (e) => { state.profile = e.target.value; rerender(); };
     app.querySelector("#iv-must").onchange = (e) => { state.mustBuy = e.target.checked; rerender(); };
     rerender();
@@ -181,14 +286,14 @@
     let budget = A;
     const secAmt = {};
     const rows = P.positions.map((x, i) => {
-      const lot = x.lot || 1, lotValue = x.price * lot;
+      const lot = x.lot || 1, lotValue = x.price * lot, cap = x.cap || P.max_weight;
       let lots = Math.round((x.weight * A) / lotValue);
-      const secCap = (P.sector_cap || 1) * A, sec = x.sector === "Mixed / unclear" ? "u:" + x.id : x.sector;
-      while (lots > 0 && (lots * lotValue > P.max_weight * A * 1.0001 || lots * lotValue > budget || (secAmt[sec] || 0) + lots * lotValue > secCap * 1.0001)) lots--;
+      const secCap = (x.group_cap || P.sector_cap || 1) * A, sec = x.group || (x.sector === "Mixed / unclear" ? "u:" + x.id : x.sector);
+      while (lots > 0 && (lots * lotValue > cap * A * 1.0001 || lots * lotValue > budget || (secAmt[sec] || 0) + lots * lotValue > secCap * 1.0001)) lots--;
       const amount = lots * lotValue;
       budget -= amount;
       secAmt[sec] = (secAmt[sec] || 0) + amount;
-      return Object.assign({}, x, { i, lots, shares: lots * lot, amount, lotValue, needFull: lotValue / Math.min(x.weight, P.max_weight) });
+      return Object.assign({}, x, { i, cap, lots, shares: lots * lot, amount, lotValue, needFull: lotValue / Math.min(x.weight, cap) });
     });
     if (fill) {
       // must buy: spend what is left one lot at a time, each time on the lot that is best for the SAME
@@ -200,14 +305,19 @@
       const corr = (i, j) => ((R[rows[i].i] || [])[rows[j].i] ?? (i === j ? 1 : 0));
       const a = rows.map((x) => x.amount / A);
       const Sa = rows.map((_, i) => rows.reduce((t, y, j) => t + corr(i, j) * rows[i].sigma * y.sigma * a[j], 0));
+      const gkey = (x) => x.group || (x.sector === "Mixed / unclear" ? "u:" + x.id : x.sector);
+      const gcap = (x) => x.group_cap || P.sector_cap || 1;
       for (let guard = 0; guard < 5000; guard++) {
         const left = A - rows.reduce((t, x) => t + x.amount, 0);
+        const gAmt = {};
+        rows.forEach((x) => { gAmt[gkey(x)] = (gAmt[gkey(x)] || 0) + x.amount; });
         let best = -1;
-        // tiers: stay within the normal per-stock limit if any lot fits, then 2x, then 3x, then anything
-        for (const tier of [P.max_weight, 2 * P.max_weight, 3 * P.max_weight, Infinity]) {
+        // tiers: stay within each holding's and each group's normal limit if any lot fits, then 2x, then 3x, then anything
+        for (const tier of [1, 2, 3, Infinity]) {
           let bestGain = -Infinity;
           for (let c = 0; c < k; c++) {
-            if (rows[c].lotValue > left || (rows[c].amount + rows[c].lotValue) / A > tier + 1e-9) continue;
+            if (rows[c].lotValue > left || (rows[c].amount + rows[c].lotValue) / A > tier * rows[c].cap + 1e-9
+                || (gAmt[gkey(rows[c])] + rows[c].lotValue) / A > Math.min(1, tier * gcap(rows[c])) + 1e-9) continue;
             const d = rows[c].lotValue / A;
             const gain = d * (rows[c].expected_gross - rows[c].cost) - 0.5 * lam * (2 * d * Sa[c] + d * d * rows[c].sigma * rows[c].sigma);
             if (gain > bestGain) { bestGain = gain; best = c; }
@@ -251,7 +361,10 @@
       return;
     }
     const rows = executable(P, A, state.mustBuy), hold = rows.filter((x) => x.shares > 0), skipped = rows.filter((x) => x.shares === 0);
-    const overCap = hold.filter((x) => x.amount / A > P.max_weight * 1.0001);
+    const gTot = {};
+    hold.forEach((x) => { const g = x.group || x.sector; gTot[g] = (gTot[g] || 0) + x.amount; });
+    const overCap = hold.filter((x) => x.amount / A > x.cap * 1.0001 || gTot[x.group || x.sector] / A > (x.group_cap || P.sector_cap || 1) * 1.0001);
+    const capText = state.universe === "stocks" ? `${pct(P.max_weight, 0)} per stock` : state.universe === "etfs" ? `${pct(P.etf_max_weight, 0)} per ETF` : `${pct(P.max_weight, 0)} per stock, ${pct(P.etf_max_weight, 0)} per ETF`;
     const invested = hold.reduce((t, x) => t + x.amount, 0), cash = A - invested;
     const core = rows.filter((x) => x.weight >= 0.03);
     const fullNeed = Math.max(...(core.length ? core : rows).map((x) => x.needFull));  // to buy every main suggestion (>= 3%)
@@ -260,34 +373,34 @@
     const secs = {};
     hold.forEach((x, j) => { secs[x.sector] = (secs[x.sector] || 0) + x.amount; x.risk = rs.shares[j]; });
     const sectors = Object.entries(secs).sort((a, b) => b[1] - a[1]);
-    const nSectors = new Set(hold.map((x) => x.sector === "Mixed / unclear" ? "u:" + x.id : x.sector)).size;
+    const nSectors = new Set(hold.map((x) => x.group || (x.sector === "Mixed / unclear" ? "u:" + x.id : x.sector))).size;
     out.innerHTML = `
       <div class="card plain"><h2>In plain words</h2>
-        ${hold.length === 0 ? `<p><b>${money(A, cur, 0)} is not enough to buy even one ${state.market === "HK" ? T("board_lot", "board lot") : "share"} of the suggested stocks within the safety limits</b> (no more than ${pct(P.max_weight, 0)} of your money in one stock).
-          Buying the main suggestions needs about <b>${money(fullNeed, cur, 0)}</b>. With a smaller amount, a low-cost index fund or ETF is a simpler way to spread your money.</p>` : `
-        <p>Buy <b>${hold.length} stock${hold.length > 1 ? "s" : ""}</b> for about <b>${money(invested, cur, 0)}</b> across <b>${nSectors} ${T("sector", nSectors > 1 ? "sectors" : "sector")}</b>, and keep <b>${money(cash, cur, 0)}</b> in cash.
+        ${hold.length === 0 ? `<p><b>${money(A, cur, 0)} is not enough to buy even one ${state.market === "HK" ? T("board_lot", "board lot") : "share"} of the suggested ${noun(2)} within the safety limits</b> (${capText}).
+          Buying the main suggestions needs about <b>${money(fullNeed, cur, 0)}</b>.${state.universe === "stocks" ? " With a smaller amount, a low-cost index ETF is a simpler way to spread your money: choose \"ETFs only\" above." : ""}</p>` : `
+        <p>Buy <b>${hold.length} ${noun(hold.length)}</b> for about <b>${money(invested, cur, 0)}</b> across <b>${nSectors} ${state.universe === "stocks" ? T("sector", nSectors > 1 ? "sectors" : "sector") : (nSectors > 1 ? "different kinds of investment" : "kind of investment")}</b>, and keep <b>${money(cash, cur, 0)}</b> in cash.
         Over ${esc(HORIZON_NAME[state.horizon].toLowerCase())}, the average expected result for your whole ${money(A, cur, 0)} is <b class="${cls(s.expected)}">${money(A * s.expected, cur, 0)}</b> (${pct(s.expected, 2, true)}, after trading costs).
         In 8 out of 10 simulated futures it ends between <b>${money(A * s.quantiles["0.1"], cur, 0)}</b> and <b>${money(A * s.quantiles["0.9"], cur, 0)}</b>; the chance of a gain is <b>${pct(s.prob_gain, 0)}</b>.
         In a bad case (1 in 20) you could lose about <b>${money(A * s.var_95, cur, 0)}</b>; in a very bad case (1 in 100) about <b>${money(A * s.es_99, cur, 0)}</b>.</p>
         <p class="small">These numbers are for what you can actually buy after rounding to whole ${state.market === "HK" ? "board lots" : "shares"}. The holdings behave like about <b>${rs.enb.toFixed(1)}</b> independent bets.</p>
         ${state.mustBuy && s.expected < H.cash_return ? `<p class="small flag">Because you must invest, the site picked the best available mix, but over ${esc(HORIZON_NAME[state.horizon].toLowerCase())} its expected result is below simply keeping cash (${pct(H.cash_return, 2, true)}).</p>` : ""}
-        ${overCap.length ? `<p class="small flag">To spend the whole budget, ${overCap.length} stock(s) go above the usual ${pct(P.max_weight, 0)} limit (board lots are large compared with your budget), so this mix is more concentrated and riskier.</p>` : ""}
+        ${overCap.length ? `<p class="small flag">To spend the whole budget, ${overCap.length} holding(s) go above the usual limit per holding or per sector (${capText}; board lots are large compared with your budget), so this mix is more concentrated and riskier.</p>` : ""}
         ${(P.relaxed || []).length ? `<p class="small flag">Limits relaxed: ${esc(P.relaxed.join("; "))}.</p>` : ""}`}
-        ${skipped.length && hold.length ? `<p class="small flag">${skipped.length} of the ${rows.length} suggested stocks can't be bought with this amount without breaking the ${pct(P.max_weight, 0)}-per-stock limit (one ${state.market === "HK" ? "board lot" : "share"} costs too much). To buy all the main suggestions you'd need about ${money(fullNeed, cur, 0)}.</p>` : ""}
-        <p class="small muted">Stocks rated Hold can still belong in a spread-out portfolio: they're expected to earn about a normal market return. Stocks rated Reduce or Avoid are never suggested. Not personal advice.</p></div>
+        ${skipped.length && hold.length ? `<p class="small flag">${skipped.length} of the ${rows.length} suggested ${noun(2)} can't be bought with this amount without breaking the limit (${capText}; one ${state.market === "HK" ? "board lot" : "share"} costs too much). To buy all the main suggestions you'd need about ${money(fullNeed, cur, 0)}.</p>` : ""}
+        <p class="small muted">Holdings rated Hold can still belong in a spread-out portfolio: they're expected to earn about a normal market return. Anything rated Reduce or Avoid, and every leveraged or inverse ETF, is never suggested. One ETF may take a bigger share than one stock because it already holds many companies. Not personal advice.</p></div>
       <div class="card"><h2>What to buy</h2><div style="overflow:auto"><table class="small">
-        <thead><tr><th>Stock</th><th>Sector</th><th>Rating</th><th class="num">Buy</th><th class="num">Amount</th><th class="num">Of your money</th><th class="num">Expected over period</th><th class="num">Share of risk</th></tr></thead>
-        <tbody>${rows.map((x) => `<tr class="click" data-id="${esc(x.id)}"><td><b>${esc(x.symbol)}</b> <span class="muted">${esc(x.name)}</span></td>
+        <thead><tr><th>${state.universe === "etfs" ? "ETF" : state.universe === "both" ? "Stock / ETF" : "Stock"}</th><th>${state.universe === "stocks" ? "Sector" : "Sector / fund type"}</th><th>Rating</th><th class="num">Buy</th><th class="num">Amount</th><th class="num">Of your money</th><th class="num">Expected over period</th><th class="num">Share of risk</th></tr></thead>
+        <tbody>${rows.map((x) => `<tr class="click" data-id="${esc(x.id)}"><td><b>${esc(x.symbol)}</b>${x.is_etf ? ' <span class="tag">ETF</span>' : ""} <span class="muted">${esc(x.name)}</span></td>
           <td>${esc(x.sector)}${x.sector_source && x.sector_source.startsWith("estimated") ? ' <span class="muted">(est.)</span>' : ""}</td><td>${esc(x.rating)}</td>
           <td class="num">${x.shares > 0 ? x.shares.toLocaleString() + (x.shares === 1 ? " share" : " shares") + (x.lot > 1 ? ` (${x.lots} lot${x.lots > 1 ? "s" : ""})` : "") : `<span class="muted">skip: 1 ${x.lot > 1 ? "lot" : "share"} = ${money(x.lotValue, cur, 0)}</span>`}</td>
           <td class="num">${money(x.amount, cur, 0)}</td><td class="num">${pct(A > 0 ? x.amount / A : 0, 1)}</td>
           <td class="num ${cls(x.expected_gross - x.cost)}">${pct(x.expected_gross - x.cost, 2, true)}</td><td class="num">${x.shares > 0 ? pct(x.risk, 0) : ""}</td></tr>`).join("")}
           <tr><td><b>Cash</b></td><td></td><td></td><td></td><td class="num">${money(cash, cur, 0)}</td><td class="num">${pct(A > 0 ? cash / A : 0, 1)}</td><td class="num">${pct(H.cash_return, 2, true)}</td><td></td></tr></tbody>
-      </table></div><p class="small muted">"Expected over period" is after trading costs. "Share of risk" is how much of the ups and downs come from that stock (Eq 69).</p></div>
+      </table></div><p class="small muted">"Expected over period" is after trading costs. "Share of risk" is how much of the ups and downs come from that holding (Eq 69).</p></div>
       ${hold.length ? `<div class="grid g2">
         <div class="card"><h2>Spread across sectors</h2>${sectors.map(([k, v]) => `<div class="small" style="display:flex;justify-content:space-between"><span>${esc(k)}</span><span>${pct(v / A, 1)} of your money</span></div>
           <div class="bar" style="margin-bottom:6px"><span style="width:${Math.min(100, v / Math.max(invested, 1e-9) * 100).toFixed(1)}%"></span></div>`).join("")}
-          <p class="small muted">Limits: ${pct(P.sector_cap, 0)} per sector, ${pct(P.max_weight, 0)} per stock. US sectors use official industry codes; Hong Kong sectors are estimated from company reports.</p></div>
+          <p class="small muted">Limits: ${state.universe !== "etfs" ? `${pct(P.sector_cap, 0)} per sector, ` : ""}${state.universe !== "stocks" ? `${pct(P.etf_group_cap, 0)} per fund type, ` : ""}${capText}. US sectors use official industry codes; Hong Kong sectors are estimated from company reports.</p></div>
         <div class="card"><h2>Range of outcomes for ${money(A, cur, 0)}</h2><table class="small"><tbody>
           ${[["0.01", "Very bad (1 in 100)"], ["0.05", "Bad (1 in 20)"], ["0.1", "Poor (1 in 10)"], ["0.5", "Middle"], ["0.9", "Good (1 in 10)"], ["0.95", "Very good (1 in 20)"]]
             .map(([q, l]) => `<tr><td>${l}</td><td class="num ${cls(s.quantiles[q])}">${money(A * s.quantiles[q], cur, 0)}</td><td class="num muted">${pct(s.quantiles[q], 1, true)}</td></tr>`).join("")}
@@ -315,5 +428,22 @@
       <tbody>${rows}</tbody></table></div>`;
   }
 
-  window.INVEST = { shortTermCard, investPage, shortTrack, HORIZON_NAME, wireBudget };
+  // ------------------------------------------------------------------ track record: pooled accuracy of the short-term ranges
+  function rangeTrack(mm) {
+    const ra = mm && mm.range_accuracy;
+    if (!ra || !Object.keys(ra).length) return "";
+    const rows = [];
+    [["stocks", "Stocks"], ["etfs", "ETFs"]].forEach(([k, lab]) => ["1", "5"].forEach((h) => {
+      const x = (ra[k] || {})[h];
+      if (x) rows.push(`<tr><td>${lab}, ${h === "1" ? "next day" : "1 week"}</td><td class="num">${x.n.toLocaleString()} <span class="muted">(${x.n_securities})</span></td>
+        <td class="num"><b>${pct(x.inside_rate, 1)}</b></td><td class="num">${pct(x.breach_05_rate, 1)}</td><td class="num">${pct(x.breach_01_rate, 2)}</td></tr>`);
+    }));
+    return `<h3>How accurate are the short-term ranges?</h3>
+      <p class="small">For every stock and ETF, the volatility models were fitted on older prices and then drew next-day and 1-week ranges for the last year of days they had never seen. Pooled over the whole market: a well-calibrated "80% likely" range contains the real move about 80% of the time, and the 1-in-20 and 1-in-100 loss levels are passed about 5% and 1% of the time. Higher than 5% / 1% would mean the risk is understated, which matters most if you borrow to invest.</p>
+      <div style="overflow:auto"><table class="small"><thead><tr><th>Range</th><th class="num">Test periods (securities)</th><th class="num">Inside 80% range</th><th class="num">Past 1-in-20 loss (aim 5%)</th><th class="num">Past 1-in-100 loss (aim 1%)</th></tr></thead>
+      <tbody>${rows.join("")}</tbody></table></div>
+      <p class="small muted">Securities move together on big market days, so these pooled periods are not all independent; the percentages are still the honest average.</p>`;
+  }
+
+  window.INVEST = { shortTermCard, investPage, shortTrack, rangeTrack, leverageCard, wireLeverage, HORIZON_NAME, wireBudget };
 })();

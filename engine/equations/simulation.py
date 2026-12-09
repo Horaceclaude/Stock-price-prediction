@@ -147,13 +147,18 @@ def monte_carlo_1y(
     final = checkpoints[T]
     m, sd = final.mean(), final.std()
     scale = np.sqrt(target_var) / sd if sd > 0 else 1.0
+    # Keep the AVERAGE simple return equal to the model's expected return exp(mu + var/2). With fat tails and very
+    # high volatility (e.g. 3x leveraged funds) a handful of extreme paths would otherwise inflate the average;
+    # instead the whole distribution shifts, which lowers the median (the honest "volatility decay").
+    z = (final - m) * scale + target_mu_log
+    shift = float(target_mu_log + 0.5 * target_var - (np.log(np.mean(np.exp(z - z.max()))) + z.max()))
     qs = [0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.975]
     fan = []
     for t, x in sorted(checkpoints.items()):
         frac = t / T
-        adj = (x - x.mean()) * scale + target_mu_log * frac - dividend_yield * frac
+        adj = (x - x.mean()) * scale + (target_mu_log + shift) * frac - dividend_yield * frac
         fan.append({"day": t, **{f"q{int(q * 1000)}": float(s0 * np.exp(np.quantile(adj, q))) for q in qs}})
-    total_log = (final - m) * scale + target_mu_log
+    total_log = z + shift
     price_log = total_log - dividend_yield
     total_ret = np.exp(total_log) - 1.0
     prices = s0 * np.exp(price_log)

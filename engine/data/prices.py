@@ -103,3 +103,48 @@ def adjusted_ohlc(df: pd.DataFrame) -> pd.DataFrame:
     out = pd.DataFrame({c: df[c] * f for c in ["open", "high", "low", "close"]})
     out["volume"] = df["volume"]
     return out.dropna()
+
+
+def clean_prices(df: pd.DataFrame, kind: str = "stock") -> tuple[pd.DataFrame, dict]:
+    """Remove obvious data errors from a daily price history (Yahoo occasionally mixes in another
+    trading counter's price, e.g. a US-dollar counter's price inside a Hong Kong-dollar series, or
+    shows an unadjusted split). kind: "stock", "etf" (plain fund) or "li" (leveraged/inverse fund).
+
+    1. Spikes: a day whose price jumps by more than a threshold and then reverses next day by about the
+       same amount is a bad print, and is removed (repeated until none is left).
+    2. A bad last print (a jump that cannot be confirmed yet) is dropped for funds.
+    3. Level breaks in funds: a one-day move larger than any real fund move (plain: 50% up or 33% down;
+       leveraged: 150% up or 60% down) marks a data break; only the history after the last break is kept.
+    Genuine large moves of company shares are kept."""
+    info = {"spikes_removed": 0, "last_print_dropped": False, "history_cut": None}
+    if df is None or len(df) < 30 or "adjclose" not in df:
+        return df, info
+    thr = {"stock": 0.5, "etf": 0.3, "li": 0.6}.get(kind, 0.5)
+    out = df[(df["adjclose"] > 0) & (df["close"] > 0)].copy()
+    for _ in range(200):
+        lp = np.log(out["adjclose"].values)
+        r = np.diff(lp)
+        if len(r) < 3:
+            break
+        a, b = r[:-1], r[1:]
+        spike = (np.abs(a) > thr) & (np.abs(b) > thr) & (np.sign(a) != np.sign(b)) & (np.abs(a + b) < 0.35 * np.minimum(np.abs(a), np.abs(b)))
+        idx = np.where(spike)[0] + 1   # the day in the middle
+        if not len(idx):
+            break
+        out = out.drop(out.index[idx])
+        info["spikes_removed"] += int(len(idx))
+    if kind in ("etf", "li") and len(out) > 30:
+        r = np.diff(np.log(out["adjclose"].values))
+        if abs(r[-1]) > thr and np.median(np.abs(r[-21:-1])) < thr / 10:
+            out = out.iloc[:-1]
+            info["last_print_dropped"] = True
+        brk = np.log(1.5) if kind == "etf" else np.log(2.5)
+        r = np.diff(np.log(out["adjclose"].values))
+        big = np.where(np.abs(r) > brk)[0]
+        if len(big):
+            cut = big[-1] + 1
+            if len(out) - cut >= 260:
+                info["history_cut"] = str(out.index[cut].date())
+                out = out.iloc[cut:]
+    out.attrs.update(df.attrs)
+    return out, info
