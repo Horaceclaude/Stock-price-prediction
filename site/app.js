@@ -400,6 +400,8 @@
     if (!mm) return '<p class="muted">No market model available.</p>';
     if (mm.status !== "ok") return `<p class="muted">${esc(mm.status || "not available")}. Until there is enough history, forecasts rely on the required return (CAPM) and the time-series models only.</p>`;
     const ev = mm.evaluation || {}, ic = ev.ic || {}, b = ev.band_80 || {}, ls = ev.long_short || {}, dm = ev.diebold_mariano || {};
+    // a strategy is only judged on months in which the model really ranked stocks (at least 24 of them)
+    const lsOk = isNum(ls.sharpe_annual) && (ic.n || 0) >= 24 && (ls.months || 0) >= 24;
     return `<p class="small">In plain words: the model was replayed on past years it had not seen, as if it had been used back then. These rows show how good its rankings were, whether its "80% likely" ranges really held about 80% of the time, and whether a strategy based on it would have made money after correcting for luck.</p>
       <table class="small"><tbody>
       <tr><td>Out-of-sample test years</td><td class="num">${esc(ev.test_years || "–")} (${(ev.n_predictions || 0).toLocaleString()} stock-month forecasts)</td></tr>
@@ -408,8 +410,8 @@
       <tr><td>Out-of-sample R² (Eq 33)</td><td class="num">${pct(ev.r2_oos, 2)}</td></tr>
       <tr><td>Diebold-Mariano vs no-skill (Eq 33)</td><td class="num">${num(dm.dm, 2)} (p = ${num(dm.pvalue, 3)})</td></tr>
       <tr><td>80% ranges: share of outcomes outside (target 20%) - Kupiec (Eq 57)</td><td class="num">${pct(b.fail_rate, 1)} ${b.pass === undefined ? "" : b.pass ? "✓ pass" : "✗ fail"}</td></tr>
-      <tr><td>Top-minus-bottom decile, Sharpe (Eq 30)</td><td class="num">${num(ls.sharpe_annual, 2)}</td></tr>
-      <tr><td>Deflated Sharpe probability (Eq 59)</td><td class="num">${pct((ls.deflated_sharpe || {}).dsr, 0)}</td></tr>
+      <tr><td>Top-minus-bottom decile, Sharpe (Eq 30)</td><td class="num">${lsOk ? `${num(ls.sharpe_annual, 2)} (${ls.months} months)` : esc(ls.note || "too few months with a real ranking to judge")}</td></tr>
+      <tr><td>Deflated Sharpe probability (Eq 59)</td><td class="num">${lsOk ? pct((ls.deflated_sharpe || {}).dsr, 0) : "–"}</td></tr>
       <tr><td>Market equity risk premium (Eq 40)</td><td class="num">${pct(mm.erp, 2)}</td></tr>
     </tbody></table><p class="small muted">${esc(mm.erp_note || "")}. Every model was trained only on data available before each test year (walk-forward).</p>
       <p class="small flag"><b>Read these numbers as too good, not as a promise (survivorship bias).</b> The test follows today's listed companies back in time. Companies that shrank, were taken over or went bust are missing, because free data doesn't keep them. The survivors are, by construction, the companies that did well, so any test on them looks better than real life. The signals this distorts most, company size and trading volume, are switched off, and every other signal may only be used in the direction published research found. Professional funds avoid the problem with paid "point-in-time" databases that keep delisted companies (for example CRSP).</p>`;

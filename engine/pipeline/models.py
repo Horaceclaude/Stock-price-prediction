@@ -109,10 +109,12 @@ def _calibration_slope(df: pd.DataFrame, col: str) -> tuple[float, dict]:
 
 
 def _long_short(df: pd.DataFrame, col: str) -> pd.Series:
-    """Top-decile minus bottom-decile next-month return, formed each month on the prediction."""
+    """Top-decile minus bottom-decile next-month return, formed each month on the prediction. Months in which the
+    model made no real ranking (no signal passed the tests, so every forecast is the same) are left out, otherwise
+    ties would be split arbitrarily and the 'portfolio' would measure nothing."""
     rets = {}
     for d, g in df.dropna(subset=[col, "y1"]).groupby("date"):
-        if len(g) < 30:
+        if len(g) < 30 or g[col].nunique() < 10:
             continue
         q = g[col].rank(pct=True)
         rets[d] = g.loc[q >= 0.9, "y1"].mean() - g.loc[q <= 0.1, "y1"].mean()
@@ -178,13 +180,15 @@ def run_market(panel: pd.DataFrame, market: str, erp: float) -> dict:
         "model_mse": mse, "bates_granger_weights": w,
     })
     # Eq 30 / 59: long-short portfolio of each model, deflated for the number of models tried
-    ls = {k: _long_short(o, k) for k in MODELS + ("combo",)}
-    srs = [s.mean() / s.std(ddof=1) for s in ls.values() if len(s) > 12 and s.std(ddof=1) > 0]
+    ls = {k: _long_short(o, k).dropna() for k in MODELS + ("combo",)}
+    srs = [s.mean() / s.std(ddof=1) for s in ls.values() if len(s) >= 24 and s.std(ddof=1) > 0]
     combo_ls = ls["combo"]
-    if len(combo_ls) > 12:
+    if len(combo_ls) >= 24:
         ev["long_short"] = {"months": int(len(combo_ls)), "mean_monthly": float(combo_ls.mean()),
                             "sharpe_annual": float(combo_ls.mean() / combo_ls.std(ddof=1) * np.sqrt(12)),
                             "deflated_sharpe": E.deflated_sharpe(combo_ls.values, srs)}
+    else:  # too few months in which the model actually ranked stocks to judge a strategy built on it
+        ev["long_short"] = {"months": int(len(combo_ls)), "note": "too few months with a real ranking (fewer than 24)"}
     # Eq 57 / 58: are 80% bands honest? ex-ante band = prior mean + alpha +/- 1.2816 sigma
     band = lab.dropna(subset=["fwd_12m", "vol_yz_3m"])
     if len(band) > 200:

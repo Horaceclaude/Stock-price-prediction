@@ -108,3 +108,19 @@ def test_signal_selection_guards_against_survivorship():
     assert chosen == ["bm"]                                   # value, in the direction research expects
     assert table["log_mcap"]["excluded"] == "survivorship"    # size is switched off
     assert table["vol_yz_3m"]["excluded"] == "wrong sign"     # high volatility "predicting" higher returns: rejected
+
+
+def test_long_short_ignores_months_without_a_real_ranking():
+    """When no signal passes, every forecast is equal; such months must not produce a 'strategy' return."""
+    import numpy as np
+    import pandas as pd
+    from engine.pipeline import models as M
+
+    rng = np.random.default_rng(5)
+    rows = []
+    for i, d in enumerate(pd.date_range("2015-01-31", periods=30, freq="ME")):
+        for k in range(60):
+            pred = 0.0 if i < 20 else rng.normal()          # first 20 months: no ranking at all
+            rows.append({"date": d, "combo": pred, "y1": rng.normal(0, 0.05)})
+    ls = M._long_short(pd.DataFrame(rows), "combo")
+    assert len(ls) == 10                                    # only the 10 months with real forecasts count
