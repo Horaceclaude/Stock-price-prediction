@@ -197,3 +197,15 @@ def test_margin_call_maths():
     p_sim = float(np.mean(x.min(axis=1) <= b))
     assert barrier_probability(b, mu, sig, T) == pytest.approx(p_sim, abs=0.012)
     assert barrier_probability(0.01, mu, sig, T) == 1.0
+
+
+def test_a_typo_date_in_a_filing_does_not_drop_the_stock(world):
+    """A Form 4 with trade date 0025-07-31 (seen in real SEC data) used to stop the whole stock's panel."""
+    bundles, idx, _ = world
+    rf = pd.Series(0.03, index=pd.date_range("2010-01-31", "2030-12-31", freq="ME"))
+    insider = pd.DataFrame({"month": [pd.Timestamp("2024-05-31"), pd.Timestamp("0025-07-31"), pd.Timestamp("2025-01-31")],
+                            "buy_shares": [1000.0, 50.0, 0.0], "sell_shares": [0.0, 0.0, 400.0]})
+    b = dict(bundles[0], texts=bundles[0]["texts"] + [{"date": "0025-03-10", "kind": "final", "tone": 0.2, "n_words": 10,
+                                                       "similarity": 0.5, "lexicon": "test"}])
+    out = P.stock_panel(b, idx, rf, None, insider, None)
+    assert len(out) > 100 and out["insider_npr"].notna().any()

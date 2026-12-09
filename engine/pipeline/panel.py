@@ -56,10 +56,18 @@ PANEL_ERP = 0.05      # equity premium used only to build the historical fair-va
 PANEL_ROE_STAR = 0.10  # long-run ROE the fade model reverts to in the panel
 
 
+def _dates(values) -> pd.Series:
+    """Dates as datetime64[ns]. An impossible date (a typo such as year 0025 in a filing) becomes missing instead of
+    stopping the whole stock's panel."""
+    d = pd.to_datetime(values if isinstance(values, pd.Series) else pd.Series(values), errors="coerce", format="mixed")
+    return d.where((d >= pd.Timestamp("1900-01-01")) & (d <= pd.Timestamp("2100-12-31"))).astype("datetime64[ns]")
+
+
 def _asof(left: pd.DataFrame, right: pd.DataFrame, on_right: str, cols: list[str], tol_days: int | None = None) -> pd.DataFrame:
     """Attach the latest `cols` whose `on_right` date is on/before each row's date (point-in-time)."""
-    r = right.dropna(subset=[on_right]).copy()
-    r[on_right] = pd.to_datetime(r[on_right]).astype("datetime64[ns]")
+    r = right.copy()
+    r[on_right] = _dates(r[on_right])
+    r = r.dropna(subset=[on_right])
     r = r.sort_values(on_right)[[on_right] + cols].rename(columns={on_right: "_k"})
     l = left.sort_values("date").drop(columns=[c for c in cols if c in left.columns])
     kw = {"tolerance": pd.Timedelta(days=tol_days)} if tol_days else {}
@@ -77,7 +85,8 @@ def report_features(bundle: dict, frame: pd.DataFrame) -> pd.DataFrame:
             frame[c] = np.nan
     tx = pd.DataFrame(bundle.get("texts", []))
     if len(tx) and "tone" in tx:
-        tx = tx.sort_values("date")
+        tx["date"] = _dates(tx["date"])
+        tx = tx.dropna(subset=["date"]).sort_values("date")
         tx["tone_chg"] = tx["tone"] - tx.groupby("kind")["tone"].shift(1)
         frame = _asof(frame, tx[["date", "tone_chg"]].rename(columns={"date": "tdate"}), "tdate", ["tone_chg"], tol_days=550)
     else:
@@ -231,8 +240,8 @@ def stock_panel(bundle: dict, index_ret: pd.Series, rf_month: pd.Series, fx_seri
     # text (Eq 49, 50)
     tx = pd.DataFrame(bundle.get("texts", []))
     if len(tx):
-        tx["date"] = pd.to_datetime(tx["date"]).astype("datetime64[ns]")
-        tx = tx.sort_values("date")[["date", "tone", "similarity"]].rename(columns={"date": "tdate"})
+        tx["date"] = _dates(tx["date"])
+        tx = tx.dropna(subset=["date"]).sort_values("date")[["date", "tone", "similarity"]].rename(columns={"date": "tdate"})
         m = pd.merge_asof(m.sort_values("date"), tx, left_on="date", right_on="tdate", direction="backward",
                           tolerance=pd.Timedelta(days=550)).drop(columns=["tdate"])
     else:
@@ -241,7 +250,7 @@ def stock_panel(bundle: dict, index_ret: pd.Series, rf_month: pd.Series, fx_seri
     # insiders (Eq 51): 6-month net purchase ratio
     m["insider_npr"] = np.nan
     if insider is not None and len(insider):
-        ins = insider.assign(month=pd.to_datetime(insider["month"]).astype("datetime64[ns]")).set_index("month").sort_index()
+        ins = insider.assign(month=_dates(insider["month"])).dropna(subset=["month"]).set_index("month").sort_index()
         b6 = ins["buy_shares"].rolling("183D").sum()
         s6 = ins["sell_shares"].rolling("183D").sum()
         npr = ((b6 - s6) / (b6 + s6)).replace([np.inf, -np.inf], np.nan)
@@ -328,7 +337,7 @@ def short_panel(bundle: dict, index_ret: pd.Series, years: int = 10) -> pd.DataF
         lag = 4 if (ie["months"].astype(str) == "3M").mean() > 0.5 else 2
         ie = ie.sort_values("period_end").copy()
         ie["sue"] = [Q.sue(ie[ie["period_end"] <= pe]["eps"], lag, 2 * lag) for pe in ie["period_end"]]
-        ie["available"] = pd.to_datetime(ie["available"], errors="coerce").astype("datetime64[ns]")
+        ie["available"] = _dates(ie["available"])
         ie = ie.dropna(subset=["sue", "available"]).sort_values("available")
         if len(ie):
             idx = pd.DataFrame({"date": d.index.astype("datetime64[ns]")})
