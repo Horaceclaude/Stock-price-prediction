@@ -142,3 +142,24 @@ details > summary.small { font-weight: 400; }
 details.faq { border-top: 1px solid var(--border); padding: 8px 0; }
 summary.expand { cursor: pointer; font-weight: 650; color: var(--accent); padding: 4px 0; }
 .eq-table td { vertical-align: top; }
+.formula { background: var(--surface-0); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 8px 0; overflow-x: auto; white-space: nowrap; font-size: 13px; }
+ul.legend { margin: 4px 0 8px; }
+ol.worked li { margin: 6px 0; }
+ol.worked table { margin-top: 6px; }
+.calc { border: 1px dashed var(--accent); border-radius: 8px; padding: 10px 12px; margin: 10px 0; }
+.calc-out { margin-top: 6px; }
+.lesson summary.lesson-title { cursor: pointer; font-size: 17px; font-weight: 700; padding: 4px 0; }
+.used-by { color: var(--text-secondary); margin-top: 2px; }
+ul.symbols { margin: 4px 0 8px; padding-left: 18px; color: var(--text-secondary); }
+ul.symbols li { margin: 2px 0; }
+details.quiz { margin: 10px 0 2px; padding: 8px 10px; background: var(--surface-0); border-radius: 8px; }
+details.quiz summary { cursor: pointer; }
+h2.part-title { margin: 22px 4px 8px; font-size: 15px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); }
+ol.toc li { margin: 3px 0; }
+.eq-index a { display: inline-block; min-width: 30px; padding: 2px 4px; margin: 2px; text-align: center; border: 1px solid var(--border); border-radius: 6px; text-decoration: none; }
+.ff-row { cursor: default; outline: none; }
+.ff-row.hover .ff-bar, .ff-row:focus .ff-bar { opacity: 0.8; }
+.ff-row:focus-visible text { text-decoration: underline; }
+.lesson h3 { font-size: 15px; margin: 14px 0 4px; }
+.tier { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--border); color: var(--text-secondary); margin-left: 6px; white-space: nowrap; font-weight: 400; }
+.formula > div { margin: 3px 0; }

@@ -182,6 +182,10 @@
       case 79: return `With 2× borrowed money, chance of a margin call within a month: ${v < 0.001 ? "under 0.1%" : P(v, 1)}.`;
       case 80: return `Daily resetting costs about ${P(v)} a year if the index ends where it started.`;
       case 81: return `Over the last 12 months it ${v >= 0 ? "beat" : "trailed"} a bank deposit by ${P(Math.abs(v))}: ${v >= 0 ? "an upward" : "a downward"} trend.`;
+      case 83: return `Distance to default ${Number(v).toFixed(1)}: its assets would have to fall ${Number(v).toFixed(1)} standard deviations below the debt level within a year. Chance of default within a year: ${d.default_probability_1y < 0.0001 ? "under 0.01%" : P(d.default_probability_1y, 2)}${v > 4 ? " (very safe)" : v > 2 ? " (reasonably safe)" : " (worth watching)"}.`;
+      case 84: return `In the worst past crisis it ${v < 0 ? "lost" : "gained"} ${P(Math.abs(v))}. ${esc(e.note || "")}`;
+      case 85: return `On the worst 2.5% of two-week periods, the average loss would be about ${P(v, 1)}. Banks must hold capital against this measure.`;
+      case 86: return `${P(v)} of its ups and downs come from the whole market and broad styles (you can't diversify that away); ${P(d.specific)} is specific to it and mostly cancels out in a spread-out portfolio.`;
       case 82: return `Short-term ranges are built from ${Number(v).toLocaleString()} of its own past daily surprises, so their shape is its real one.`;
       default: return esc(e.note || "");
     }

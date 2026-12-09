@@ -11,6 +11,7 @@ Eq 43 Novy-Marx (2013) gross profitability
 from __future__ import annotations
 
 import numpy as np
+from scipy import stats
 import pandas as pd
 
 
@@ -200,3 +201,38 @@ def hvz_predict(fit: dict, row: dict) -> float:
     if not all(np.isfinite(v) for v in x):
         return np.nan
     return float(np.dot(fit["coef"], [1.0] + x))
+
+
+# ---------------------------------------------------------------- Eq 83 Merton / KMV
+def merton_distance_to_default(equity_value: float, equity_vol: float, debt: float, rf: float, T: float = 1.0) -> dict:
+    """Merton (1974) structural model as used in Moody's KMV: the firm's assets V follow a random walk with
+    volatility sigma_V; shareholders own a call option on V with strike = debt F.
+        E = V N(d1) - F e^{-rT} N(d2),    sigma_E E = N(d1) sigma_V V
+    Both equations are solved for V and sigma_V; then
+        DD = [ln(V/F) + (r - sigma_V^2/2) T] / (sigma_V sqrt T),   PD = N(-DD)   (risk-neutral, 1 year)."""
+    from scipy.optimize import fsolve
+
+    E, sE, F = float(equity_value), float(equity_vol), float(debt)
+    if not (np.isfinite(E) and np.isfinite(sE) and np.isfinite(F)) or E <= 0 or sE <= 0 or F <= 0:
+        return {"ok": False}
+    sqT = np.sqrt(T)
+
+    def eqs(x):
+        V, sV = np.exp(x[0]), np.exp(x[1])
+        d1 = (np.log(V / F) + (rf + 0.5 * sV**2) * T) / (sV * sqT)
+        d2 = d1 - sV * sqT
+        return [(V * stats.norm.cdf(d1) - F * np.exp(-rf * T) * stats.norm.cdf(d2)) / E - 1.0,
+                stats.norm.cdf(d1) * sV * V / (sE * E) - 1.0]
+
+    x0 = [np.log(E + F), np.log(max(sE * E / (E + F), 1e-4))]
+    sol, info, ier, _ = fsolve(eqs, x0, full_output=True)
+    method = "Merton equations solved"
+    if ier == 1 and np.max(np.abs(eqs(sol))) < 1e-6:
+        V, sV = float(np.exp(sol[0])), float(np.exp(sol[1]))
+    else:  # naive version (Bharath & Shumway 2008): asset value = equity + debt, blended volatility
+        V = E + F
+        sV = E / V * sE + F / V * (0.05 + 0.25 * sE)
+        method = "naive approximation (Bharath & Shumway 2008)"
+    dd = (np.log(V / F) + (rf - 0.5 * sV**2) * T) / (sV * sqT)
+    return {"ok": True, "dd": float(dd), "pd": float(stats.norm.cdf(-dd)), "asset_value": V, "asset_vol": sV,
+            "leverage": F / V, "method": method}

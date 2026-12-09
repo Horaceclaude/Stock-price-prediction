@@ -64,3 +64,47 @@ def test_volatility_test_uses_one_year_when_history_is_short():
     r = rng.normal(0, 0.015, 900)   # about 3.5 years: not enough for a two-year hold-out
     out = VOL.oos_variance_forecasts(r, None, 500)
     assert out["ok"] and len(out["returns"]) == 250
+
+
+def test_bank_standard_models():
+    from engine.equations import quality as Q
+    from engine.equations import stress as STRESS
+    # Merton / KMV: more debt or more volatility -> closer to default
+    safe = Q.merton_distance_to_default(3e12, 0.28, 1e11, 0.045)
+    risky = Q.merton_distance_to_default(2e9, 0.9, 6e9, 0.045)
+    assert safe["ok"] and risky["ok"] and safe["dd"] > 5 > risky["dd"] and risky["pd"] > safe["pd"]
+    # the solved asset value satisfies the option equation E = V N(d1) - F e^-r N(d2)
+    from scipy.stats import norm
+    V, sV, F = risky["asset_value"], risky["asset_vol"], 6e9
+    d1 = (np.log(V / F) + (0.045 + 0.5 * sV**2)) / sV
+    assert abs(V * norm.cdf(d1) - F * np.exp(-0.045) * norm.cdf(d1 - sV) - 2e9) / 2e9 < 1e-4
+    # stress tests: actual return when listed, beta estimate when not
+    idx = pd.bdate_range("2006-01-02", "2023-12-29")
+    mkt = pd.Series(0.0, index=idx)
+    mkt[(idx > "2007-10-09") & (idx <= "2009-03-09")] = np.log(0.43) / (((idx > "2007-10-09") & (idx <= "2009-03-09")).sum())
+    px = pd.Series(np.exp(np.cumsum(mkt.values * 1.2)), index=idx) * 50
+    out = {x["scenario"]: x for x in STRESS.stress_tests(px, mkt, 1.2, "US")}
+    gfc = out["2008-09 global financial crisis"]
+    assert gfc["kind"] == "actual" and abs(gfc["market"] + 0.57) < 0.01 and gfc["this"] < gfc["market"]
+    young = STRESS.stress_tests(px[px.index > "2015-01-01"], mkt, 1.2, "US")
+    assert {x["scenario"]: x for x in young}["2008-09 global financial crisis"]["kind"].startswith("estimated")
+
+
+def test_signal_selection_guards_against_survivorship():
+    """Size/illiquidity are never selected, and a signal pointing against published research is rejected."""
+    import numpy as np
+    import pandas as pd
+    from engine.pipeline import models as M
+
+    rng = np.random.default_rng(3)
+    rows = []
+    for d in pd.date_range("2005-01-31", periods=150, freq="ME"):
+        z = rng.uniform(-0.5, 0.5, size=(60, 3))
+        y = 0.4 * z[:, 0] + 0.4 * z[:, 1] + 0.4 * z[:, 2] + rng.normal(0, 0.3, 60)
+        for i in range(60):
+            rows.append({"date": d, "z_log_mcap": z[i, 0], "z_vol_yz_3m": z[i, 1], "z_bm": z[i, 2], "y": y[i]})
+    train = pd.DataFrame(rows)
+    chosen, table = M.select_signals(train, features=["log_mcap", "vol_yz_3m", "bm"], nw_lags=2)
+    assert chosen == ["bm"]                                   # value, in the direction research expects
+    assert table["log_mcap"]["excluded"] == "survivorship"    # size is switched off
+    assert table["vol_yz_3m"]["excluded"] == "wrong sign"     # high volatility "predicting" higher returns: rejected

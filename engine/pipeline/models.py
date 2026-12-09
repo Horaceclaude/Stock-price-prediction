@@ -15,7 +15,7 @@ import pandas as pd
 from ..equations import combine as C
 from ..equations import evaluation as E
 from ..equations import timeseries as TS
-from .panel import FEATURES, SHORT_FEATURES, SHORT_HORIZONS
+from .panel import EXPECTED_SIGN, FEATURES, SHORT_FEATURES, SHORT_HORIZONS, SURVIVORSHIP_EXCLUDED
 
 log = logging.getLogger(__name__)
 T_HURDLE = 3.0
@@ -44,11 +44,21 @@ MAX_TEST_YEARS = 15  # walk-forward over the most recent 15 years (keeps the nig
 
 def select_signals(train: pd.DataFrame, features=None, target: str = "y", nw_lags: int = NW_LAGS,
                    min_dates: int = 36) -> tuple[list[str], dict]:
+    """A signal is used when its information coefficient passes t > 3 (Newey-West) AND points the way published
+    research found (EXPECTED_SIGN); size and illiquidity are never used (survivorship bias, see panel.py)."""
     table, chosen = {}, []
     for f in (features or FEATURES):
         ic = C.ic_series(train, "z_" + f, target)
         s = C.ic_summary(ic, nw_lags)
         table[f] = s
+        if f in SURVIVORSHIP_EXCLUDED:
+            s["excluded"] = "survivorship"
+            continue
+        sign = EXPECTED_SIGN.get(f, 0)
+        mean_ic = s.get("mean_ic")
+        if sign and mean_ic is not None and np.isfinite(mean_ic) and np.sign(mean_ic) != sign:
+            s["excluded"] = "wrong sign"
+            continue
         if s.get("n", 0) >= min_dates and np.isfinite(s.get("t_nw", np.nan)) and abs(s["t_nw"]) > T_HURDLE:
             chosen.append(f)
     return chosen, table

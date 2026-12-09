@@ -23,6 +23,7 @@ from ..equations import valuation as V
 from ..equations import volatility as VOL
 from ..equations import events as EV
 from ..equations import microstructure as MS
+from ..equations import stress as STRESS
 from . import financials as FIN
 from .panel import interim_eps
 from .shortterm import margin_call_level, short_term
@@ -34,7 +35,7 @@ ARIMA_SLOPE = 0.05    # time-series return forecasts barely beat the mean (Goyal
 MIN_EQUITY_PREMIUM = 0.03  # floor on (cost of equity - risk-free): very low betas must not imply near-riskless equity
 MIN_DCF_SPREAD = 0.03      # terminal growth is kept at least 3 points below the discount rate
 ETF_NA = "not applicable to an ETF: a fund holding many securities has no company financial statements of its own"
-REPORT_EQS = (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 37, 38, 39, 42, 43)
+REPORT_EQS = (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 37, 38, 39, 42, 43, 83)
 VOL_TEST_DAYS = 500        # Eq 78: days held back to test the volatility models out of sample
 
 
@@ -414,10 +415,16 @@ def analyze(bundle: dict, ctx: dict) -> dict:
                     fair["dcf"] = eq_val
                 val_detail["dcf"] = {"growth_start": min(g1, w - 0.01), "growth_terminal": g_t_dcf,
                                      "terminal_share": d["terminal_share"]}
+                # every step, so the "Learn the maths" page can walk through this company's own calculation
+                out["dcf_steps"] = {"fcff0": fcff0 * fx, "wacc": w, "years": d["steps"], "terminal_value": d["terminal_value"],
+                                    "pv_terminal": d["pv_terminal"], "pv_explicit": d["pv_explicit"], "ev": d["ev"],
+                                    "net_debt": (debt - cash) * fx, "shares": shares, "per_share": eq_val,
+                                    "growth_start": min(g1, w - 0.01), "growth_terminal": g_t_dcf}
         L.put(6, fair.get("dcf"), status="used" if "dcf" in fair else "not applicable",
               note="per share; not used for banks/insurers or negative free cash flow", **val_detail.get("dcf", {}))
         roe_star = float(np.clip(ctx["roe_star"].get(group, ctx["roe_star"]["_market"]), 0.06, 0.15))
         ri_note = "per share; ROE fades toward the peer median (Eq 37)"
+        ri_detail = {}
         if np.isfinite(eq) and eq > 0 and np.isfinite(shares) and np.isfinite(roe):
             bvps = eq * fx / shares
             if roe > 0.40 or bvps / price < 0.05:
@@ -426,20 +433,26 @@ def analyze(bundle: dict, ctx: dict) -> dict:
                 ri = V.residual_income_value(bvps, float(np.clip(roe, -0.5, 0.6)), re_capm, payout, roe_star)
                 if ri.get("ok"):
                     fair["residual_income"] = ri["value"]
+                    # inputs, so the "Learn the maths" page can redo this company's calculation step by step
+                    ri_detail = {"book_per_share": bvps, "roe_now": float(np.clip(roe, -0.5, 0.6)), "roe_long_run": roe_star,
+                                 "cost_equity": re_capm, "payout": float(np.clip(payout, 0.0, 1.0)), "fade": V.ROE_FADE_RHO,
+                                 "pv_residual_income": ri["pv_ri"], "pv_terminal": ri["pv_terminal"]}
         L.put(8, fair.get("residual_income"), status="used" if "residual_income" in fair else "not applicable",
-              note=ri_note)
+              note=ri_note, **ri_detail)
         L.put(37, roe_star, note="long-run ROE the fade model reverts to (peer median); fade speed 0.62/yr",
               roe_now=roe, roe_in_5y=V.roe_path(roe, roe_star, 5)[-1] if np.isfinite(roe) else None)
         ddm_note = "Gordon dividend discount model per share"
         payout_ok = np.isfinite(divs) and divs > 0 and np.isfinite(ni) and ni > 0 and 0.4 <= divs / ni <= 1.0
+        ddm_detail = {}
         if payout_ok and np.isfinite(shares):
             dps = divs * fx / shares
             gd = min(sg if np.isfinite(sg) else g_t, g_t, re_capm - MIN_DCF_SPREAD)
             fair["ddm"] = V.ddm_value(dps, re_capm, gd)
+            ddm_detail = {"dividend_per_share": dps, "cost_equity": re_capm, "growth": gd}
         else:
             ddm_note = "not applicable: dividends are not 40-100% of earnings, so they do not represent value paid out"
         L.put(7, fair.get("ddm"), status="used" if "ddm" in fair and np.isfinite(fair["ddm"]) else "not applicable",
-              note=ddm_note)
+              note=ddm_note, **ddm_detail)
         pm = ctx["peer_multiples"].get(group) or ctx["peer_multiples"]["_market"]
         mult_vals = {}
         ebitda = np.nan
@@ -513,6 +526,22 @@ def analyze(bundle: dict, ctx: dict) -> dict:
                   note=("possible manipulation (M > -1.78)" if bm_.get("flag") else "no manipulation flag") if np.isfinite(bm_["m"])
                   else f"only {bm_.get('n_components', 0)} of the 8 accounting ratios could be computed (5 needed)",
                   flagged=bm_.get("flag"), components=bm_.get("components", {}))
+        # Eq 83: Merton / Moody's KMV distance to default
+        if financial:
+            L.put(83, status="not applicable", note="banks and insurers borrow and lend as their business, so the "
+                  "default model needs their regulatory capital data instead")
+        elif not (np.isfinite(debt) and debt * fx > 0.02 * (mcap if np.isfinite(mcap) else np.inf)):
+            L.put(83, status="not applicable", note="almost no debt, so there is nothing meaningful to default on")
+        else:
+            kmv = Q.merton_distance_to_default(mcap, sigma_1y, debt * fx, rf)
+            if kmv.get("ok"):
+                out["kmv"] = kmv
+                L.put(83, kmv["dd"], note=f"distance to default: the company's assets would have to fall {kmv['dd']:.1f} "
+                      f"standard deviations to be worth less than its debt within a year ({kmv['method']})",
+                      default_probability_1y=kmv["pd"], asset_value=kmv["asset_value"], asset_volatility=kmv["asset_vol"],
+                      debt=debt * fx, equity_value=mcap, equity_volatility=sigma_1y)
+            else:
+                L.na(83, "market value or volatility unavailable")
         L.put(42, Q.sloan_accruals(ni, g("cfo"), g("total_assets"), prev.get("total_assets", np.nan)),
               note="(net income - operating cash flow) / average assets")
         L.put(43, Q.gross_profitability(g("revenue"), g("cogs"), g("gross_profit"), g("total_assets")),
@@ -712,6 +741,33 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         L.na(81, "less than a year of prices")
     L.put(64, MS.max_daily_return(r), note="largest daily return in the last month")
     L.put(65, MS.high_52w_ratio(px["close"]), note="price as a share of its 52-week high")
+    # Eq 84: historical stress tests (the way regulators' bank stress tests ask about repeats of real crises)
+    stress = STRESS.stress_tests(adj, ctx["index_ret"], bb.get("beta_raw"), meta["market"])
+    out["stress"] = stress
+    if stress:
+        worst = min(stress, key=lambda x: x["this"])
+        L.put(84, worst["this"], note=f"worst of {len(stress)} past crises: {worst['scenario']} ({worst['kind']}; the market "
+              f"{worst['market']:+.0%})", **{x["scenario"]: x["this"] for x in stress})
+    else:
+        L.na(84, "no crisis window overlaps the available prices")
+    # Eq 85: Basel FRTB expected shortfall (97.5%, 10 trading days) from the short-term simulation
+    fr_es = (st or {}).get("frtb") or {}
+    if fr_es.get("es975_10d") is not None:
+        L.put(85, fr_es["es975_10d"], note="average loss in the worst 2.5% of 10-trading-day periods (the measure banks use "
+              "for trading-book capital under the Basel rules)", es_975_1d=fr_es.get("es975_1d"))
+    else:
+        L.na(85, "short-term simulation unavailable")
+    # Eq 86: how much of the risk is market-wide versus company-specific (Barra-style split)
+    corr = bb.get("corr")
+    sys_share = fr["r2"] if fr and fr.get("ok") and np.isfinite(fr.get("r2", np.nan)) else (corr**2 if corr is not None and np.isfinite(corr) else np.nan)
+    if np.isfinite(sys_share):
+        out["risk_split"] = {"systematic": float(sys_share), "market_only": float(corr**2) if corr is not None and np.isfinite(corr) else None,
+                             "specific": float(1 - sys_share), "model": "factor model" if fr and fr.get("ok") else "market model"}
+        L.put(86, sys_share, note=f"share of its ups and downs explained by the whole market{' and broad investing styles' if fr and fr.get('ok') else ''}; "
+              f"the other {1 - sys_share:.0%} is specific to it and shrinks when money is spread over many holdings",
+              market_only=out["risk_split"]["market_only"], specific=1 - sys_share)
+    else:
+        L.na(86, "not enough overlapping prices with the market index")
     # Eq 72-76: short-term and report signals for this stock (their predictive weight is decided in the weekly model)
     o_, c_ = px["open"] * ohlc_f, px["close"] * ohlc_f
     L.put(72, float(np.log(o_ / c_.shift(1)).iloc[-21:].sum()), note="sum of overnight returns over the last month",

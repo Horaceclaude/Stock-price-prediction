@@ -36,6 +36,22 @@ FEATURE_LABELS = {
     "earn_growth": "Earnings growth vs last year (Eq 76)", "margin_chg": "Margin change vs last year (Eq 76)",
     "net_issuance": "Net share issuance (Eq 75)", "tone_chg": "Change in report tone (Eq 49)",
 }
+# Survivorship bias guard. The panel is today's listed companies followed back in time, so companies that shrank,
+# were taken over or went bust are missing. Signals that mostly measure "was small / thinly traded / in trouble
+# back then" then look predictive only because the survivors are, by construction, the ones that later did well.
+# 1) size and illiquidity are switched off; 2) every other signal may only be used in the direction published
+# research found (an economic prior fixed in advance), so a survivor artefact pointing the other way can't sneak in.
+SURVIVORSHIP_EXCLUDED = {"log_mcap", "amihud_3m", "amihud_1m"}
+EXPECTED_SIGN = {
+    # +1: higher value -> higher later returns; -1: lower later returns; 0: no settled direction (either allowed)
+    "mom_12_1": 1, "rev_1m": 1, "vol_yz_3m": -1, "ivol_3m": -1, "beta_1y": -1, "bm": 1, "ep": 1, "fv_gap": 1,
+    "icc_spread": 1, "gp_a": 1, "accruals": -1, "fscore": 1, "zscore": 1, "mscore": -1, "roe": 1, "asset_growth": -1,
+    "sue": 1, "tone": 1, "similarity": 1, "insider_npr": 1, "short_ratio": -1, "rev_growth": 1, "earn_growth": 1,
+    "margin_chg": 1, "net_issuance": -1, "tone_chg": 1,
+    "rev_1d": 1, "rev_1w": 1, "high_52w": 1, "max_1m": -1, "vol_1m": -1, "ivol_1m": -1, "abn_volume": 1,
+    "sue_recent": 1, "overnight_1m": 0, "intraday_1m": 0, "seasonal": 1, "results_soon": 1, "sector_mom_1m": 1,
+    "ind_rev_1w": 1,
+}
 PANEL_ERP = 0.05      # equity premium used only to build the historical fair-value feature
 PANEL_ROE_STAR = 0.10  # long-run ROE the fade model reverts to in the panel
 

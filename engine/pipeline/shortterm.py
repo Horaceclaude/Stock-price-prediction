@@ -26,7 +26,7 @@ from ..equations import evaluation as E
 from ..equations import microstructure as MS
 from ..equations.simulation import tame
 
-HORIZONS = {1: "Next trading day", 3: "3 trading days", 5: "1 week", 21: "1 month"}
+HORIZONS = {1: "Next trading day", 3: "3 trading days", 5: "1 week", 10: "2 weeks", 21: "1 month"}
 TAU = 0.05
 IV_WEIGHT = 0.5         # near-month implied volatility's share in the 1-week and 1-month variance (HK options)
 # probabilities at which the end-of-period and lowest-point distributions are exported for the leverage tool
@@ -230,6 +230,7 @@ def short_term(sid: str, market: str, price: float, rf: float, re_annual: float,
             "prob_beat_cash": float(np.mean(net > cash)),
             "var_95": float(-np.quantile(net, 0.05)), "es_95": float(-srt[: int(0.05 * len(srt))].mean()),
             "es_99": float(-srt[: int(0.01 * len(srt))].mean()),
+            "es_975": float(-srt[: int(0.025 * len(srt))].mean()),   # Basel FRTB confidence level
             "signal_to_noise": float(abs(exp_g) / math.sqrt(var_h)) if var_h > 0 else 0.0,
             "cost_to_expected_gain": float(cost / exp_g) if exp_g > 0 else None,
             "alpha": float(alpha), "model_weight": float(bl["weights"].get("short-term model", 0.0)),
@@ -261,4 +262,6 @@ def short_term(sid: str, market: str, price: float, rf: float, re_annual: float,
                                      "p_simulated": float(np.mean(low + dip < b)),
                                      "p_closed_form": barrier_probability(b - dip, bl["mean"] / h, math.sqrt(var_h / h), h)}
     out["range_check"] = checks
+    if "1" in out["horizons"] and "10" in out["horizons"]:
+        out["frtb"] = {"es975_1d": out["horizons"]["1"]["es_975"], "es975_10d": out["horizons"]["10"]["es_975"]}
     return out

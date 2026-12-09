@@ -320,6 +320,7 @@
 
       <div class="card"><h2>All ${window.EQUATIONS.length} methods for ${esc(r.symbol)}, in plain words</h2>
         ${window.SIMPLE.coverageLine(r)}
+        <p class="small">📘 <a href="#/maths/${encodeURIComponent(r.id)}">Learn how these numbers are calculated, step by step, using ${esc(r.symbol)}'s own figures</a>.</p>
         <details><summary class="expand">Show every method and what it says about ${esc(r.symbol)}</summary>
         <p class="small">Each line says what the method checks, what it found for this ${r.is_etf ? "fund" : "stock"}, and (behind "show the maths") the formula and its source.</p>
         ${equationTable(r, ccy)}</details>
@@ -382,9 +383,18 @@
     return cats.map((c) => `<h3>${esc(c)}</h3><table class="small eq-table"><thead><tr><th style="width:34px">#</th><th style="width:34%">Method (what it checks)</th><th>What it says about ${esc(r.symbol)}</th><th class="num">Value</th></tr></thead><tbody>
       ${window.EQUATIONS.filter((e) => e.c === c).map((e) => {
         const v = r.equations[String(e.n)] || { status: "not available" };
-        return `<tr><td>${e.n}</td><td><b>${esc(e.name)}</b><div class="muted">${esc(e.p || "")}</div><details><summary class="small muted">show the maths</summary><div class="mono">${esc(e.f)}</div><div class="small muted">Source: ${esc(e.src)}</div>${v.detail ? `<div class="small muted" style="margin-top:4px">Technical detail:</div>${detailList(v.detail)}` : ""}</details></td>
+        const ub = (window.USED_BY || {})[e.n];
+        return `<tr><td>${e.n}</td><td><b>${esc(e.name)}</b>${tierTag(e.n)}<div class="muted">${esc(e.p || "")}</div>${ub ? `<div class="small used-by">🏦 ${esc(ub)}</div>` : ""}${lessonLink(e.n, r.id)}<details><summary class="small muted">show the maths</summary><div class="mono">${esc(e.f)}</div><div class="small muted">Source: ${esc(e.src)}</div>${v.detail ? `<div class="small muted" style="margin-top:4px">Technical detail:</div>${detailList(v.detail)}` : ""}</details></td>
           <td><span title="${esc(v.status)}">${S.STATUS_ICON[v.status] || ""}</span> ${S.explain(e.n, v, r)}</td><td class="num">${eqValue(e.n, v, ccy)}</td></tr>`;
       }).join("")}</tbody></table>`).join("");
+  }
+  function tierTag(n) {
+    const t = (window.EQ_TIER || {})[n], i = (window.TIER_INFO || {})[t];
+    return i ? `<span class="tier" title="${esc(i.text)}">${i.icon} ${esc(i.label)}</span>` : "";
+  }
+  function lessonLink(n, id) {
+    const l = window.SCHOOL && window.SCHOOL.lessonFor(n);
+    return l ? `<div class="small"><a href="#/maths/${encodeURIComponent(id || "")}/${l}">📘 Learn it step by step</a></div>` : "";
   }
   function trackTable(mm) {
     if (!mm) return '<p class="muted">No market model available.</p>';
@@ -393,7 +403,7 @@
     return `<p class="small">In plain words: the model was replayed on past years it had not seen, as if it had been used back then. These rows show how good its rankings were, whether its "80% likely" ranges really held about 80% of the time, and whether a strategy based on it would have made money after correcting for luck.</p>
       <table class="small"><tbody>
       <tr><td>Out-of-sample test years</td><td class="num">${esc(ev.test_years || "–")} (${(ev.n_predictions || 0).toLocaleString()} stock-month forecasts)</td></tr>
-      <tr><td>Signals passing t &gt; 3 (Eq 53, 54, 60)</td><td class="num">${(mm.selected || []).length ? esc(mm.selected.join(", ")) : "none"}</td></tr>
+      <tr><td>Signals used: t &gt; 3 and pointing the way published research expects (Eq 53, 54, 60)</td><td class="num">${(mm.selected || []).length ? esc(mm.selected.join(", ")) : "none, so the 1-year forecasts rest mainly on the required return (CAPM)"}</td></tr>
       <tr><td>Information coefficient (Eq 53)</td><td class="num">${num(ic.mean_ic, 3)} (t = ${num(ic.t_nw, 2)})</td></tr>
       <tr><td>Out-of-sample R² (Eq 33)</td><td class="num">${pct(ev.r2_oos, 2)}</td></tr>
       <tr><td>Diebold-Mariano vs no-skill (Eq 33)</td><td class="num">${num(dm.dm, 2)} (p = ${num(dm.pvalue, 3)})</td></tr>
@@ -401,7 +411,8 @@
       <tr><td>Top-minus-bottom decile, Sharpe (Eq 30)</td><td class="num">${num(ls.sharpe_annual, 2)}</td></tr>
       <tr><td>Deflated Sharpe probability (Eq 59)</td><td class="num">${pct((ls.deflated_sharpe || {}).dsr, 0)}</td></tr>
       <tr><td>Market equity risk premium (Eq 40)</td><td class="num">${pct(mm.erp, 2)}</td></tr>
-    </tbody></table><p class="small muted">${esc(mm.erp_note || "")}. Every model was trained only on data available before each test year (walk-forward).</p>`;
+    </tbody></table><p class="small muted">${esc(mm.erp_note || "")}. Every model was trained only on data available before each test year (walk-forward).</p>
+      <p class="small flag"><b>Read these numbers as too good, not as a promise (survivorship bias).</b> The test follows today's listed companies back in time. Companies that shrank, were taken over or went bust are missing, because free data doesn't keep them. The survivors are, by construction, the companies that did well, so any test on them looks better than real life. The signals this distorts most, company size and trading volume, are switched off, and every other signal may only be used in the direction published research found. Professional funds avoid the problem with paid "point-in-time" databases that keep delisted companies (for example CRSP).</p>`;
   }
 
   // ---------------------------------------------------------------- method & track pages
@@ -412,7 +423,7 @@
       <ol>
         <li><b>Data (nightly, free, no keys):</b> prices from Yahoo Finance's public chart service; US statements from SEC EDGAR (exact filing dates); HK statements from Yahoo plus HKEX results announcements (exact release times, report text); director dealings (HKEX), insider trades (SEC), short selling (FINRA, HKEX, SFC), option volatility (HKEX), rates (US Treasury, HKMA), factors (Kenneth French), country risk (Damodaran).</li>
         <li><b>Point-in-time panel:</b> for every stock and month, features use only information that was public at that date.</li>
-        <li><b>Cross-sectional models per market:</b> a signal is used only if its information coefficient has a Newey-West t-statistic above 3 in the training data. Fama-MacBeth, elastic net and boosted trees are blended by out-of-sample accuracy (Bates-Granger), and tested walk-forward.</li>
+        <li><b>Cross-sectional models per market:</b> a signal is used only if its information coefficient has a Newey-West t-statistic above 3 in the training data <i>and</i> points in the direction published research found (an economic prior fixed in advance). Company size and trading volume are never used, because with free data (today's companies followed back in time) they mostly measure survivorship bias. Fama-MacBeth, elastic net, boosted trees and a neural network are blended by out-of-sample accuracy (Bates-Granger), and tested walk-forward.</li>
         <li><b>Per stock:</b> valuation (DCF, residual income, dividend discount, multiples), quality scores, volatility models, regimes and jumps.</li>
         <li><b>Black-Litterman</b> combines the required return with each view, weighted by its measured out-of-sample calibration. <b>Monte Carlo</b> turns it into a 1-year price distribution.</li>
         <li><b>Scorecard, rating and position size</b> follow the fixed rules shown on each stock page.</li>
@@ -421,9 +432,13 @@
         <li><b>ETFs:</b> no company accounts, so they are analysed from prices, risk and costs with their own beta and scorecard; leveraged and inverse funds get the daily-reset decay (Eq 80) and are never suggested for portfolios.</li>
       </ol>
       <p class="small"><b>Valuation safeguards:</b> cost of equity ≥ risk-free + 3%; DCF terminal growth ≥ 3 points below the discount rate; residual income skipped when book value is too small to anchor a value (e.g. heavy buybacks); dividend model only when dividends are 40–100% of earnings; fair value scored relative to the market's median gap.</p>
-      <p class="small muted">Limits, stated plainly: no model predicts prices exactly; free data has gaps (delisted stocks are missing, so backtests are somewhat optimistic; some HK reports cannot be parsed). Every gap is shown on the stock page instead of being filled with guesses.</p></div>
-      ${cats.map((c) => `<div class="card"><h2>${esc(c)}</h2><table class="small"><thead><tr><th>#</th><th>What it does</th><th>Why it is used</th><th>Source</th></tr></thead><tbody>
-        ${window.EQUATIONS.filter((e) => e.c === c).map((e) => `<tr><td>${e.n}</td><td><b>${esc(e.name)}</b><div>${esc(e.p || "")}</div><details><summary class="small muted">show the maths</summary><div class="mono">${esc(e.f)}</div></details></td><td>${esc(e.why)}</td><td class="muted">${esc(e.src)}</td></tr>`).join("")}
+      <h3>Are these the most advanced models?</h3>
+      <p class="small">Banks' own models are private, so no website can copy them exactly. This site uses the published versions that banks, regulators and funds built or adopted: J.P. Morgan's RiskMetrics, the Basel Committee's Expected Shortfall and traffic-light test, the Federal Reserve's stress-test approach, Moody's KMV default model, MSCI Barra-style risk splits, Goldman Sachs' Black-Litterman, and peer-reviewed factor and machine-learning research used by quantitative funds such as AQR. Every equation below carries a label:</p>
+      <ul class="small">${Object.entries(window.TIER_INFO || {}).map(([k, i]) => `<li>${i.icon} <b>${esc(i.label)}</b> (${Object.values(window.EQ_TIER || {}).filter((x) => x === k).length}): ${esc(i.text)}</li>`).join("")}</ul>
+      <p class="small">Being advanced isn't the goal in itself: a model only earns weight in the forecasts by forecasting better on data it had not seen. Every equation links to a lesson that works it through step by step (<a href="#/maths">Learn the maths</a>).</p>
+      <p class="small muted">Limits, stated plainly: no model predicts prices exactly; free data has gaps (delisted stocks are missing, so backtests of the 1-year ranking model are optimistic: see survivorship bias on the Track record page; some HK reports cannot be parsed). Every gap is shown on the stock page instead of being filled with guesses.</p></div>
+      ${cats.map((c) => `<div class="card"><h2>${esc(c)}</h2><table class="small"><thead><tr><th>#</th><th>What it does</th><th>Why it is used</th><th>Who uses it</th><th>Source</th></tr></thead><tbody>
+        ${window.EQUATIONS.filter((e) => e.c === c).map((e) => `<tr><td>${e.n}</td><td><b>${esc(e.name)}</b>${tierTag(e.n)}<div>${esc(e.p || "")}</div>${lessonLink(e.n, "")}<details><summary class="small muted">show the maths</summary><div class="mono">${esc(e.f)}</div></details></td><td>${esc(e.why)}</td><td>${esc((window.USED_BY || {})[e.n] || "")}</td><td class="muted">${esc(e.src)}</td></tr>`).join("")}
       </tbody></table></div>`).join("")}`;
   }
   async function trackPage() {
@@ -449,6 +464,7 @@
       else if (h === "#/method") methodPage();
       else if (h === "#/learn") app.innerHTML = window.PLAIN.guide(window.SIMPLE.proGuide());
       else if (h === "#/invest") await window.INVEST.investPage(app);
+      else if (h.startsWith("#/maths")) await window.SCHOOL.page(app, h.length > 8 ? h.slice(8) : null);
       else if (h === "#/track") await trackPage();
       else await home();
     } catch (e) {

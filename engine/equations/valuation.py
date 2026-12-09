@@ -52,14 +52,17 @@ def dcf_enterprise_value(fcff0, discount, g1, g_terminal, years: int = 10) -> di
         return {"ok": False}
     pv = 0.0
     cf = fcff0
+    steps = []
     for t in range(1, years + 1):
         g = g1 + (g_terminal - g1) * (t - 1) / max(years - 1, 1)
         cf *= 1.0 + g
-        pv += cf / (1.0 + discount) ** t
+        df = 1.0 / (1.0 + discount) ** t
+        pv += cf * df
+        steps.append({"year": t, "growth": g, "fcff": cf, "discount_factor": df, "pv": cf * df})
     tv = gordon(cf * (1.0 + g_terminal), discount, g_terminal)
     pv_tv = tv / (1.0 + discount) ** years
-    return {"ok": True, "ev": pv + pv_tv, "pv_explicit": pv, "pv_terminal": pv_tv,
-            "terminal_share": pv_tv / (pv + pv_tv)}
+    return {"ok": True, "ev": pv + pv_tv, "pv_explicit": pv, "pv_terminal": pv_tv, "terminal_value": tv,
+            "terminal_share": pv_tv / (pv + pv_tv), "steps": steps}
 
 
 def ddm_value(dps0, cost_equity, g) -> float:

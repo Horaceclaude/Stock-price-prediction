@@ -114,7 +114,7 @@ def test_short_horizon_models_and_portfolios(world):
         r["sizing_inputs"]["adv_value"] = 1e9
         results.append(r)
     st = results[0]["short_term"]["horizons"]
-    assert set(st) == {"1", "3", "5", "21"}
+    assert set(st) == {"1", "3", "5", "10", "21"}
     # short-horizon spread grows with the horizon, roughly like sqrt(days)
     assert st["1"]["sigma"] < st["5"]["sigma"] < st["21"]["sigma"]
     assert results[0]["sizing_by_horizon"]["252"]["mu_excess"] < results[0]["forecast"]["expected_total_return"]

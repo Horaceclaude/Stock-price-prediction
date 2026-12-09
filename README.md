@@ -1,13 +1,22 @@
 # Stock Price Prediction: US & Hong Kong
 
-A website that analyses every covered US and Hong Kong stock and the most traded **ETFs** with **82 equations
-from university quantitative-finance courses and published research**. For each stock or ETF it gives:
+A website that analyses every covered US and Hong Kong stock and the most traded **ETFs** with **86 equations
+from bank and regulatory standards, university quantitative-finance courses and published research**. For each stock
+or ETF it gives:
 
 - **written for complete beginners**: every page opens with *The short answer* (keep it for a year? quick trade? borrow
   to buy it? how bumpy?) with traffic lights and money examples, a report card of A-F grades, Morningstar-style value
   stars with a margin of safety, a plain-English meaning for every equation's result, and a step-by-step guide to
   investing the way professionals do (including what paid "AI prediction" sites really show and why top investors earn
   so much);
+- a **"Learn the maths" school**: 28 step-by-step lessons covering all 86 equations. Each one states the question,
+  explains the formula symbol by symbol, works it through with the real numbers of the stock or fund you pick, offers a
+  calculator (Black-Scholes, Kelly, Basel traffic light, deflated Sharpe, DCF sensitivity, a 2,000-path Monte Carlo
+  and more), names the banks and funds that use it, and ends with a check-yourself question. The last lesson walks
+  through a whole analysis the way an investment-bank analyst does, with a valuation "football field" chart;
+- **bank-standard risk models**: Merton/Moody's KMV distance to default, Federal Reserve-style historical stress tests,
+  Basel FRTB 97.5% 10-day Expected Shortfall and a Barra-style market vs company-specific risk split; every equation
+  is labelled as a bank/industry standard, advanced research, an accuracy test or a simple baseline;
 - **short-term outlooks first** (next day, 3 days, 1 week, 1 month), *after trading costs*: typical move, 80% range,
   1-in-20 loss, chance of a gain, with an **honest out-of-sample accuracy test** of the ranges (models fitted on
   older prices, scored on days they never saw, weighted by QLIKE loss);
@@ -71,12 +80,17 @@ download (polite, cached) → point-in-time monthly panel → per-market models 
 | Short term & costs | Corwin-Schultz spread + fee/stamp-duty cost model, MAX effect, 52-week high; 1-day/3-day/1-week/1-month forecasts | 63-65 |
 | Machine learning | Neural network (NN3), weighted only by out-of-sample accuracy | 66 |
 | Portfolio ("Invest my money") | Ledoit-Wolf correlations, constrained fractional-Kelly optimisation, risk contributions, correlated Monte Carlo, HHI | 67-71 |
+| Short term & leverage | overnight vs daytime returns, sector momentum, seasonality, issuance, growth, results calendar, QLIKE-tested volatility combination, margin-call probability, leveraged-ETF decay, time-series momentum, filtered historical simulation | 72-82 |
+| Bank-standard risk | Merton/KMV distance to default, historical stress tests (CCAR style), Basel FRTB expected shortfall, factor risk split (Barra style) | 83-86 |
 
 The full list with formulas, reasons and sources is on the site's **Method & equations** page
 (`site/equations.js`) and in `engine/equations/`.
 
 **Anti-overfitting rules.** A signal is used only if its information coefficient has a Newey-West
-t-statistic above 3 inside the training window (Harvey, Liu & Zhu 2016). Models are tested walk-forward:
+t-statistic above 3 inside the training window (Harvey, Liu & Zhu 2016) *and* points in the direction published
+research found (an economic prior fixed in advance). Company size and trading volume are never used: with free
+data the panel is today's companies followed back in time, so those signals mostly measure **survivorship bias**
+(firms that were small or thinly traded then and are large now must have done well). Models are tested walk-forward:
 for each test year they only see data that was public before it. Each view's weight in the final
 forecast is its measured out-of-sample calibration, so a model that does not work gets ~0 weight.
 The long-short backtest is reported with a deflated Sharpe ratio.
@@ -104,7 +118,8 @@ The client identifies itself honestly, paces requests, backs off when a site ref
 it for the rest of the run after repeated refusals. Stocks whose data could not be refreshed keep their last
 data and are labelled as stale. Missing data switches equations off for that stock rather than guessing.
 
-**Known limits.** Free data has no prices for delisted stocks (backtests are somewhat optimistic). US option
+**Known limits.** Free data has no prices for delisted stocks, so the 1-year ranking model's backtest is
+survivorship-biased and should be read as an upper bound (the site says so next to the results). US option
 data is not available without a key (implied volatility is used for HK stocks with listed options only).
 Some HK report PDFs cannot be parsed; parsed history is used only if it matches Yahoo within 3%.
 Yahoo may rate-limit; affected stocks are marked stale until the next run.
@@ -121,7 +136,7 @@ python -m http.server -d build 8000   # open http://localhost:8000
 ## Project layout
 
 ```
-engine/equations/   the 82 equations (pure functions, unit-tested in tests/)
+engine/equations/   the 86 equations (pure functions, unit-tested in tests/)
 engine/data/        downloaders: Yahoo, SEC, HKEX/HKEXnews, SFC, FINRA, Treasury, HKMA, Ken French, Damodaran
 engine/pipeline/    collect → panel → models → analyze → score
 engine/run.py       the nightly job
