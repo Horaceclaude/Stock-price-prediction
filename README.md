@@ -14,6 +14,9 @@ or ETF it gives:
   calculator (Black-Scholes, Kelly, Basel traffic light, deflated Sharpe, DCF sensitivity, a 2,000-path Monte Carlo
   and more), names the banks and funds that use it, and ends with a check-yourself question. The last lesson walks
   through a whole analysis the way an investment-bank analyst does, with a valuation "football field" chart;
+- a **beginner slide deck**, [docs/Investing-from-Zero.pptx](docs/Investing-from-Zero.pptx): what stocks, ETFs, indexes and
+  dividends really are, how to stay safe and how buying works, then every page of the website click by click with
+  real screenshots, a full worked example and a checklist (58 slides, for complete beginners);
 - an **"Expert videos" page**: every night the site reads the public video feeds of 15 professional YouTube channels
   (Goldman Sachs, Morgan Stanley, J.P. Morgan Asset Management, Morningstar, Professor Aswath Damodaran, Patrick Boyle,
   Ben Felix, The Plain Bagel, Bloomberg, CNBC, CNBC International, Yahoo Finance, the Financial Times, the Wall
