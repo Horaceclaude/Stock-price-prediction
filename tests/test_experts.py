@@ -82,6 +82,9 @@ def test_guest_credits_are_not_calls_on_the_guests_employer():
     assert found("He also covers JPMorgan's note on Nvidia") == {"US:NVDA"}        # a bank's research, not its stock
     assert found("It hoped to become the Goldman Sachs of Turkey, then Nvidia fell") == {"US:NVDA"}
     assert found("JPMorgan's profit jumped") == {"US:JPM"}
+    assert found("Fed’s Inflation Expectation ‘Pretty Nasty,’ JPMorgan’s Michele Says") == set()   # a strategist
+    assert found("JPMorgan’s Profit Jumps on Trading") == {"US:JPM"}
+    assert found("JPMorgan’s Shares Fall After Results") == {"US:JPM"}
 
 
 def test_tone_rules():

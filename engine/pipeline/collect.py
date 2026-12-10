@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import pickle
+import re
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -79,6 +80,9 @@ def market_wide(http: Http, markets=("US", "HK"), di_days: int = 200) -> dict:
 
 
 # ------------------------------------------------------------------ per-stock bundle
+_HK_DIAG = {"logged": 0}
+
+
 def _hk_reports(http: Http, code: int, fund: pd.DataFrame, max_new_pdfs: int, meta: dict | None = None) -> tuple[pd.DataFrame, list, dict]:
     """Use HKEX results announcements for exact release dates, report text, and older fiscal years."""
     info: dict = {"announcements": 0}
@@ -103,7 +107,9 @@ def _hk_reports(http: Http, code: int, fund: pd.DataFrame, max_new_pdfs: int, me
         if m.any():
             fund.loc[m, "available"] = pd.Timestamp(a["released"].date() + timedelta(days=1))
     texts, pdf_rows, fetched = [], [], 0
+    diag = {"finals": 0, "finals_with_text": 0, "finals_dated": 0, "finals_parsed": 0}
     for a in sorted(anns, key=lambda x: x["released"], reverse=True):
+        diag["finals"] += a["kind"] == "final"
         cached = (Path(config.CACHE) / "hk_text" / f"{a['news_id']}.txt.gz").exists()
         if not cached and fetched >= max_new_pdfs:
             continue
@@ -112,8 +118,17 @@ def _hk_reports(http: Http, code: int, fund: pd.DataFrame, max_new_pdfs: int, me
         if not txt:
             continue
         texts.append({"date": a["released"], "kind": a["kind"], "text": txt})
+        if a["kind"] == "final":
+            diag["finals_with_text"] += 1
+            diag["finals_dated"] += bool(a["period_end"])
         if a["kind"] == "final" and a["period_end"]:
             st = hkex.parse_statements(txt)
+            diag["finals_parsed"] += bool(st.get("current"))
+            if not st.get("current") and _HK_DIAG["logged"] < 3:   # show what the parser was given
+                _HK_DIAG["logged"] += 1
+                m = re.search(r"(?i)revenue|turnover", txt)
+                log.info("HK %s: results text not parsed (%d chars); near 'revenue': %r", code, len(txt),
+                         txt[max(0, m.start() - 80):m.start() + 220] if m else txt[:300])
             if st.get("current"):
                 pe = pd.Timestamp(a["period_end"])
                 pdf_rows.append({"period_end": pe, "available": pd.Timestamp(a["released"].date() + timedelta(days=1)),
@@ -123,7 +138,7 @@ def _hk_reports(http: Http, code: int, fund: pd.DataFrame, max_new_pdfs: int, me
                                      "available": pd.Timestamp(a["released"].date() + timedelta(days=1)),
                                      "currency": st.get("currency"), **st["prior"]})
     fund, merge_info = F.merge_hk_pdf_history(fund, pdf_rows)
-    info.update(merge_info)
+    info.update(merge_info, **diag)
     finals = sorted([t for t in texts if t["kind"] == "final"] or texts, key=lambda t: t["date"])
     sec, conf = sectors.hk_sector((meta or {}).get("name", ""), finals[-1]["text"] if finals else None,
                                   bool((meta or {}).get("is_reit")))

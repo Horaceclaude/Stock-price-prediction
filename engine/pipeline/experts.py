@@ -132,6 +132,12 @@ ZH_NAMES = {
 ZH_BROKERS = {"HK:0005", "HK:2888", "HK:0011", "HK:2388", "HK:0023", "HK:3988", "HK:1398", "HK:0939", "HK:1288",
               "HK:3328", "HK:3968", "HK:0998", "HK:6030", "HK:3908", "HK:6837", "HK:2611", "HK:6881", "HK:1776",
               "HK:6066", "HK:3699", "HK:1428", "HK:0665"}
+# US banks and brokers whose staff are quoted on markets all day: "JPMorgan's Michele Says" is not news about JPMorgan
+BROKERS_US = {"US:JPM", "US:GS", "US:MS", "US:C", "US:BAC", "US:WFC", "US:SCHW", "US:BLK", "US:UBS"}
+COMPANY_NEWS = re.compile(r"['’]s\s+(?:Earnings|Profits?|Revenue|Results|Shares|Stock|Q[1-4]|Quarter(?:ly)?|Dividend|Buyback|"
+                          r"CEO|CFO|Board|Deal|Merger|Acquisition|Bid|Fine|Settlement|Lawsuit|Probe|Outlook|Guidance|"
+                          r"Margins?|Sales|Growth|Loans?|Deposits|Trading|Bonus(?:es)?|Layoffs|Jobs?|Staff|Headcount|"
+                          r"Branch(?:es)?|Unit|Division|Business|Stake|Valuation)\b")
 ZH_SPEECH = re.compile(r"\s*(?:研究|研報|報告|料|預料|預期|預計|指|認為|表示|稱|唱好|唱淡|看好|看淡|睇好|睇淡|給予|評級|維持|"
                        r"上調|下調|調高|調低|首予|發表|策略師|分析師|經濟師|環球|首席)")
 ZH_ROLE = re.compile(r"[^\s,;:|()。、]{0,14}?(?:主席|行政總裁|總裁|董事|總經理|經理|總監|主管|策略師|分析師|經濟師|研究部|首席|"
@@ -174,7 +180,7 @@ def build_aliases(securities: list[dict]) -> dict:
     ids = {s["id"] for s in securities}
     multi, single, tick_us, tick_hk, etf = [], [], {}, {}, set()
     zh_owner: dict[str, set] = {}                       # Chinese alias -> securities it could mean
-    brokers = set(ZH_BROKERS)
+    brokers = set(ZH_BROKERS) | BROKERS_US
     for s in securities:
         sid, sym = s["id"], str(s["symbol"])
         if s["market"] == "US":
@@ -310,6 +316,9 @@ def is_affiliation(sentence: str, start: int, spans: list[tuple[int, int]] = (),
     'expects', 'research' or a job title (匯豐料…, 光大證券國際策略師…) is its research or its staff."""
     if sid in brokers and end is not None and HAS_CJK.search(sentence) and ZH_SPEECH.match(sentence[end:end + 16]):
         return True
+    if sid in brokers and end is not None and re.match(r"['’]s\s+[A-Z][a-z]+", sentence[end:end + 30]) \
+            and not COMPANY_NEWS.match(sentence[end:end + 40]):
+        return True                  # "JPMorgan's Michele Says…": a strategist on markets, not the bank's own news
     before = sentence[max(0, start - 70):start]
     if re.search(r"\b(at|of|from|with)\s+(the\s+)?$", before, re.I) and ROLE.search(before):
         return True

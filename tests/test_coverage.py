@@ -34,6 +34,21 @@ def test_hk_announcement_fills_fields_yahoo_is_missing():
     assert fy["revenue"].notna().all()
 
 
+def test_hk_announcement_fills_only_years_that_agree_with_yahoo():
+    yahoo = pd.DataFrame([{"period_end": pd.Timestamp(f"{y}-12-31"), "ptype": "FY", "months": "12M",
+                           "available": pd.Timestamp(f"{y + 1}-03-20"), "currency": "HKD", "source": "Yahoo Finance",
+                           **{f: np.nan for f in F.FIELDS}, "net_income": 10.0 * y, "total_assets": 1000.0} for y in (2023, 2024, 2025)])
+    pdf = [{"period_end": pd.Timestamp(f"{y}-12-31"), "available": pd.Timestamp(f"{y + 1}-03-20"), "currency": "HKD",
+            "net_income": 10.0 * y * (1.2 if y == 2024 else 1.0), "total_assets": 1000.0, "revenue": 50.0 * y}
+           for y in (2022, 2023, 2024, 2025)]
+    out, info = F.merge_hk_pdf_history(yahoo, pdf)
+    fy = out[out["ptype"] == "FY"].sort_values("period_end")
+    # 2024's parsed profit is 20% off Yahoo's, so that year is not trusted, and no older year is added
+    assert not info["accepted"] and info["pdf_years_checked"] == 3 and info["pdf_years_matched"] == 2
+    assert info["pdf_values_filled"] == 2 and info["pdf_years_added"] == 0 and len(fy) == 3
+    assert list(fy["revenue"].notna()) == [True, False, True]
+
+
 def test_ewma_filter_gives_unit_scale_shocks_and_short_tail_fit():
     rng = np.random.default_rng(2)
     vol = np.repeat([0.01, 0.03, 0.015], 150)

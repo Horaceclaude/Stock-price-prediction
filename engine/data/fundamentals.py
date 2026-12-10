@@ -40,7 +40,7 @@ YAHOO_TYPES = {
     "OrdinarySharesNumber": "shares_outstanding", "EBIT": "_ebit", "ShareIssued": "_shares_issued",
     "OperatingRevenue": "_op_revenue",
 }
-_DIAG = {"missing_revenue_logged": 0}
+_DIAG: dict[str, int] = {}             # symbols logged as missing revenue, per market
 POSITIVE_OUTFLOWS = {"capex", "dividends_paid", "buybacks", "interest_expense"}
 
 
@@ -55,10 +55,10 @@ def yahoo_fundamentals(http: Http, symbol: str, market: str) -> pd.DataFrame:
         rows = {}
         results = ((j or {}).get("timeseries", {}) or {}).get("result", []) or []
         got = {(res.get("meta", {}).get("type") or [""])[0] for res in results if res.get((res.get("meta", {}).get("type") or [""])[0])}
-        if prefix == "annual" and results and prefix + "TotalRevenue" not in got and _DIAG["missing_revenue_logged"] < 3:
-            _DIAG["missing_revenue_logged"] += 1
-            log.info("Yahoo %s: no annual total revenue; %d types returned: %s", symbol, len(got),
-                     ",".join(sorted(t[len(prefix):] for t in got))[:400])
+        if prefix == "annual" and results and prefix + "TotalRevenue" not in got and _DIAG.get(market, 0) < 3:
+            _DIAG[market] = _DIAG.get(market, 0) + 1
+            log.info("Yahoo %s (%s): no annual total revenue; %d of %d types returned: %s", symbol, market, len(got),
+                     len(YAHOO_TYPES), ",".join(sorted(t[len(prefix):] for t in got))[:400])
         for res in results:
             t = res.get("meta", {}).get("type", [""])[0]
             field = YAHOO_TYPES.get(t[len(prefix):])
@@ -269,35 +269,34 @@ def _num(x):
 
 # ------------------------------------------------------------------ HK PDF history
 def merge_hk_pdf_history(yahoo: pd.DataFrame, pdf_rows: list[dict]) -> tuple[pd.DataFrame, dict]:
-    """Add older fiscal years parsed from results announcements, but only if the parser's values agree
-    with Yahoo within 3% on every overlapping year (revenue / net income / total assets)."""
-    info = {"pdf_years_checked": 0, "pdf_years_matched": 0, "pdf_years_added": 0, "accepted": False}
+    """Use fiscal years parsed from results announcements. A year that overlaps Yahoo fills the fields Yahoo is
+    missing (often revenue) only if the parser agrees with Yahoo within 3% on that year's revenue / net income /
+    total assets. Older years Yahoo doesn't have are added only if the parser agreed on every overlapping year."""
+    info = {"pdf_years_checked": 0, "pdf_years_matched": 0, "pdf_years_added": 0, "accepted": False,
+            "pdf_values_filled": 0}
     if not pdf_rows:
         return yahoo, info
     pdf = pd.DataFrame(pdf_rows).drop_duplicates("period_end", keep="last")
     pdf["period_end"] = pd.to_datetime(pdf["period_end"])
     fy = yahoo[yahoo["ptype"] == "FY"] if len(yahoo) else yahoo
-    matched = checked = 0
+    matched_rows = []
+    checked = 0
     for _, r in pdf.iterrows():
         y = fy[(fy["period_end"] - r["period_end"]).abs() <= timedelta(days=10)] if len(fy) else fy
         if len(y) == 0:
             continue
         y = y.iloc[0]
-        checks = [(r.get(k), y.get(k)) for k in ("revenue", "net_income", "total_assets")]
-        checks = [(a, b) for a, b in checks if a is not None and b is not None and np.isfinite(a) and np.isfinite(b) and b != 0]
+        checks = [(_num(r.get(k)), _num(y.get(k))) for k in ("revenue", "net_income", "total_assets")]
+        checks = [(a, b) for a, b in checks if a is not None and b is not None and b != 0]
         if not checks:
             continue
         checked += 1
         if all(abs(a / b - 1) <= 0.03 for a, b in checks):
-            matched += 1
-    info.update(pdf_years_checked=checked, pdf_years_matched=matched)
-    if checked == 0 or matched < checked:
-        return yahoo, info
-    info["accepted"] = True
-    # years present in both: fill only the fields Yahoo is missing (the parser agreed with Yahoo on the others)
+            matched_rows.append(r)
+    info.update(pdf_years_checked=checked, pdf_years_matched=len(matched_rows))
     yahoo = yahoo.copy()
     filled = 0
-    for _, r in pdf.iterrows():
+    for r in matched_rows:              # only years where the parser and Yahoo agree
         idx = yahoo.index[(yahoo["ptype"] == "FY") & ((yahoo["period_end"] - r["period_end"]).abs() <= timedelta(days=10))]
         for i in idx:
             for k in FIELDS:
@@ -308,6 +307,9 @@ def merge_hk_pdf_history(yahoo: pd.DataFrame, pdf_rows: list[dict]) -> tuple[pd.
                     yahoo.at[i, k] = v
                     filled += 1
     info["pdf_values_filled"] = filled
+    if checked == 0 or len(matched_rows) < checked:
+        return yahoo, info
+    info["accepted"] = True
     fy = yahoo[yahoo["ptype"] == "FY"]
     have = set(fy["period_end"].dt.normalize()) if len(fy) else set()
     add = pdf[~pdf["period_end"].dt.normalize().isin(have)].copy()
