@@ -22,7 +22,35 @@
   const cls = (x) => isNum(x) ? (x > 0 ? "pos" : x < 0 ? "neg" : "") : "";
   const badge = (r) => r ? `<span class="badge"><span class="dot" style="background:${RATING_COLOR[r]}"></span>${RATING_ICON[r]} ${esc(r)}</span>` : "";
   const fileId = (id) => id.replace(":", "_");
-  window.SITE = { esc, isNum, pct, num, money, cls, badge };   // shared with quick.js
+  // ---------------------------------------------------------------- value method: the visitor's choice, kept in this browser
+  const VM_KEY = "valueMethod";
+  const vmode = () => { try { return localStorage.getItem(VM_KEY) === "growth" ? "growth" : "cautious"; } catch (e) { return "cautious"; } };
+  const growthOn = () => vmode() === "growth";
+  // a stock file seen through the chosen method: the rest of the site keeps reading r.scorecard and r.fair_value
+  function viewStock(r) {
+    if (!r || !growthOn() || !r.scorecard_growth) return r;
+    return Object.assign({}, r, { scorecard: r.scorecard_growth, fair_value: r.fair_value_growth || r.fair_value,
+      scorecard_cautious: r.scorecard, fair_value_cautious: r.fair_value, value_method: "growth" });
+  }
+  const viewRow = (x) => growthOn() && x.rt2 ? Object.assign({}, x, { sc: x.sc2, rt: x.rt2, up: x.up2 }) : x;
+  function valueSwitch(available) {
+    const m = available ? vmode() : "cautious";
+    return `<div class="vmode small"><b>Value method:</b> <span class="seg">
+        <button data-vm="cautious" class="${m === "cautious" ? "on" : ""}">Cautious</button><button data-vm="growth" class="${m === "growth" ? "on" : ""}" ${available ? "" : "disabled"}>Growth-friendly</button></span>
+        ${available ? "" : `<span class="muted">Growth-friendly appears after the next nightly update.</span>`}
+        <details class="vm-help"><summary>What's the difference?</summary>
+          <p><b>Cautious</b> (the default): values a company on its typical cash flow of the last 3 years, with growth slowing every year towards about 3%. It suits most companies but tends to undervalue exceptional fast growers.</p>
+          <p><b>Growth-friendly</b>: starts from the latest year's cash flow (as most analysts count it), keeps the recent sales growth (up to 25% a year) for 5 years before it slows, uses a calmer discount rate (crash years make shares look riskier) and next year's profits. Closer to analysts' values for fast growers, but too generous when a boom ends, for example chip or commodity companies at a peak.</p>
+          <p>Only the value part of the score changes (up to 10 of the 100 points); risk, trend and the forecast stay the same. Values are compared with the market's typical gap under the same method, so some ratings go up and some go down. Your choice applies to every page and is remembered in this browser.</p>
+        </details></div>`;
+  }
+  function bindValueSwitch(root) {
+    (root || document).querySelectorAll("[data-vm]").forEach((b) => b.onclick = () => {
+      try { localStorage.setItem(VM_KEY, b.dataset.vm); } catch (e) { /* private browsing: this page only */ }
+      const y = window.scrollY; route().then(() => window.scrollTo(0, y));
+    });
+  }
+  window.SITE = { esc, isNum, pct, num, money, cls, badge, vmode, growthOn, viewStock, valueSwitch, bindValueSwitch };   // shared with the other page scripts
   const T = (k, label) => window.PLAIN.term(k, label);
 
   async function getJSON(path) {
@@ -31,9 +59,10 @@
     return r.json();
   }
   async function loadIndex() {
-    if (!state.index) {
-      [state.index, state.meta] = await Promise.all([getJSON("index.json"), getJSON("meta.json")]);
+    if (!state.indexRaw) {
+      [state.indexRaw, state.meta] = await Promise.all([getJSON("index.json"), getJSON("meta.json")]);
     }
+    if (state.indexMode !== vmode()) { state.index = state.indexRaw.map(viewRow); state.indexMode = vmode(); }
   }
   async function loadMarket(m) {
     if (!state.markets[m]) { try { state.markets[m] = await getJSON("markets/" + m + ".json"); } catch (e) { state.markets[m] = null; } }
@@ -113,6 +142,7 @@
       <div class="card">
         <h2>Rankings</h2>
         <p class="small">These rank by the next year. Trading for a day to a week instead? See <a href="#/quick"><b>Quick trades</b></a>, which ranks by the next day, 3 days and week after trading costs.</p>
+        ${valueSwitch(!!(state.indexRaw[0] || {}).rt2)}
         <div class="tabs">${tab("ALL", "All markets")}${tab("US", "United States")}${tab("HK", "Hong Kong")}</div>
         <div class="tabs">${ktab("ALL", "Stocks and ETFs")}${ktab("S", "Stocks")}${ktab("ETF", "ETFs")}</div>
         <div class="tabs">${["ALL", "Strong Buy", "Buy", "Hold", "Reduce", "Avoid"].map(rtab).join("")}</div>
@@ -132,6 +162,7 @@
     app.querySelectorAll("[data-r]").forEach((b) => b.onclick = () => { state.rating = b.dataset.r; home(); });
     document.getElementById("sort").onchange = (e) => { state.sort = e.target.value; home(); };
     app.querySelectorAll("tr[data-id]").forEach((tr) => tr.onclick = () => go(tr.dataset.id));
+    bindValueSwitch(app);
     if (window.EXPERTS) window.EXPERTS.homeCard(document.getElementById("experts-home"));
   }
 
@@ -233,6 +264,8 @@
     let r;
     try { r = state.stocks[id] || (state.stocks[id] = await getJSON("stocks/" + fileId(id) + ".json")); }
     catch (e) { app.innerHTML = `<div class="card"><h2>Not found</h2><p>${esc(id)} is not in the covered universe yet.</p></div>`; return; }
+    const raw = r;
+    r = viewStock(r);
     const mm = await loadMarket(r.market);
     const sc = r.scorecard, fc = r.forecast, ccy = r.currency, fv = r.fair_value || {};
     const qn = fc.price_quantiles;
@@ -246,7 +279,10 @@
           ${sc.red_flags.length ? `<div style="margin-top:8px">${sc.red_flags.map((f) => `<div class="flag">⚠ ${esc(f)}</div>`).join("")}</div>` : ""}
         </div>
         <div style="text-align:center">${scoreRing(sc.score)}<div class="muted small">${T("score", "Score")} out of 100</div></div>
-      </div></div>
+      </div>
+      ${r.is_etf ? "" : `${valueSwitch(!!raw.scorecard_growth)}${raw.scorecard_growth ? (() => { const o = growthOn() ? raw.scorecard : raw.scorecard_growth;
+        return `<div class="small muted">With the ${growthOn() ? "Cautious" : "Growth-friendly"} value method: <b>${esc(o.rating)}</b> (${num(o.score, 0)}/100)${o.rating === sc.rating ? ", the same rating" : ""}.</div>`; })() : ""}`}
+      </div>
 
       ${window.SIMPLE.verdictCard(r)}
 
@@ -303,6 +339,8 @@
         ${r.is_etf ? etfCard(r) : `<div class="card"><h2>${T("fair_value", "Fair value")}</h2>
           <p class="small">What one share seems to be worth based on the company's cash, profits, dividends and similar companies. Different methods disagree, so they are averaged. The market can stay away from "fair value" for years.</p>
           ${(() => { const st = window.SIMPLE.stars(r); return st ? `<p class="small"><span class="stars">${st.text}</span> price vs value (${esc(st.unc)} uncertainty: 5 stars needs a ${pct(st.D, 0)} discount)</p>` : ""; })()}
+          ${(() => { if (!raw.fair_value_growth) return ""; const other = growthOn() ? raw.fair_value : raw.fair_value_growth, d = ((r.fair_value || {}).details || {}).dcf || {};
+            return `<p class="small"><b>Value method: ${growthOn() ? "Growth-friendly" : "Cautious"}</b>${other && other.value ? ` · with the ${growthOn() ? "Cautious" : "Growth-friendly"} method: ${money(other.value, ccy)} (${pct(other.upside, 0, true)} vs price)` : ""}.${growthOn() && isNum(d.cash_flow_start) ? ` Its cash-flow value starts from ${compact(d.cash_flow_start, ccy)} a year, growing ${pct(d.growth_start, 0)} a year for ${d.years_held} years and then slowing to ${pct(d.growth_terminal, 1)}, discounted at ${pct(d.discount_rate, 1)} a year (Cautious method: ${pct(d.discount_rate_cautious, 1)}).` : ""} Change it at the top of the page.</p>`; })()}
           ${fv.value ? `<div class="stat"><div class="label">Weighted fair value</div><div class="value">${money(fv.value, ccy)}</div><div class="${cls(fv.upside)}">${pct(fv.upside, 1, true)} vs price</div>
             ${isNum(fv.upside_vs_market) ? `<div class="muted small">${pct(fv.upside_vs_market, 1, true)} relative to the typical ${esc(r.market)} stock (median gap ${pct(Math.exp(fv.market_median_gap) - 1, 0, true)}); the scorecard uses this relative figure.</div>` : ""}</div>` : '<p class="muted">Not enough financial data for a fair value.</p>'}
           <table style="margin-top:10px"><thead><tr><th>Model</th><th class="num">Value / share</th><th class="num">Weight</th></tr></thead><tbody>
@@ -334,6 +372,7 @@
       <div class="card"><details><summary class="expand">For experts: the model's track record in the ${esc(r.market)} market</summary>${trackTable(mm)}</details></div>
       ${r.errors && r.errors.length ? `<div class="card"><details><summary>Technical notes (${r.errors.length})</summary>${r.errors.map((e) => `<div class="small mono">${esc(e)}</div>`).join("")}</details></div>` : ""}`;
     fanChart(document.getElementById("fan"), fc.fan, r.price, ccy);
+    bindValueSwitch(app);
     if (window.EXPERTS) window.EXPERTS.stockCard(document.getElementById("experts-card"), r);
     window.INVEST.wireBudget(r);
     window.INVEST.wireLeverage(r);
@@ -440,6 +479,7 @@
         <li><b>ETFs:</b> no company accounts, so they are analysed from prices, risk and costs with their own beta and scorecard; leveraged and inverse funds get the daily-reset decay (Eq 80) and are never suggested for portfolios.</li>
       </ol>
       <p class="small"><b>Valuation safeguards:</b> cost of equity ≥ risk-free + 3%; DCF terminal growth ≥ 3 points below the discount rate; residual income skipped when book value is too small to anchor a value (e.g. heavy buybacks); dividend model only when dividends are 40–100% of earnings; fair value scored relative to the market's median gap.</p>
+      <p class="small"><b>Two value methods, your choice:</b> <i>Cautious</i> (the default) starts the cash-flow model from the median free cash flow of the last 3 years with growth fading every year towards the long-run rate. <i>Growth-friendly</i> starts from the latest year's free cash flow as most analysts measure it (or the 3-year median if higher, at most 3 times it), keeps the last 3 years' sales growth (capped at 25%) for 5 years before fading by year 10, discounts with a beta that counts half of its excess above 1, and values peers' multiples on next year's profits. Both are scored against the market's typical gap under the same method, and only the fair-value criterion (10 of 100 points) differs. Pick one with the switch on the Rankings, stock, YouTube experts and Invest my money pages.</p>
       <h3>Are these the most advanced models?</h3>
       <p class="small">Banks' own models are private, so no website can copy them exactly. This site uses the published versions that banks, regulators and funds built or adopted: J.P. Morgan's RiskMetrics, the Basel Committee's Expected Shortfall and traffic-light test, the Federal Reserve's stress-test approach, Moody's KMV default model, MSCI Barra-style risk splits, Goldman Sachs' Black-Litterman, and peer-reviewed factor and machine-learning research used by quantitative funds such as AQR. Every equation below carries a label:</p>
       <ul class="small">${Object.entries(window.TIER_INFO || {}).map(([k, i]) => `<li>${i.icon} <b>${esc(i.label)}</b> (${Object.values(window.EQ_TIER || {}).filter((x) => x === k).length}): ${esc(i.text)}</li>`).join("")}</ul>

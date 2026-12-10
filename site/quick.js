@@ -79,7 +79,7 @@
             const [e, g, s, v, res] = r.h[H];
             return `<tr class="click" data-id="${S.esc(r.id)}"><td class="num muted">${i + 1}</td>
               <td><b>${S.esc(r.s)}</b>${tag(r)} <span class="muted">${S.esc(r.n)}</span>${res ? ' <span title="A results announcement is expected in this period: extra risk">📅</span>' : ""}</td>
-              <td class="opt">${S.esc(r.m)}</td><td class="num opt">${S.money(r.p, r.c)}</td><td class="opt">${S.badge(r.rt)}</td>
+              <td class="opt">${S.esc(r.m)}</td><td class="num opt">${S.money(r.p, r.c)}</td><td class="opt">${S.badge(S.growthOn() && r.rt2 ? r.rt2 : r.rt)}</td>
               <td class="num ${S.cls(e)}"><b>${S.pct(e, 2, true)}</b></td><td class="num opt ${S.cls(e)}" title="${S.esc(r.c)}">${e > 0 ? "+" : ""}${S.num(10000 * e, 2)}</td>
               <td class="num">${S.pct(g, 0)}</td><td class="num">±${S.pct(s, 1)}</td><td class="num opt">${edge(e, s)}</td>
               <td class="num neg">${S.pct(v, 1)}</td><td class="num opt">${S.pct(r.rc, 2)}</td></tr>`;

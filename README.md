@@ -52,7 +52,11 @@ or ETF it gives:
 - an **"Invest my money"** page: type an amount (USD for US, HKD for Hong Kong) and choose stocks, ETFs or both to get a
   diversified list of what to buy, rounded to whole shares / board lots, with the expected result and the bad-case
   loss (leveraged and inverse ETFs are never suggested);
-- a fair value from discounted cash flow, residual income, dividend discount and peer multiples;
+- a fair value from discounted cash flow, residual income, dividend discount and peer multiples, with **two value methods
+  the visitor chooses between**: *Cautious* (the default: 3-year median cash flow, growth fading from year 1) and
+  *Growth-friendly* (latest year's cash flow, recent sales growth kept for 5 years, a calmer discount rate, next year's
+  profits), which is closer to how analysts value fast growers; the choice changes the value points, score, rating and
+  Invest my money plans on every page;
 - every equation's result for that stock, plus the model's own out-of-sample track record.
 
 It runs **without API keys and without Claude/AI after it is built**. A scheduled GitHub Actions job

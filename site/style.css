@@ -186,3 +186,11 @@ ul.why li { margin: 3px 0; }
   .qtable .opt { display: none; }
   .phone-only { display: block; }
 }
+.vmode { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 10px 0 2px; }
+.vmode .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+.vmode .seg button { border: 0; background: var(--surface-0); color: var(--text-primary); padding: 5px 12px; font: inherit; cursor: pointer; }
+.vmode .seg button + button { border-left: 1px solid var(--border); }
+.vmode .seg button.on { background: var(--accent); color: #fff; }
+.vmode .seg button:disabled { color: var(--text-secondary); cursor: not-allowed; }
+.vmode details.vm-help { flex-basis: 100%; }
+.vmode details.vm-help p { margin: 4px 0; }

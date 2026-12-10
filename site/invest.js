@@ -203,12 +203,18 @@
   const noun = (n) => (state.universe === "stocks" ? "stock" : state.universe === "etfs" ? "ETF" : "holding") + (n === 1 ? "" : "s");
   const view = (d) => d && d.universes ? d.universes[state.universe] || d.universes.stocks : d;
 
-  async function load(m) {
-    if (state.data[m] === undefined) {
-      try { const r = await fetch("data/portfolios/" + m + ".json", { cache: "no-cache" }); state.data[m] = r.ok ? await r.json() : null; }
-      catch (e) { state.data[m] = null; }
+  async function fetchPlan(name) {
+    if (state.data[name] === undefined) {
+      try { const r = await fetch("data/portfolios/" + name + ".json", { cache: "no-cache" }); state.data[name] = r.ok ? await r.json() : null; }
+      catch (e) { state.data[name] = null; }
     }
-    return state.data[m];
+    return state.data[name];
+  }
+  // the plans exist for both value methods (the growth-friendly ones after the first nightly run that makes them)
+  async function load(m) {
+    const g = await fetchPlan(m + "_growth");
+    state.hasGrowth = !!g;
+    return window.SITE && window.SITE.growthOn() && g ? g : fetchPlan(m);
   }
 
   async function investPage(app) {
@@ -228,8 +234,9 @@
           <label>How long will you hold?<select id="iv-h">${opts(HORIZON_NAME, state.horizon)}</select></label>
           <label>${T("risk_profile", "Risk profile")}<select id="iv-p">${opts({ conservative: "Conservative", balanced: "Balanced", aggressive: "Aggressive" }, state.profile)}</select></label>
           <label style="flex-direction:row;align-items:center;gap:8px"><input id="iv-must" type="checkbox" ${state.mustBuy ? "checked" : ""}> I must invest the whole budget</label>
-        </div></div>
+        </div>${window.SITE ? window.SITE.valueSwitch(state.hasGrowth) : ""}</div>
       <div id="iv-out"></div>`;
+    if (window.SITE) window.SITE.bindValueSwitch(app);
     const rerender = () => render(view(d), cur);
     app.querySelector("#iv-m").onchange = (e) => { state.market = e.target.value; investPage(app); };
     app.querySelector("#iv-a").oninput = (e) => { state.amount[state.market] = parseFloat(e.target.value) || 0; rerender(); };
