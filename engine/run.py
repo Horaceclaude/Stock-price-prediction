@@ -463,23 +463,32 @@ def main(argv=None):
     log.info("analysed %d ok, %d failed (%.0fs)", len(ok), len(failed), time.time() - t0)
 
     # Score fair value relative to each market's median gap, so a market-wide bias (e.g. persistent
-    # holding-company discounts in Hong Kong) cannot earn valuation points on its own.
+    # holding-company discounts in Hong Kong) cannot earn valuation points on its own. Done for both value
+    # methods: "cautious" (the default) and "growth-friendly", which visitors can choose on the site.
     for m in markets:
-        gaps = [math.log(r["fair_value"]["value"] / r["price"]) for r in ok
-                if r["market"] == m and (r.get("fair_value") or {}).get("value") and r["price"] > 0]
-        med = float(np.median(gaps)) if len(gaps) >= 10 else 0.0
-        models[m]["median_fair_value_gap"] = med
+        for key, label in (("fair_value", "median_fair_value_gap"), ("fair_value_growth", "median_fair_value_gap_growth")):
+            gaps = [math.log(r[key]["value"] / r["price"]) for r in ok
+                    if r["market"] == m and (r.get(key) or {}).get("value") and r["price"] > 0]
+            med = float(np.median(gaps)) if len(gaps) >= 10 else 0.0
+            models[m][label] = med
+            for r in ok:
+                if r["market"] == m and (r.get(key) or {}).get("value"):
+                    r[key]["upside_vs_market"] = math.exp(math.log(r[key]["value"] / r["price"]) - med) - 1
+                    r[key]["market_median_gap"] = med
         for r in ok:
-            if r["market"] == m and (r.get("fair_value") or {}).get("value"):
-                r["fair_value"]["upside_vs_market"] = math.exp(math.log(r["fair_value"]["value"] / r["price"]) - med) - 1
-                r["fair_value"]["market_median_gap"] = med
-                r["scorecard"] = SC.scorecard(r, models[m])
+            if r["market"] == m:
+                if (r.get("fair_value") or {}).get("value"):
+                    r["scorecard"] = SC.scorecard(r, models[m])
+                if not r.get("is_etf") and (r.get("fair_value_growth") or {}).get("value"):
+                    r["scorecard_growth"] = SC.scorecard(r, models[m], "fair_value_growth")
     for m in markets:
         models[m]["range_accuracy"] = range_accuracy([r for r in ok if r["market"] == m])
     alloc = {}
     adj = {b["meta"]["id"]: b["prices"]["adjclose"] for b in bundles}
     for m in markets:
         alloc[m] = allocate.build(ok, adj, m)
+        # the same plans with the growth-friendly ratings
+        alloc[m + "_growth"] = allocate.build([dict(r, scorecard=r.get("scorecard_growth") or r["scorecard"]) for r in ok], adj, m)
         log.info("%s portfolios built", m)
     export(ok, models, rf, http, markets, a.phase, t0, alloc)
     # expert videos: what professional YouTube channels said about these securities (never stops the run)
@@ -533,6 +542,8 @@ def export(results: list[dict], models: dict, rf: dict, http: Http, markets, pha
                       "p": r["price"], "sc": sc["score"], "rt": sc["rating"], "cf": sc["confidence"],
                       "er": fc["expected_total_return"], "pu": fc["prob_price_up"],
                       "up": (r.get("fair_value") or {}).get("upside"), "mc": r.get("market_cap"),
+                      "sc2": (r.get("scorecard_growth") or sc)["score"], "rt2": (r.get("scorecard_growth") or sc)["rating"],
+                      "up2": (r.get("fair_value_growth") or {}).get("upside"),
                       "sec": r.get("sector"),
                       "w1": ((r.get("short_term") or {}).get("horizons", {}).get("5") or {}).get("expected_net"),
                       "d1": ((r.get("short_term") or {}).get("horizons", {}).get("1") or {}).get("expected_net"),
@@ -552,6 +563,8 @@ def export(results: list[dict], models: dict, rf: dict, http: Http, markets, pha
         jdump(mm, build / "data" / "markets" / f"{m}.json")
         if alloc and m in alloc:
             jdump(alloc[m], build / "data" / "portfolios" / f"{m}.json")
+        if alloc and m + "_growth" in alloc:
+            jdump(alloc[m + "_growth"], build / "data" / "portfolios" / f"{m}_growth.json")
     jdump({"generated_utc": datetime.now(timezone.utc).isoformat(timespec="minutes"), "phase": phase,
            "n_stocks": len(results), "risk_free": rf, "runtime_seconds": round(time.time() - t0),
            "sec_configured": bool(config.SEC_CONTACT_EMAIL), "http": http.stats,

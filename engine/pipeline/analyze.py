@@ -194,6 +194,10 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         re_capm = FA.capm(rf, beta_adj, ctx["erp"])
     else:
         re_capm = max(FA.capm(rf, beta_adj, ctx["erp"]) + crp_adj, rf + MIN_EQUITY_PREMIUM)
+    # growth-friendly value method only: count half of a share's bumpiness above the market's when setting its
+    # discount rate (two years that include a crash inflate it; analysts usually use longer, calmer measures)
+    beta_g = beta_adj if beta_adj <= 1 else 1 + 0.5 * (beta_adj - 1)
+    re_growth = re_capm if is_etf else max(FA.capm(rf, beta_g, ctx["erp"]) + crp_adj, rf + MIN_EQUITY_PREMIUM)
     L.put(16, re_capm, note="required return = rf + beta x ERP" + ("" if is_etf else " (+ country premium)"),
           rf=rf, erp=ctx["erp"], crp_adjustment=crp_adj, country=country, beta_used=beta_adj)
     L.put(40, ctx["erp"], note=ctx.get("erp_note", "implied equity risk premium of this market"))
@@ -358,6 +362,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
                 "fundamentals_source": cur.get("source"), "fiscal_year_end": str(pd.Timestamp(cur["period_end"]).date()) if cur else None})
     fair = {}
     val_detail = {}
+    fair_g, val_g = {}, {}      # growth-friendly variant (see below)
     if cur:
         g = lambda k: cur.get(k, np.nan)  # noqa: E731
         ni, eq, eq_p = g("net_income"), g("equity"), prev.get("equity", np.nan)
@@ -380,21 +385,22 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         cash = g("cash") if np.isfinite(g("cash")) else 0.0
         rd = g("interest_expense") / debt if debt > 0 and np.isfinite(g("interest_expense")) else rf + 0.02
         rd = float(np.clip(rd, rf, rf + 0.06))
+        w_g = np.nan
         if np.isfinite(mcap):
             w = V.wacc(mcap, debt * fx, re_capm, rd, tax)
+            w_g = V.wacc(mcap, debt * fx, re_growth, rd, tax)
             L.put(5, w, note="weighted average cost of capital", cost_equity=re_capm, cost_debt=rd, tax_rate=tax,
                   debt_to_value=debt * fx / (mcap + debt * fx))
         else:
             w = np.nan
             L.na(5, "market value unavailable (shares outstanding missing)")
         # Eq 4 / 6: free cash flow to firm, discounted
-        fcffs = []
-        for j in range(max(0, len(recs) - 3), len(recs)):
+        def fcff_of(j):
             x = recs[j]
             pr = recs[j - 1] if j > 0 else {}
             ebit = x.get("operating_income", np.nan)
             if not np.isfinite(ebit):
-                continue
+                return np.nan
             nwc = lambda d: (d.get("current_assets", np.nan) - d.get("cash", 0) - d.get("current_liabilities", np.nan))  # noqa: E731
             dnwc = nwc(x) - nwc(pr) if pr and np.isfinite(nwc(x)) and np.isfinite(nwc(pr)) else 0.0
             da = x.get("da", np.nan)
@@ -403,7 +409,8 @@ def analyze(bundle: dict, ctx: dict) -> dict:
                 da = capex = 0.0
             da = da if np.isfinite(da) else capex
             capex = capex if np.isfinite(capex) else da
-            fcffs.append(V.fcff(ebit, tax, da, capex, dnwc))
+            return V.fcff(ebit, tax, da, capex, dnwc)
+        fcffs = [v for v in (fcff_of(j) for j in range(max(0, len(recs) - 3), len(recs))) if np.isfinite(v)]
         fcff0 = float(np.median(fcffs)) if fcffs else np.nan
         L.put(4, fcff0 * fx if np.isfinite(fcff0) else None, note="median FCFF of the last 3 years (trading currency)",
               years_used=len(fcffs))
@@ -421,8 +428,36 @@ def analyze(bundle: dict, ctx: dict) -> dict:
                                     "pv_terminal": d["pv_terminal"], "pv_explicit": d["pv_explicit"], "ev": d["ev"],
                                     "net_debt": (debt - cash) * fx, "shares": shares, "per_share": eq_val,
                                     "growth_start": min(g1, w - 0.01), "growth_terminal": g_t_dcf}
+        # The growth-friendly variant, which visitors can choose on the site instead: the latest year's free cash flow
+        # as most analysts measure it (operating cash flow minus investment, so pay in shares is not deducted), the
+        # recent sales growth (up to 25% a year) kept for 5 years, then fading to the long-run rate by year 10.
+        # Its discount rate counts half of the beta above 1. Closer to analysts' values for fast growers; too generous when a boom ends.
+        g_growth = float(np.clip(cagr, -0.05, 0.25)) if np.isfinite(cagr) else g1
+        g_growth = max(g_growth, min(g1, w - 0.01) if np.isfinite(w) else g1)
+        if not financial and np.isfinite(w_g) and np.isfinite(shares) and recs:
+            last = recs[-1]
+            cands = [fcff_of(len(recs) - 1), fcff0]   # the latest year, or the 3-year middle value if that is higher
+            cfo_l, capex_l, int_l = last.get("cfo", np.nan), last.get("capex", np.nan), last.get("interest_expense", np.nan)
+            if np.isfinite(cfo_l):
+                cands.append(cfo_l - (capex_l if np.isfinite(capex_l) else 0.0) + (int_l * (1 - tax) if np.isfinite(int_l) else 0.0))
+            cands = [v for v in cands if np.isfinite(v)]
+            cf_g = max(cands) if cands else np.nan
+            if np.isfinite(cf_g) and np.isfinite(fcff0) and fcff0 > 0:
+                cf_g = min(cf_g, 3.0 * fcff0)      # one exceptional year can't more than triple the starting point
+            if np.isfinite(cf_g) and cf_g > 0:
+                g_t_g = max(0.0, min(g_t, w_g - MIN_DCF_SPREAD))
+                dg = V.dcf_enterprise_value(cf_g * fx, w_g, g_growth, g_t_g, years=10, hold_years=5)
+                if dg.get("ok"):
+                    eq_g = (dg["ev"] - (debt - cash) * fx) / shares
+                    if eq_g > 0:
+                        fair_g["dcf"] = eq_g
+                    val_g["dcf"] = {"cash_flow_start": cf_g * fx, "growth_start": g_growth, "years_held": 5,
+                                    "growth_terminal": g_t_g, "discount_rate": w_g, "discount_rate_cautious": w,
+                                    "beta_used": beta_g, "terminal_share": dg["terminal_share"],
+                                    "per_share": eq_g}
         L.put(6, fair.get("dcf"), status="used" if "dcf" in fair else "not applicable",
-              note="per share; not used for banks/insurers or negative free cash flow", **val_detail.get("dcf", {}))
+              note="per share; not used for banks/insurers or negative free cash flow", **val_detail.get("dcf", {}),
+              growth_friendly_per_share=fair_g.get("dcf"))
         roe_star = float(np.clip(ctx["roe_star"].get(group, ctx["roe_star"]["_market"]), 0.06, 0.15))
         ri_note = "per share; ROE fades toward the peer median (Eq 37)"
         ri_detail = {}
@@ -468,6 +503,15 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         mv = [v for v in mult_vals.values() if v is not None and np.isfinite(v) and v > 0]
         if mv:
             fair["multiples"] = float(np.median(mv))
+        if np.isfinite(shares) and not financial:
+            mg = []
+            if np.isfinite(ni) and ni > 0 and pm.get("pe"):
+                mg.append(V.multiple_value(ni * (1 + g_growth) * fx / shares, pm.get("pe")))
+            if np.isfinite(ebitda) and ebitda > 0 and pm.get("ev_ebitda"):
+                mg.append((ebitda * (1 + g_growth) * pm["ev_ebitda"] - (debt - cash) * fx) / shares)
+            mg = [v for v in mg if v is not None and np.isfinite(v) and v > 0]
+            if mg:
+                fair_g["multiples"] = float(np.median(mg))
         loss_making = not (np.isfinite(ni) and ni > 0) and not (np.isfinite(ebitda) and ebitda > 0)
         L.put(10, fair.get("multiples"),
               status="used" if "multiples" in fair else ("not applicable" if loss_making and not financial else "not available"),
@@ -590,7 +634,23 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         out["fair_value"] = {"value": _f(fv), "models": {k: _f(v) for k, v in fair.items()},
                              "excluded_as_implausible": [k for k in fair if k not in good],
                              "weights": {k: wts[k] / tot for k in good} if tot > 0 else {},
-                             "upside": _f(fv / price - 1) if fv else None, "details": val_detail}
+                             "upside": _f(fv / price - 1) if fv else None, "details": val_detail, "method": "cautious"}
+    # growth-friendly: the growth DCF and next year's profits replace their cautious versions; residual income and
+    # dividends stay as they are. Banks and insurers are valued the same way under both methods.
+    both = dict(fair)
+    both.update(fair_g)
+    if both and not financial and not is_etf:
+        wts = {"dcf": 0.5, "residual_income": 0.15, "multiples": 0.30, "ddm": 0.05}
+        good = {k: v for k, v in both.items() if v is not None and np.isfinite(v) and 0.05 * price < v < 20 * price}
+        tot = sum(wts[k] for k in good)
+        fvg = sum(wts[k] * v for k, v in good.items()) / tot if tot > 0 else None
+        out["fair_value_growth"] = {"value": _f(fvg), "models": {k: _f(v) for k, v in both.items()},
+                                    "excluded_as_implausible": [k for k in both if k not in good],
+                                    "weights": {k: wts[k] / tot for k in good} if tot > 0 else {},
+                                    "upside": _f(fvg / price - 1) if fvg else None,
+                                    "details": {**val_detail, **val_g}, "method": "growth"}
+    elif "fair_value" in out:
+        out["fair_value_growth"] = dict(out["fair_value"], method="growth (same as cautious for banks and insurers)")
 
     # ---------------- Eq 49-52: information signals
     tx = bundle.get("texts", [])

@@ -46,15 +46,19 @@ def gordon(cash_flow_next, r, g):
     return cash_flow_next / (r - g)
 
 
-def dcf_enterprise_value(fcff0, discount, g1, g_terminal, years: int = 10) -> dict:
-    """Eq 6: V = sum FCFF_t/(1+WACC)^t + TV_N/(1+WACC)^N with growth fading linearly g1 -> g_terminal."""
+def dcf_enterprise_value(fcff0, discount, g1, g_terminal, years: int = 10, hold_years: int = 0) -> dict:
+    """Eq 6: V = sum FCFF_t/(1+WACC)^t + TV_N/(1+WACC)^N with growth fading linearly g1 -> g_terminal.
+    hold_years > 0 keeps g1 for that many years first and fades over the rest (the growth-friendly variant)."""
     if not _finite(fcff0, discount, g1, g_terminal) or fcff0 <= 0 or discount - g_terminal <= 0.01:
         return {"ok": False}
     pv = 0.0
     cf = fcff0
     steps = []
     for t in range(1, years + 1):
-        g = g1 + (g_terminal - g1) * (t - 1) / max(years - 1, 1)
+        if hold_years > 0:
+            g = g1 if t <= hold_years else g1 + (g_terminal - g1) * (t - hold_years) / max(years - hold_years, 1)
+        else:
+            g = g1 + (g_terminal - g1) * (t - 1) / max(years - 1, 1)
         cf *= 1.0 + g
         df = 1.0 / (1.0 + discount) ** t
         pv += cf * df

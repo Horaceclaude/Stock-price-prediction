@@ -88,13 +88,14 @@ def _eqv(res, n, key="value"):
     return (e.get("detail") or {}).get(key)
 
 
-def criterion_scores(res: dict) -> dict:
-    """Return each criterion's fraction of full marks (0..1) or None when its data is missing."""
+def criterion_scores(res: dict, fv_key: str = "fair_value") -> dict:
+    """Return each criterion's fraction of full marks (0..1) or None when its data is missing.
+    fv_key picks the value method: "fair_value" (cautious) or "fair_value_growth" (growth-friendly)."""
     pct = (res.get("signals") or {}).get("percentiles", {}) or {}
     fc = res["forecast"]
     rf = fc["risk_free"]
     s: dict = {}
-    fvd = res.get("fair_value") or {}
+    fvd = res.get(fv_key) or res.get("fair_value") or {}
     fv = fvd.get("upside_vs_market", fvd.get("upside"))
     s["fair_value_upside"] = _clip01((fv + 0.3) / 0.6) if fv is not None else None
     icc = _eqv(res, 39)
@@ -159,9 +160,9 @@ def etf_criterion_scores(res: dict) -> dict:
     return s
 
 
-def scorecard(res: dict, market_model: dict) -> dict:
+def scorecard(res: dict, market_model: dict, fv_key: str = "fair_value") -> dict:
     is_etf = bool(res.get("is_etf"))
-    s = etf_criterion_scores(res) if is_etf else criterion_scores(res)
+    s = etf_criterion_scores(res) if is_etf else criterion_scores(res, fv_key)
     sections, total = [], 0.0
     for name, mx, items in (ETF_RUBRIC if is_etf else RUBRIC):
         rows, earned, avail = [], 0.0, 0.0

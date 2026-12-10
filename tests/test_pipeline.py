@@ -87,6 +87,13 @@ def test_stock_analysis_and_scorecard(world):
     sc = SC.scorecard(res, mm)
     assert 0 <= sc["score"] <= 100 and sc["rating"] in ("Strong Buy", "Buy", "Hold", "Reduce", "Avoid")
     assert sum(s["max"] for s in sc["sections"]) == 100
+    # two value methods: the growth-friendly one exists whenever the cautious one does, and only moves the value points
+    if res.get("fair_value"):
+        fg = res["fair_value_growth"]
+        assert fg["method"] == "growth" and (fg["value"] is None or fg["value"] > 0)
+        sg = SC.scorecard(res, mm, "fair_value_growth")
+        assert abs(sg["score"] - sc["score"]) <= 10.0 + 1e-9
+        assert [s["score"] for s in sg["sections"][1:]] == [s["score"] for s in sc["sections"][1:]]
     # an insurer: the bankruptcy (Altman Z) and manipulation (Beneish) formulas never apply, even with full data
     ins = dict(bundles[0], meta=dict(bundles[0]["meta"], name="TEST LIFE INSURANCE CO"))
     r2 = A.analyze(ins, ctx)

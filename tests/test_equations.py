@@ -358,3 +358,12 @@ def test_monte_carlo_regimes_do_not_squeeze_the_distribution():
     assert mc["excess_kurtosis"] < 10
     assert 0.35 < mc["prob_price_up"] < 0.75
     assert abs(mc["expected_total_return"] - 0.08) < 1e-9   # the model's expected return, reported as such
+
+
+def test_growth_friendly_dcf_holds_growth_then_fades():
+    base = valuation.dcf_enterprise_value(100, 0.10, 0.20, 0.03, years=10)
+    held = valuation.dcf_enterprise_value(100, 0.10, 0.20, 0.03, years=10, hold_years=5)
+    g = [x["growth"] for x in held["steps"]]
+    assert g[:5] == [0.20] * 5 and abs(g[-1] - 0.03) < 1e-12 and all(a >= b for a, b in zip(g, g[1:]))
+    assert held["ev"] > base["ev"]                       # keeping growth longer is worth more
+    assert base["steps"][0]["growth"] == 0.20 and abs(base["steps"][-1]["growth"] - 0.03) < 1e-12   # default unchanged

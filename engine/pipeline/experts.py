@@ -643,6 +643,8 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
     info = {r["id"]: {"symbol": r["symbol"], "name": r["name"], "market": r["market"], "price": r["price"],
                       "currency": r.get("currency"), "market_cap": r.get("market_cap"),
                       "rating": (r.get("scorecard") or {}).get("rating"), "score": (r.get("scorecard") or {}).get("score"),
+                      "rating_growth": (r.get("scorecard_growth") or r.get("scorecard") or {}).get("rating"),
+                      "score_growth": (r.get("scorecard_growth") or r.get("scorecard") or {}).get("score"),
                       "is_etf": bool(r.get("is_etf"))} for r in results}
     sym_to_id = {}
     for r in results:
@@ -702,6 +704,7 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
         tones = latest_per_channel["tone"].value_counts().to_dict()
         by_sec[sid] = {"symbol": info[sid]["symbol"], "name": info[sid]["name"], "market": info[sid]["market"],
                        "rating": info[sid]["rating"], "score": info[sid]["score"], "is_etf": info[sid]["is_etf"],
+                       "rating_growth": info[sid].get("rating_growth"), "score_growth": info[sid].get("score_growth"),
                        "n_videos": int(len(g)), "n_channels": int(g["channel"].nunique()),
                        "positive": int(tones.get("positive", 0)), "negative": int(tones.get("negative", 0)),
                        "other": int(sum(v for k, v in tones.items() if k not in ("positive", "negative"))),

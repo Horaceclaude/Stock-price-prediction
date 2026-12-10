@@ -40,6 +40,7 @@ def rows(results: list[dict]) -> list[dict]:
         etf = r.get("etf") or {}
         out.append({"id": r["id"], "s": r.get("symbol"), "n": r.get("name"), "m": r.get("market"), "c": r.get("currency"),
                     "p": _f(r.get("price"), 4), "rt": (r.get("scorecard") or {}).get("rating"),
+                    "rt2": (r.get("scorecard_growth") or r.get("scorecard") or {}).get("rating"),
                     "t": "ETF" if r.get("is_etf") else "S", "li": bool(etf.get("leveraged_inverse")),
                     "lv": etf.get("leverage") if etf.get("leveraged_inverse") else None, "cc": bool(etf.get("covered_call")),
                     "rc": _f(st.get("round_trip_cost")), "st": int(r.get("stale_days") or 0), "h": h})
