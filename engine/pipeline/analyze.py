@@ -131,7 +131,8 @@ def analyze(bundle: dict, ctx: dict) -> dict:
            "price_date": str(px.index[-1].date()), "board_lot": int(meta.get("board_lot") or 1),
            "stale_days": int(meta.get("stale_days") or 0), "is_etf": is_etf}
     if is_etf:
-        out["etf"] = {"category": meta.get("etf_category"), "leverage": lev, "leveraged_inverse": li}
+        out["etf"] = {"category": meta.get("etf_category"), "leverage": lev, "leveraged_inverse": li,
+                      "covered_call": bool(meta.get("covered_call"))}
 
     def guard(fn, label):
         try:

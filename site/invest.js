@@ -220,7 +220,7 @@
     app.innerHTML = `
       <div class="card plain"><h2>Invest my money</h2>
         <p>Tell the site how much you want to invest. It suggests what to buy (stocks, ${T("etf", "ETFs")} or both) and how much of each, spread across different kinds of business, and shows what you might gain or lose.
-        US stocks and ETFs are bought in US dollars, Hong Kong ones in Hong Kong dollars. Leveraged and inverse ETFs are never suggested.</p>
+        US stocks and ETFs are bought in US dollars, Hong Kong ones in Hong Kong dollars. Leveraged, inverse and covered-call ETFs are never suggested.</p>
         <div class="controls">
           <label>Market<select id="iv-m">${opts({ US: "United States (USD)", HK: "Hong Kong (HKD)" }, state.market)}</select></label>
           <label>Amount to invest (${cur})<input id="iv-a" type="number" min="0" step="1000" value="${state.amount[state.market]}"></label>
@@ -389,7 +389,7 @@
         ${overCap.length ? `<p class="small flag">To spend the whole budget, ${overCap.length} holding(s) go above the usual limit per holding or per sector (${capText}; board lots are large compared with your budget), so this mix is more concentrated and riskier.</p>` : ""}
         ${(P.relaxed || []).length ? `<p class="small flag">Limits relaxed: ${esc(P.relaxed.join("; "))}.</p>` : ""}`}
         ${skipped.length && hold.length ? `<p class="small flag">${skipped.length} of the ${rows.length} suggested ${noun(2)} can't be bought with this amount without breaking the limit (${capText}; one ${state.market === "HK" ? "board lot" : "share"} costs too much). To buy all the main suggestions you'd need about ${money(fullNeed, cur, 0)}.</p>` : ""}
-        <p class="small muted">Holdings rated Hold can still belong in a spread-out portfolio: they're expected to earn about a normal market return. Anything rated Reduce or Avoid, and every leveraged or inverse ETF, is never suggested. One ETF may take a bigger share than one stock because it already holds many companies. Not personal advice.</p></div>
+        <p class="small muted">Holdings rated Hold can still belong in a spread-out portfolio: they're expected to earn about a normal market return. Anything rated Reduce or Avoid, and every leveraged, inverse or covered-call ETF, is never suggested. One ETF may take a bigger share than one stock because it already holds many companies. Not personal advice.</p></div>
       <div class="card"><h2>What to buy</h2><div style="overflow:auto"><table class="small">
         <thead><tr><th>${state.universe === "etfs" ? "ETF" : state.universe === "both" ? "Stock / ETF" : "Stock"}</th><th>${state.universe === "stocks" ? "Sector" : "Sector / fund type"}</th><th>Rating</th><th class="num">Buy</th><th class="num">Amount</th><th class="num">Of your money</th><th class="num">Expected over period</th><th class="num">Share of risk</th></tr></thead>
         <tbody>${rows.map((x) => `<tr class="click" data-id="${esc(x.id)}"><td><b>${esc(x.symbol)}</b>${x.is_etf ? ' <span class="tag">ETF</span>' : ""} <span class="muted">${esc(x.name)}</span></td>

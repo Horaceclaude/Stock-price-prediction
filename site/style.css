@@ -58,7 +58,9 @@ header.top nav { display: flex; gap: 14px; margin-left: auto; }
   background: var(--surface-0); color: var(--text-primary); font-size: 15px; }
 .suggest { position: absolute; top: 42px; left: 0; right: 0; background: var(--surface-1); border: 1px solid var(--border);
   border-radius: 8px; max-height: 360px; overflow: auto; display: none; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+.suggest { min-width: min(440px, calc(100vw - 32px)); }   /* wider than a search box squeezed by the menu */
 .suggest div { padding: 8px 12px; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
+.suggest div > span:last-child { white-space: nowrap; flex-shrink: 0; }
 .suggest div:hover, .suggest div.active { background: var(--surface-0); }
 main { max-width: 1180px; margin: 0 auto; padding: 20px 24px 60px; }
 .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin-bottom: 18px; }

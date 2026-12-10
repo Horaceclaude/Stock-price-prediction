@@ -53,6 +53,19 @@ def test_etf_universe_parsers():
     assert hk_etf_category("TRACKER FUND").startswith("Hong Kong large companies")
     assert hk_etf_category("CSOP HS TECH") == "Hang Seng TECH" and hk_etf_category("CSOP A50 ETF") == "China A-shares"
     assert hk_etf_category("CSOPNVDA", single_stock=True) == "Single stock: NVIDIA"
+    # covered-call funds are not plain index funds ("A GX HSICC" used to read as a Hang Seng Index tracker)
+    assert hk_etf_category("A GX HSICC") == "Covered-call (option income) on Hong Kong large companies (Hang Seng Index)"
+    assert hk_etf_category("A GXS&P500CC").startswith("Covered-call") and not hk_etf_category("CSOP USD MM ACC").startswith("Covered")
     u = us_etfs()
     assert u["symbol"].is_unique and set(u.loc[u.symbol == "SQQQ", "leverage"]) == {-3.0}
     assert not u.loc[u.symbol == "SPY", "leveraged_inverse"].iloc[0]
+
+
+def test_covered_call_funds_are_flagged_and_not_suggested():
+    from engine.pipeline import allocate as AL
+
+    def res(sid, **etf):
+        return {"id": sid, "market": "HK", "stale_days": 0, "scorecard": {"rating": "Buy"},
+                "sizing_inputs": {"adv_value": 1e12}, "is_etf": True, "etf": {"leveraged_inverse": False, **etf}}
+    picks = {r["id"] for r in AL.eligible([res("HK:2800"), res("HK:3419", covered_call=True)], "HK")}
+    assert picks == {"HK:2800"}

@@ -196,6 +196,10 @@ def scorecard(res: dict, market_model: dict) -> dict:
         lv = etf.get("leverage")
         flags.append(("Leveraged/inverse fund ({:+g}x daily)".format(lv) if lv else "Leveraged/inverse fund")
                      + ": it resets every day, so held for longer it can lose money even when the index ends where it started")
+    if etf.get("covered_call"):
+        flags.append("Covered-call fund: it sells options on its holdings for income, so it keeps most of a fall but gives "
+                     "away most of a big rise; the site's models assume ups and downs of similar size, so read its numbers "
+                     "with caution. Not suggested by Invest my money")
     if total >= 75 and excess > 0 and fc["prob_beat_cash"] >= 0.55 and not flags:
         rating = "Strong Buy"
     elif total >= 60 and excess > 0:

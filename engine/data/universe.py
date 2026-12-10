@@ -127,6 +127,15 @@ def us_etfs() -> pd.DataFrame:
 # HKEX short names of leveraged & inverse products: F/X + L (leveraged) or I (inverse) + multiple, e.g.
 # "FL2 CSOP HSI" = 2x Hang Seng Index, "FI CSOP HSI" = -1x, "XI2CSOPHSTECH" = -2x Hang Seng TECH.
 _LI_RE = re.compile(r"^\s*[FX]([LI])(\d)?(?=[\sA-Z])")
+# Covered-call funds sell call options on what they hold: income now, but most of the upside is given away.
+# HKEX short names end in "CC" ("A GX HSICC" = Global X Hang Seng Index covered call); "ACC" is an accumulating class.
+_CC_RE = re.compile(r"(?<!A)CC\s*$|COVERED\s*CALL|COV\.?\s*CALL|BUY-?WRITE")
+
+
+def is_covered_call(name: str) -> bool:
+    return bool(_CC_RE.search(str(name).upper().strip()))
+
+
 _HK_CATS = [  # (keywords in the HKEX short name, category); first match wins
     (("HSTECH", "HS TECH", "HSTEC", "HSTCH"), "Hang Seng TECH"),
     (("HSCEI", "H-SH", "HSCE", "CHINA ENT"), "China H-shares (HSCEI)"),
@@ -151,6 +160,9 @@ _HK_SINGLE = {"NVDA": "NVIDIA", "TSLA": "Tesla", "COIN": "Coinbase", "MSTR": "Mi
 
 
 def hk_etf_category(name: str, single_stock: bool = False) -> str:
+    if not single_stock and is_covered_call(name):
+        under = hk_etf_category(re.sub(r"CC\s*$", " ", str(name).upper().strip()))
+        return "Covered-call (option income)" + ("" if under == "Other / theme" else f" on {under}")
     n = " " + str(name).upper() + " "
     if single_stock:
         for k, v in _HK_SINGLE.items():
@@ -190,6 +202,7 @@ def hk_etfs(http: Http) -> pd.DataFrame:
                          "hk_code": etp["code"], "board_lot": etp["board_lot"], "trading_currency": "HKD",
                          "shortsell_eligible": etp["shortsell_eligible"], "is_reit": False, "is_etf": True,
                          "etf_category": cats, "leverage": lev, "leveraged_inverse": li.values,
+                         "covered_call": [bool(not x and is_covered_call(n)) for n, x in zip(etp["name"], li)],
                          "stamp_duty": etp["stamp_duty"].values}).reset_index(drop=True)
 
 

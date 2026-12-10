@@ -260,7 +260,7 @@ def main(argv=None):
     rowmap = uni.set_index("id").to_dict("index")
     for b in bundles:
         row = rowmap.get(b["meta"]["id"], {})
-        for k in ("is_etf", "etf_category", "leverage", "leveraged_inverse", "stamp_duty", "board_lot"):
+        for k in ("is_etf", "etf_category", "leverage", "leveraged_inverse", "covered_call", "stamp_duty", "board_lot"):
             v = row.get(k)
             if v is not None and not (isinstance(v, float) and np.isnan(v)):
                 b["meta"][k] = v

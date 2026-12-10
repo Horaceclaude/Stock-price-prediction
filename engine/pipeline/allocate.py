@@ -63,7 +63,7 @@ def _label(r: dict) -> str:
 def eligible(results: list[dict], market: str) -> list[dict]:
     return [r for r in results if r["market"] == market and r["scorecard"]["rating"] not in ("Avoid", "Reduce")
             and r.get("stale_days", 0) <= 5 and (r["sizing_inputs"].get("adv_value") or 0) >= MIN_ADV[market]
-            and not (r.get("etf") or {}).get("leveraged_inverse")]
+            and not (r.get("etf") or {}).get("leveraged_inverse") and not (r.get("etf") or {}).get("covered_call")]
 
 
 def build(results: list[dict], prices: dict[str, pd.Series], market: str) -> dict:
