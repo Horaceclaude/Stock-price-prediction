@@ -513,13 +513,13 @@ def analyze(bundle: dict, ctx: dict) -> dict:
             pass
         az = Q.altman_z(cur, mcap / fx if np.isfinite(mcap) else np.nan, manufacturer)
         bm_ = Q.beneish_m(cur, prev)
-        if financial and not az["zone"]:
+        if financial:     # never: insurers and banks always look "distressed" to this formula (AIA did)
             L.put(12, status="not applicable", note="designed for non-financial companies: banks and insurers borrow and "
                   "lend as their business, so the bankruptcy formula does not fit them")
         else:
             L.put(12, az["z"], note=f"{az['variant']}: {az['zone']} zone" if az["zone"] else "not computable: key balance-sheet lines missing",
                   zone=az["zone"], status="used" if az["zone"] else "not available")
-        if financial and not np.isfinite(bm_["m"]):
+        if financial:
             L.put(13, status="not applicable", note="designed for non-financial companies (banks and insurers have no "
                   "sales, stock or factories in the usual sense)")
         else:

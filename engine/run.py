@@ -35,6 +35,7 @@ from .pipeline import allocate
 from .pipeline import analyze as A
 from .pipeline import collect as COL
 from .pipeline import experts as EXP
+from .pipeline import quick as QK
 from .pipeline import models as M
 from .pipeline import panel as P
 from .pipeline import score as SC
@@ -543,6 +544,8 @@ def export(results: list[dict], models: dict, rf: dict, http: Http, markets, pha
         jdump(r, build / "data" / "stocks" / (r["id"].replace(":", "_") + ".json"))
     index.sort(key=lambda x: -(x["sc"] or 0))
     jdump(index, build / "data" / "index.json")
+    jdump(QK.build(results, {m: models.get(m, {}) for m in markets}, datetime.now(timezone.utc).isoformat(timespec="minutes")),
+          build / "data" / "quick.json")
     for m in markets:
         mm = dict(models.get(m, {}))
         mm.pop("live", None)

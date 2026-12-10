@@ -22,6 +22,7 @@
   const cls = (x) => isNum(x) ? (x > 0 ? "pos" : x < 0 ? "neg" : "") : "";
   const badge = (r) => r ? `<span class="badge"><span class="dot" style="background:${RATING_COLOR[r]}"></span>${RATING_ICON[r]} ${esc(r)}</span>` : "";
   const fileId = (id) => id.replace(":", "_");
+  window.SITE = { esc, isNum, pct, num, money, cls, badge };   // shared with quick.js
   const T = (k, label) => window.PLAIN.term(k, label);
 
   async function getJSON(path) {
@@ -108,8 +109,10 @@
         <div class="stat"><div class="label">Risk-free, 1 year</div><div class="value" style="font-size:18px">US ${pct(meta.risk_free.US, 2)} · HK ${pct(meta.risk_free.HK, 2)}</div></div>
         <div class="stat"><div class="label">Coverage stage</div><div class="value" style="font-size:18px">${meta.phase === "all" ? "All listed stocks" : meta.phase === "phase1" ? "Largest stocks (phase 1)" : esc(meta.phase)}</div></div>
       </div></div>
+      <div id="experts-home"></div>
       <div class="card">
         <h2>Rankings</h2>
+        <p class="small">These rank by the next year. Trading for a day to a week instead? See <a href="#/quick"><b>Quick trades</b></a>, which ranks by the next day, 3 days and week after trading costs.</p>
         <div class="tabs">${tab("ALL", "All markets")}${tab("US", "United States")}${tab("HK", "Hong Kong")}</div>
         <div class="tabs">${ktab("ALL", "Stocks and ETFs")}${ktab("S", "Stocks")}${ktab("ETF", "ETFs")}</div>
         <div class="tabs">${["ALL", "Strong Buy", "Buy", "Hold", "Reduce", "Avoid"].map(rtab).join("")}</div>
@@ -129,6 +132,7 @@
     app.querySelectorAll("[data-r]").forEach((b) => b.onclick = () => { state.rating = b.dataset.r; home(); });
     document.getElementById("sort").onchange = (e) => { state.sort = e.target.value; home(); };
     app.querySelectorAll("tr[data-id]").forEach((tr) => tr.onclick = () => go(tr.dataset.id));
+    if (window.EXPERTS) window.EXPERTS.homeCard(document.getElementById("experts-home"));
   }
 
   // ---------------------------------------------------------------- fan chart
@@ -471,6 +475,7 @@
       else if (h.startsWith("#/maths")) await window.SCHOOL.page(app, h.length > 8 ? h.slice(8) : null);
       else if (h === "#/track") await trackPage();
       else if (h === "#/experts") await window.EXPERTS.page(app);
+      else if (h === "#/quick") await window.QUICK.page(app);
       else await home();
     } catch (e) {
       app.innerHTML = `<div class="card"><h2>Data not available yet</h2><p class="muted">${esc(e.message)}. The nightly job may not have run yet.</p></div>`;

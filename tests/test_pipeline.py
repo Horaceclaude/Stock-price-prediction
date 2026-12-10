@@ -87,6 +87,12 @@ def test_stock_analysis_and_scorecard(world):
     sc = SC.scorecard(res, mm)
     assert 0 <= sc["score"] <= 100 and sc["rating"] in ("Strong Buy", "Buy", "Hold", "Reduce", "Avoid")
     assert sum(s["max"] for s in sc["sections"]) == 100
+    # an insurer: the bankruptcy (Altman Z) and manipulation (Beneish) formulas never apply, even with full data
+    ins = dict(bundles[0], meta=dict(bundles[0]["meta"], name="TEST LIFE INSURANCE CO"))
+    r2 = A.analyze(ins, ctx)
+    assert r2["financial"] and r2["equations"]["12"]["status"] == "not applicable"
+    assert r2["equations"]["13"]["status"] == "not applicable"
+    assert not any("Altman" in f or "Beneish" in f for f in SC.scorecard(r2, mm)["red_flags"])
 
 
 def test_short_horizon_models_and_portfolios(world):

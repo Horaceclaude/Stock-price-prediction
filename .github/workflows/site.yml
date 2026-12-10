@@ -31,6 +31,8 @@ jobs:
              && [ -d store/site_data ]; then
             cp -r store/site_data build/data
             echo "Using the data saved by the last nightly run."
+            # data saved before the Quick trades page existed: build its ranking from the stored stock pages
+            [ -f build/data/quick.json ] || python scripts/quick_from_site_data.py build/data
           else
             pip install -q requests
             python scripts/fetch_live_data.py build/data

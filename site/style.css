@@ -53,7 +53,12 @@ header.top { display: flex; align-items: center; gap: 16px; padding: 12px 24px; 
   border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
 header.top .brand { font-weight: 700; font-size: 17px; color: var(--text-primary); }
 header.top nav { display: flex; gap: 14px; margin-left: auto; }
-.search { position: relative; flex: 1; max-width: 460px; }
+.search { position: relative; flex: 1; max-width: 460px; min-width: 200px; }
+header.top nav { flex-wrap: wrap; row-gap: 6px; }
+.controls label.check { flex-direction: row; align-items: center; font-size: 14px; color: var(--text-primary); padding-bottom: 8px; }
+.controls label.check input { width: 16px; height: 16px; margin: 0 6px 0 0; vertical-align: -3px; }
+button.more { border: 1px solid var(--border); background: var(--surface-0); color: var(--text-primary); padding: 8px 16px;
+  border-radius: 8px; cursor: pointer; font-size: 14px; }
 .search input { width: 100%; padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px;
   background: var(--surface-0); color: var(--text-primary); font-size: 15px; }
 .suggest { position: absolute; top: 42px; left: 0; right: 0; background: var(--surface-1); border: 1px solid var(--border);
@@ -167,3 +172,17 @@ ol.toc li { margin: 3px 0; }
 .formula > div { margin: 3px 0; }
 .tone { display: inline-block; font-size: 12px; padding: 0 6px; border-radius: 10px; border: 1px solid var(--border); white-space: nowrap; }
 .quote { font-style: italic; margin: 2px 0 4px; }
+table.calls td { vertical-align: top; }
+table.calls td:first-child { min-width: 110px; }
+table.calls td:nth-child(2) { min-width: 240px; max-width: 420px; }
+table.calls td:nth-child(3) { min-width: 260px; }
+.call + .call { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
+ul.why { margin: 6px 0 0; padding-left: 18px; }
+ul.why li { margin: 3px 0; }
+
+.qtable td.num { white-space: nowrap; }
+.phone-only { display: none; }
+@media (max-width: 640px) {
+  .qtable .opt { display: none; }
+  .phone-only { display: block; }
+}

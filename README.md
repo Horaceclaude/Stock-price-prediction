@@ -17,13 +17,20 @@ or ETF it gives:
 - a **beginner slide deck**, [docs/Investing-from-Zero.pptx](docs/Investing-from-Zero.pptx): what stocks, ETFs, indexes and
   dividends really are, how to stay safe and how buying works, then every page of the website click by click with
   real screenshots, a full worked example and a checklist (58 slides, for complete beginners);
-- an **"Expert videos" page**: every night the site reads the public video feeds of 15 professional YouTube channels
+- a **"Quick trades" ranking** for holding a day to a week: every stock and ETF ranked by its expected result after
+  trading costs for the next trading day, 3 trading days or 1 week, with the chance of a gain, the typical move, the
+  1-in-20 loss and the round-trip cost, next to how close to a coin flip the short-term model was in its own
+  out-of-sample tests (built nightly into `data/quick.json`; leveraged and inverse ETFs only if you tick them);
+- a **"YouTube experts" page**: every night the site reads the public video feeds of 15 professional YouTube channels
   (Goldman Sachs, Morgan Stanley, J.P. Morgan Asset Management, Morningstar, Professor Aswath Damodaran, Patrick Boyle,
   Ben Felix, The Plain Bagel, Bloomberg, CNBC, CNBC International, Yahoo Finance, the Financial Times, the Wall
   Street Journal and, for Hong Kong in Chinese, etnet 經濟通), finds the stocks and ETFs each new video talks about, reads the tone of the sentence that mentions
   them and any stated value ("worth $650"), and shows it next to the site's own rating: *worth a closer look* when the
-  experts and the site's numbers agree, *careful* when they disagree. Every mention is archived so a record of what
-  happened afterwards (versus the market, after 1 and 3 months) builds up per channel;
+  experts and the site's numbers agree, *careful* when they disagree. The page (and a card on the home page) lists every
+  buy and sell call of the last 30 days with the quote and, for each one, **why the site agrees or not** in plain words
+  (which of its six score parts are weak, the gap between the expert's stated value and the site's, red flags), plus
+  an explanation of why the experts' favourite fast growers often score "Reduce" here. Every mention is archived so a
+  record of what happened afterwards (versus the market, after 1 and 3 months) builds up per channel;
 - **bank-standard risk models**: Merton/Moody's KMV distance to default, Federal Reserve-style historical stress tests,
   Basel FRTB 97.5% 10-day Expected Shortfall and a Barra-style market vs company-specific risk split; every equation
   is labelled as a bank/industry standard, advanced research, an accuracy test or a simple baseline;
