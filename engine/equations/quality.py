@@ -25,14 +25,20 @@ def _ok(*xs) -> bool:
 
 
 # ---------------------------------------------------------------- Eq 11
-def piotroski_f(cur: dict, prev: dict) -> dict:
-    """Nine binary signals; returns score, number of signals that could be evaluated, details."""
-    ta, ta_p = _v(cur, "total_assets"), _v(prev, "total_assets")
+def piotroski_f(cur: dict, prev: dict, prev2: dict | None = None) -> dict:
+    """Nine binary signals (Piotroski 2000); returns score, number of signals that could be evaluated, details.
+    As in the paper, ROA and asset turnover are scaled by beginning-of-year total assets (so this year's by last
+    year-end's, last year's by the year-end before) and leverage is long-term debt over average total assets;
+    when the year before last is missing, year-end assets are used for both years so they stay comparable.
+    Equity issuance is read from the share count (more than 0.5% more shares = new equity issued)."""
+    ta, ta_p, ta_pp = _v(cur, "total_assets"), _v(prev, "total_assets"), _v(prev2 or {}, "total_assets")
     ni, ni_p = _v(cur, "net_income"), _v(prev, "net_income")
     cfo = _v(cur, "cfo")
     tests = {}
-    roa = ni / ta if _ok(ni, ta) and ta > 0 else np.nan
-    roa_p = ni_p / ta_p if _ok(ni_p, ta_p) and ta_p > 0 else np.nan
+    beginning = _ok(ta_p, ta_pp) and ta_p > 0 and ta_pp > 0
+    base, base_p = (ta_p, ta_pp) if beginning else (ta, ta_p)
+    roa = ni / base if _ok(ni, base) and base > 0 else np.nan
+    roa_p = ni_p / base_p if _ok(ni_p, base_p) and base_p > 0 else np.nan
     if _ok(roa):
         tests["roa_positive"] = roa > 0
     if _ok(cfo):
@@ -41,9 +47,12 @@ def piotroski_f(cur: dict, prev: dict) -> dict:
         tests["roa_improving"] = roa > roa_p
     if _ok(cfo, ni):
         tests["cfo_exceeds_net_income"] = cfo > ni
-    ltd, ltd_p = _v(cur, "total_debt"), _v(prev, "total_debt")
-    if _ok(ltd, ltd_p, ta, ta_p) and ta > 0 and ta_p > 0:
-        tests["leverage_falling"] = ltd / ta < ltd_p / ta_p
+    ltd, ltd_p = _v(cur, "long_term_debt"), _v(prev, "long_term_debt")
+    if not _ok(ltd, ltd_p):                                       # long-term debt not reported: total debt
+        ltd, ltd_p = _v(cur, "total_debt"), _v(prev, "total_debt")
+    avg, avg_p = (ta + ta_p) / 2 if _ok(ta, ta_p) else ta, (ta_p + ta_pp) / 2 if _ok(ta_p, ta_pp) else ta_p
+    if _ok(ltd, ltd_p, avg, avg_p) and avg > 0 and avg_p > 0:
+        tests["leverage_falling"] = ltd / avg < ltd_p / avg_p
     ca, cl, ca_p, cl_p = _v(cur, "current_assets"), _v(cur, "current_liabilities"), _v(prev, "current_assets"), _v(prev, "current_liabilities")
     if _ok(ca, cl, ca_p, cl_p) and cl > 0 and cl_p > 0:
         tests["current_ratio_rising"] = ca / cl > ca_p / cl_p
@@ -54,12 +63,12 @@ def piotroski_f(cur: dict, prev: dict) -> dict:
     gp, gp_p = _v(cur, "gross_profit"), _v(prev, "gross_profit")
     if _ok(gp, gp_p, rev, rev_p) and rev > 0 and rev_p > 0:
         tests["gross_margin_rising"] = gp / rev > gp_p / rev_p
-    if _ok(rev, rev_p, ta, ta_p) and ta > 0 and ta_p > 0:
-        tests["asset_turnover_rising"] = rev / ta > rev_p / ta_p
+    if _ok(rev, rev_p, base, base_p) and base > 0 and base_p > 0:
+        tests["asset_turnover_rising"] = rev / base > rev_p / base_p
     score = int(sum(tests.values()))
     n = len(tests)
     return {"score": score, "n_tests": n, "score_9": (score / n * 9.0) if n >= 5 else np.nan,
-            "tests": {k: bool(v) for k, v in tests.items()}}
+            "tests": {k: bool(v) for k, v in tests.items()}, "assets_basis": "beginning of year" if beginning else "year end"}
 
 
 # ---------------------------------------------------------------- Eq 12
@@ -73,11 +82,11 @@ def altman_z(cur: dict, market_equity: float, manufacturer: bool) -> dict:
     ebit = _v(cur, "operating_income")
     sales = _v(cur, "revenue")
     eq = _v(cur, "equity")
-    x1 = wc / ta if np.isfinite(wc) else 0.0
-    x2 = re_ / ta if np.isfinite(re_) else 0.0
-    x3 = ebit / ta if np.isfinite(ebit) else np.nan
-    if not np.isfinite(x3):
+    # every ratio must be reported: setting a missing working capital or retained earnings to zero (as this
+    # function once did) pulls Z down and can show a false "distress" warning
+    if not (np.isfinite(wc) and np.isfinite(re_) and np.isfinite(ebit)):
         return {"z": np.nan, "zone": None, "variant": None}
+    x1, x2, x3 = wc / ta, re_ / ta, ebit / ta
     if manufacturer and np.isfinite(market_equity) and np.isfinite(sales):
         z = 1.2 * x1 + 1.4 * x2 + 3.3 * x3 + 0.6 * market_equity / tl + 1.0 * sales / ta
         zone = "safe" if z > 2.99 else ("grey" if z >= 1.81 else "distress")
@@ -122,7 +131,9 @@ def beneish_m(cur: dict, prev: dict) -> dict:
     if _ok(ni, cfo, ta) and ta > 0:
         comps["TATA"] = (ni - cfo) / ta
     cl, cl_p = _v(cur, "current_liabilities"), _v(prev, "current_liabilities")
-    td, td_p = _v(cur, "total_debt"), _v(prev, "total_debt")
+    td, td_p = _v(cur, "long_term_debt"), _v(prev, "long_term_debt")      # Beneish: current liabilities + LT debt
+    if not _ok(td, td_p):
+        td, td_p = _v(cur, "total_debt"), _v(prev, "total_debt")
     if _ok(cl, cl_p, td, td_p, ta, ta_p) and ta > 0 and ta_p > 0 and (cl_p + td_p) > 0:
         comps["LVGI"] = ((cl + td) / ta) / ((cl_p + td_p) / ta_p)
     n = len(comps)

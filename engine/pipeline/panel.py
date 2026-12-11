@@ -128,7 +128,7 @@ def fy_metrics(fund: pd.DataFrame) -> pd.DataFrame:
             "gp_a": Q.gross_profitability(cur.get("revenue", np.nan), cur.get("cogs", np.nan),
                                           cur.get("gross_profit", np.nan), ta),
             "accruals": Q.sloan_accruals(ni, cur.get("cfo", np.nan), ta, ta_p),
-            "fscore": Q.piotroski_f(cur, prev)["score_9"] if prev else np.nan,
+            "fscore": Q.piotroski_f(cur, prev, recs[i - 2] if i > 1 else None)["score_9"] if prev else np.nan,
             "zscore": Q.altman_z(cur, np.nan, manufacturer=False)["z"],
             "mscore": Q.beneish_m(cur, prev)["m"] if prev else np.nan,
             "asset_growth": ta / ta_p - 1 if np.isfinite(ta) and np.isfinite(ta_p) and ta_p > 0 else np.nan,

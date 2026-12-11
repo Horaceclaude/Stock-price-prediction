@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 FIELDS = ["revenue", "cogs", "gross_profit", "sga", "operating_income", "interest_expense", "pretax_income",
           "income_tax", "net_income", "eps_diluted", "eps_basic", "da", "cfo", "capex", "dividends_paid", "buybacks",
           "total_assets", "current_assets", "current_liabilities", "total_liabilities", "equity", "retained_earnings",
-          "cash", "receivables", "ppe", "total_debt", "shares_outstanding"]
+          "cash", "receivables", "ppe", "total_debt", "shares_outstanding", "long_term_debt"]
 FLOW_FIELDS = {"revenue", "cogs", "gross_profit", "sga", "operating_income", "interest_expense", "pretax_income",
                "income_tax", "net_income", "eps_diluted", "eps_basic", "da", "cfo", "capex", "dividends_paid", "buybacks"}
 
@@ -38,6 +38,7 @@ YAHOO_TYPES = {
     "StockholdersEquity": "equity", "RetainedEarnings": "retained_earnings", "CashAndCashEquivalents": "cash",
     "AccountsReceivable": "receivables", "NetPPE": "ppe", "TotalDebt": "total_debt",
     "OrdinarySharesNumber": "shares_outstanding", "EBIT": "_ebit", "ShareIssued": "_shares_issued",
+    "LongTermDebt": "long_term_debt",
     "OperatingRevenue": "_op_revenue",
 }
 _DIAG: dict[str, int] = {}             # symbols logged as missing revenue, per market
@@ -260,6 +261,7 @@ def sec_fundamentals(facts: dict) -> pd.DataFrame:
             df[f] = np.nan
     df["net_income"] = df["net_income"].fillna(df["_profit_loss"] - df["_nci"].fillna(0))
     df["total_debt"] = df["_ltd"].fillna(0) + df["_std"].fillna(0)
+    df["long_term_debt"] = df["_ltd"]      # Piotroski's leverage test and Beneish's LVGI use long-term debt only
     df.loc[df["_ltd"].isna() & df["_std"].isna(), "total_debt"] = np.nan
     df["period_end"] = pd.to_datetime(df["period_end"], errors="coerce")
     df["available"] = pd.to_datetime(df["available"], errors="coerce")

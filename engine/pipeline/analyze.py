@@ -631,7 +631,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         else:
             L.na(39, "book value or earnings unavailable")
         # quality
-        pf = Q.piotroski_f(cur, prev)
+        pf = Q.piotroski_f(cur, prev, recs[-3] if len(recs) >= 3 else None)
         L.put(11, pf["score"], note=f"{pf['score']} of {pf['n_tests']} tests passed", **pf["tests"])
         manufacturer = False
         try:
