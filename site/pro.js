@@ -62,7 +62,9 @@
     {
       const roic = det.roic, w = (r.dcf_steps || {}).wacc;
       out.push({ q: "Does it earn more than its capital costs?", m: r.financial ? "na" : !(isNum(roic) && isNum(w)) ? "na" : roic >= w + 0.02 ? "pass" : roic < w ? "fail" : "mid",
-        v: r.financial ? "Not used for banks and insurers (their capital is their raw material)" : isNum(roic) && isNum(w) ? `Return on invested capital ${pct(roic, 0)} vs cost of capital ${pct(w, 1)}` : "Appears after the next nightly update",
+        v: r.financial ? "Not used for banks and insurers (their capital is their raw material)" : isNum(roic) && isNum(w) ? `Return on invested capital ${pct(roic, 0)} vs cost of capital ${pct(w, 1)}`
+          : det.model === "value driver" ? "Not meaningful here: the capital on its balance sheet is zero or negative (for example after large buybacks)"
+          : (r.dcf_steps || {}).model ? "Not available (no operating profit on file)" : "Appears after the next nightly update",
         why: "The core test of Buffett and of McKinsey's valuation handbook: a company creates value only when it earns more on its capital than that capital costs. ✅ when at least 2 points above." });
     }
     // 4. what the price assumes (reverse DCF), judged against the typical stock like the value itself
@@ -74,7 +76,11 @@
       const ref = isNum(fin.revenue_cagr) ? fin.revenue_cagr : lc.rev_growth;
       const held = useG ? "a year for 5 years, then slows" : "next year, slowing each year";
       const pts = (x) => `${Math.abs(x * 100).toFixed(0)} point${Math.abs(x * 100).toFixed(0) === "1" ? "" : "s"}`;
-      let m = "na", v = r.financial ? "Not used for banks and insurers" : "Appears after the next nightly update";
+      const dm = (r.dcf_steps || {}).model;
+      let m = "na", v = r.financial ? "Not used for banks and insurers"
+        : det.model === "value driver" ? "Can't be worked out for this company (for example, it holds more net cash than its market value)"
+        : dm === "fcff" ? "Not worked out for this company: no operating profit on file, so the simpler cash-flow model is used"
+        : dm ? "Not available" : "Appears after the next nightly update";
       if (isNum(ig)) {
         const gap = isNum(ref) ? ig - ref : NaN, rel = isNum(gap) && isNum(med) ? gap - med : gap;
         m = b === "below" ? "pass" : b === "above" ? "fail" : !isNum(rel) ? "info" : rel < -0.02 ? "pass" : rel > 0.05 ? "fail" : "mid";
