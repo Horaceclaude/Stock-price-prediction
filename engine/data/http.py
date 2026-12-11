@@ -115,6 +115,12 @@ class Http:
             return None
         return self._stale(path)
 
+    def forget(self, url: str, params: dict | None = None):
+        """Drop a cached answer (e.g. an empty one) so the next run asks again instead of reusing it for days."""
+        path = self._key(url, params)
+        if path.exists():
+            path.unlink()
+
     @staticmethod
     def _stale(path: Path) -> bytes | None:
         if path.exists():

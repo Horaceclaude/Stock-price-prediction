@@ -139,3 +139,77 @@ def test_long_short_ignores_months_without_a_real_ranking():
             rows.append({"date": d, "combo": pred, "y1": rng.normal(0, 0.05)})
     ls = M._long_short(pd.DataFrame(rows), "combo")
     assert len(ls) == 10                                    # only the 10 months with real forecasts count
+
+
+CKH_EXCERPT = """Consolidated Income Statement
+for the year ended 31 December 2023
+2023 # 2023 2022
+US$ million Note HK$ million HK$ million
+ 35,330 Revenue 4, 5 275,575 262,497
+(13,556) Cost of inventories sold 7 (105,739) (101,724)
+ (5,029) Staff costs (39,226) (37,170)
+ (5,139) Depreciation and amortisation 7 (40,083) (39,788)
+ (6,166) Other expenses and losses 7 (48,095) (55,727)
+265 Other income and gains 7 2,067 28,180
+1,044 Associated companies 8,138 11,822
+1,024 Joint ventures 7,990 7,422
+(1,568) Interest expenses and other finance costs 8 (12,227) (9,052)
+4,258 Profit before tax 33,212 51,933
+(528) Current tax 9 (4,119) (5,435)
+3,873 Profit after tax 30,209 43,659
+(860) perpetual capital securities (6,709) (6,979)
+3,013 Profit attributable to ordinary shareholders 23,500 36,680
+\f Consolidated Statement of Cash Flows
+for the year ended 31 December 2023
+2023 # 2023 2022
+US$ million Note HK$ million HK$ million
+ 9,669 and other finance costs, tax paid and changes in working capital 34 (a) 75,416 73,897
+ (1,549) Interest expenses and other finance costs paid (net of capitalisation) (12,083) (9,051)
+ (504) Tax paid (3,931) (3,552)
+ (1,022) Changes in working capital 34 (b) (7,965) (4,580)
+ 6,594 Net cash from operating activities 51,437 56,714
+ (2,778) Purchase of fixed assets (21,670) (23,885)
+ (251) Additions to telecommunications licences (1,956) (160)
+ (1,395) Dividends paid to ordinary shareholders (10,885) (10,353)
+ (602) Dividends paid to non-controlling interests (4,694) (4,816)
+"""
+
+
+def test_hk_parser_reads_statements_with_a_us_dollar_column_in_front():
+    """CK Hutchison-style layout (HKEXnews, public): a US$ convenience column before each label, two note numbers."""
+    from engine.data import hkex
+    st = hkex.parse_statements(CKH_EXCERPT)
+    cur, pri = st["current"], st["prior"]
+    assert cur["revenue"] == 275_575e6 and pri["revenue"] == 262_497e6        # not the US$ 35,330 in front
+    assert cur["net_income"] == 23_500e6 and pri["net_income"] == 36_680e6
+    assert cur["pretax_income"] == 33_212e6 and cur["cfo"] == 51_437e6 and cur["capex"] == 21_670e6
+    assert st["currency"] == "HKD"
+
+
+def test_hk_merge_checks_only_against_yahoos_own_years():
+    # last night's copy holds a year earlier added from an announcement: it must not "confirm" the same announcement
+    base = pd.DataFrame([{"period_end": pd.Timestamp("2022-12-31"), "ptype": "FY", "months": "12M", "available": pd.Timestamp("2023-03-20"),
+                          "currency": "HKD", "source": "HKEX results announcement (parsed)", **{f: np.nan for f in F.FIELDS},
+                          "net_income": 100.0, "revenue": 900.0}])
+    pdf = [{"period_end": pd.Timestamp("2022-12-31"), "available": pd.Timestamp("2023-03-20"), "currency": "HKD",
+            "net_income": 100.0, "revenue": 900.0}]
+    _, info = F.merge_hk_pdf_history(base, pdf)
+    assert info["pdf_years_checked"] == 0 and not info["accepted"]
+
+
+def test_empty_yahoo_statements_are_counted_and_not_kept_in_the_cache():
+    class FakeHttp:
+        forgotten = []
+
+        def get_json(self, url, params=None, **kw):
+            types = params["type"].split(",")
+            return {"timeseries": {"result": [{"meta": {"type": [t]}} for t in types]}}   # every type, no figures
+
+        def forget(self, url, params=None):
+            self.forgotten.append(url)
+
+    h = FakeHttp()
+    F._DIAG.clear()
+    df = F.yahoo_fundamentals(h, "0001.HK", "HK")
+    assert df.empty and len(h.forgotten) == 2
+    assert F._DIAG["HK_annual_empty"] == 1 and F._DIAG["HK_quarterly_empty"] == 1

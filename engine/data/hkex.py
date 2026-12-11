@@ -220,7 +220,7 @@ _FIELDS = {
     ],
     "cashflow": [
         ("cfo", r"^net cash (flows? )?(generated from|from|inflow from|\(used in\)/generated from|generated from/\(used in\)|used in/generated from)( the)? operating activities"),
-        ("capex", r"^(purchases?|payments?|additions?) (of|for) property,? plant and equipment"),
+        ("capex", r"^(purchases?|payments?|additions?) (of|for|to) (property,? plant and equipment|fixed assets)"),
         ("dividends_paid", r"^dividends? paid( to (the )?(owners|shareholders|equity holders))?"),
     ],
 }
@@ -254,7 +254,10 @@ def _split_line(line: str):
             break
     nums.reverse()
     label = line[:end].strip()
-    label = re.sub(r"\s+\d+(\(\w\))?$", "", label)  # trailing note reference
+    # a convenience-currency column printed before the label, as in CK Hutchison's " 35,330 Revenue 4, 5 275,575 262,497"
+    label = re.sub(r"^(?:\(?-?\d[\d,]*(?:\.\d+)?\)?|[–—-])\s+(?=[A-Za-z(])", "", label)
+    # trailing note references: "4", "4, 5", "34 (a)", "2(b)"
+    label = re.sub(r"(?:\s+\d+(?:\s*\(\w\))?(?:\s*,\s*\d+(?:\s*\(\w\))?)*,?)+$", "", label)
     label = re.sub(r"^[\s–—\-•·]+", "", label).strip().lower()
     return label, [_to_num(t) for t in nums]
 
@@ -289,6 +292,10 @@ def parse_statements(text: str) -> dict:
             if stmt == "income":
                 if attributable and "net_income" not in out["current"] and re.match(
                         r"^(equity holders|owners|shareholders|equity shareholders|ordinary shareholders|holders of ordinary shares)( of the (company|bank|parent))?", label):
+                    out["current"]["net_income"], out["prior"]["net_income"] = cur, pri
+                    continue
+                if "net_income" not in out["current"] and re.match(
+                        r"^(net )?profit(/\(loss\))?( for the (year|period))? attributable to (the )?(ordinary shareholders|owners|equity holders|shareholders|equity shareholders)", label):
                     out["current"]["net_income"], out["prior"]["net_income"] = cur, pri
                     continue
                 if eps_section and re.match(r"^(\W*)?(basic|- basic|basic and diluted)", label):

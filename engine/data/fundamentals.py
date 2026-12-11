@@ -49,12 +49,17 @@ def yahoo_fundamentals(http: Http, symbol: str, market: str) -> pd.DataFrame:
     frames = []
     for prefix, ptype in [("annual", "FY"), ("quarterly", "I")]:
         types = ",".join(prefix + t for t in YAHOO_TYPES)
-        j = http.get_json(f"https://query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/{symbol}",
-                          {"type": types, "period1": "946684800", "period2": "4102444800"},  # fixed end date: stable cache key
-                          max_age=6 * 86400)
+        url = f"https://query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/{symbol}"
+        params = {"type": types, "period1": "946684800", "period2": "4102444800"}  # fixed end date: stable cache key
+        j = http.get_json(url, params, max_age=6 * 86400)
         rows = {}
         results = ((j or {}).get("timeseries", {}) or {}).get("result", []) or []
         got = {(res.get("meta", {}).get("type") or [""])[0] for res in results if res.get((res.get("meta", {}).get("type") or [""])[0])}
+        if not got:
+            # an answer with no figures at all (Yahoo has sent these for Hong Kong symbols): count it, and don't let the
+            # cache serve it for the next 6 days
+            _DIAG[f"{market}_{prefix}_empty"] = _DIAG.get(f"{market}_{prefix}_empty", 0) + 1
+            http.forget(url, params)
         if prefix == "annual" and results and prefix + "TotalRevenue" not in got and _DIAG.get(market, 0) < 3:
             _DIAG[market] = _DIAG.get(market, 0) + 1
             log.info("Yahoo %s (%s): no annual total revenue; %d of %d types returned: %s", symbol, market, len(got),
@@ -279,6 +284,8 @@ def merge_hk_pdf_history(yahoo: pd.DataFrame, pdf_rows: list[dict]) -> tuple[pd.
     pdf = pd.DataFrame(pdf_rows).drop_duplicates("period_end", keep="last")
     pdf["period_end"] = pd.to_datetime(pdf["period_end"])
     fy = yahoo[yahoo["ptype"] == "FY"] if len(yahoo) else yahoo
+    if len(fy) and "source" in fy:
+        fy = fy[fy["source"] != "HKEX results announcement (parsed)"]
     matched_rows = []
     checked = 0
     for _, r in pdf.iterrows():

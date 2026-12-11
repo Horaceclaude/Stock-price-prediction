@@ -199,7 +199,17 @@ def collect_stock(http: Http, row: dict, max_new_pdfs: int = 4) -> dict | None:
         bundle["report_info"] = {}
     else:
         fund = F.yahoo_fundamentals(http, meta["yahoo"], "HK")
+        stale_base = False
+        if not len(fund):
+            # Yahoo sent no statements tonight: check the results announcements against the last good copy instead,
+            # so the revenue they hold can still fill the gaps (before, the check had nothing to compare with)
+            prev = load_bundle(meta["id"])
+            if prev is not None and len(prev.get("fund", [])):
+                fund, stale_base = prev["fund"].copy(), True
         fund, texts, info = _hk_reports(http, int(meta["hk_code"]), fund, max_new_pdfs, meta)
+        if stale_base:
+            bundle["fund_stale"] = True
+            info["statements_base"] = "previous copy (Yahoo sent none tonight)"
         bundle["report_info"] = info
         if info.get("results_dates"):
             bundle["events"] = {"results_dates": info["results_dates"], "source": "HKEX results announcements"}

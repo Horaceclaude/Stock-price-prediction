@@ -23,6 +23,7 @@ import numpy as np
 import pandas as pd
 
 from . import config
+from .data import fundamentals as F
 from .data import macro
 from .data.http import Http
 from .data.prices import clean_prices, price_history
@@ -255,6 +256,9 @@ def main(argv=None):
         except Exception as exc:
             log.warning("collect %s failed: %s", row["id"], exc)
     log.info("collected %d bundles (%d left for the next run) in %.0fs", collected, skipped, time.time() - t0)
+    empties = {k: v for k, v in F._DIAG.items() if k.endswith("_empty")}
+    if empties:
+        log.info("Yahoo statements with no figures at all (not cached; retried next run): %s", empties)
 
     bundles = [b for b in (COL.load_bundle(i) for i in uni["id"]) if b is not None]
     # tonight's universe decides what each security is (a cached bundle may predate a change, e.g. ETF tags)
