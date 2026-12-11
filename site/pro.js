@@ -39,7 +39,8 @@
 
   // ------------------------------------------------------------------------------------------ the checks for one stock
   function checks(r, raw) {
-    const fin = r.financials || {}, lc = fin.latest_change || {}, fv = r.fair_value || {}, det = ((fv.details || {}).dcf) || {};
+    const fin = r.financials || {}, lc = fin.latest_change || {}, fv = r.fair_value || {};
+    const det = ((((raw || r).fair_value || {}).details || {}).dcf) || {};          // the cautious method's DCF details
     const eq = r.equations || {}, sig = r.signals || {}, fc = r.forecast || {}, st = r.short_term || {};
     const yrs = (fin.years || []).filter((y) => isNum(y.revenue)).length;
     const out = [];
@@ -64,20 +65,26 @@
         v: r.financial ? "Not used for banks and insurers (their capital is their raw material)" : isNum(roic) && isNum(w) ? `Return on invested capital ${pct(roic, 0)} vs cost of capital ${pct(w, 1)}` : "Appears after the next nightly update",
         why: "The core test of Buffett and of McKinsey's valuation handbook: a company creates value only when it earns more on its capital than that capital costs. ✅ when at least 2 points above." });
     }
-    // 4. what the price assumes (reverse DCF)
+    // 4. what the price assumes (reverse DCF), judged against the typical stock like the value itself
     {
-      const gdet = growthOn() ? (((r.fair_value || {}).details || {}).dcf || {}) : det;
-      const ig = gdet.implied_growth, b = gdet.implied_growth_bound, ref = isNum(fin.revenue_cagr) ? fin.revenue_cagr : lc.rev_growth;
-      const held = growthOn() ? "for 5 years" : "next year";
+      const gd = (((r.fair_value || {}).details || {}).dcf) || {};
+      const useG = growthOn() && gd.years_held === 5 && isNum(gd.implied_growth);    // the growth method's own reverse DCF
+      const src = useG ? gd : det;
+      const ig = src.implied_growth, b = src.implied_growth_bound, med = src.implied_excess_market_median;
+      const ref = isNum(fin.revenue_cagr) ? fin.revenue_cagr : lc.rev_growth;
+      const held = useG ? "a year for 5 years, then slows" : "next year, slowing each year";
+      const pts = (x) => `${Math.abs(x * 100).toFixed(0)} point${Math.abs(x * 100).toFixed(0) === "1" ? "" : "s"}`;
       let m = "na", v = r.financial ? "Not used for banks and insurers" : "Appears after the next nightly update";
       if (isNum(ig)) {
-        m = b === "below" ? "pass" : b === "above" ? "fail" : !isNum(ref) ? "info" : ig < ref - 0.02 ? "pass" : ig > ref + 0.05 ? "fail" : "mid";
+        const gap = isNum(ref) ? ig - ref : NaN, rel = isNum(gap) && isNum(med) ? gap - med : gap;
+        m = b === "below" ? "pass" : b === "above" ? "fail" : !isNum(rel) ? "info" : rel < -0.02 ? "pass" : rel > 0.05 ? "fail" : "mid";
         v = b === "below" ? "Even operating profit halving every year would be worth more than today's price"
           : b === "above" ? "No growth rate the model allows (up to 150% a year) justifies today's price"
-          : `Today's price assumes operating profit grows about <b>${pct(ig, 0)}</b> a year ${held}, then slows to ${pct(gdet.growth_terminal, 0)}${isNum(ref) ? `. Recent sales growth: ${pct(ref, 0)} a year` : ""}`;
+          : `Today's price assumes operating profit grows about <b>${pct(ig, 0)}</b> ${held} to ${pct(src.growth_terminal, 0)} by year 10${isNum(ref) ? `; recent sales growth ${pct(ref, 0)} a year` : ""}.`
+            + (isNum(gap) && isNum(med) ? ` For the typical stock the price assumes ${pts(med)} ${med >= 0 ? "more" : "less"} than its recent growth (today's interest rates make most prices look demanding); this one is ${pts(rel)} ${rel >= 0 ? "more" : "less"} demanding than that.` : "");
       }
       out.push({ q: "What growth does the price already assume?", m, v,
-        why: "Pros ask “what's priced in?” before “is it a good company?” (Rappaport &amp; Mauboussin, <i>Expectations Investing</i>, 2001): the same valuation model is run backwards from the price. A great company is a poor buy if the price already assumes more than it can deliver. ✅ when the price asks for less growth than the company has been delivering, ❌ when it needs 5 points more." });
+        why: "Pros ask “what's priced in?” before “is it a good company?” (Rappaport &amp; Mauboussin, <i>Expectations Investing</i>, 2001): the same valuation model is run backwards from the price. A great company is a poor buy if the price already assumes more than it can deliver. ✅ when the price asks for at least 2 points less extra growth than the typical stock's price does, ❌ when it asks for 5 points more." });
     }
     // 5. cheap or dear (relative to the market, as the score does)
     {

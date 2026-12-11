@@ -485,6 +485,8 @@ def main(argv=None):
                     r["scorecard"] = SC.scorecard(r, models[m])
                 if not r.get("is_etf") and (r.get("fair_value_growth") or {}).get("value"):
                     r["scorecard_growth"] = SC.scorecard(r, models[m], "fair_value_growth")
+        # "what growth does the price already assume?" is judged against the typical stock in the same way
+        models[m]["median_implied_growth_excess"] = A.implied_growth_vs_market(ok, m)
     for m in markets:
         models[m]["range_accuracy"] = range_accuracy([r for r in ok if r["market"] == m])
     alloc = {}

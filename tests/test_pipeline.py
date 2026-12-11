@@ -262,3 +262,25 @@ def test_short_features_are_shared_by_the_nightly_model_and_the_backtest(world):
     assert z.between(-0.5, 0.5).all() and abs(z.mean()) < 0.05           # ranks centred on zero
     assert f.loc[f["id"] == bundles[0]["meta"]["id"], "cost"].eq(0.004).all()
     assert f.loc[f["id"] != bundles[0]["meta"]["id"], "cost"].eq(0.004).all()   # unknown costs: the median
+
+
+def test_implied_growth_is_judged_against_the_typical_stock():
+    def stock(i, g, cagr, bound=None, years_held=None, key_growth=None):
+        dcf = {"implied_growth": g, "implied_growth_bound": bound}
+        r = {"market": "US", "financials": {"revenue_cagr": cagr, "latest_change": {"rev_growth": 0.5}},
+             "fair_value": {"details": {"dcf": dcf}}}
+        r["fair_value_growth"] = {"details": {"dcf": {"implied_growth": key_growth, "implied_growth_bound": None,
+                                                      "years_held": years_held}}} if key_growth is not None else \
+            {"details": {"dcf": dcf}}                              # growth DCF missing: the cautious details are shared
+        return r
+    rs = [stock(i, 0.10 + 0.01 * i, 0.05) for i in range(11)] + [stock(99, 1.5, 0.05, bound="above")]
+    rs[0]["financials"] = {"revenue_cagr": None, "latest_change": {"rev_growth": 0.02}}
+    rs += [stock(50 + i, 0.2, 0.1, years_held=5, key_growth=0.12 + 0.01 * i) for i in range(10)]
+    med = A.implied_growth_vs_market(rs, "US")
+    gaps = [0.10 - 0.02] + [0.10 + 0.01 * i - 0.05 for i in range(1, 11)] + [0.2 - 0.1] * 10
+    assert abs(med["cautious"] - float(np.median(gaps))) < 1e-12
+    assert abs(med["growth"] - float(np.median([0.12 + 0.01 * i - 0.1 for i in range(10)]))) < 1e-12
+    assert rs[3]["fair_value"]["details"]["dcf"]["implied_excess_market_median"] == med["cautious"]
+    assert "implied_excess_market_median" not in rs[11]["fair_value"]["details"]["dcf"]       # a bound, not a growth
+    assert rs[12]["fair_value_growth"]["details"]["dcf"]["implied_excess_market_median"] == med["growth"]
+    assert A.implied_growth_vs_market(rs[:5], "US") == {"cautious": None, "growth": None}    # too few to say

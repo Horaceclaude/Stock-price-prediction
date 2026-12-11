@@ -53,6 +53,39 @@ def trend_signals(px: pd.DataFrame) -> dict:
     return out
 
 
+def growth_reference(r: dict):
+    """The recent growth a price's assumption is compared with: yearly sales growth over the years on file, else
+    the latest sales growth vs a year earlier."""
+    fin = r.get("financials") or {}
+    for g in (fin.get("revenue_cagr"), (fin.get("latest_change") or {}).get("rev_growth")):
+        if g is not None and np.isfinite(g):
+            return float(g)
+    return None
+
+
+def implied_growth_vs_market(results: list[dict], market: str) -> dict:
+    """For each value method, the typical stock's gap between the growth its price assumes (reverse DCF) and its
+    recent sales growth, written into every stock's DCF details. At today's rates the formulas make most prices look
+    demanding, so a stock is judged against that typical gap, as its value is judged against the typical value gap."""
+    out = {}
+    for key, tag in (("fair_value", "cautious"), ("fair_value_growth", "growth")):
+        rows = []
+        for r in results:
+            if r.get("market") != market:
+                continue
+            d = ((r.get(key) or {}).get("details") or {}).get("dcf") or {}
+            g, ref = d.get("implied_growth"), growth_reference(r)
+            own = key == "fair_value" or d.get("years_held") == 5      # the growth method's own reverse DCF
+            if own and d.get("implied_growth_bound") is None and g is not None and ref is not None:
+                rows.append((d, g - ref))
+        med = float(np.median([x for _, x in rows])) if len(rows) >= 10 else None
+        out[tag] = med
+        if med is not None:
+            for d, _ in rows:
+                d["implied_excess_market_median"] = med
+    return out
+
+
 MIN_EQUITY_PREMIUM = 0.03  # floor on (cost of equity - risk-free): very low betas must not imply near-riskless equity
 MIN_DCF_SPREAD = 0.03      # terminal growth is kept at least 3 points below the discount rate
 RONIC_PERSIST, RONIC_CAP = 0.5, 0.30            # share of today's return-on-capital edge kept in the long run (cautious)
