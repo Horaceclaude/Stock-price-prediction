@@ -94,6 +94,8 @@ def test_stock_analysis_and_scorecard(world):
         sg = SC.scorecard(res, mm, "fair_value_growth")
         assert abs(sg["score"] - sc["score"]) <= 10.0 + 1e-9
         assert [s["score"] for s in sg["sections"][1:]] == [s["score"] for s in sc["sections"][1:]]
+    # the discount rate never falls below risk-free + 2%, whatever the debt
+    assert res["equations"]["5"]["value"] is None or res["equations"]["5"]["value"] >= 0.04 + A.MIN_WACC_SPREAD - 1e-12
     # an insurer: the bankruptcy (Altman Z) and manipulation (Beneish) formulas never apply, even with full data
     ins = dict(bundles[0], meta=dict(bundles[0]["meta"], name="TEST LIFE INSURANCE CO"))
     r2 = A.analyze(ins, ctx)
@@ -222,3 +224,15 @@ def test_a_typo_date_in_a_filing_does_not_drop_the_stock(world):
                                                        "similarity": 0.5, "lexicon": "test"}])
     out = P.stock_panel(b, idx, rf, None, insider, None)
     assert len(out) > 100 and out["insider_npr"].notna().any()
+
+
+def test_financial_companies_are_recognised_by_name_or_balance_sheet():
+    lender = {"total_assets": 100.0, "total_liabilities": 85.0, "current_assets": 40.0}
+    shop = {"total_assets": 100.0, "total_liabilities": 30.0, "current_assets": 40.0}
+    hk = lambda name, sector=None: {"name": name, "sector": sector, "market": "HK"}  # noqa: E731
+    assert A.is_financial(hk("CICC", "Financials"), lender)            # broker: finance label + lender's balance sheet
+    assert not A.is_financial(hk("LI NING", "Financials"), shop)       # the label alone is not enough
+    assert not A.is_financial(hk("GEEKPLUS-W", "Financials"), {"total_assets": 100.0, "total_liabilities": 125.0, "current_assets": 50.0})
+    assert A.is_financial(hk("GF SEC"), shop) and A.is_financial(hk("CHINA LIFE"), shop) and A.is_financial(hk("PICC P&C"), shop)
+    assert not A.is_financial(hk("LIFETECH SCI"), shop)                # "LIFE" only as a whole word
+    assert not A.is_financial(hk("CNBM", "Materials"), lender)          # an indebted cement maker stays a company

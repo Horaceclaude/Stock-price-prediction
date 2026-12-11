@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import traceback
 import zlib
 
@@ -29,11 +30,13 @@ from .panel import interim_eps
 from .shortterm import margin_call_level, short_term
 
 log = logging.getLogger(__name__)
-FIN_WORDS = ("BANK", "INSUR", "ASSURANCE", "LIFE", "SECURITIES", "FINANCIAL", "CAPITAL", "CREDIT", "BROKER")
+FIN_WORDS = ("BANK", "INSUR", "ASSURANCE", "SECURITIES", "FINANCIAL", "CAPITAL", "CREDIT", "BROKER", "PICC")
+FIN_WORD_RE = re.compile(r"\b(LIFE|SEC)\b")   # whole words only: "CHINA LIFE", "GF SEC", but not "LIFETECH"
 TAU = 0.05            # Black-Litterman uncertainty of the prior mean (as a share of return variance)
 ARIMA_SLOPE = 0.05    # time-series return forecasts barely beat the mean (Goyal & Welch 2008): small fixed weight
 MIN_EQUITY_PREMIUM = 0.03  # floor on (cost of equity - risk-free): very low betas must not imply near-riskless equity
 MIN_DCF_SPREAD = 0.03      # terminal growth is kept at least 3 points below the discount rate
+MIN_WACC_SPREAD = 0.02     # floor on (discount rate - risk-free): cheap debt must not price a company below government bonds
 ETF_NA = "not applicable to an ETF: a fund holding many securities has no company financial statements of its own"
 REPORT_EQS = (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 37, 38, 39, 42, 43, 83)
 VOL_TEST_DAYS = 500        # Eq 78: days held back to test the volatility models out of sample
@@ -86,10 +89,15 @@ def is_financial(meta: dict, cur: dict) -> bool:
     except (TypeError, ValueError):
         pass
     name = str(meta.get("name", "")).upper()
-    if any(w in name for w in FIN_WORDS):
+    if any(w in name for w in FIN_WORDS) or FIN_WORD_RE.search(name):
         return True
     ta, tl = cur.get("total_assets", np.nan), cur.get("total_liabilities", np.nan)
-    return bool(np.isfinite(ta) and np.isfinite(tl) and ta > 0 and tl / ta > 0.85 and not np.isfinite(cur.get("current_assets", np.nan)))
+    lev = tl / ta if np.isfinite(ta) and np.isfinite(tl) and ta > 0 else np.nan
+    # Hong Kong brokers and insurers (short names like "CICC", "HTSC"): a finance-sector label, which on its own is
+    # unreliable, together with the balance sheet of a lender (liabilities at least 80% of assets, equity positive)
+    if str(meta.get("sector") or "").startswith("Financ") and np.isfinite(lev) and 0.80 <= lev < 1.0:
+        return True
+    return bool(np.isfinite(lev) and lev > 0.85 and not np.isfinite(cur.get("current_assets", np.nan)))
 
 
 def peer_group(meta: dict, financial: bool) -> str:
@@ -387,10 +395,12 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         rd = float(np.clip(rd, rf, rf + 0.06))
         w_g = np.nan
         if np.isfinite(mcap):
-            w = V.wacc(mcap, debt * fx, re_capm, rd, tax)
-            w_g = V.wacc(mcap, debt * fx, re_growth, rd, tax)
-            L.put(5, w, note="weighted average cost of capital", cost_equity=re_capm, cost_debt=rd, tax_rate=tax,
-                  debt_to_value=debt * fx / (mcap + debt * fx))
+            w_raw = V.wacc(mcap, debt * fx, re_capm, rd, tax)
+            w = max(w_raw, rf + MIN_WACC_SPREAD)
+            w_g = max(V.wacc(mcap, debt * fx, re_growth, rd, tax), rf + MIN_WACC_SPREAD)
+            L.put(5, w, note="weighted average cost of capital" + (f" (raised to the floor of risk-free + {MIN_WACC_SPREAD:.0%}: "
+                  "lots of cheap debt pushed it below that)" if w > w_raw else ""), cost_equity=re_capm, cost_debt=rd, tax_rate=tax,
+                  debt_to_value=debt * fx / (mcap + debt * fx), before_floor=w_raw)
         else:
             w = np.nan
             L.na(5, "market value unavailable (shares outstanding missing)")
@@ -436,14 +446,17 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         g_growth = max(g_growth, min(g1, w - 0.01) if np.isfinite(w) else g1)
         if not financial and np.isfinite(w_g) and np.isfinite(shares) and recs:
             last = recs[-1]
-            cands = [fcff_of(len(recs) - 1), fcff0]   # the latest year, or the 3-year middle value if that is higher
+            cands = [v for v in (fcff_of(len(recs) - 1), fcff0) if np.isfinite(v)]   # latest year, or the 3-year middle value
+            ref = max(cands) if cands else np.nan
             cfo_l, capex_l, int_l = last.get("cfo", np.nan), last.get("capex", np.nan), last.get("interest_expense", np.nan)
-            if np.isfinite(cfo_l):
-                cands.append(cfo_l - (capex_l if np.isfinite(capex_l) else 0.0) + (int_l * (1 - tax) if np.isfinite(int_l) else 0.0))
-            cands = [v for v in cands if np.isfinite(v)]
+            if np.isfinite(cfo_l) and np.isfinite(ref) and ref > 0:
+                # operating cash flow adds back pay in shares, but also insurers' premiums, property presales, leases and
+                # swings in stock and debtors: count it only up to 1.5 times the profit-based free cash flow
+                cfo_fcf = cfo_l - (capex_l if np.isfinite(capex_l) else 0.0) + (int_l * (1 - tax) if np.isfinite(int_l) else 0.0)
+                cands.append(min(cfo_fcf, 1.5 * ref))
             cf_g = max(cands) if cands else np.nan
             if np.isfinite(cf_g) and np.isfinite(fcff0) and fcff0 > 0:
-                cf_g = min(cf_g, 3.0 * fcff0)      # one exceptional year can't more than triple the starting point
+                cf_g = min(cf_g, 2.5 * fcff0)      # one exceptional year can't push the start past 2.5x the 3-year middle
             if np.isfinite(cf_g) and cf_g > 0:
                 g_t_g = max(0.0, min(g_t, w_g - MIN_DCF_SPREAD))
                 dg = V.dcf_enterprise_value(cf_g * fx, w_g, g_growth, g_t_g, years=10, hold_years=5)
@@ -641,7 +654,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     both.update(fair_g)
     if both and not financial and not is_etf:
         wts = {"dcf": 0.5, "residual_income": 0.15, "multiples": 0.30, "ddm": 0.05}
-        good = {k: v for k, v in both.items() if v is not None and np.isfinite(v) and 0.05 * price < v < 20 * price}
+        good = {k: v for k, v in both.items() if v is not None and np.isfinite(v) and 0.05 * price < v < 10 * price}
         tot = sum(wts[k] for k in good)
         fvg = sum(wts[k] * v for k, v in good.items()) / tot if tot > 0 else None
         out["fair_value_growth"] = {"value": _f(fvg), "models": {k: _f(v) for k, v in both.items()},
