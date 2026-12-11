@@ -23,6 +23,7 @@ import pandas as pd
 
 from .. import config
 from ..data import hkex as HKX
+from ..data import news as NEWS
 from ..data import youtube as YT
 
 log = logging.getLogger(__name__)
@@ -365,6 +366,32 @@ ZH_HEDGE = re.compile(r"點睇|點部署|點揀|點買|點走|邊隻|邊個|會�
 NEGATION = re.compile(r"\b(?:not|no longer|never|stop|don'?t|doesn'?t|isn'?t|aren'?t|won'?t|wasn'?t|no)\b(?:\s+\w+){0,2}\s*$", re.I)
 POS_RE = [re.compile(p, re.I) for p in POS]
 NEG_RE = [re.compile(p, re.I) for p in NEG]
+# News headlines use "buy", "sell", "sold", "cheap", "opportunity" for deals and price moves ("Microsoft to buy...",
+# "stocks sold off"), so for newsrooms only the language of analyst calls counts.
+STRICT_POS = [r"\bupgrade[sd]?\b", r"\boutperform\b(?! the)", r"\boverweight\b", r"\bstrong buy\b", r"\bbuy rating\b",
+              r"\brated? (?:it |the stock |shares )?(?:a )?buy\b", r"\bto buy\b(?= (?:from|at|rating))", r"\btop (?:stock )?picks?\b",
+              r"\bundervalued\b", r"\bbullish\b", r"\binitiat(?:e|es|ed|ing) (?:coverage )?(?:\w+ )?(?:with|at) (?:a |an )?(?:buy|overweight|outperform)\b",
+              r"\brais(?:e|es|ed|ing) (?:its |the |their )?(?:\w+ )?(?:fair value|price target)\b", r"\bprice target (?:raised|lifted|increased|hiked)\b"]
+STRICT_NEG = [r"\bdowngrade[sd]?\b", r"\bunderperform\b(?! the)", r"\bunderweight\b", r"\bsell rating\b", r"\bstrong sell\b",
+              r"\brated? (?:it |the stock |shares )?(?:a )?sell\b", r"\bto sell\b(?= (?:from|at|rating))", r"\bovervalued\b", r"\bbearish\b",
+              r"\binitiat(?:e|es|ed|ing) (?:coverage )?(?:\w+ )?(?:with|at) (?:a |an )?(?:sell|underweight|underperform)\b",
+              r"\bcut[s]? (?:its |the |their )?(?:\w+ )?(?:fair value|price target)\b", r"\b(?:slash|lower)(?:s|ed|es)? (?:its |the |their )?(?:\w+ )?price target\b",
+              r"\bprice target (?:cut|lowered|slashed|reduced)\b"]
+STRICT_POS_RE = [re.compile(p, re.I) for p in STRICT_POS]
+STRICT_NEG_RE = [re.compile(p, re.I) for p in STRICT_NEG]
+
+
+def call_words(sentence: str, strict: bool = False) -> list[str]:
+    """The exact words that made a sentence sound positive or negative (shown in bold in the quote)."""
+    s = norm(sentence)
+    rxs = (STRICT_POS_RE + STRICT_NEG_RE) if strict else (POS_RE + NEG_RE + POS_ZH_RE + NEG_ZH_RE)
+    found = []
+    for rx in rxs:
+        for m in rx.finditer(s):
+            w = m.group(0).strip()
+            if w and w not in found:
+                found.append(w)
+    return found[:4]
 POS_ZH_RE = [re.compile(p) for p in POS_ZH]
 NEG_ZH_RE = [re.compile(p) for p in NEG_ZH]
 VALUE_BEFORE = re.compile(r"(?:US)?\$\s?([\d,]+(?:\.\d+)?)\s*(trillion|billion|million|tn|bn|t|b|m)?\s+(?:per[\s-]share\s+)?"
@@ -390,20 +417,22 @@ def clause_at(sentence: str, start: int, end: int) -> str:
     return part + ("?" if sentence.rstrip().endswith("?") and not part.endswith("?") else "")
 
 
-def tone(sentence: str) -> str:
-    """positive / negative / mixed / question / neutral, from advice words in one sentence (or clause)."""
+def tone(sentence: str, strict: bool = False) -> str:
+    """positive / negative / mixed / question / neutral, from advice words in one sentence (or clause).
+    strict: newsroom headlines, where only analyst-call language counts."""
     s = re.sub(r"#\w+", " ", norm(sentence)).strip()    # hashtags such as '#shorts' are not advice
     if "?" in s or HEDGE.search(s) or ZH_HEDGE.search(s):
         return "question"
     pos = neg = 0
-    for rx, sign in [(r, 1) for r in POS_RE] + [(r, -1) for r in NEG_RE]:
+    pos_re, neg_re = (STRICT_POS_RE, STRICT_NEG_RE) if strict else (POS_RE, NEG_RE)
+    for rx, sign in [(r, 1) for r in pos_re] + [(r, -1) for r in neg_re]:
         for m in rx.finditer(s):
             flip = NEGATION.search(s[:m.start()]) is not None
             if (sign > 0) != flip:
                 pos += 1
             else:
                 neg += 1
-    for rx, sign in [(r, 1) for r in POS_ZH_RE] + [(r, -1) for r in NEG_ZH_RE]:
+    for rx, sign in ([] if strict else [(r, 1) for r in POS_ZH_RE] + [(r, -1) for r in NEG_ZH_RE]):
         for m in rx.finditer(s):
             flip = ZH_NEGATION.search(s[max(0, m.start() - 2):m.start()]) is not None
             if (sign > 0) != flip:
@@ -500,7 +529,8 @@ def sentences(title: str, description: str) -> list[tuple[str, bool]]:
     return out
 
 
-EVIDENCE_CHARS = 240
+EVIDENCE_CHARS = 240      # the quote length of mentions archived before December 2026
+QUOTE_CHARS = 400         # quotes now keep the whole sentence, word for word, up to this length
 
 
 def _window(s: str, a: int, b: int, size: int = EVIDENCE_CHARS) -> str:
@@ -512,7 +542,7 @@ def _window(s: str, a: int, b: int, size: int = EVIDENCE_CHARS) -> str:
     return ("…" if lo else "") + s[lo:hi].strip() + ("…" if hi < len(s) else "")
 
 
-def analyse_video(v: dict, al: dict, self_ids: set[str], prices: dict) -> dict:
+def analyse_video(v: dict, al: dict, self_ids: set[str], prices: dict, strict: bool = False) -> dict:
     """Mentions in one video: {id: {tone, evidence, in_title, value}}. Sponsored videos are skipped, and so are ETFs
     when a guest comes from a fund house (they would be talking about their own products)."""
     if SPONSORED.search(norm(v["title"])):
@@ -535,7 +565,7 @@ def analyse_video(v: dict, al: dict, self_ids: set[str], prices: dict) -> dict:
         for sid, a, b in ms:  # the tone around each mention, not of the whole sentence
             span_of.setdefault(sid, (a, b))
             code = re.match(r"\s*\([^()]{1,15}\)", s[b:])  # 'Palo Alto Networks(US.PANW)待430美元以下買入'
-            t = "neutral" if person_of(s, a, b) else tone(clause_at(s, a, b + (code.end() if code else 0)))
+            t = "neutral" if person_of(s, a, b) else tone(clause_at(s, a, b + (code.end() if code else 0)), strict)
             if tone_of.get(sid) in (None, "neutral", "question"):
                 tone_of[sid] = t
         for sid in ids_here:
@@ -554,11 +584,13 @@ def analyse_video(v: dict, al: dict, self_ids: set[str], prices: dict) -> dict:
                     ref = p.get("price") if p.get("market") == "HK" and p.get("currency") in ("HKD", None) else None
                 if ref and ref > 0:
                     rec["value"] = {"stated": stated, "whole_company": whole, "upside": stated / ref - 1}
-                    rec["evidence"], rec["_ev_tone"] = _window(s, *span_of[sid]), "value"   # the sentence with the value
+                    rec["evidence"], rec["_ev_tone"] = _window(s, *span_of[sid], QUOTE_CHARS), "value"   # the sentence with the value
+                    rec["words"] = call_words(s, strict)
             if rec.get("_ev_tone") != "value" and (rec["evidence"] is None or (
                     t in ("positive", "negative") and rec.get("_ev_tone") not in ("positive", "negative"))):
-                rec["evidence"] = _window(s, *span_of[sid])
+                rec["evidence"] = _window(s, *span_of[sid], QUOTE_CHARS)
                 rec["_ev_tone"] = t
+                rec["words"] = call_words(s, strict) if t in ("positive", "negative", "mixed") else []
     out = {}
     for sid, rec in found.items():
         tt = [t for t, _ in rec["tones"]]
@@ -571,7 +603,8 @@ def analyse_video(v: dict, al: dict, self_ids: set[str], prices: dict) -> dict:
             p, n = tt.count("positive"), tt.count("negative")
             final = "mixed" if p and n else "positive" if p else "negative" if n else (
                 "question" if "question" in tt else "mixed" if "mixed" in tt else "neutral")
-        out[sid] = {"tone": final, "evidence": rec["evidence"], "in_title": rec["in_title"], "value": rec["value"]}
+        out[sid] = {"tone": final, "evidence": rec["evidence"], "in_title": rec["in_title"], "value": rec["value"],
+                    "words": rec.get("words") or []}
     return out
 
 
@@ -591,7 +624,8 @@ def track_record(arch: pd.DataFrame, adj: dict, idx_level: dict, market_of: dict
         pos = s.index.searchsorted(d0, side="right")
         if pos >= len(s):
             continue
-        rec = {"channel": r.channel, "tone": r.tone}
+        kind = getattr(r, "kind", "video")
+        rec = {"channel": r.channel, "tone": r.tone, "kind": "news" if kind == "news" else "video"}
         for k, h in HORIZONS.items():
             if pos + h < len(s):
                 t0, t1 = s.index[pos], s.index[pos + h]
@@ -604,7 +638,10 @@ def track_record(arch: pd.DataFrame, adj: dict, idx_level: dict, market_of: dict
         return {}
     df = pd.DataFrame(rows)
     out = {}
-    for (ch, tn), g in list(df.groupby(["channel", "tone"])) + [(("All channels", tn), g) for tn, g in df.groupby("tone")]:
+    groups = list(df.groupby(["channel", "tone"])) + [(("All channels", tn), g) for tn, g in df.groupby("tone")]
+    for (kd, tn), g in df.groupby(["kind", "tone"]):
+        groups.append(((("All YouTube channels" if kd == "video" else "All newsrooms"), tn), g))
+    for (ch, tn), g in groups:
         e = {}
         for k in HORIZONS:
             if k in g and g[k].notna().any():
@@ -663,29 +700,48 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
     for r in results:
         sym_to_id.setdefault(f"{r['market']}:{r['symbol']}", r["id"])
     channels, new_rows, fetched, self_by_channel = [], [], set(), {}
+
+    def read(src: dict, vids: list[dict], kind: str, strict: bool) -> list[dict]:
+        self_ids = {sym_to_id.get(t if ":" in t else f"US:{t}") for t in src.get("self", [])} - {None}
+        self_by_channel[src["name"]] = self_ids
+        items = []
+        for v in vids:
+            fetched.add(v["video_id"])
+            ments = analyse_video(v, al, self_ids, info, strict)
+            items.append({"video_id": v["video_id"], "title": v["title"], "url": v["url"], "published": v["published"][:10],
+                          "views": v.get("views"),
+                          "mentions": [{"id": sid, "s": info[sid]["symbol"], "tone": m["tone"]} for sid, m in ments.items()]})
+            for sid, m in ments.items():
+                new_rows.append({"video_id": v["video_id"], "channel": src["name"], "published": v["published"][:10],
+                                 "id": sid, "tone": m["tone"], "in_title": m["in_title"],
+                                 "upside": (m["value"] or {}).get("upside"), "stated": (m["value"] or {}).get("stated"),
+                                 "whole": (m["value"] or {}).get("whole_company"), "title": v["title"][:200],
+                                 "url": v["url"], "evidence": m["evidence"] or "", "kind": kind,
+                                 "words": "|".join(m.get("words") or [])})
+        return items
+
     fails = 0
     for ch in cfg.get("channels", []):
         vids = YT.fetch_channel(http, ch["id"]) if fails < 3 else []   # YouTube unreachable: don't keep trying
         fails = 0 if vids else fails + 1
-        self_ids = {sym_to_id.get(t if ":" in t else f"US:{t}") for t in ch.get("self", [])} - {None}
-        self_by_channel[ch["name"]] = self_ids
-        items = []
-        for v in vids:
-            fetched.add(v["video_id"])
-            ments = analyse_video(v, al, self_ids, info)
-            items.append({"video_id": v["video_id"], "title": v["title"], "url": v["url"], "published": v["published"][:10],
-                          "views": v.get("views"),
-                          "mentions": [{"id": sid, "s": info[sid]["symbol"], "tone": m["tone"]} for sid, m in ments.items()],
-                          "_m": ments})
-            for sid, m in ments.items():
-                new_rows.append({"video_id": v["video_id"], "channel": ch["name"], "published": v["published"][:10],
-                                 "id": sid, "tone": m["tone"], "in_title": m["in_title"],
-                                 "upside": (m["value"] or {}).get("upside"), "stated": (m["value"] or {}).get("stated"),
-                                 "whole": (m["value"] or {}).get("whole_company"), "title": v["title"][:200],
-                                 "url": v["url"], "evidence": m["evidence"] or ""})
+        items = read(ch, vids, "video", strict=False)
         channels.append({k: ch.get(k) for k in ("name", "id", "kind", "focus", "who", "why")} |
-                        {"url": f"https://www.youtube.com/channel/{ch['id']}", "ok": bool(vids),
+                        {"url": f"https://www.youtube.com/channel/{ch['id']}", "ok": bool(vids), "source": "youtube",
+                         "domains": ["youtube.com"],
                          "videos": [{k: x[k] for k in ("video_id", "title", "url", "published", "views", "mentions")} for x in items[:8]]})
+    # newsrooms: headlines and their own summaries from public feeds, read with the stricter analyst-call rules
+    try:
+        ncfg = NEWS.load_feeds()
+    except (OSError, ValueError):
+        ncfg = {"feeds": []}
+    news_cutoff = (today - timedelta(days=RECENT_DAYS)).isoformat()
+    for fd in ncfg.get("feeds", []):
+        vids = [v for v in NEWS.fetch_feed(http, fd) if v["published"] >= news_cutoff]
+        items = read(fd, vids, "news", strict=True)
+        channels.append({k: fd.get(k) for k in ("name", "kind", "focus", "who", "why", "domains")} |
+                        {"id": None, "url": fd["home"], "ok": bool(vids), "source": "news",
+                         "videos": [{k: x[k] for k in ("video_id", "title", "url", "published", "views", "mentions")}
+                                    for x in [i for i in items if i["mentions"]][:8]]})
     # archive (YouTube's feeds only hold the latest ~15 videos per channel, so history must be kept)
     folder = Path(store) / "experts"
     folder.mkdir(parents=True, exist_ok=True)
@@ -724,6 +780,8 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
                        "other": int(sum(v for k, v in tones.items() if k not in ("positive", "negative"))),
                        "videos": [{"channel": x.channel, "title": x.title, "url": x.url, "published": x.published,
                                    "tone": x.tone, "evidence": x.evidence if isinstance(x.evidence, str) else "",
+                                   "kind": "news" if getattr(x, "kind", "video") == "news" else "video",
+                                   "words": [w for w in str(getattr(x, "words", "") or "").split("|") if w and w != "nan"],
                                    **_upside_now(x, info[sid])}
                                   for x in g.head(8).itertuples(index=False)]}
     good, bad = ("Strong Buy", "Buy"), ("Reduce", "Avoid")
@@ -742,6 +800,7 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
     log.info("experts: %d channels, %d videos with mentions, %d securities mentioned in %d days",
              sum(c["ok"] for c in channels), len({r["video_id"] for r in new_rows}), len(by_sec), RECENT_DAYS)
     return {"generated": datetime.now(timezone.utc).isoformat(timespec="minutes"), "criteria": cfg.get("criteria", []),
+            "news_criteria": ncfg.get("criteria", []),
             "recent_days": RECENT_DAYS, "channels": channels, "securities": by_sec, "lists": lists,
             "track_record": record, "archive_since": first, "n_archived_mentions": int(len(arch)),
             "rechecked_out": int(rechecked_out)}

@@ -164,11 +164,11 @@ def test_archive_is_rechecked_with_tonights_rules(tmp_path):
 
 def test_stored_quote_always_contains_the_mention():
     al = X.build_aliases(SECS)
-    long = ", ".join(["markets were busy"] * 15) + ", Nvidia slipped after the report, " + ", ".join(["more news"] * 15)
-    assert len(long) > 2 * X.EVIDENCE_CHARS and len(X.sentences("Daily wrap", long)) == 2   # one long sentence
+    long = ", ".join(["markets were busy"] * 25) + ", Nvidia slipped after the report, " + ", ".join(["more news"] * 25)
+    assert len(long) > X.QUOTE_CHARS + 100 and len(X.sentences("Daily wrap", long)) == 2   # one long sentence
     m = X.analyse_video({"title": "Daily wrap", "description": long}, al, set(), {"US:NVDA": {"market": "US", "price": 1.0}})
     ev = m["US:NVDA"]["evidence"]
-    assert "Nvidia" in ev and ev.startswith("…") and ev.endswith("…") and len(ev) <= X.EVIDENCE_CHARS + 2
+    assert "Nvidia" in ev and ev.startswith("…") and ev.endswith("…") and len(ev) <= X.QUOTE_CHARS + 2
 
 
 ZH_SECS = [
@@ -250,3 +250,63 @@ def test_stated_value_is_compared_with_tonights_price():
     assert abs(whole["upside"] - 0.5) < 1e-12                                          # a whole-company value vs market value
     old = EXP._upside_now(SimpleNamespace(stated=float("nan"), whole=float("nan"), upside=0.925), info)
     assert old == {"upside": 0.925, "upside_basis": "then"}                            # archived before: say "then"
+
+
+def test_news_uses_only_analyst_call_language_and_keeps_the_exact_words():
+    al = X.build_aliases(SECS)
+    deal = X.analyse_video({"title": "Microsoft to buy gaming studio as Nvidia shares slip", "description": ""}, al, set(), {},
+                           strict=True)
+    assert all(m["tone"] == "neutral" for m in deal.values())          # a takeover or a price move is not a call
+    up = X.analyse_video({"title": "Morgan Stanley upgrades Nvidia to overweight, raises price target to $250",
+                          "description": "The bank said the sell-off was overdone."}, al, set(),
+                         {"US:NVDA": {"market": "US", "price": 125.0}}, strict=True)
+    m = up["US:NVDA"]
+    assert m["tone"] == "positive" and m["value"]["stated"] == 250.0
+    assert m["evidence"] == "Morgan Stanley upgrades Nvidia to overweight, raises price target to $250"   # word for word
+    assert "upgrades" in m["words"] and "overweight" in m["words"]
+    down = X.analyse_video({"title": "Barclays downgrades Nvidia, cuts price target", "description": ""}, al, set(), {},
+                           strict=True)
+    assert down["US:NVDA"]["tone"] == "negative"
+
+
+def test_news_feeds_join_the_nightly_step_with_exact_words(tmp_path):
+    from datetime import date
+    from engine.data import news as NEWS
+    feed = NEWS.load_feeds()["feeds"][0]
+    host = feed["domains"][0]
+    rss = f"""<rss><channel>
+<item><title>Morgan Stanley upgrades Nvidia to overweight, raises price target to $250</title>
+<link>https://www.{host}/story/nvidia-upgrade</link><description>Shares jumped in premarket trading.</description>
+<pubDate>Wed, 09 Dec 2026 12:00:00 GMT</pubDate></item>
+<item><title>Citigroup to buy a payments start-up</title><link>https://www.{host}/story/citi-deal</link>
+<description>The bank agreed to the deal.</description><pubDate>Wed, 09 Dec 2026 13:00:00 GMT</pubDate></item>
+</channel></rss>""".encode()
+
+    class FakeHttp:
+        def get(self, url, *a, **k):
+            return rss if url == feed["url"] else None
+
+    def sec(sid, name, price):
+        return {"id": sid, "symbol": sid[3:], "name": name, "market": "US", "price": price, "currency": "USD",
+                "market_cap": 1e12, "scorecard": {"rating": "Reduce", "score": 44}, "is_etf": False}
+
+    results = [sec("US:NVDA", "NVIDIA CORP", 125.0), sec("US:C", "CITIGROUP INC", 100.0)]
+    # an archive written before news existed: no "kind" or "words" columns
+    (tmp_path / "experts").mkdir()
+    pd.DataFrame([{"video_id": "v2", "channel": "Morningstar, Inc.", "id": "US:NVDA", "tone": "positive", "published": "2026-11-23",
+                   "in_title": True, "upside": 0.925, "url": "https://www.youtube.com/watch?v=v2",
+                   "title": "Why we're holding our $250 fair value on Nvidia", "evidence": "Why we're holding our $250 fair value on Nvidia"}]
+                 ).to_csv(tmp_path / "experts" / "mentions.csv.gz", index=False, compression="gzip")
+    out = X.run(FakeHttp(), results, {}, {}, tmp_path, today=date(2026, 12, 10))
+    src = next(c for c in out["channels"] if c["name"] == feed["name"])
+    assert src["source"] == "news" and src["ok"] and src["url"].startswith("https://")
+    vids = out["securities"]["US:NVDA"]["videos"]
+    news_v = next(v for v in vids if v["kind"] == "news")
+    assert news_v["tone"] == "positive" and news_v["evidence"].startswith("Morgan Stanley upgrades Nvidia")
+    assert "upgrades" in news_v["words"] and abs(news_v["upside"] - 1.0) < 1e-9 and news_v["upside_basis"] == "today"
+    old_v = next(v for v in vids if v["kind"] == "video")
+    assert old_v["upside_basis"] == "then" and old_v["words"] == []
+    assert "US:C" not in out["securities"] or out["securities"]["US:C"]["positive"] == 0     # a takeover is not a buy call
+    arch = pd.read_csv(tmp_path / "experts" / "mentions.csv.gz")
+    assert set(arch["kind"].dropna()) == {"news"} and arch["stated"].dropna().tolist() == [250.0]
+    assert "All newsrooms" in out["track_record"] or out["track_record"] == {}

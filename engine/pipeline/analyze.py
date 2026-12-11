@@ -114,6 +114,9 @@ def peer_group(meta: dict, financial: bool) -> str:
 
 def latest_fy(fund: pd.DataFrame) -> tuple[dict, dict, list[dict]]:
     fy = fund[fund["ptype"] == "FY"].sort_values("period_end").drop_duplicates("period_end", keep="last") if len(fund) else fund
+    if len(fy) and {"revenue", "net_income"} <= set(fy.columns):
+        # a year end with only balance-sheet figures (e.g. Ferguson's switch of financial year) is not "the latest year"
+        fy = fy[fy["revenue"].notna() | fy["net_income"].notna()]
     recs = fy.to_dict("records") if len(fy) else []
     cur = recs[-1] if recs else {}
     prev = recs[-2] if len(recs) > 1 else {}

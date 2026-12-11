@@ -4,23 +4,135 @@
     "Major professional newsrooms with editors and correction policies (no blogs, forums or anonymous tip sites).",
     "A public RSS or Atom feed meant for feed readers, so nothing has to be scraped.",
     "Only headlines and summaries are read; the site quotes their exact words with a link to the full article.",
-    "A newsroom's own parent company is never counted (e.g. Dow Jones titles on News Corp)."
+    "A newsroom's own parent company is never counted (e.g. Dow Jones titles on News Corp).",
+    "Checked from GitHub's servers on 11 December 2026: feeds that refused the request (CNBC, Yahoo Finance, Nasdaq) or had not been updated for months were left out; CNBC is still read through its YouTube channel."
   ],
   "feeds": [
-    {"name": "CNBC", "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10001147", "home": "https://www.cnbc.com", "domains": ["cnbc.com"], "kind": "Financial newsroom", "focus": "US / global", "who": "CNBC's business news desk: top stories.", "why": "Largest US business TV newsroom; covers analyst rating changes as they happen.", "self": ["CMCSA"]},
-    {"name": "CNBC Investing", "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=15839069", "home": "https://www.cnbc.com/investing/", "domains": ["cnbc.com"], "kind": "Financial newsroom", "focus": "US", "who": "CNBC's investing desk, incl. Wall Street analyst calls.", "why": "Reports which banks upgrade or downgrade which stocks.", "self": ["CMCSA"]},
-    {"name": "CNBC Earnings", "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=15839135", "home": "https://www.cnbc.com/earnings/", "domains": ["cnbc.com"], "kind": "Financial newsroom", "focus": "US", "who": "CNBC's earnings desk.", "why": "Company results as they are released.", "self": ["CMCSA"]},
-    {"name": "MarketWatch", "url": "https://feeds.content.dowjones.io/public/rss/mw_topstories", "home": "https://www.marketwatch.com", "domains": ["marketwatch.com"], "kind": "Financial newsroom", "focus": "US", "who": "MarketWatch (Dow Jones): top stories.", "why": "Dow Jones market news for individual investors.", "self": ["NWSA", "NWS"]},
-    {"name": "MarketWatch Market Pulse", "url": "https://feeds.content.dowjones.io/public/rss/mw_marketpulse", "home": "https://www.marketwatch.com/marketpulse", "domains": ["marketwatch.com"], "kind": "Financial newsroom", "focus": "US", "who": "MarketWatch's live market briefs.", "why": "Short notes on stocks moving and analyst calls.", "self": ["NWSA", "NWS"]},
-    {"name": "Wall Street Journal Markets", "url": "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain", "home": "https://www.wsj.com/finance", "domains": ["wsj.com"], "kind": "Financial newsroom", "focus": "US / global", "who": "The Wall Street Journal's markets section.", "why": "One of the main US financial newspapers.", "self": ["NWSA", "NWS"]},
-    {"name": "Bloomberg Markets", "url": "https://feeds.bloomberg.com/markets/news.rss", "home": "https://www.bloomberg.com/markets", "domains": ["bloomberg.com"], "kind": "Financial newsroom", "focus": "Global", "who": "Bloomberg News: markets.", "why": "Global financial newsroom used by professional investors.", "self": []},
-    {"name": "Bloomberg Technology", "url": "https://feeds.bloomberg.com/technology/news.rss", "home": "https://www.bloomberg.com/technology", "domains": ["bloomberg.com"], "kind": "Financial newsroom", "focus": "Global", "who": "Bloomberg News: technology companies.", "why": "Most-traded tech stocks.", "self": []},
-    {"name": "Financial Times Companies", "url": "https://www.ft.com/companies?format=rss", "home": "https://www.ft.com/companies", "domains": ["ft.com"], "kind": "Financial newsroom", "focus": "Global", "who": "Financial Times: companies.", "why": "Leading international business newspaper.", "self": []},
-    {"name": "Financial Times Markets", "url": "https://www.ft.com/markets?format=rss", "home": "https://www.ft.com/markets", "domains": ["ft.com"], "kind": "Financial newsroom", "focus": "Global", "who": "Financial Times: markets.", "why": "Leading international business newspaper.", "self": []},
-    {"name": "Yahoo Finance", "url": "https://finance.yahoo.com/news/rssindex", "home": "https://finance.yahoo.com/news/", "domains": ["yahoo.com"], "kind": "Financial newsroom", "focus": "US", "who": "Yahoo Finance's own newsroom and partners.", "why": "Most-read US finance site.", "self": ["APO"]},
-    {"name": "Nasdaq", "url": "https://www.nasdaq.com/feed/rssoutbound?category=Stocks", "home": "https://www.nasdaq.com/news-and-insights", "domains": ["nasdaq.com"], "kind": "Exchange newsroom", "focus": "US", "who": "Nasdaq's stock news (own staff and partner research houses).", "why": "Exchange operator's news site.", "self": ["NDAQ"]},
-    {"name": "RTHK Finance", "url": "https://rthk.hk/rthk/news/rss/e_expressnews_efinance.xml", "home": "https://news.rthk.hk/rthk/en/", "domains": ["rthk.hk"], "kind": "Public broadcaster", "focus": "Hong Kong", "who": "Radio Television Hong Kong: finance news in English.", "why": "Hong Kong's public broadcaster.", "self": []},
-    {"name": "RTHK 財經", "url": "https://rthk.hk/rthk/news/rss/c_expressnews_cfinance.xml", "home": "https://news.rthk.hk/rthk/ch/", "domains": ["rthk.hk"], "kind": "Public broadcaster", "focus": "Hong Kong", "who": "香港電台財經新聞（中文）。", "why": "Hong Kong's public broadcaster, in Chinese.", "self": []},
-    {"name": "South China Morning Post Business", "url": "https://www.scmp.com/rss/92/feed", "home": "https://www.scmp.com/business", "domains": ["scmp.com"], "kind": "Financial newsroom", "focus": "Hong Kong / China", "who": "SCMP's business desk.", "why": "Hong Kong's main English newspaper.", "self": ["BABA", "HK:9988"]}
+    {
+      "name": "MarketWatch",
+      "url": "https://feeds.content.dowjones.io/public/rss/mw_topstories",
+      "home": "https://www.marketwatch.com",
+      "domains": [
+        "marketwatch.com"
+      ],
+      "kind": "Financial newsroom",
+      "focus": "US",
+      "who": "MarketWatch (Dow Jones): top stories.",
+      "why": "Dow Jones market news for individual investors.",
+      "self": [
+        "NWSA",
+        "NWS"
+      ]
+    },
+    {
+      "name": "Wall Street Journal Markets",
+      "url": "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain",
+      "home": "https://www.wsj.com/finance",
+      "domains": [
+        "wsj.com"
+      ],
+      "kind": "Financial newsroom",
+      "focus": "US / global",
+      "who": "The Wall Street Journal's markets section.",
+      "why": "One of the main US financial newspapers.",
+      "self": [
+        "NWSA",
+        "NWS"
+      ]
+    },
+    {
+      "name": "Bloomberg Markets",
+      "url": "https://feeds.bloomberg.com/markets/news.rss",
+      "home": "https://www.bloomberg.com/markets",
+      "domains": [
+        "bloomberg.com"
+      ],
+      "kind": "Financial newsroom",
+      "focus": "Global",
+      "who": "Bloomberg News: markets.",
+      "why": "Global financial newsroom used by professional investors.",
+      "self": []
+    },
+    {
+      "name": "Bloomberg Technology",
+      "url": "https://feeds.bloomberg.com/technology/news.rss",
+      "home": "https://www.bloomberg.com/technology",
+      "domains": [
+        "bloomberg.com"
+      ],
+      "kind": "Financial newsroom",
+      "focus": "Global",
+      "who": "Bloomberg News: technology companies.",
+      "why": "Most-traded tech stocks.",
+      "self": []
+    },
+    {
+      "name": "Financial Times Companies",
+      "url": "https://www.ft.com/companies?format=rss",
+      "home": "https://www.ft.com/companies",
+      "domains": [
+        "ft.com"
+      ],
+      "kind": "Financial newsroom",
+      "focus": "Global",
+      "who": "Financial Times: companies.",
+      "why": "Leading international business newspaper.",
+      "self": []
+    },
+    {
+      "name": "Financial Times Markets",
+      "url": "https://www.ft.com/markets?format=rss",
+      "home": "https://www.ft.com/markets",
+      "domains": [
+        "ft.com"
+      ],
+      "kind": "Financial newsroom",
+      "focus": "Global",
+      "who": "Financial Times: markets.",
+      "why": "Leading international business newspaper.",
+      "self": []
+    },
+    {
+      "name": "RTHK Finance",
+      "url": "https://rthk.hk/rthk/news/rss/e_expressnews_efinance.xml",
+      "home": "https://news.rthk.hk/rthk/en/",
+      "domains": [
+        "rthk.hk"
+      ],
+      "kind": "Public broadcaster",
+      "focus": "Hong Kong",
+      "who": "Radio Television Hong Kong: finance news in English.",
+      "why": "Hong Kong's public broadcaster.",
+      "self": []
+    },
+    {
+      "name": "RTHK 財經",
+      "url": "https://rthk.hk/rthk/news/rss/c_expressnews_cfinance.xml",
+      "home": "https://news.rthk.hk/rthk/ch/",
+      "domains": [
+        "rthk.hk"
+      ],
+      "kind": "Public broadcaster",
+      "focus": "Hong Kong",
+      "who": "香港電台財經新聞（中文）。",
+      "why": "Hong Kong's public broadcaster, in Chinese.",
+      "self": []
+    },
+    {
+      "name": "South China Morning Post Business",
+      "url": "https://www.scmp.com/rss/92/feed",
+      "home": "https://www.scmp.com/business",
+      "domains": [
+        "scmp.com"
+      ],
+      "kind": "Financial newsroom",
+      "focus": "Hong Kong / China",
+      "who": "SCMP's business desk.",
+      "why": "Hong Kong's main English newspaper.",
+      "self": [
+        "BABA",
+        "HK:9988"
+      ]
+    }
   ]
 }

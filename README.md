@@ -22,13 +22,16 @@ or ETF it gives:
   trading costs for the next trading day, 3 trading days or 1 week, with the chance of a gain, the typical move, the
   1-in-20 loss and the round-trip cost, next to how close to a coin flip the short-term model was in its own
   out-of-sample tests (built nightly into `data/quick.json`; leveraged and inverse ETFs only if you tick them);
-- a **"YouTube experts" page**: every night the site reads the public video feeds of 15 professional YouTube channels
+- a **"YouTube & news" page**: every night the site reads the public feeds of 9 financial-news feeds (MarketWatch, the Wall
+  Street Journal, Bloomberg, the Financial Times, RTHK and the South China Morning Post: headlines and the newsroom's own
+  summaries, with stricter rules that count only analyst calls such as upgrades, downgrades and price-target changes)
+  and of 15 professional YouTube channels
   (Goldman Sachs, Morgan Stanley, J.P. Morgan Asset Management, Morningstar, Professor Aswath Damodaran, Patrick Boyle,
   Ben Felix, The Plain Bagel, Bloomberg, CNBC, CNBC International, Yahoo Finance, the Financial Times, the Wall
   Street Journal and, for Hong Kong in Chinese, etnet 經濟通), finds the stocks and ETFs each new video talks about, reads the tone of the sentence that mentions
   them and any stated value ("worth $650"), and shows it next to the site's own rating: *worth a closer look* when the
   experts and the site's numbers agree, *careful* when they disagree. The page (and a card on the home page) lists every
-  buy and sell call of the last 30 days with the quote and, for each one, **why the site agrees or not** in plain words
+  buy and sell call of the last 30 days with the source's exact words (call words in bold) and, for each one, **why the site agrees or not** in plain words
   (which of its six score parts are weak, the gap between the expert's stated value and the site's, red flags), plus
   an explanation of why the experts' favourite fast growers often score "Reduce" here. Every mention is archived so a
   record of what happened afterwards (versus the market, after 1 and 3 months) builds up per channel;

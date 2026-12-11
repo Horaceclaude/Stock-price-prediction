@@ -194,3 +194,5 @@ ul.why li { margin: 3px 0; }
 .vmode .seg button:disabled { color: var(--text-secondary); cursor: not-allowed; }
 .vmode details.vm-help { flex-basis: 100%; }
 .vmode details.vm-help p { margin: 4px 0; }
+.quote-box { margin: 3px 0 6px; }
+.quote-box .quote b { font-style: normal; background: var(--surface-1, #f2f4f7); padding: 0 2px; border-radius: 3px; }

@@ -1,16 +1,33 @@
-/* "Expert videos": what well-known professional YouTube channels said recently about the stocks and ETFs on this site,
-   compared with the site's own analysis, plus a running record of what happened afterwards. Read nightly from
-   YouTube's public video feeds (titles and descriptions only); tone is read by fixed word rules, not by AI. */
+/* "YouTube & news": what well-known professional YouTube channels and financial newsrooms said recently about the
+   stocks and ETFs on this site, in their exact words, compared with the site's own analysis, plus a running record of
+   what happened afterwards. Read nightly from public feeds (video titles and descriptions; news headlines and the
+   newsroom's own summaries); tone is read by fixed word rules, not by AI. */
 (function () {
   "use strict";
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const isNum = (x) => typeof x === "number" && isFinite(x);
   const pct = (x, d = 1, sign = false) => isNum(x) ? (sign && x > 0 ? "+" : "") + (x * 100).toFixed(d) + "%" : "–";
-  const TONE = { positive: ["👍", "sounds positive"], negative: ["👎", "sounds negative"], question: ["❓", "asks a question"], mixed: ["↔️", "mixed"], neutral: ["📰", "news / no call"] };
+  const TONE = { positive: ["👍", "sounds positive"], negative: ["👎", "sounds negative"], question: ["❓", "asks a question"], mixed: ["↔️", "mixed"], neutral: ["💬", "mentioned, no call"] };
   const toneTag = (t) => `<span class="tone tone-${esc(t)}" title="${esc((TONE[t] || [])[1] || t)}">${(TONE[t] || ["•"])[0]} ${esc((TONE[t] || [])[1] || t)}</span>`;
-  // links are rebuilt from the video id, never taken from the data as-is
+  // video links are rebuilt from the video id; news links must be https on one of the newsroom domains in the feed list
   const watch = (url) => { const m = /[?&]v=([\w-]{6,20})$/.exec(String(url || "")); return m ? `https://www.youtube.com/watch?v=${m[1]}` : null; };
-  const vlink = (v) => { const u = watch(v.url); return u ? `<a href="${u}" target="_blank" rel="noopener noreferrer">${esc(v.title)}</a>` : esc(v.title); };
+  let NEWS_DOMAINS = [];
+  const newsUrl = (url) => {
+    try { const u = new URL(String(url || "")); const h = u.hostname.toLowerCase();
+      return u.protocol === "https:" && NEWS_DOMAINS.some((d) => h === d || h.endsWith("." + d)) ? u.href : null; } catch (e) { return null; }
+  };
+  const vlink = (v) => { const u = v.kind === "news" ? newsUrl(v.url) : watch(v.url); return u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(v.title)}</a>` : esc(v.title); };
+  const srcIcon = (v) => (v.kind === "news" ? "📰" : "📺");
+  // the source's exact words, with the words that made it a call in bold
+  function exactQuote(v) {
+    if (!v.evidence) return "";
+    let q = esc(v.evidence);
+    (v.words || []).slice().sort((a, b) => b.length - a.length).forEach((w) => {
+      const e = esc(w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      q = q.replace(new RegExp(`(^|[^\\w>])(${e})(?![\\w<])`, "i"), "$1<b>$2</b>");
+    });
+    return `<div class="quote-box"><span class="muted small">Exact words${v.kind === "news" ? " (headline / summary)" : " (title / description)"}:</span> <span class="quote">“${q}”</span></div>`;
+  }
   const stockLink = (id, s) => `<a href="#/stock/${encodeURIComponent(id)}"><b>${esc(s.symbol)}</b></a> <span class="muted small">${esc(s.name)}</span>`;
   const RATING_CLASS = { "Strong Buy": "pos", Buy: "pos", Hold: "", Reduce: "neg", Avoid: "neg" };
   let data = null;
@@ -32,6 +49,7 @@
   async function load() {
     if (data) return data;
     try { const x = await fetch("data/experts.json", { cache: "no-cache" }); data = x.ok ? await x.json() : {}; } catch (e) { data = {}; }
+    NEWS_DOMAINS = [].concat(...(data.channels || []).filter((c) => c.source === "news").map((c) => (c.domains || []).map((x) => String(x).toLowerCase())));
     return data;
   }
 
@@ -42,7 +60,7 @@
         const s = d.securities[id] || {}, v = (s.videos || [])[0] || {};
         return `<tr><td>${stockLink(id, s)}</td><td class="${RATING_CLASS[rt(s)] || ""}">${esc(rt(s) || "–")} <span class="muted">(${isNum(scr(s)) ? Math.round(scr(s)) : "–"}/100)</span></td>
           <td>${s.positive ? `👍 ${s.positive}` : ""} ${s.negative ? `👎 ${s.negative}` : ""} ${s.other ? `<span class="muted">· ${s.other} other</span>` : ""}<div class="muted">${s.n_videos} video${s.n_videos === 1 ? "" : "s"}, ${s.n_channels} channel${s.n_channels === 1 ? "" : "s"}</div></td>
-          <td>${esc(v.channel || "")}, ${esc(v.published || "")}: ${vlink(v)}${isNum(v.upside) ? ` <span class="muted">(stated value ${pct(v.upside, 0, true)} ${vsPrice(v)})</span>` : ""}${v.evidence ? `<div class="muted quote">“${esc(v.evidence)}”</div>` : ""}</td></tr>`;
+          <td>${srcIcon(v)} ${esc(v.channel || "")}, ${esc(v.published || "")}: ${vlink(v)}${isNum(v.upside) ? ` <span class="muted">(stated value ${pct(v.upside, 0, true)} ${vsPrice(v)})</span>` : ""}${exactQuote(v)}</td></tr>`;
       }).join("")}</tbody></table></div>`;
   }
 
@@ -71,7 +89,8 @@
     const A = sectionOf(sc, "A"), B = sectionOf(sc, "B"), C = sectionOf(sc, "C"), D = sectionOf(sc, "D"), E = sectionOf(sc, "E"), F = sectionOf(sc, "F");
     const gapBig = call && isNum(call.upside) && isNum(fv.upside) && call.upside - fv.upside > 0.25;
     if (weak(A) || gapBig) out.push(`<b>Cheapness ${gradeOf(A)}:</b> the site's value formulas put a share ${isNum(fv.upside) ? `about ${pct(Math.abs(fv.upside), 0)} ${fv.upside < 0 ? "below" : "above"} today's price` : "below today's price"}` +
-      (call && isNum(call.upside) ? `, while ${esc(call.channel)} put it ${pct(call.upside, 0, true)} ${vsPrice(call)}.` : "."));
+      (call && isNum(call.upside) ? (call.kind === "news" ? `, while a target reported by ${esc(call.channel)} is ${pct(call.upside, 0, true)} ${vsPrice(call)}.`
+        : `, while ${esc(call.channel)} put it ${pct(call.upside, 0, true)} ${vsPrice(call)}.`) : "."));
     if (weak(D)) {
       const mo = critOf(D, "momentum"), ins = critOf(D, "insiders"), bits = [];
       if (mo && isNum(mo.points) && mo.points / mo.max < 0.35) bits.push("the price has lagged other stocks over the past year (recent losers have tended to keep lagging for a while)");
@@ -129,7 +148,7 @@
     if (!list.length) return `<p class="small muted">None in the last ${d.recent_days || 30} days.</p>`;
     return `<div style="overflow:auto"><table class="small calls"><thead><tr><th>Security</th><th>Who said it, and what</th><th>Does this site agree? Why?</th></tr></thead><tbody>
       ${list.map(({ id, s, vids }) => `<tr><td>${stockLink(id, s)}<div class="muted">${esc(s.market)}</div></td>
-        <td>${vids.slice(0, 3).map((v) => `<div class="call"><b>${esc(v.channel)}</b>, ${esc(v.published)}: ${vlink(v)}${isNum(v.upside) ? ` <span class="${v.upside >= 0 ? "pos" : "neg"}">(their value ${pct(v.upside, 0, true)} ${vsPrice(v)})</span>` : ""}${v.evidence ? `<div class="muted quote">“${esc(v.evidence)}”</div>` : ""}</div>`).join("")}</td>
+        <td>${vids.slice(0, 3).map((v) => `<div class="call">${srcIcon(v)} <b>${esc(v.channel)}</b>, ${esc(v.published)}: ${vlink(v)}${isNum(v.upside) ? ` <span class="${v.upside >= 0 ? "pos" : "neg"}">(their value ${pct(v.upside, 0, true)} ${vsPrice(v)})</span>` : ""}${exactQuote(v)}</div>`).join("")}</td>
         <td>${whyCell(tone, V(STOCKS[id]), vids.find((v) => isNum(v.upside)) || vids[0])}</td></tr>`).join("")}</tbody></table></div>`;
   }
   // a plain explanation of why the experts' favourites so often score low here, with tonight's numbers
@@ -167,36 +186,42 @@
 
   async function page(app) {
     const d = await load();
-    if (!d || !d.channels) { app.innerHTML = `<div class="card"><p class="muted">Expert videos appear after the next nightly update.</p></div>`; return; }
-    const L = listsFor(d), okN = (d.channels || []).filter((c) => c.ok).length;
+    if (!d || !d.channels) { app.innerHTML = `<div class="card"><p class="muted">YouTube and news mentions appear after the next nightly update.</p></div>`; return; }
+    const L = listsFor(d);
+    const yt = (d.channels || []).filter((c) => c.source !== "news"), nw = (d.channels || []).filter((c) => c.source === "news");
+    const okY = yt.filter((c) => c.ok).length, okN = nw.filter((c) => c.ok).length;
     const hasGrowth = Object.values(d.securities || {}).some((x) => x.rating_growth);
     const buys = callsOf(d, "positive"), sells = callsOf(d, "negative");
     await stockData([...buys, ...sells].map((x) => x.id));
-    app.innerHTML = `<div class="card plain"><h2>YouTube experts: what well-known professionals recommend</h2>
-        <p>Every night the site reads the public video lists of ${(d.channels || []).length} professional YouTube channels: investment banks, asset managers, an independent research firm, a finance professor, CFA charterholders and major financial newsrooms, including a Hong Kong one in Chinese. It reads each new video's <b>title and description</b> (not the video itself), finds the stocks and ETFs it talks about, notes the tone, compares it with this site's own analysis, and keeps score of what happened to those prices afterwards.</p>
-        <details><summary class="small"><b>How the channels were chosen</b></summary><ul class="small">${(d.criteria || []).map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
-          <p class="small muted">The list lives in <span class="mono">expert_channels.json</span> in the project; channels can be added or removed there.</p></details>
+    app.innerHTML = `<div class="card plain"><h2>YouTube & news: what professionals and financial newsrooms say</h2>
+        <p>Every night the site reads the public feeds of ${yt.length} professional YouTube channels 📺 (investment banks, asset managers, an independent research firm, a finance professor, CFA charterholders, financial TV) and ${nw.length} financial-news feeds 📰 (${esc([...new Set(nw.map((c) => c.name.replace(/ (Markets|Technology|Companies|Business|Finance|財經)$/, "")))].join(", "))}). It reads each video's <b>title and description</b> and each article's <b>headline and the newsroom's own summary</b>, finds the stocks and ETFs they talk about, and shows their <b>exact words</b> in quotation marks, word for word, with a link to the source. It then compares what they said with this site's own analysis and keeps score of what happened to those prices afterwards.</p>
+        <details><summary class="small"><b>How the sources were chosen</b></summary><ul class="small">${(d.criteria || []).concat(d.news_criteria || []).map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
+          <p class="small muted">The lists live in <span class="mono">expert_channels.json</span> and <span class="mono">news_feeds.json</span> in the project; sources can be added or removed there.</p></details>
         <details><summary class="small"><b>Read this before using it</b></summary><ul class="small">
-          <li>Most videos are news and interviews, not buy or sell calls. Titles and descriptions often don't say what the speaker recommends, so most mentions show as 📰 news.</li>
+          <li>Most videos and articles are news and interviews, not buy or sell calls, so most mentions show as 💬 “mentioned, no call”. The quotes are copied word for word; nothing is paraphrased.</li>
+          <li>For news, only the language of analyst calls counts: “upgrades / downgrades”, “overweight / underweight”, “outperform / underperform”, “raises / cuts price target”, “buy / sell rating”, “top pick”, “undervalued / overvalued”. Takeover news (“Microsoft to buy…”) and price moves (“shares fall”) are not calls. The call is usually the bank's, reported by the newsroom: read the exact words to see whose it is.</li>
           <li>The tone is read by fixed word rules ("buy", "undervalued", "top pick" / "sell", "overvalued", "avoid"; in Chinese 推介, 增持, 值博 / 減持, 看淡, 不宜沾; "not a buy" and 唔好買 count as negative; questions such as 點睇? stay questions), not by AI. It can be wrong: watch the video before acting.</li>
           <li>When a description states a value ("worth $650", "our $250 fair value", 首望40元), it is compared with today's price (with the price on the night it was read, for mentions archived before December 11, 2026).</li>
           <li>Not counted: a guest's employer ("— Liz Ann Sonders, Charles Schwab"; the 【嘉賓】 list), a bank's research on another stock (JPMorgan's note on Nvidia, 匯豐料…), a channel's own company, sponsored shows (特約), and ETFs recommended by a guest from the fund house that issues them.</li>
           <li>Even professionals are often wrong about single stocks. That's why the site keeps a record below, and why a stock appears under "worth a closer look" only when the experts <i>and</i> this site's tested numbers agree.</li></ul></details>
-        <p class="small muted">Updated ${esc(String(d.generated || "").replace("T", " ").replace("+00:00", " UTC"))}; ${okN} of ${(d.channels || []).length} channels read; ${d.n_archived_mentions || 0} mentions archived since ${esc(d.archive_since || "–")}.</p></div>
+        <p class="small muted">Updated ${esc(String(d.generated || "").replace("T", " ").replace("+00:00", " UTC"))}; ${okY} of ${yt.length} YouTube channels and ${okN} of ${nw.length} newsrooms read; ${d.n_archived_mentions || 0} mentions archived since ${esc(d.archive_since || "–")}.</p></div>
       <div class="card">${window.SITE ? window.SITE.valueSwitch(hasGrowth) : ""}</div>
       <div class="card" id="recommend"><h2>👍 What the experts recommend buying (last ${d.recent_days || 30} days)</h2>${callTable(buys, "positive", d)}
-        <p class="small muted">A “buy call” is a video whose title or description sounds positive about the stock (or states a value at least 10% above today's price). Watch the video before acting: the word rules can misread it.</p></div>
+        <p class="small muted">A “buy call” is a video or article whose exact words sound positive about the stock (the words that decided it are in <b>bold</b>), or that states a value at least 10% above today's price. Read or watch the source before acting: the word rules can misread it.</p></div>
       <div class="card"><h2>👎 What the experts say to avoid or sell (last ${d.recent_days || 30} days)</h2>${callTable(sells, "negative", d)}</div>
       ${whyBox(buys)}
       <div class="card"><h2>👍 Worth a closer look: experts sound positive and this site rates it Buy</h2>${listTable(L.agree_positive, d, "None right now: no security that the experts sounded positive about is also rated Buy or Strong Buy by this site's numbers.")}</div>
       <div class="card"><h2>⚠️ Careful: experts sound positive, but this site's numbers say Reduce or Avoid</h2>${listTable(L.experts_positive_model_negative, d, "None right now.")}<p class="small muted">A disagreement is a reason to look deeper, not to follow either side blindly: open the stock page to see which numbers (value, risk, trend, forecast) drive the site's rating.</p></div>
       <div class="card"><h2>Experts sound negative, but this site rates it Buy</h2>${listTable(L.experts_negative_model_positive, d, "None right now.")}</div>
       <div class="card"><h2>Most discussed in the last ${d.recent_days || 30} days</h2>${listTable(L.most_discussed, d, "No mentions yet.")}</div>
-      <div class="card"><h2>Track record: what happened after the experts spoke</h2>${recordTable(d.track_record) || `<p class="small muted">Collecting since ${esc(d.archive_since || "today")}. Results appear once mentions are at least a month old, and become meaningful after dozens of them.</p>`}</div>
-      ${(d.channels || []).map((c) => `<div class="card"><h3 style="margin-top:0">${esc(c.name)} <span class="tier">${esc(c.kind || "")}</span> <a class="small" href="https://www.youtube.com/channel/${encodeURIComponent(c.id)}" target="_blank" rel="noopener noreferrer">channel ↗</a></h3>
+      <div class="card"><h2>Track record: what happened after they spoke</h2>${recordTable(d.track_record) || `<p class="small muted">Collecting since ${esc(d.archive_since || "today")}. Results appear once mentions are at least a month old, and become meaningful after dozens of them.</p>`}</div>
+      <div class="card plain"><h2>The sources</h2><p class="small">📺 ${yt.length} YouTube channels and 📰 ${nw.length} newsrooms, with their latest items that name a covered stock or ETF.</p></div>
+      ${(d.channels || []).map((c) => `<div class="card"><h3 style="margin-top:0">${c.source === "news" ? "📰" : "📺"} ${esc(c.name)} <span class="tier">${esc(c.kind || "")}</span> ${c.source === "news"
+          ? (newsUrl(c.url) ? `<a class="small" href="${esc(newsUrl(c.url))}" target="_blank" rel="noopener noreferrer">site ↗</a>` : "")
+          : `<a class="small" href="https://www.youtube.com/channel/${encodeURIComponent(c.id)}" target="_blank" rel="noopener noreferrer">channel ↗</a>`}</h3>
           <p class="small"><b>Who:</b> ${esc(c.who || "")} <b>Why included:</b> ${esc(c.why || "")}</p>
-          ${c.ok ? `<ul class="small">${(c.videos || []).slice(0, 6).map((v) => `<li>${esc(v.published)}: ${vlink(v)}${(v.mentions || []).length ? ` → ${(v.mentions || []).map((m) => `<a href="#/stock/${encodeURIComponent(m.id)}">${esc(m.s)}</a> ${(TONE[m.tone] || ["•"])[0]}`).join(", ")}` : ""}</li>`).join("")}</ul>` : `<p class="small muted">Feed not available tonight.</p>`}</div>`).join("")}
-      <div class="card small muted">Videos belong to their channels; this page only links to them. Nothing here is personal advice.</div>`;
+          ${c.ok ? `<ul class="small">${(c.videos || []).slice(0, 6).map((v) => `<li>${esc(v.published)}: ${vlink(Object.assign({ kind: c.source === "news" ? "news" : "video" }, v))}${(v.mentions || []).length ? ` → ${(v.mentions || []).map((m) => `<a href="#/stock/${encodeURIComponent(m.id)}">${esc(m.s)}</a> ${(TONE[m.tone] || ["•"])[0]}`).join(", ")}` : ""}</li>`).join("")}</ul>` : `<p class="small muted">Feed not available tonight.</p>`}</div>`).join("")}
+      <div class="card small muted">Videos and articles belong to their publishers; this page quotes a sentence and links to them. Nothing here is personal advice.</div>`;
     if (window.SITE) window.SITE.bindValueSwitch(app);
   }
 
@@ -206,9 +231,9 @@
     if (!s) { el.innerHTML = ""; return; }
     const pv = (s.videos || []).filter((v) => v.tone === "positive"), nv = (s.videos || []).filter((v) => v.tone === "negative");
     const why = pv.length && !AGREE.positive.good.includes((r.scorecard || {}).rating) ? weakReasons(r, pv.find((v) => isNum(v.upside)) || pv[0]) : [];
-    el.innerHTML = `<div class="card"><h2>What professional YouTube channels said (last ${d.recent_days || 30} days)</h2>
-      <ul class="small">${(s.videos || []).map((v) => `<li>${toneTag(v.tone)} <b>${esc(v.channel)}</b>, ${esc(v.published)}: ${vlink(v)}${isNum(v.upside) ? ` <span class="muted">(stated value ${pct(v.upside, 0, true)} ${vsPrice(v)})</span>` : ""}${v.evidence ? `<div class="muted quote">“${esc(v.evidence)}”</div>` : ""}</li>`).join("")}</ul>
-      <p class="small muted">Tone read from each video's title and description by fixed word rules, not from the video itself. This site rates ${esc(r.symbol)} <b>${esc(rt(s) || "–")}</b>${s.positive && ["Reduce", "Avoid"].includes(rt(s)) ? ": the experts sound more positive than the site's numbers, so look at both before deciding" : s.negative && ["Buy", "Strong Buy"].includes(rt(s)) ? ": the experts sound more negative than the site's numbers, so look at both before deciding" : ""}. <a href="#/experts">All expert videos</a>.</p>
+    el.innerHTML = `<div class="card"><h2>What YouTube experts and the news said (last ${d.recent_days || 30} days)</h2>
+      <ul class="small">${(s.videos || []).map((v) => `<li>${toneTag(v.tone)} ${srcIcon(v)} <b>${esc(v.channel)}</b>, ${esc(v.published)}: ${vlink(v)}${isNum(v.upside) ? ` <span class="muted">(stated value ${pct(v.upside, 0, true)} ${vsPrice(v)})</span>` : ""}${exactQuote(v)}</li>`).join("")}</ul>
+      <p class="small muted">Exact words from each video's title or description and each article's headline or summary; the tone is read by fixed word rules. This site rates ${esc(r.symbol)} <b>${esc(rt(s) || "–")}</b>${s.positive && ["Reduce", "Avoid"].includes(rt(s)) ? ": the experts sound more positive than the site's numbers, so look at both before deciding" : s.negative && ["Buy", "Strong Buy"].includes(rt(s)) ? ": the experts sound more negative than the site's numbers, so look at both before deciding" : ""}. <a href="#/experts">All YouTube & news mentions</a>.</p>
       ${why.length ? `<div class="small"><b>Why this site's rating is lower than the experts' view:</b><ul class="why">${why.map((x) => `<li>${x}</li>`).join("")}</ul>
         <p class="muted">${growthOn() ? "Even with the Growth-friendly value method, the score" : "With the default Cautious value method the site values companies carefully (median cash flow of the last 3 years, growth slowing to about 3% a year; the Growth-friendly method at the top of this page is kinder to fast growers). The score"} gives points for a rising trend and calm prices, so fast growers that have just fallen often land in “Reduce” (score 30–45), which means “hold less than a normal share”, not “sell everything”. <a href="#/experts">More on this</a>.</p></div>` : ""}
       ${nv.length && AGREE.negative.bad.includes((r.scorecard || {}).rating) ? `<p class="small"><b>Why this site still rates it ${esc((r.scorecard || {}).rating)}:</b> strong points ${esc(strongReasons(r).join(", ") || "–")}. The expert may see a risk the numbers don't yet show.</p>` : ""}</div>`;
@@ -220,12 +245,12 @@
     const d = await load();
     const buys = d && d.securities ? callsOf(d, "positive") : [], sells = d && d.securities ? callsOf(d, "negative") : [];
     if (!buys.length && !sells.length) { el.innerHTML = ""; return; }
-    const row = ({ id, s, vids }, tone) => `<tr><td>${tone === "positive" ? "👍" : "👎"} ${stockLink(id, s)}</td><td>${esc(vids[0].channel)}${vids.length > 1 ? ` <span class="muted">+${vids.length - 1}</span>` : ""}<div class="muted">${esc(vids[0].published)}</div></td>
+    const row = ({ id, s, vids }, tone) => `<tr><td>${tone === "positive" ? "👍" : "👎"} ${stockLink(id, s)}</td><td>${srcIcon(vids[0])} ${esc(vids[0].channel)}${vids.length > 1 ? ` <span class="muted">+${vids.length - 1}</span>` : ""}<div class="muted">${esc(vids[0].published)}</div></td>
       <td class="${RATING_CLASS[rt(s)] || ""}">${esc(rt(s) || "–")}</td><td>${rt(s) ? agreeTag(tone, rt(s)) : ""}</td></tr>`;
     const top = [...buys.slice(0, 8).map((x) => row(x, "positive")), ...sells.slice(0, 3).map((x) => row(x, "negative"))];
-    el.innerHTML = `<div class="card"><h2>📺 What YouTube experts recommend (last ${d.recent_days || 30} days)</h2>
-      <div style="overflow:auto"><table class="small"><thead><tr><th>Stock</th><th>Channel</th><th>This site</th><th>Agree?</th></tr></thead><tbody>${top.join("")}</tbody></table></div>
-      <p class="small muted">${buys.length} buy call${buys.length === 1 ? "" : "s"} and ${sells.length} sell call${sells.length === 1 ? "" : "s"} from professional channels. <a href="#/experts">See every call, the quotes, and why this site often rates the experts' picks lower →</a></p></div>`;
+    el.innerHTML = `<div class="card"><h2>📺📰 What YouTube experts and the news recommend (last ${d.recent_days || 30} days)</h2>
+      <div style="overflow:auto"><table class="small"><thead><tr><th>Stock</th><th>Source</th><th>This site</th><th>Agree?</th></tr></thead><tbody>${top.join("")}</tbody></table></div>
+      <p class="small muted">${buys.length} buy call${buys.length === 1 ? "" : "s"} and ${sells.length} sell call${sells.length === 1 ? "" : "s"} from professional YouTube channels and newsrooms. <a href="#/experts">See every call in their exact words, and why this site often rates the experts' picks lower →</a></p></div>`;
   }
 
   window.EXPERTS = { page, stockCard, homeCard };
