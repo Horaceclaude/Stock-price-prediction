@@ -1,0 +1,62 @@
+name: Backtest quick trades
+
+# Research, not the website: replays the Quick trades ranking on past years (scripts/backtest_quick.py) with the
+# price histories the nightly run saved in its download cache, so nothing is downloaded again.
+on:
+  workflow_dispatch:
+    inputs:
+      markets:
+        description: "Markets"
+        default: "US,HK"
+        required: false
+      years:
+        description: "Years of history per stock"
+        default: "14"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Restore the nightly run's downloads
+        uses: actions/cache/restore@v4
+        with:
+          path: cache
+          key: spp-cache-backtest-${{ github.run_id }}
+          restore-keys: spp-cache-
+
+      - name: Today's risk-free rates and equity premiums (from the last nightly run)
+        run: git clone -q --depth 1 --branch data "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" store || true
+
+      - name: Backtest
+        run: |
+          echo "price bundles in the cache: $(ls cache/bundles 2>/dev/null | wc -l)"
+          python scripts/backtest_quick.py --cache cache --out backtest --site-data store/site_data \
+            --markets "${{ inputs.markets || 'US,HK' }}" --years "${{ inputs.years || '14' }}"
+          echo "::group::JSON"
+          cat backtest/quick_backtest.json
+          echo
+          echo "::endgroup::"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quick-backtest
+          path: backtest
+          if-no-files-found: ignore

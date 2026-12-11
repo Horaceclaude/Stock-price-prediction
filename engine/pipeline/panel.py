@@ -298,9 +298,11 @@ SHORT_LABELS = {
 SHORT_HORIZONS = (1, 3, 5, 21)
 
 
-def short_panel(bundle: dict, index_ret: pd.Series, years: int = 10) -> pd.DataFrame:
+def short_panel(bundle: dict, index_ret: pd.Series, years: int = 10, daily: bool = False) -> pd.DataFrame:
     """Weekly rows (last trading day of each week) plus one live row at the latest date.
-    Targets: log return over the next 1, 3, 5 and 21 trading days."""
+    Targets: log return over the next 1, 3, 5 and 21 trading days.
+    daily=True keeps every trading day (used by the Quick trades backtest, which ranks stocks every day the way
+    the nightly run does, with models trained on the weekly rows)."""
     px = bundle["prices"]
     meta = bundle["meta"]
     f = (px["adjclose"] / px["close"]).replace([np.inf, -np.inf], np.nan).ffill().fillna(1.0)
@@ -346,7 +348,7 @@ def short_panel(bundle: dict, index_ret: pd.Series, years: int = 10) -> pd.DataF
             d["sue_recent"] = (m["sue"] * np.exp(-age / 60.0)).values  # post-announcement drift fades over ~2 months
     start = d.index.max() - pd.DateOffset(years=years)
     d = d[d.index >= start]
-    wk = d.groupby(d.index.to_period("W-FRI")).tail(1)
+    wk = d if daily else d.groupby(d.index.to_period("W-FRI")).tail(1)
     live = d.iloc[[-1]]
     out = pd.concat([wk[wk.index != live.index[0]], live])
     out = out.reset_index().rename(columns={out.index.name or "index": "date"})
@@ -354,11 +356,13 @@ def short_panel(bundle: dict, index_ret: pd.Series, years: int = 10) -> pd.DataF
     # Eq 74: average return of the coming calendar month in previous years (needs >= 3 years)
     mret = px["adjclose"].resample("ME").last().pct_change().dropna()
     mdf = pd.DataFrame({"y": mret.index.year, "m": mret.index.month, "r": mret.values})
-    seas = []
+    seas, memo = [], {}
     for t in out["date"]:
-        mon = (t + pd.Timedelta(days=15)).month
-        h = mdf[(mdf["m"] == mon) & (mdf["y"] < t.year)]
-        seas.append(h["r"].mean() if len(h) >= 3 else np.nan)
+        key = ((t + pd.Timedelta(days=15)).month, t.year)
+        if key not in memo:
+            h = mdf[(mdf["m"] == key[0]) & (mdf["y"] < key[1])]
+            memo[key] = h["r"].mean() if len(h) >= 3 else np.nan
+        seas.append(memo[key])
     out["seasonal"] = seas
     # Eq 77: a results announcement is expected within the next 2 weeks (calendar from past announcements)
     ev = EV.trusted_dates(bundle.get("events"))

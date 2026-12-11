@@ -236,3 +236,29 @@ def test_financial_companies_are_recognised_by_name_or_balance_sheet():
     assert A.is_financial(hk("GF SEC"), shop) and A.is_financial(hk("CHINA LIFE"), shop) and A.is_financial(hk("PICC P&C"), shop)
     assert not A.is_financial(hk("LIFETECH SCI"), shop)                # "LIFE" only as a whole word
     assert not A.is_financial(hk("CNBM", "Materials"), lender)          # an indebted cement maker stays a company
+
+
+def test_daily_short_panel_contains_the_weekly_rows_unchanged(world):
+    """The Quick trades backtest ranks every day with the weekly-trained models: its daily panel must hold exactly
+    the nightly run's weekly rows (same features, same targets) plus the other days."""
+    bundles, idx, _ = world
+    b = bundles[0]
+    wk = P.short_panel(b, idx)
+    dy = P.short_panel(b, idx, daily=True)
+    assert len(dy) > 4 * len(wk) and dy["is_live"].sum() == 1 and dy["date"].is_monotonic_increasing
+    m = wk.merge(dy, on=["id", "date"], suffixes=("", "_d"))
+    assert len(m) == len(wk)
+    for c in ["rev_1w", "mom_12_1", "vol_1m", "seasonal", "fwd_5d", "rev_growth"]:
+        a, d = m[c].to_numpy(float), m[c + "_d"].to_numpy(float)
+        assert np.allclose(a, d, equal_nan=True), c
+
+
+def test_short_features_are_shared_by_the_nightly_model_and_the_backtest(world):
+    bundles, idx, _ = world
+    sp = pd.concat([P.short_panel(b, idx) for b in bundles[:20]], ignore_index=True)
+    f = M.short_features(sp, {bundles[0]["meta"]["id"]: 0.004})
+    one = f[f["date"] == f["date"].iloc[100]]
+    z = one["z_rev_1w"].dropna()
+    assert z.between(-0.5, 0.5).all() and abs(z.mean()) < 0.05           # ranks centred on zero
+    assert f.loc[f["id"] == bundles[0]["meta"]["id"], "cost"].eq(0.004).all()
+    assert f.loc[f["id"] != bundles[0]["meta"]["id"], "cost"].eq(0.004).all()   # unknown costs: the median

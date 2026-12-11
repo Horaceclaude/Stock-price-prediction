@@ -242,16 +242,11 @@ def ou_panel(p: pd.DataFrame) -> dict:
 
 
 # ====================================================================== short horizons (1, 3, 5, 21 days)
-def run_short_market(sp: pd.DataFrame, market: str, costs: dict) -> dict:
-    """Weekly cross-sectional models for the next 1, 3, 5 and 21 trading days, tested walk-forward.
-
-    `costs` maps stock id -> round-trip trading cost; the long-short test is reported before and after it.
-    """
-    p = sp[sp["market"] == market].copy()
-    if p.empty:
-        return {"status": "no data", "horizons": {}}
-    live_date = p.loc[p["is_live"], "date"].max()
-    p.loc[p["is_live"], "date"] = live_date  # rank all live rows together
+def short_features(p: pd.DataFrame, costs: dict) -> pd.DataFrame:
+    """Cross-sectional features of the short-horizon models, per date: sector momentum and within-sector
+    reversal (Eq 73), every signal as its rank among that date's stocks (-0.5 ... +0.5), and each stock's
+    round-trip trading cost."""
+    p = p.copy()
     # Eq 73: sector momentum and within-sector reversal (unclear sectors count as their own group)
     grp = np.where(p["sector"].eq("Mixed / unclear"), "u:" + p["id"], p["sector"])
     p["_g"] = grp
@@ -264,6 +259,20 @@ def run_short_market(sp: pd.DataFrame, market: str, costs: dict) -> dict:
         cnt = p.groupby("date")[f].transform("count")
         p["z_" + f] = np.where(cnt >= 10, rnk - 0.5, np.nan)
     p["cost"] = p["id"].map(costs).fillna(np.nanmedian(list(costs.values())) if costs else 0.002)
+    return p
+
+
+def run_short_market(sp: pd.DataFrame, market: str, costs: dict) -> dict:
+    """Weekly cross-sectional models for the next 1, 3, 5 and 21 trading days, tested walk-forward.
+
+    `costs` maps stock id -> round-trip trading cost; the long-short test is reported before and after it.
+    """
+    p = sp[sp["market"] == market].copy()
+    if p.empty:
+        return {"status": "no data", "horizons": {}}
+    live_date = p.loc[p["is_live"], "date"].max()
+    p.loc[p["is_live"], "date"] = live_date  # rank all live rows together
+    p = short_features(p, costs)
     dates = np.sort(p.loc[~p["is_live"], "date"].unique())
     years = sorted({pd.Timestamp(d).year for d in dates})
     out = {"market": market, "status": "ok", "horizons": {}, "live_date": str(pd.Timestamp(live_date).date()),
