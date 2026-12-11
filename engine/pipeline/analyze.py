@@ -34,6 +34,25 @@ FIN_WORDS = ("BANK", "INSUR", "ASSURANCE", "SECURITIES", "FINANCIAL", "CAPITAL",
 FIN_WORD_RE = re.compile(r"\b(LIFE|SEC)\b")   # whole words only: "CHINA LIFE", "GF SEC", but not "LIFETECH"
 TAU = 0.05            # Black-Litterman uncertainty of the prior mean (as a share of return variance)
 ARIMA_SLOPE = 0.05    # time-series return forecasts barely beat the mean (Goyal & Welch 2008): small fixed weight
+def trend_signals(px: pd.DataFrame) -> dict:
+    """The trend checks traders quote: price vs its 50- and 200-day moving averages (on dividend-adjusted prices) and
+    vs its 52-week high. A moving average needs a full window of trading days."""
+    adj = px["adjclose"].dropna()
+    close = px["close"].dropna()
+    out = {}
+    for n in (50, 200):
+        if len(adj) >= n:
+            ma = float(adj.iloc[-n:].mean())
+            out[f"vs_ma{n}"] = _f(float(adj.iloc[-1]) / ma - 1) if ma > 0 else None
+    if len(close) >= 200:
+        hi = float(px["high"].iloc[-252:].max()) if "high" in px else float(close.iloc[-252:].max())
+        hi = max(hi, float(close.iloc[-252:].max()))
+        out["vs_high_52w"] = _f(float(close.iloc[-1]) / hi - 1) if hi > 0 else None
+    if "vs_ma50" in out and "vs_ma200" in out and out["vs_ma50"] is not None and out["vs_ma200"] is not None:
+        out["ma50_above_ma200"] = bool(float(adj.iloc[-50:].mean()) > float(adj.iloc[-200:].mean()))
+    return out
+
+
 MIN_EQUITY_PREMIUM = 0.03  # floor on (cost of equity - risk-free): very low betas must not imply near-riskless equity
 MIN_DCF_SPREAD = 0.03      # terminal growth is kept at least 3 points below the discount rate
 RONIC_PERSIST, RONIC_CAP = 0.5, 0.30            # share of today's return-on-capital edge kept in the long run (cautious)
@@ -469,6 +488,11 @@ def analyze(bundle: dict, ctx: dict) -> dict:
                 val_detail["dcf"] = {"model": "value driver", "nopat_start": nopat0 * fx, "roic": roic if np.isfinite(roic) else None,
                                      "roic_used": roic0, "return_on_new_capital_long_run": ronic_t,
                                      "growth_start": min(g1, w - 0.01), "growth_terminal": g_t_dcf, "terminal_share": d["terminal_share"]}
+                # what today's price assumes: the starting growth that makes this same model equal the market's price
+                ig = V.implied_growth(price * shares + (debt - cash) * fx, nopat0 * fx, roic0, w, g_t_dcf, ronic_t)
+                if ig.get("ok"):
+                    val_detail["dcf"]["implied_growth"] = ig["growth"]
+                    val_detail["dcf"]["implied_growth_bound"] = ig["bound"]
                 out["dcf_steps"] = {"model": "value_driver", "nopat0": nopat0 * fx, "roic0": roic0, "ronic_terminal": ronic_t,
                                     "fcff0": fcff0 * fx if np.isfinite(fcff0) else None, "wacc": w, "years": d["steps"],
                                     "terminal_value": d["terminal_value"], "terminal_reinvestment_rate": d["terminal_reinvestment_rate"],
@@ -512,6 +536,11 @@ def analyze(bundle: dict, ctx: dict) -> dict:
                                 "growth_start": g_growth, "years_held": 5, "growth_terminal": g_t_g, "discount_rate": w_g,
                                 "discount_rate_cautious": w, "beta_used": beta_g, "terminal_share": dg["terminal_share"],
                                 "per_share": eq_g}
+                igg = V.implied_growth(price * shares + (debt - cash) * fx, nopat_last * fx, roic_g, w_g, g_t_g, ronic_g,
+                                       years=10, hold_years=5)
+                if igg.get("ok"):
+                    val_g["dcf"]["implied_growth"] = igg["growth"]
+                    val_g["dcf"]["implied_growth_bound"] = igg["bound"]
         elif not financial and np.isfinite(w_g) and np.isfinite(shares) and recs:
             last = recs[-1]
             cands = [v for v in (fcff_of(len(recs) - 1), fcff0) if np.isfinite(v)]   # latest year, or the 3-year middle value
@@ -975,7 +1004,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         for hk, hv in st["horizons"].items():
             out["sizing_by_horizon"][hk] = hv["sizing"]
     out["signals"] = {"momentum_12_1": _f(mom), "beta": _f(beta_adj), "volatility_1y": sigma_1y,
-                      "percentiles": live.get("percentiles", {})}
+                      "percentiles": live.get("percentiles", {}), **trend_signals(px)}
     out["equations"] = L.items
     out["errors"] = errors
     out["report_info"] = bundle.get("report_info", {})

@@ -387,3 +387,35 @@ def test_outlier_value_models_are_left_out():
     assert out == ["dcf"] and "dcf" not in kept
     kept, out = A.drop_outlier_models({"dcf": 20.0, "multiples": 110.0})
     assert out == [] and len(kept) == 2                     # two models: nothing to compare with
+
+
+def test_reverse_dcf_finds_the_growth_the_price_assumes():
+    from engine.equations import valuation as V
+    base = dict(nopat0=100.0, roic0=0.25, discount=0.09, g_terminal=0.03, ronic_terminal=0.15)
+    for g_true, hold in ((0.12, 0), (0.30, 5), (-0.05, 0)):
+        ev = V.value_driver_dcf(g1=g_true, years=10, hold_years=hold, **base)["ev"]
+        ig = V.implied_growth(ev, years=10, hold_years=hold, **base)
+        assert ig["ok"] and ig["bound"] is None and abs(ig["growth"] - g_true) < 1e-7
+        # and the model at that growth gives back exactly the price paid
+        back = V.value_driver_dcf(g1=ig["growth"], years=10, hold_years=hold, **base)["ev"]
+        assert abs(back / ev - 1) < 1e-9
+    cheap = V.implied_growth(1.0, **base)                 # even shrinking 50% a year is worth more than this
+    assert cheap["bound"] == "below" and cheap["growth"] == -0.5
+    dear = V.implied_growth(1e9, **base)
+    assert dear["bound"] == "above" and dear["growth"] == 1.5
+    assert not V.implied_growth(-5.0, **base)["ok"]
+
+
+def test_trend_signals_moving_averages_and_52_week_high():
+    import numpy as np
+    import pandas as pd
+    from engine.pipeline.analyze import trend_signals
+    idx = pd.bdate_range("2025-01-01", periods=260)
+    c = pd.Series(np.linspace(100, 359, 260), index=idx)          # rises 1 a day
+    px = pd.DataFrame({"close": c, "adjclose": c, "high": c + 0.5})
+    t = trend_signals(px)
+    assert abs(t["vs_ma50"] - (359 / np.mean(np.arange(310, 360)) - 1)) < 1e-12      # mean of the last 50 closes = 334.5
+    assert abs(t["vs_ma200"] - (359 / np.mean(np.arange(160, 360)) - 1)) < 1e-12
+    assert abs(t["vs_high_52w"] - (359 / 359.5 - 1)) < 1e-12 and t["ma50_above_ma200"] is True
+    short = trend_signals(px.iloc[:120])
+    assert "vs_ma200" not in short and "vs_high_52w" not in short and "vs_ma50" in short

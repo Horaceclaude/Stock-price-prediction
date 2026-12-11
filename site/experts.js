@@ -254,5 +254,5 @@
       <p class="small muted">${buys.length} buy call${buys.length === 1 ? "" : "s"} and ${sells.length} sell call${sells.length === 1 ? "" : "s"} from professional YouTube channels and newsrooms. <a href="#/experts">See every call in their exact words, and why this site often rates the experts' picks lower →</a></p></div>`;
   }
 
-  window.EXPERTS = { page, stockCard, homeCard };
+  window.EXPERTS = { page, stockCard, homeCard, load, vlink, exactQuote, srcIcon };
 })();

@@ -700,6 +700,186 @@ def track_record(arch: pd.DataFrame, adj: dict, idx_level: dict, market_of: dict
     return out
 
 
+# ---------------------------------------------------------------------------------------------- what they talk about
+# The reasons professionals give when they discuss a stock, as fixed word lists (English and Chinese). Counted on the
+# exact words archived around each mention (the headline or video title and the quote), so the tally shows what the
+# YouTube channels and newsrooms actually bring up, not what we think they should.
+FACTORS = [
+    ("results", "Results, earnings & guidance",
+     [r"\bearnings\b", r"\bresults?\b", r"\beps\b", r"\bguidance\b", r"\bforecasts?\b", r"\bbeats?\b",
+      r"\bmiss(?:es|ed)?\b", r"\bquarterly\b", r"\b(?:first|second|third|fourth|latest|last|this) quarter\b", r"\bq[1-4]\b",
+      r"\bprofit warning\b"],
+     [r"業績", r"盈利", r"財報", r"季績", r"盈警", r"指引"]),
+    ("growth", "Growth & demand",
+     [r"\bgrowth\b", r"\bgrow(?:s|ing|n)?\b", r"\brevenues?\b", r"\bsales\b", r"\bdemand\b", r"\bexpansion\b",
+      r"\borders?\b", r"\bbacklog\b", r"\bsubscribers?\b", r"\busers\b"],
+     [r"增長", r"收入", r"營收", r"需求", r"訂單", r"增速"]),
+    ("valuation", "Valuation & price targets",
+     [r"\bvaluations?\b", r"\bp/?e\b", r"\bprice[- ]to[- ]earnings\b", r"\bmultiples?\b", r"\bcheap\b", r"\bexpensive\b",
+      r"\bovervalued\b", r"\bundervalued\b", r"\bfair value\b", r"\bprice targets?\b", r"\btarget price\b",
+      r"\bworth (?:about |around |at least )?(?:us)?\$\s?\d", r"\bworth (?:buying|owning)\b", r"\bbargain\b", r"\bpriced in\b"],
+     [r"估值", r"市盈率", r"目標價", r"便宜", r"抵買", r"高估", r"低估", r"值博", r"首望", r"上望"]),
+    ("profitability", "Profit margins & cash flow",
+     [r"\bmargins?\b", r"\bprofitab\w*\b", r"\bprofits?\b", r"\breturn on (?:equity|capital|invested capital)\b",
+      r"\broe\b", r"\broic\b", r"\bfree cash flow\b", r"\bcash flows?\b", r"\bcost[- ]cutting\b"],
+     [r"毛利", r"利潤", r"現金流", r"回報率"]),
+    ("theme", "Big themes (AI, chips, EVs, crypto…)",
+     [r"\bai\b", r"\bartificial intelligence\b", r"\bchips?\b", r"\bchipmakers?\b", r"\bsemiconductors?\b",
+      r"\bdata cent(?:er|re)s?\b", r"\bcloud\b", r"\bevs?\b", r"\belectric vehicles?\b", r"\brobot\w*\b",
+      r"\bquantum\b", r"\bcrypto\w*\b", r"\bbitcoin\b", r"\bnuclear\b", r"\bdrones?\b"],
+     [r"人工智能", r"晶片", r"芯片", r"半導體", r"數據中心", r"電動車", r"機械人", r"機器人", r"新能源", r"加密"]),
+    ("macro", "Economy, interest rates & policy",
+     [r"\bfed\b", r"\bfederal reserve\b", r"\binterest rates?\b", r"\brate (?:cuts?|hikes?)\b", r"\binflation\b", r"\bcpi\b",
+      r"\brecession\b", r"\beconomy\b", r"\beconomic\b", r"\bbond yields?\b", r"\btreasur(?:y|ies)\b", r"\btariffs?\b",
+      r"\btrade war\b", r"\bjobs report\b", r"\bpayrolls?\b", r"\bstimulus\b", r"\bgdp\b", r"\bpolicy\b"],
+     [r"減息", r"加息", r"利率", r"通脹", r"經濟", r"關稅", r"聯儲局", r"刺激", r"政策", r"人行"]),
+    ("competition", "Competition & moat",
+     [r"\bcompetition\b", r"\bcompetitors?\b", r"\bcompetitive\b", r"\brivals?\b", r"\bmoat\b", r"\bmarket share\b",
+      r"\bpricing power\b", r"\bdominan\w+\b", r"\bdisrupt\w*\b"],
+     [r"競爭", r"對手", r"護城河", r"市佔", r"龍頭"]),
+    ("management", "Management & strategy",
+     [r"\bceo\b", r"\bcfo\b", r"\bmanagement\b", r"\bstrategy\b", r"\bleadership\b", r"\bfounder\b", r"\bchief executive\b"],
+     [r"管理層", r"策略", r"總裁", r"主席", r"創辦人"]),
+    ("capital_return", "Dividends & buybacks",
+     [r"\bdividends?\b", r"\bbuybacks?\b", r"\bshare repurchases?\b", r"\bpayouts?\b", r"\bdividend yield\b"],
+     [r"派息", r"股息", r"回購", r"息率", r"高息"]),
+    ("balance_sheet", "Debt & balance sheet",
+     [r"\bdebt\b", r"\bbalance sheet\b", r"\bbankrupt\w*\b", r"\bcash pile\b", r"\bliquidity\b",
+      r"\bborrowing\b", r"\bdefault(?:s|ed)?\b(?! (?:setting|option))"],
+     [r"負債", r"債務", r"槓桿", r"破產", r"借貸"]),
+    ("price_action", "Price moves & charts",
+     [r"\brall(?:y|ies|ied)\b", r"\bsurg\w+\b", r"\bjump\w*\b", r"\bplung\w+\b", r"\btumbl\w+\b", r"\bslump\w*\b",
+      r"\bsell-?off\b", r"\brecord highs?\b", r"\ball-time highs?\b", r"\bmomentum\b", r"\btechnical\w*\b", r"\bcharts?\b",
+      r"\bsoar\w*\b", r"\bslid(?:e|es)?\b", r"\bshares (?:rose|fell|gained|dropped|climbed|sank)\b", r"\bstocks? (?:rose|fell|gained|dropped)\b"],
+     [r"創新高", r"技術分析", r"技術走勢", r"阻力位", r"支持位", r"急升", r"急跌", r"大升", r"大跌", r"反彈", r"破頂"]),
+    ("analyst_calls", "Analyst ratings & targets",
+     [r"\bupgrade\w*\b", r"\bdowngrade\w*\b", r"\boverweight\b", r"\bunderweight\b", r"\boutperform\b", r"\bunderperform\b",
+      r"\banalysts?\b", r"\bratings?\b", r"\bbuy rating\b", r"\bsell rating\b"],
+     [r"評級", r"大行", r"增持", r"減持", r"跑贏", r"跑輸"]),
+    ("risk", "Risks, regulation & lawsuits",
+     [r"\brisks?\b", r"\bregulat\w+\b", r"\bantitrust\b", r"\blawsuits?\b", r"\bprobes?\b", r"\binvestigation\b", r"\bbans?\b",
+      r"\bexport controls?\b", r"\bsanctions?\b", r"\bfined\b", r"\bscrutiny\b", r"\bgeopolitic\w*\b"],
+     [r"風險", r"監管", r"調查", r"制裁", r"禁令", r"罰款"]),
+    ("deals", "Deals, takeovers & listings",
+     [r"\bacqui(?:re|res|red|ring|sition|sitions)\b", r"\bmergers?\b", r"\btakeovers?\b", r"\bdeal\b(?! with)", r"\bdeals\b",
+      r"\bipos?\b", r"\blistings?\b", r"\bspin-?offs?\b", r"\bpartnerships?\b"],
+     [r"收購", r"合併", r"上市", r"招股", r"入股", r"合作"]),
+    ("sentiment", "Investor mood & bubbles",
+     [r"\bsentiment\b", r"\bbubbles?\b", r"\bhype\b", r"\bfear\b", r"\bgreed\b", r"\bpanic\b", r"\bfomo\b", r"\beuphori\w+\b",
+      r"\bpositioning\b", r"\bcrowded\b", r"\bjitters\b", r"\binvestor confidence\b"],
+     [r"情緒", r"泡沫", r"恐慌", r"資金流", r"炒作", r"憧憬"]),
+]
+FACTOR_RES = [(k, lab, [re.compile(p, re.I) for p in en], [re.compile(p) for p in zh]) for k, lab, en, zh in FACTORS]
+# the factors with the strongest research record vs the ones that mostly grab attention (see the "Think like a pro" page)
+FACTOR_GROUPS = {"research": ("valuation", "profitability", "balance_sheet", "capital_return"),
+                 "attention": ("theme", "management", "price_action", "sentiment", "deals")}
+
+
+def factors_in(text: str) -> dict:
+    """{factor key: [the words that matched, as written]} for one piece of text."""
+    t = norm(text or "")
+    found = {}
+    for k, _, en, zh in FACTOR_RES:
+        words = []
+        for rx in en + zh:
+            for m in rx.finditer(t):
+                w = m.group(0)
+                if w and w not in words:
+                    words.append(w)
+        if words:
+            found[k] = words[:4]
+    return found
+
+
+def _text_of(r) -> str:
+    return " ".join(x for x in (getattr(r, "title", None), getattr(r, "evidence", None)) if isinstance(x, str))
+
+
+def factor_tally(arch: pd.DataFrame, since: str | None = None, examples: int = 3) -> dict:
+    """How often each factor came up: in how many videos/articles (each counted once) and for how many securities,
+    with the latest exact quotes as examples (one per source)."""
+    if not len(arch):
+        return {"n_items": 0, "factors": []}
+    a = arch if since is None else arch[arch["published"] >= since]
+    if not len(a):
+        return {"n_items": 0, "factors": []}
+    a = a.sort_values("published", ascending=False)
+    items, secs, ex = {}, {}, {}
+    for r in a.itertuples(index=False):
+        f = factors_in(_text_of(r))
+        for k, words in f.items():
+            items.setdefault(k, set()).add(r.video_id)
+            secs.setdefault(k, set()).add(r.id)
+            lst = ex.setdefault(k, [])
+            if len(lst) < examples and all(e["channel"] != r.channel for e in lst):
+                kind = "news" if getattr(r, "kind", "video") == "news" else "video"
+                lst.append({"channel": r.channel, "kind": kind, "video_id": r.video_id, "url": getattr(r, "url", None),
+                            "title": r.title if isinstance(r.title, str) else "", "published": r.published,
+                            "quote": r.evidence if isinstance(r.evidence, str) else "", "words": words, "id": r.id})
+    n_items = int(a["video_id"].nunique())
+    labels = {k: lab for k, lab, _, _ in FACTORS}
+    # each video or article counted once per group (topics overlap, so shares can't simply be added up)
+    groups = {g: len(set().union(*[items.get(k, set()) for k in ks])) / n_items for g, ks in FACTOR_GROUPS.items()}
+    rows = [{"key": k, "label": labels[k], "n_items": len(v), "share": len(v) / n_items, "n_securities": len(secs[k]),
+             "examples": ex.get(k, [])} for k, v in items.items()]
+    rows.sort(key=lambda x: (-x["n_items"], x["key"]))
+    return {"n_items": n_items, "factors": rows, "groups": groups}
+
+
+def security_factors(g: pd.DataFrame, top: int = 4) -> list[str]:
+    """The factors most often brought up about one security (most frequent first)."""
+    cnt = {}
+    for r in g.itertuples(index=False):
+        for k in factors_in(_text_of(r)):
+            cnt[k] = cnt.get(k, 0) + 1
+    order = [k for k, _, _, _ in FACTORS]
+    return [k for k, _ in sorted(cnt.items(), key=lambda kv: (-kv[1], order.index(kv[0])))][:top]
+
+
+# ---------------------------------------------------------------------------------------------- weighing the experts
+PRIOR_CALLS = 20          # each source starts as if it had made 20 calls, half of them right (a Beta(10, 10) prior)
+
+
+def source_accuracy(record: dict, channel: str, tone: str, horizon: str = "1m") -> tuple[float, int]:
+    """Bayesian estimate of how often this source's calls of this kind turned out right (beta-binomial posterior mean
+    with PRIOR_CALLS pseudo-calls at 50%), and how many of its calls have been checked."""
+    e = (((record or {}).get(channel) or {}).get(tone) or {}).get(horizon) or {}
+    n = int(e.get("n") or 0)
+    hits = float(e.get("hit_rate") or 0.0) * n
+    return (hits + PRIOR_CALLS / 2) / (n + PRIOR_CALLS), n
+
+
+def consensus(calls: list[tuple[str, str]], record: dict, horizon: str = "1m") -> dict:
+    """Combine sources' latest calls on one security into the chance it beats the market over the next month.
+    Each call is evidence with likelihood ratio p / (1 - p), p = that source's measured accuracy on such calls
+    (naive Bayes: sources independent, a 50% starting chance). Unproven sources (p = 50%) do not move it."""
+    logit, used, proven = 0.0, [], 0
+    for channel, tone in calls:
+        if tone not in ("positive", "negative"):
+            continue
+        p, n = source_accuracy(record, channel, tone, horizon)
+        w = math.log(p / (1 - p))
+        logit += w if tone == "positive" else -w
+        proven += n >= 10
+        used.append({"channel": channel, "tone": tone, "accuracy": p, "checked": n, "weight": w})
+    if not used:
+        return {"n_calls": 0}
+    return {"n_calls": len(used), "proven_sources": proven, "p_beat_market": 1 / (1 + math.exp(-logit)),
+            "log_odds": logit, "calls": used, "horizon": horizon}
+
+
+def add_consensus(out: dict) -> dict:
+    """Attach each security's record-weighted consensus (after the track record is known)."""
+    rec = out.get("track_record") or {}
+    for v in (out.get("securities") or {}).values():
+        latest = {}
+        for x in v.get("videos", []):              # newest first within calls; one call per source
+            if x.get("tone") in ("positive", "negative") and x["channel"] not in latest:
+                latest[x["channel"]] = x["tone"]
+        v["consensus"] = consensus(list(latest.items()), rec)
+    return out
+
+
 # ---------------------------------------------------------------------------------------------- nightly step
 def still_named(row, al: dict, self_ids: set[str], known: set[str], seen: dict) -> bool:
     """Does an archived mention still pass tonight's rules? It is checked against its own stored quote and the video
@@ -831,7 +1011,8 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
                                    "kind": "news" if getattr(x, "kind", "video") == "news" else "video",
                                    "words": [w for w in str(getattr(x, "words", "") or "").split("|") if w and w != "nan"],
                                    **_upside_now(x, info[sid])}
-                                  for x in g.head(8).itertuples(index=False)]}
+                                  for x in g.head(8).itertuples(index=False)],
+                       "factors": security_factors(g)}
     good, bad = ("Strong Buy", "Buy"), ("Reduce", "Avoid")
     lists = {
         "agree_positive": [k for k, v in by_sec.items() if v["positive"] and not v["negative"] and v["rating"] in good],
@@ -847,8 +1028,10 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
     first = str(arch["published"].min()) if len(arch) else None
     log.info("experts: %d channels, %d videos with mentions, %d securities mentioned in %d days",
              sum(c["ok"] for c in channels), len({r["video_id"] for r in new_rows}), len(by_sec), RECENT_DAYS)
-    return {"generated": datetime.now(timezone.utc).isoformat(timespec="minutes"), "criteria": cfg.get("criteria", []),
-            "news_criteria": ncfg.get("criteria", []),
-            "recent_days": RECENT_DAYS, "channels": channels, "securities": by_sec, "lists": lists,
-            "track_record": record, "archive_since": first, "n_archived_mentions": int(len(arch)),
-            "rechecked_out": int(rechecked_out)}
+    out = {"generated": datetime.now(timezone.utc).isoformat(timespec="minutes"), "criteria": cfg.get("criteria", []),
+           "news_criteria": ncfg.get("criteria", []),
+           "recent_days": RECENT_DAYS, "channels": channels, "securities": by_sec, "lists": lists,
+           "track_record": record, "archive_since": first, "n_archived_mentions": int(len(arch)),
+           "rechecked_out": int(rechecked_out),
+           "factors": {"recent": factor_tally(arch, cutoff), "all": factor_tally(arch, None, examples=0)}}
+    return add_consensus(out)

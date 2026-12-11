@@ -36,6 +36,18 @@ or ETF it gives:
   (which of its six score parts are weak, the gap between the expert's stated value and the site's, red flags), plus
   an explanation of why the experts' favourite fast growers often score "Reduce" here. Every mention is archived so a
   record of what happened afterwards (versus the market, after 1 and 3 months) builds up per channel;
+- a **"Think like a pro" page**: what the tracked channels and newsrooms actually talk about (a running tally of 15
+  topics, counted with fixed English and Chinese word lists on the archived exact words, each video or article once
+  per topic), what published research says about relying on analysts, TV picks, finfluencers, fund managers and day
+  trading (with links to the papers), why professionals are good (their process) and where they slip, and how the
+  site copies and improves on that process. On every stock page, **"How a pro would check it"** applies the
+  professionals' checklist with the site's own numbers: growth, profits, return on capital vs its cost, **what growth
+  the price already assumes** (a reverse DCF: the same value-driver model solved for the starting growth that equals
+  today's price), cheap or dear vs the typical stock, survival (Altman, Merton), trustworthy accounts (Piotroski,
+  Beneish), dilution, trend (50/200-day averages, 52-week high, momentum), the next results date, the possible loss,
+  a bear/base/bull case from the simulated paths, "what would change the view", and the experts' calls **weighted by
+  each source's measured record** (beta-binomial accuracy with 20 pseudo-calls at 50%, combined as naive-Bayes
+  log-odds, so unproven sources don't move the odds);
 - **bank-standard risk models**: Merton/Moody's KMV distance to default, Federal Reserve-style historical stress tests,
   Basel FRTB 97.5% 10-day Expected Shortfall and a Barra-style market vs company-specific risk split; every equation
   is labelled as a bank/industry standard, advanced research, an accuracy test or a simple baseline;

@@ -287,6 +287,7 @@
       ${window.SIMPLE.verdictCard(r)}
 
       <div class="card plain"><h2>In plain words</h2>${window.PLAIN.summary(r)}</div>
+      <div id="pro-card"></div>
       <div id="experts-card"></div>
 
       ${window.INVEST.shortTermCard(r)}
@@ -384,6 +385,7 @@
     fanChart(document.getElementById("fan"), fc.fan, r.price, ccy);
     bindValueSwitch(app);
     if (window.EXPERTS) window.EXPERTS.stockCard(document.getElementById("experts-card"), r);
+    if (window.PRO) window.PRO.stockCard(document.getElementById("pro-card"), r, raw);
     window.INVEST.wireBudget(r);
     window.INVEST.wireLeverage(r);
     const upd = () => {
@@ -526,6 +528,7 @@
       else if (h === "#/track") await trackPage();
       else if (h === "#/experts") await window.EXPERTS.page(app);
       else if (h === "#/quick") await window.QUICK.page(app);
+      else if (h === "#/pro") await window.PRO.page(app);
       else await home();
     } catch (e) {
       app.innerHTML = `<div class="card"><h2>Data not available yet</h2><p class="muted">${esc(e.message)}. The nightly job may not have run yet.</p></div>`;

@@ -51,6 +51,7 @@ def main(argv=None) -> int:
     if not out.get("track_record") and prev.get("track_record"):
         out["track_record"] = prev["track_record"]           # computed nightly from full price histories
         out["track_record_from"] = prev.get("generated")
+        EXP.add_consensus(out)                                # weigh tonight's calls with that record
     (data / "experts.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":"), allow_nan=False))
     news = [c for c in out.get("channels", []) if c.get("source") == "news"]
     log.info("YouTube & news refreshed: %d of %d sources read, %d securities mentioned in the last %d days",

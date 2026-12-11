@@ -343,3 +343,60 @@ def test_archived_news_calls_are_rechecked_when_the_rules_change():
     assert out.loc["n3", "tone"] == "neutral"                                        # a credit rating, not a stock call
     assert out.loc["n4", "tone"] == "positive"                                       # decided by the stated value
     assert out.loc["v5", "tone"] == "positive"                                       # YouTube keeps its own rules
+
+
+def test_factor_words_in_english_and_chinese():
+    f = X.factors_in("Nvidia beats earnings estimates as AI chip demand surges; shares jump to a record high")
+    assert set(f) == {"results", "growth", "theme", "price_action"} and "earnings" in f["results"]
+    z = X.factors_in("騰訊業績勝預期，大行上調目標價，估值吸引")
+    assert set(z) == {"results", "valuation", "analyst_calls"}
+    assert X.factors_in("Fed signals rate cuts as inflation cools") == {"macro": ["Fed", "rate cuts", "inflation"]}
+
+
+def test_factor_tally_counts_each_video_once_with_exact_quotes():
+    arch = pd.DataFrame([
+        {"video_id": "v1", "id": "US:NVDA", "channel": "A", "published": "2026-12-01", "title": "Nvidia earnings preview",
+         "evidence": "Nvidia earnings could beat; valuation still high", "kind": "video"},
+        {"video_id": "v1", "id": "US:AMD", "channel": "A", "published": "2026-12-01", "title": "Nvidia earnings preview",
+         "evidence": "AMD earnings next week", "kind": "video"},
+        {"video_id": "n2", "id": "US:AAPL", "channel": "B", "published": "2026-12-05", "title": "Apple shares fell after tariffs",
+         "evidence": "Apple shares fell after tariffs", "kind": "news", "url": "https://www.example.com/a"},
+        {"video_id": "v3", "id": "US:NVDA", "channel": "C", "published": "2026-10-01", "title": "Old video on valuation",
+         "evidence": "valuation", "kind": "video"}])
+    t = X.factor_tally(arch, since="2026-11-11")
+    by = {r["key"]: r for r in t["factors"]}
+    assert t["n_items"] == 2
+    assert by["results"]["n_items"] == 1 and by["results"]["n_securities"] == 2 and by["results"]["share"] == 0.5
+    assert by["macro"]["examples"][0]["quote"] == "Apple shares fell after tariffs"      # word for word
+    assert "valuation" in by and by["valuation"]["n_items"] == 1                           # the October video is too old
+    assert X.factor_tally(arch)["n_items"] == 3
+    assert X.security_factors(arch[arch["id"] == "US:NVDA"])[0] == "valuation"
+
+
+def test_consensus_weighs_sources_by_their_measured_record():
+    import math
+    rec = {"Good": {"positive": {"1m": {"n": 40, "hit_rate": 0.7}}},
+           "Bad": {"negative": {"1m": {"n": 30, "hit_rate": 0.3}}}}
+    p, n = X.source_accuracy(rec, "Good", "positive")
+    assert n == 40 and abs(p - (28 + 10) / 60) < 1e-12                 # beta-binomial posterior mean
+    assert X.source_accuracy(rec, "Nobody", "positive") == (0.5, 0)
+    c = X.consensus([("Good", "positive"), ("Bad", "negative"), ("New", "positive")], rec)
+    pg, pb = 38 / 60, (9 + 10) / 50
+    logit = math.log(pg / (1 - pg)) - math.log(pb / (1 - pb))           # a wrong-way source's "sell" counts as a mild "buy"
+    assert abs(c["log_odds"] - logit) < 1e-12 and abs(c["p_beat_market"] - 1 / (1 + math.exp(-logit))) < 1e-12
+    assert c["proven_sources"] == 2 and c["n_calls"] == 3
+    assert X.consensus([("New", "positive")], {})["p_beat_market"] == 0.5   # unproven: no information
+    assert X.consensus([("New", "neutral")], {}) == {"n_calls": 0}
+
+
+def test_factor_groups_count_each_item_once_and_skip_ambiguous_words():
+    arch = pd.DataFrame([
+        {"video_id": "v1", "id": "US:NVDA", "channel": "A", "published": "2026-12-01", "title": "AI boom: Nvidia CEO interview",
+         "evidence": "AI demand", "kind": "video"},
+        {"video_id": "v2", "id": "US:COST", "channel": "B", "published": "2026-12-02", "title": "Costco COST looks cheap on valuation",
+         "evidence": "Costco COST looks cheap on valuation", "kind": "video"}])
+    t = X.factor_tally(arch)
+    assert t["groups"] == {"research": 0.5, "attention": 0.5}             # v1 has two attention topics, counted once
+    assert "profitability" not in X.factors_in("Costco COST, Tesla TSLA")   # a ticker is not a topic
+    assert X.factors_in("Netanyahu wins a Knesset confidence vote") == {}
+    assert "results" not in X.factors_in("China's economic outlook; Reuters reported")

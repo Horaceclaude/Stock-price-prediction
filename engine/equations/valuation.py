@@ -102,6 +102,33 @@ def value_driver_dcf(nopat0, roic0, discount, g1, g_terminal, ronic_terminal, ye
             "terminal_share": pv_tv / (pv + pv_tv), "terminal_reinvestment_rate": rr_t, "steps": steps}
 
 
+def implied_growth(target_ev, nopat0, roic0, discount, g_terminal, ronic_terminal, years: int = 10,
+                   hold_years: int = 0, lo: float = -0.5, hi: float = 1.5) -> dict:
+    """Reverse DCF ("price-implied expectations": Rappaport & Mauboussin, Expectations Investing, 2001): the starting
+    growth rate of operating profit after tax that makes the value-driver DCF (same path, same returns on new
+    capital, same discount rate) equal to the enterprise value the market pays today. Solved with Brent's method.
+    When even growth of `lo` (shrinking) is worth more than the price, or growth of `hi` is worth less, the bound is
+    reported instead."""
+    if not _finite(target_ev, nopat0, roic0, discount, g_terminal, ronic_terminal) or target_ev <= 0 or nopat0 <= 0:
+        return {"ok": False}
+
+    def gap(g):
+        d = value_driver_dcf(nopat0, roic0, discount, g, g_terminal, ronic_terminal, years, hold_years)
+        return d["ev"] - target_ev if d.get("ok") else np.nan
+
+    f_lo, f_hi = gap(lo), gap(hi)
+    if not _finite(f_lo, f_hi):
+        return {"ok": False}
+    if f_lo >= 0:
+        return {"ok": True, "growth": lo, "bound": "below"}
+    if f_hi <= 0:
+        return {"ok": True, "growth": hi, "bound": "above"}
+    from scipy.optimize import brentq
+
+    g = float(brentq(gap, lo, hi, xtol=1e-9, rtol=1e-12, maxiter=200))
+    return {"ok": True, "growth": g, "bound": None}
+
+
 def ddm_value(dps0, cost_equity, g) -> float:
     """Eq 7 (dividend form): P0 = D1 / (r - g)."""
     if not _finite(dps0, cost_equity, g) or dps0 <= 0:
