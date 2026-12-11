@@ -310,3 +310,36 @@ def test_news_feeds_join_the_nightly_step_with_exact_words(tmp_path):
     arch = pd.read_csv(tmp_path / "experts" / "mentions.csv.gz")
     assert set(arch["kind"].dropna()) == {"news"} and arch["stated"].dropna().tolist() == [250.0]
     assert "All newsrooms" in out["track_record"] or out["track_record"] == {}
+
+
+def test_strict_news_rules_skip_company_forecasts_credit_ratings_and_market_reports():
+    calls = {"Morgan Stanley upgrades Nvidia to overweight": "positive", "UBS upgrades Nvidia, citing strong guidance": "positive",
+             "Nvidia downgraded to underperform at BofA": "negative", "Jefferies reiterates outperform on Broadcom": "positive"}
+    not_calls = ["Stocks gained, with bullish forecasts from AI chip designer Broadcom lifting investor confidence.",
+                 "Broadcom upgrades its full-year revenue forecast", "IMF upgrades China's growth forecast",
+                 "Moody's upgrades Hong Kong's credit rating", "Fitch upgrades Alibaba to A+",
+                 "Tech stocks outperform as yields fall", "Nvidia is expected to underperform the market"]
+    for s, want in calls.items():
+        assert X.tone(s, True) == want, s
+    for s in not_calls:
+        assert X.tone(s, True) == "neutral" and X.call_words(s, True) == [], s
+
+
+def test_archived_news_calls_are_rechecked_when_the_rules_change():
+    arch = pd.DataFrame([
+        {"video_id": "n1", "id": "US:AVGO", "kind": "news", "tone": "positive", "words": "bullish", "upside": None,
+         "evidence": "with bullish forecasts from AI chip designer Broadcom"},
+        {"video_id": "n2", "id": "US:NVDA", "kind": "news", "tone": "positive", "words": "upgrades|bullish", "upside": None,
+         "evidence": "UBS upgrades Nvidia, bullish on data centres"},
+        {"video_id": "n3", "id": "US:BABA", "kind": "news", "tone": "positive", "words": "upgrades", "upside": None,
+         "evidence": "Fitch upgrades Alibaba to A+"},
+        {"video_id": "n4", "id": "US:MU", "kind": "news", "tone": "positive", "words": "", "upside": 0.4,
+         "evidence": "Micron price target $200"},
+        {"video_id": "v5", "id": "US:TSLA", "kind": "video", "tone": "positive", "words": "bullish", "upside": None,
+         "evidence": "I'm bullish on Tesla"}])
+    out = X.recheck_news_calls(arch).set_index("video_id")
+    assert out.loc["n1", "tone"] == "neutral" and out.loc["n1", "words"] == ""      # "bullish" is not an analyst call
+    assert out.loc["n2", "tone"] == "positive" and out.loc["n2", "words"] == "upgrades"
+    assert out.loc["n3", "tone"] == "neutral"                                        # a credit rating, not a stock call
+    assert out.loc["n4", "tone"] == "positive"                                       # decided by the stated value
+    assert out.loc["v5", "tone"] == "positive"                                       # YouTube keeps its own rules

@@ -368,25 +368,69 @@ POS_RE = [re.compile(p, re.I) for p in POS]
 NEG_RE = [re.compile(p, re.I) for p in NEG]
 # News headlines use "buy", "sell", "sold", "cheap", "opportunity" for deals and price moves ("Microsoft to buy...",
 # "stocks sold off"), so for newsrooms only the language of analyst calls counts.
-STRICT_POS = [r"\bupgrade[sd]?\b", r"\boutperform\b(?! the)", r"\boverweight\b", r"\bstrong buy\b", r"\bbuy rating\b",
+# an upgrade or downgrade of a forecast, guidance or outlook ("upgrades its full-year revenue forecast", "China's
+# growth forecast", "2027 GDP forecast") is not a call on the shares; "upgrades Nvidia, citing strong guidance" is
+NOT_A_STOCK_CALL = (r"(?!\s+(?:its|their|the|his|her|this|next|full[- ]year|annual|fy\d*|20\d\d|q[1-4]|"
+                    r"(?:[\w&.-]+\s+)?[\w&.-]+['’]s)\b(?:\s+[\w-]+){0,3}?\s+(?:forecasts?|guidance|outlook|estimates?|"
+                    r"growth|credit|gdp|economy|economic)\b)")
+# nor is a credit-rating action (Moody's, Fitch, S&P Global Ratings): those rate the bonds, not the shares
+CREDIT_CONTEXT = re.compile(r"\b(?:moody['’]?s|fitch|s&p global ratings|credit rating|credit outlook|bond rating|"
+                            r"sovereign rating|rating agency)\b", re.I)
+# outperform / underperform count only as a rating ("upgraded to outperform", "an outperform rating"), not as
+# a market report ("tech stocks outperform as yields fall")
+RATING_LEAD = r"\b(?:to|at|an|rated|rates|reiterat\w*|maintain\w*|keep\w*|with an?|from) "
+STRICT_POS = [r"\bupgrade[sd]?\b" + NOT_A_STOCK_CALL, RATING_LEAD + r"outperform\b(?! the)", r"\boutperform rating\b",
+              r"\boverweight\b", r"\bstrong buy\b", r"\bbuy rating\b",
               r"\brated? (?:it |the stock |shares )?(?:a )?buy\b", r"\bto buy\b(?= (?:from|at|rating))", r"\btop (?:stock )?picks?\b",
-              r"\bundervalued\b", r"\bbullish\b", r"\binitiat(?:e|es|ed|ing) (?:coverage )?(?:\w+ )?(?:with|at) (?:a |an )?(?:buy|overweight|outperform)\b",
+              r"\bundervalued\b", r"\binitiat(?:e|es|ed|ing) (?:coverage )?(?:\w+ )?(?:with|at) (?:a |an )?(?:buy|overweight|outperform)\b",
               r"\brais(?:e|es|ed|ing) (?:its |the |their )?(?:\w+ )?(?:fair value|price target)\b", r"\bprice target (?:raised|lifted|increased|hiked)\b"]
-STRICT_NEG = [r"\bdowngrade[sd]?\b", r"\bunderperform\b(?! the)", r"\bunderweight\b", r"\bsell rating\b", r"\bstrong sell\b",
-              r"\brated? (?:it |the stock |shares )?(?:a )?sell\b", r"\bto sell\b(?= (?:from|at|rating))", r"\bovervalued\b", r"\bbearish\b",
+STRICT_NEG = [r"\bdowngrade[sd]?\b" + NOT_A_STOCK_CALL, RATING_LEAD + r"underperform\b(?! the)", r"\bunderperform rating\b",
+              r"\bunderweight\b", r"\bsell rating\b", r"\bstrong sell\b",
+              r"\brated? (?:it |the stock |shares )?(?:a )?sell\b", r"\bto sell\b(?= (?:from|at|rating))", r"\bovervalued\b",
               r"\binitiat(?:e|es|ed|ing) (?:coverage )?(?:\w+ )?(?:with|at) (?:a |an )?(?:sell|underweight|underperform)\b",
               r"\bcut[s]? (?:its |the |their )?(?:\w+ )?(?:fair value|price target)\b", r"\b(?:slash|lower)(?:s|ed|es)? (?:its |the |their )?(?:\w+ )?price target\b",
               r"\bprice target (?:cut|lowered|slashed|reduced)\b"]
 STRICT_POS_RE = [re.compile(p, re.I) for p in STRICT_POS]
 STRICT_NEG_RE = [re.compile(p, re.I) for p in STRICT_NEG]
+UP_DOWN_RE = (STRICT_POS_RE[0], STRICT_NEG_RE[0])          # "upgrades" / "downgrades"
+
+
+def _strict_skip(s: str) -> tuple:
+    return UP_DOWN_RE if CREDIT_CONTEXT.search(s) else ()
+
+
+def recheck_news_calls(arch: pd.DataFrame) -> pd.DataFrame:
+    """Archived news mentions that are no longer in the feed keep the tone they were given. When the strict rules
+    change, a call whose stored call words no longer count (and that no stated value decided) becomes
+    "mentioned, no call", so the page never shows a call that tonight's rules would not make."""
+    if not len(arch) or "kind" not in arch.columns or "words" not in arch.columns:
+        return arch
+    rx = STRICT_POS_RE + STRICT_NEG_RE
+    arch = arch.copy()
+    up = pd.to_numeric(arch["upside"], errors="coerce") if "upside" in arch.columns else pd.Series(np.nan, index=arch.index)
+    for i in arch.index[(arch["kind"] == "news") & arch["tone"].isin(["positive", "negative", "mixed"])]:
+        if np.isfinite(up[i]) and abs(up[i]) >= 0.10:
+            continue                                   # decided by a stated value, not by words
+        words = [w for w in str(arch.at[i, "words"] or "").split("|") if w and w != "nan"]
+        ev = arch.at[i, "evidence"] if "evidence" in arch.columns and isinstance(arch.at[i, "evidence"], str) else ""
+        skip = _strict_skip(norm(ev))
+        keep = [w for w in words if any(r.search(w) for r in rx if r not in skip)]
+        if not keep:
+            arch.at[i, "tone"], arch.at[i, "words"] = "neutral", ""
+        elif len(keep) < len(words):
+            arch.at[i, "words"] = "|".join(keep)
+    return arch
 
 
 def call_words(sentence: str, strict: bool = False) -> list[str]:
     """The exact words that made a sentence sound positive or negative (shown in bold in the quote)."""
     s = norm(sentence)
     rxs = (STRICT_POS_RE + STRICT_NEG_RE) if strict else (POS_RE + NEG_RE + POS_ZH_RE + NEG_ZH_RE)
+    skip = _strict_skip(s) if strict else ()
     found = []
     for rx in rxs:
+        if rx in skip:
+            continue
         for m in rx.finditer(s):
             w = m.group(0).strip()
             if w and w not in found:
@@ -425,7 +469,10 @@ def tone(sentence: str, strict: bool = False) -> str:
         return "question"
     pos = neg = 0
     pos_re, neg_re = (STRICT_POS_RE, STRICT_NEG_RE) if strict else (POS_RE, NEG_RE)
+    skip = _strict_skip(s) if strict else ()
     for rx, sign in [(r, 1) for r in pos_re] + [(r, -1) for r in neg_re]:
+        if rx in skip:
+            continue
         for m in rx.finditer(s):
             flip = NEGATION.search(s[:m.start()]) is not None
             if (sign > 0) != flip:
@@ -755,6 +802,7 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
             old = old[[still_named(r, al, self_by_channel.get(r.channel, set()), known, seen)
                        for r in old.itertuples(index=False)]]
         rechecked_out = n0 - len(old)
+        old = recheck_news_calls(old)
     arch = pd.concat([old, pd.DataFrame(new_rows)], ignore_index=True) if new_rows else old
     if len(arch):
         arch = arch.drop_duplicates(subset=["video_id", "id"], keep="last").sort_values("published")
