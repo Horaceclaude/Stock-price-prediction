@@ -119,7 +119,15 @@ SEC_CONCEPTS = {
                       "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
                       "ProfitLossBeforeTax"],
     "income_tax": ["IncomeTaxExpenseBenefit", "IncomeTaxExpenseContinuingOperations"],
-    "net_income": ["NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic", "ProfitLossAttributableToOwnersOfParent"],
+    "net_income": ["NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic", "ProfitLossAttributableToOwnersOfParent",
+                   "ProfitLossAttributableToOrdinaryEquityHoldersOfParentEntity"],
+    # many filers (Mastercard since 2014, Illinois Tool Works, Broadcom from FY2025, Canadian IFRS filers) tag only the
+    # consolidated profit; minus the minority holders' share it is the shareholders' net income
+    "_profit_loss": ["ProfitLoss"],
+    "_nci": ["NetIncomeLossAttributableToNoncontrollingInterest", "ProfitLossAttributableToNoncontrollingInterests"],
+    # share counts when the cover-page figure is missing (Mastercard reports it per share class, which is not kept)
+    "_shares_bs": ["CommonStockSharesOutstanding", "NumberOfSharesOutstanding"],
+    "_shares_wavg": ["WeightedAverageNumberOfDilutedSharesOutstanding", "WeightedAverageNumberOfSharesOutstandingBasic"],
     "eps_diluted": ["EarningsPerShareDiluted", "DilutedEarningsLossPerShare"],
     "eps_basic": ["EarningsPerShareBasic", "BasicEarningsLossPerShare"],
     "da": ["DepreciationDepletionAndAmortization", "DepreciationAndAmortization", "DepreciationAmortizationAndAccretionNet",
@@ -147,16 +155,45 @@ ANNUAL_FORMS = {"10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A", "10-KT"}
 QUARTER_FORMS = {"10-Q", "10-Q/A"}
 
 
+# Companies that re-registered with the SEC under a new number keep their annual history under the old one
+# (Exxon Mobil's 2026 holding-company reorganisation: only quarterly reports exist under the new number so far).
+PREDECESSOR_CIK = {2115436: 34088}
+
+
 def sec_companyfacts(http: Http, cik: int) -> dict | None:
     try:
-        return http.get_json(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json", max_age=5 * 86400)
+        facts = http.get_json(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json", max_age=5 * 86400)
+        old = PREDECESSOR_CIK.get(cik)
+        if old:
+            prev = http.get_json(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{old:010d}.json", max_age=5 * 86400)
+            facts = _merge_facts(prev, facts)
+        return facts
     except SecNotConfigured:
         return None
 
 
-def _unit_facts(concept: dict, per_share: bool):
+def _merge_facts(old: dict | None, new: dict | None) -> dict | None:
+    """The new registration's facts plus the predecessor's: every fact is kept (sec_fundamentals picks per period)."""
+    if not old:
+        return new
+    if not new:
+        return old
+    out = {"facts": {}}
+    for src in (old, new):
+        for tx, concepts in (src.get("facts") or {}).items():
+            dst = out["facts"].setdefault(tx, {})
+            for name, c in concepts.items():
+                d = dst.setdefault(name, {"units": {}})
+                for unit, rows in (c.get("units") or {}).items():
+                    d["units"].setdefault(unit, []).extend(rows)
+    return out
+
+
+def _unit_facts(concept: dict, per_share: bool, shares: bool = False):
     units = concept.get("units", {})
-    if per_share:
+    if shares:
+        keys = [k for k in units if k == "shares"]
+    elif per_share:
         keys = [k for k in units if "/shares" in k]
     else:
         keys = [k for k in units if "/" not in k and k != "shares" and k != "pure"]
@@ -181,10 +218,10 @@ def sec_fundamentals(facts: dict) -> pd.DataFrame:
             c = taxo.get(cname)
             if not c:
                 continue
-            ccy, facts_list = _unit_facts(c, per_share=field.startswith("eps"))
+            ccy, facts_list = _unit_facts(c, per_share=field.startswith("eps"), shares=field.startswith("_shares"))
             if not facts_list:
                 continue
-            if not field.startswith("eps") and ccy:
+            if not field.startswith("eps") and not field.startswith("_shares") and ccy:
                 currency = currency or ccy
             for f in facts_list:
                 form = f.get("form", "")
@@ -218,9 +255,10 @@ def sec_fundamentals(facts: dict) -> pd.DataFrame:
         return pd.DataFrame()
     df = pd.DataFrame(rows.values())
     df = df[[c for c in df.columns if not (c.endswith("__filed") or c.endswith("__pri"))]]
-    for f in FIELDS + ["_ltd", "_std"]:
+    for f in FIELDS + ["_ltd", "_std", "_profit_loss", "_nci", "_shares_bs", "_shares_wavg"]:
         if f not in df:
             df[f] = np.nan
+    df["net_income"] = df["net_income"].fillna(df["_profit_loss"] - df["_nci"].fillna(0))
     df["total_debt"] = df["_ltd"].fillna(0) + df["_std"].fillna(0)
     df.loc[df["_ltd"].isna() & df["_std"].isna(), "total_debt"] = np.nan
     df["period_end"] = pd.to_datetime(df["period_end"], errors="coerce")
@@ -237,6 +275,8 @@ def sec_fundamentals(facts: dict) -> pd.DataFrame:
             cand = sh[(sh["end"] >= r["period_end"]) & (sh["end"] <= r["period_end"] + timedelta(days=120))]
             if len(cand):
                 df.at[i, "shares_outstanding"] = float(cand.sort_values("end")["val"].iloc[0])
+    # no cover-page figure for the period: the balance-sheet count, then the diluted average count of the period
+    df["shares_outstanding"] = df["shares_outstanding"].fillna(df["_shares_bs"]).fillna(df["_shares_wavg"])
     for f in POSITIVE_OUTFLOWS:
         df[f] = df[f].abs()
     df["currency"] = currency or "USD"

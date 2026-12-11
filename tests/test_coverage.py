@@ -213,3 +213,35 @@ def test_empty_yahoo_statements_are_counted_and_not_kept_in_the_cache():
     df = F.yahoo_fundamentals(h, "0001.HK", "HK")
     assert df.empty and len(h.forgotten) == 2
     assert F._DIAG["HK_annual_empty"] == 1 and F._DIAG["HK_quarterly_empty"] == 1
+
+
+def test_sec_profit_and_share_count_fallbacks():
+    """Mastercard-style filing: only 'ProfitLoss' (with a minority share) and no cover-page share count."""
+    def flows(tag, years, val, unit="USD"):
+        return {tag: {"units": {unit: [{"start": f"{y}-01-01", "end": f"{y}-12-31", "val": val, "form": "10-K",
+                                        "filed": f"{y + 1}-02-10"} for y in years]}}}
+
+    def stock(tag, years, val, unit="USD"):
+        return {tag: {"units": {unit: [{"end": f"{y}-12-31", "val": val, "form": "10-K", "filed": f"{y + 1}-02-10"} for y in years]}}}
+
+    gaap = {**flows("Revenues", [2024, 2025], 30e9), **flows("ProfitLoss", [2024, 2025], 15.0e9),
+            **flows("NetIncomeLossAttributableToNoncontrollingInterest", [2024, 2025], 0.1e9),
+            **flows("WeightedAverageNumberOfDilutedSharesOutstanding", [2024, 2025], 915e6, "shares"),
+            **stock("Assets", [2024, 2025], 50e9)}
+    dei = {"EntityCommonStockSharesOutstanding": {"units": {"shares": [{"end": "2010-02-11", "val": 110e6, "form": "10-K",
+                                                                       "filed": "2010-02-18"}]}}}
+    df = F.sec_fundamentals({"facts": {"us-gaap": gaap, "dei": dei}})
+    fy = df[df["ptype"] == "FY"].sort_values("period_end")
+    assert list(fy["net_income"]) == [14.9e9, 14.9e9]                 # profit minus the minority holders' share
+    assert list(fy["shares_outstanding"]) == [915e6, 915e6]           # not the 2010 cover-page count
+
+
+def test_sec_predecessor_history_is_merged():
+    old = {"facts": {"us-gaap": {"Revenues": {"units": {"USD": [{"start": "2024-01-01", "end": "2024-12-31", "val": 1.0,
+                                                                  "form": "10-K", "filed": "2025-02-20"}]}}}}}
+    new = {"facts": {"us-gaap": {"Revenues": {"units": {"USD": [{"start": "2026-04-01", "end": "2026-06-30", "val": 2.0,
+                                                                  "form": "10-Q", "filed": "2026-08-01"}]}}}}}
+    m = F._merge_facts(old, new)
+    assert len(m["facts"]["us-gaap"]["Revenues"]["units"]["USD"]) == 2
+    df = F.sec_fundamentals(m)
+    assert set(df["ptype"]) == {"FY", "I"}

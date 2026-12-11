@@ -361,7 +361,10 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     fx = ctx.get("fx", 1.0) or 1.0
     shares = np.nan
     if len(fund) and fund["shares_outstanding"].notna().any():
-        shares = float(fund.dropna(subset=["shares_outstanding"]).sort_values("available")["shares_outstanding"].iloc[-1])
+        sh = fund.dropna(subset=["shares_outstanding"])
+        sh = sh[sh["period_end"] >= fund["period_end"].max() - pd.Timedelta(days=730)]   # a 2010 count is not today's
+        if len(sh):
+            shares = float(sh.sort_values("available")["shares_outstanding"].iloc[-1])
     mcap = price * shares if np.isfinite(shares) else np.nan
     financial = is_financial(meta, cur) if not is_etf else False
     group = peer_group(meta, financial) if not is_etf else "ETF"
