@@ -88,7 +88,8 @@
     const weak = (sec) => isNum(share(sec)) && share(sec) < 0.35;
     const A = sectionOf(sc, "A"), B = sectionOf(sc, "B"), C = sectionOf(sc, "C"), D = sectionOf(sc, "D"), E = sectionOf(sc, "E"), F = sectionOf(sc, "F");
     const gapBig = call && isNum(call.upside) && isNum(fv.upside) && call.upside - fv.upside > 0.25;
-    if (weak(A) || gapBig) out.push(`<b>Cheapness ${gradeOf(A)}:</b> the site's value formulas put a share ${isNum(fv.upside) ? `about ${pct(Math.abs(fv.upside), 0)} ${fv.upside < 0 ? "below" : "above"} today's price` : "below today's price"}` +
+    const typical = isNum(fv.market_median_gap) ? ` (the typical ${r.market === "US" ? "US" : "Hong Kong"} stock: ${pct(Math.exp(fv.market_median_gap) - 1, 0, true)} by the same formulas)` : "";
+    if (weak(A) || gapBig) out.push(`<b>Cheapness ${gradeOf(A)}:</b> the site's value formulas put a share ${isNum(fv.upside) ? `about ${pct(Math.abs(fv.upside), 0)} ${fv.upside < 0 ? "below" : "above"} today's price${typical}` : "below today's price"}` +
       (call && isNum(call.upside) ? (call.kind === "news" ? `, while a target reported by ${esc(call.channel)} is ${pct(call.upside, 0, true)} ${vsPrice(call)}.`
         : `, while ${esc(call.channel)} put it ${pct(call.upside, 0, true)} ${vsPrice(call)}.`) : "."));
     if (weak(D)) {

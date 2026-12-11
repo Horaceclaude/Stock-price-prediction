@@ -69,6 +69,39 @@ def dcf_enterprise_value(fcff0, discount, g1, g_terminal, years: int = 10, hold_
             "terminal_share": pv_tv / (pv + pv_tv), "steps": steps}
 
 
+def value_driver_dcf(nopat0, roic0, discount, g1, g_terminal, ronic_terminal, years: int = 10, hold_years: int = 0,
+                     max_reinvest: float = 0.9) -> dict:
+    """Eq 6, value-driver form (McKinsey, "Valuation", ch. 3 and 14; Damodaran's fundamental growth):
+    FCFF_t = NOPAT_t x (1 - g_t / RONIC_t): a company only has to reinvest what its growth needs, given the return it earns
+    on new capital. RONIC fades from today's return on invested capital to `ronic_terminal` by year N, and
+    TV = NOPAT_{N+1} x (1 - g / RONIC) / (WACC - g). With RONIC = WACC in the long run (the cautious choice) growth after
+    year N adds no value. Unlike starting from one year's free cash flow, a heavy investment year does not make a
+    fast-growing, high-return company look worthless."""
+    if not _finite(nopat0, roic0, discount, g1, g_terminal, ronic_terminal) or nopat0 <= 0 or discount - g_terminal <= 0.01:
+        return {"ok": False}
+    if roic0 <= 0 or ronic_terminal <= 0:
+        return {"ok": False}
+    pv, nopat, steps = 0.0, nopat0, []
+    for t in range(1, years + 1):
+        if hold_years > 0:
+            g = g1 if t <= hold_years else g1 + (g_terminal - g1) * (t - hold_years) / max(years - hold_years, 1)
+        else:
+            g = g1 + (g_terminal - g1) * (t - 1) / max(years - 1, 1)
+        ronic = roic0 + (ronic_terminal - roic0) * t / years
+        rr = float(np.clip(g / ronic, 0.0, max_reinvest))
+        nopat *= 1.0 + g
+        fcff = nopat * (1.0 - rr)
+        df = 1.0 / (1.0 + discount) ** t
+        pv += fcff * df
+        steps.append({"year": t, "growth": g, "nopat": nopat, "return_on_new_capital": ronic, "reinvestment_rate": rr,
+                      "fcff": fcff, "discount_factor": df, "pv": fcff * df})
+    rr_t = float(np.clip(g_terminal / ronic_terminal, 0.0, max_reinvest))
+    tv = nopat * (1.0 + g_terminal) * (1.0 - rr_t) / (discount - g_terminal)
+    pv_tv = tv / (1.0 + discount) ** years
+    return {"ok": True, "ev": pv + pv_tv, "pv_explicit": pv, "pv_terminal": pv_tv, "terminal_value": tv,
+            "terminal_share": pv_tv / (pv + pv_tv), "terminal_reinvestment_rate": rr_t, "steps": steps}
+
+
 def ddm_value(dps0, cost_equity, g) -> float:
     """Eq 7 (dividend form): P0 = D1 / (r - g)."""
     if not _finite(dps0, cost_equity, g) or dps0 <= 0:

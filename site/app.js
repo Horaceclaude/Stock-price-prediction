@@ -347,6 +347,16 @@
           ${Object.entries(fv.models || {}).map(([k, v]) => `<tr><td>${esc({ dcf: "Discounted cash flow (Eq 6)", residual_income: "Residual income (Eq 8)", ddm: "Dividend discount (Eq 7)", multiples: "Peer multiples (Eq 10)" }[k] || k)}</td>
             <td class="num">${money(v, ccy)}</td><td class="num">${fv.weights && fv.weights[k] !== undefined ? pct(fv.weights[k], 0) : '<span class="muted">excluded</span>'}</td></tr>`).join("")}
           </tbody></table>
+          ${(() => {     // honest notes: models left out, missing figures, and what the gap means at today's prices
+            const notes = [], NAMES = { dcf: "discounted cash flow", residual_income: "residual income", ddm: "dividend discount", multiples: "peer multiples" };
+            const used = Object.keys(fv.weights || {}).length, last = ((r.financials || {}).years || []).slice(-1)[0] || {};
+            if ((fv.excluded_as_outlier || []).length) notes.push(`Left out because it was more than 3 times away from the other models: ${esc(fv.excluded_as_outlier.map((k) => NAMES[k] || k).join(", "))}.`);
+            if (fv.value && used < 2) notes.push(`Based on only ${used} value formula${used === 1 ? "" : "s"}: treat it with extra care.`);
+            if (!r.financial && !isNum(last.revenue)) notes.push("No sales figures on file for the latest year, so some checks (margins, growth) are missing.");
+            if (!r.financial && r.dcf_steps && r.dcf_steps.model === "fcff") notes.push("No operating profit on file, so the cash-flow value uses the simpler free-cash-flow form, which is less reliable for fast growers.");
+            if (isNum(fv.market_median_gap) && fv.market_median_gap < -0.15) notes.push(`At today's interest rates most ${r.market === "US" ? "US" : "Hong Kong"} stocks look expensive by these formulas (the typical one is ${pct(Math.exp(fv.market_median_gap) - 1, 0, true)}), so compare with that rather than reading the gap on its own: the score does.`);
+            return notes.length ? `<div class="small" style="margin-top:8px"><b>Notes on this value:</b><ul>${notes.map((n) => `<li>${n}</li>`).join("")}</ul></div>` : "";
+          })()}
           <p class="small muted">Statements: ${esc(r.fundamentals_source || "n/a")}${r.fiscal_year_end ? ", fiscal year ending " + esc(r.fiscal_year_end) : ""}${r.reporting_currency && r.reporting_currency !== ccy ? `, reported in ${esc(r.reporting_currency)} (converted at ${num(r.fx_reporting_to_trading, 4)})` : ""}.</p>
         </div>`}
         <div class="card"><h2>How the expected return was built</h2>

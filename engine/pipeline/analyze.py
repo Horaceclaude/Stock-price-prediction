@@ -36,6 +36,8 @@ TAU = 0.05            # Black-Litterman uncertainty of the prior mean (as a shar
 ARIMA_SLOPE = 0.05    # time-series return forecasts barely beat the mean (Goyal & Welch 2008): small fixed weight
 MIN_EQUITY_PREMIUM = 0.03  # floor on (cost of equity - risk-free): very low betas must not imply near-riskless equity
 MIN_DCF_SPREAD = 0.03      # terminal growth is kept at least 3 points below the discount rate
+RONIC_PERSIST, RONIC_CAP = 0.5, 0.30            # share of today's return-on-capital edge kept in the long run (cautious)
+RONIC_PERSIST_GROWTH, RONIC_CAP_GROWTH = 0.75, 0.40   # growth-friendly
 MIN_WACC_SPREAD = 0.02     # floor on (discount rate - risk-free): cheap debt must not price a company below government bonds
 ETF_NA = "not applicable to an ETF: a fund holding many securities has no company financial statements of its own"
 REPORT_EQS = (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 37, 38, 39, 42, 43, 83)
@@ -110,6 +112,18 @@ def peer_group(meta: dict, financial: bool) -> str:
     except (TypeError, ValueError):
         pass
     return "financial" if financial else "non-financial"
+
+
+def drop_outlier_models(vals: dict) -> tuple[dict, list]:
+    """Triangulation, as in a bank's valuation "football field": with three or more value models, one that is more than
+    3 times above or below the middle of the others is left out (it usually reflects a data problem or a one-off year)."""
+    keys = [k for k, v in vals.items() if v is not None and np.isfinite(v) and v > 0]
+    if len(keys) < 3:
+        return vals, []
+    out = [k for k in keys if abs(np.log(vals[k]) - np.median([np.log(vals[j]) for j in keys if j != k])) > np.log(3)]
+    if len(out) >= len(keys) - 1:
+        return vals, []          # no agreeing majority to compare with
+    return {k: v for k, v in vals.items() if k not in out}, out
 
 
 def latest_fy(fund: pd.DataFrame) -> tuple[dict, dict, list[dict]]:
@@ -430,7 +444,39 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         fcff0 = float(np.median(fcffs)) if fcffs else np.nan
         L.put(4, fcff0 * fx if np.isfinite(fcff0) else None, note="median FCFF of the last 3 years (trading currency)",
               years_used=len(fcffs))
-        if not financial and np.isfinite(w) and np.isfinite(fcff0) and fcff0 > 0 and np.isfinite(shares):
+        # Value-driver inputs (McKinsey / Damodaran): operating profit after tax (NOPAT) and the return it earns on the
+        # capital invested in the business (ROIC = NOPAT / (equity + debt - cash)).
+        nopats = [x.get("operating_income", np.nan) * (1 - tax) for x in recs[-3:]]
+        nopat_last = nopats[-1] if nopats else np.nan
+        nopat_med = float(np.nanmedian(nopats)) if any(np.isfinite(v) for v in nopats) else np.nan
+        ic = (eq if np.isfinite(eq) else np.nan) + debt - cash
+        roic = nopat_last / ic if np.isfinite(nopat_last) and np.isfinite(ic) and ic > 0 else np.nan
+        vd_ok = not financial and np.isfinite(nopat_last) and nopat_last > 0 and np.isfinite(shares)
+        if vd_ok and np.isfinite(w):
+            g_t_dcf = max(0.0, min(g_t, w - MIN_DCF_SPREAD))
+            # cautious: start halfway between the latest year and the 3-year middle (a peak year counts only half);
+            # today's ROIC (between the discount rate and 100%) fades so that in the long run a company keeps half of its
+            # edge over the discount rate, at most 30% on new capital (returns on capital persist only partly:
+            # McKinsey's ROIC studies, Mauboussin's competitive-advantage period)
+            nopat0 = float(np.nanmean([nopat_last, nopat_med]))
+            roic0 = float(np.clip(roic if np.isfinite(roic) else w, w, 1.0))
+            ronic_t = float(min(w + RONIC_PERSIST * (roic0 - w), max(RONIC_CAP, w)))
+            d = V.value_driver_dcf(nopat0 * fx, roic0, w, min(g1, w - 0.01), g_t_dcf, ronic_t)
+            if d.get("ok"):
+                eq_val = (d["ev"] - (debt - cash) * fx) / shares
+                if eq_val > 0:
+                    fair["dcf"] = eq_val
+                val_detail["dcf"] = {"model": "value driver", "nopat_start": nopat0 * fx, "roic": roic if np.isfinite(roic) else None,
+                                     "roic_used": roic0, "return_on_new_capital_long_run": ronic_t,
+                                     "growth_start": min(g1, w - 0.01), "growth_terminal": g_t_dcf, "terminal_share": d["terminal_share"]}
+                out["dcf_steps"] = {"model": "value_driver", "nopat0": nopat0 * fx, "roic0": roic0, "ronic_terminal": ronic_t,
+                                    "fcff0": fcff0 * fx if np.isfinite(fcff0) else None, "wacc": w, "years": d["steps"],
+                                    "terminal_value": d["terminal_value"], "terminal_reinvestment_rate": d["terminal_reinvestment_rate"],
+                                    "pv_terminal": d["pv_terminal"], "pv_explicit": d["pv_explicit"], "ev": d["ev"],
+                                    "net_debt": (debt - cash) * fx, "shares": shares, "per_share": eq_val,
+                                    "growth_start": min(g1, w - 0.01), "growth_terminal": g_t_dcf}
+        elif not financial and np.isfinite(w) and np.isfinite(fcff0) and fcff0 > 0 and np.isfinite(shares):
+            # no operating profit on file: the simpler free-cash-flow form
             g_t_dcf = max(0.0, min(g_t, w - MIN_DCF_SPREAD))
             d = V.dcf_enterprise_value(fcff0 * fx, w, min(g1, w - 0.01), g_t_dcf)
             if d.get("ok"):
@@ -440,7 +486,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
                 val_detail["dcf"] = {"growth_start": min(g1, w - 0.01), "growth_terminal": g_t_dcf,
                                      "terminal_share": d["terminal_share"]}
                 # every step, so the "Learn the maths" page can walk through this company's own calculation
-                out["dcf_steps"] = {"fcff0": fcff0 * fx, "wacc": w, "years": d["steps"], "terminal_value": d["terminal_value"],
+                out["dcf_steps"] = {"model": "fcff", "fcff0": fcff0 * fx, "wacc": w, "years": d["steps"], "terminal_value": d["terminal_value"],
                                     "pv_terminal": d["pv_terminal"], "pv_explicit": d["pv_explicit"], "ev": d["ev"],
                                     "net_debt": (debt - cash) * fx, "shares": shares, "per_share": eq_val,
                                     "growth_start": min(g1, w - 0.01), "growth_terminal": g_t_dcf}
@@ -450,7 +496,23 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         # Its discount rate counts half of the beta above 1. Closer to analysts' values for fast growers; too generous when a boom ends.
         g_growth = float(np.clip(cagr, -0.05, 0.25)) if np.isfinite(cagr) else g1
         g_growth = max(g_growth, min(g1, w - 0.01) if np.isfinite(w) else g1)
-        if not financial and np.isfinite(w_g) and np.isfinite(shares) and recs:
+        if vd_ok and np.isfinite(w_g):
+            # growth-friendly, value-driver form: the latest year's NOPAT, recent sales growth kept for 5 years, and the
+            # company keeps three quarters of its edge (return on new capital in the long run up to 40%)
+            roic_g = float(np.clip(roic if np.isfinite(roic) else w_g, w_g, 1.0))
+            ronic_g = float(min(w_g + RONIC_PERSIST_GROWTH * (roic_g - w_g), max(RONIC_CAP_GROWTH, w_g)))
+            g_t_g = max(0.0, min(g_t, w_g - MIN_DCF_SPREAD))
+            dg = V.value_driver_dcf(nopat_last * fx, roic_g, w_g, g_growth, g_t_g, ronic_g, years=10, hold_years=5)
+            if dg.get("ok"):
+                eq_g = (dg["ev"] - (debt - cash) * fx) / shares
+                if eq_g > 0:
+                    fair_g["dcf"] = eq_g
+                val_g["dcf"] = {"model": "value driver", "nopat_start": nopat_last * fx, "cash_flow_start": dg["steps"][0]["fcff"],
+                                "roic_used": roic_g, "return_on_new_capital_long_run": ronic_g,
+                                "growth_start": g_growth, "years_held": 5, "growth_terminal": g_t_g, "discount_rate": w_g,
+                                "discount_rate_cautious": w, "beta_used": beta_g, "terminal_share": dg["terminal_share"],
+                                "per_share": eq_g}
+        elif not financial and np.isfinite(w_g) and np.isfinite(shares) and recs:
             last = recs[-1]
             cands = [v for v in (fcff_of(len(recs) - 1), fcff0) if np.isfinite(v)]   # latest year, or the 3-year middle value
             ref = max(cands) if cands else np.nan
@@ -475,7 +537,9 @@ def analyze(bundle: dict, ctx: dict) -> dict:
                                     "beta_used": beta_g, "terminal_share": dg["terminal_share"],
                                     "per_share": eq_g}
         L.put(6, fair.get("dcf"), status="used" if "dcf" in fair else "not applicable",
-              note="per share; not used for banks/insurers or negative free cash flow", **val_detail.get("dcf", {}),
+              note=("per share, value-driver form: free cash flow = NOPAT x (1 - growth / return on new capital)"
+                    if val_detail.get("dcf", {}).get("model") == "value driver"
+                    else "per share; not used for banks/insurers or negative free cash flow"), **val_detail.get("dcf", {}),
               growth_friendly_per_share=fair_g.get("dcf"))
         roe_star = float(np.clip(ctx["roe_star"].get(group, ctx["roe_star"]["_market"]), 0.06, 0.15))
         ri_note = "per share; ROE fades toward the peer median (Eq 37)"
@@ -647,11 +711,13 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         wts = ({"residual_income": 0.5, "ddm": 0.25, "multiples": 0.25, "dcf": 0.0} if financial else
                {"dcf": 0.35, "residual_income": 0.30, "multiples": 0.25, "ddm": 0.10})
         good = {k: v for k, v in fair.items() if v is not None and np.isfinite(v) and 0.05 * price < v < 20 * price}
+        good, outliers = drop_outlier_models(good)
         tot = sum(wts[k] for k in good)
         if tot > 0:
             fv = sum(wts[k] * v for k, v in good.items()) / tot
         out["fair_value"] = {"value": _f(fv), "models": {k: _f(v) for k, v in fair.items()},
-                             "excluded_as_implausible": [k for k in fair if k not in good],
+                             "excluded_as_implausible": [k for k in fair if k not in good and k not in outliers],
+                             "excluded_as_outlier": outliers,
                              "weights": {k: wts[k] / tot for k in good} if tot > 0 else {},
                              "upside": _f(fv / price - 1) if fv else None, "details": val_detail, "method": "cautious"}
     # growth-friendly: the growth DCF and next year's profits replace their cautious versions; residual income and
@@ -661,10 +727,12 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     if both and not financial and not is_etf:
         wts = {"dcf": 0.5, "residual_income": 0.15, "multiples": 0.30, "ddm": 0.05}
         good = {k: v for k, v in both.items() if v is not None and np.isfinite(v) and 0.05 * price < v < 10 * price}
+        good, outliers_g = drop_outlier_models(good)
         tot = sum(wts[k] for k in good)
         fvg = sum(wts[k] * v for k, v in good.items()) / tot if tot > 0 else None
         out["fair_value_growth"] = {"value": _f(fvg), "models": {k: _f(v) for k, v in both.items()},
-                                    "excluded_as_implausible": [k for k in both if k not in good],
+                                    "excluded_as_implausible": [k for k in both if k not in good and k not in outliers_g],
+                                    "excluded_as_outlier": outliers_g,
                                     "weights": {k: wts[k] / tot for k in good} if tot > 0 else {},
                                     "upside": _f(fvg / price - 1) if fvg else None,
                                     "details": {**val_detail, **val_g}, "method": "growth"}

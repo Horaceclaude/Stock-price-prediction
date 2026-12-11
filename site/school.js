@@ -315,8 +315,31 @@
     const c = r.currency, s = r.dcf_steps, d5 = D(r, 5);
     if (r.is_etf) return `<p class="small">A fund owns many companies, so it is valued by adding up its holdings (its net asset value), not with its own cash flows. Pick a company above to see a full DCF.</p>`;
     if (!s) return `${missing("A discounted-cash-flow value")}<p class="small muted">DCF is skipped for banks and insurers (their debt is raw material, not financing) and for companies with negative free cash flow. ${lref("othervalue", "The residual income lesson")} covers banks.</p>`;
-    const rows = s.years.map((y) => `<tr><td>${y.year}</td><td class="num">${pct(y.growth, 1)}</td><td class="num">${big(y.fcff, c)}</td><td class="num">${num(y.discount_factor, 3)}</td><td class="num">${big(y.pv, c)}</td></tr>`).join("");
     const N = s.years.length, last = s.years[N - 1];
+    if (s.model === "value_driver") {
+      const rowsV = s.years.map((y) => `<tr><td>${y.year}</td><td class="num">${pct(y.growth, 1)}</td><td class="num">${big(y.nopat, c)}</td><td class="num">${pct(y.return_on_new_capital, 0)}</td><td class="num">${pct(y.reinvestment_rate, 0)}</td><td class="num">${big(y.fcff, c)}</td><td class="num">${num(y.discount_factor, 3)}</td><td class="num">${big(y.pv, c)}</td></tr>`).join("");
+      return `${question("what is the whole business worth today, based on the cash it will produce?")}
+      ${formula("FCFFₜ = NOPATₜ × (1 − gₜ / RONICₜ)          Value = Σₜ FCFFₜ / (1 + WACC)ᵗ + TV / (1 + WACC)ᴺ          TV = NOPAT_N × (1 + g) × (1 − g / RONIC) / (WACC − g)",
+        [["NOPAT", "operating profit after tax: what the business earns before paying lenders"], ["RONIC", "return on new invested capital: how much each new dollar invested earns"], ["g / RONIC", "the share of profit that must be reinvested to grow by g"], ["WACC", `the yearly return lenders and shareholders need (${lref("capm")} gives the shareholders' part)`], ["TV", "terminal value: everything after year N"]])}
+      ${example(r)}
+      <p class="small">This is the “value driver” form of a discounted-cash-flow valuation, used in McKinsey's <i>Valuation</i> and by Professor Damodaran: a company only has to reinvest what its growth needs, so a year of heavy investment does not make a fast-growing, high-return company look worthless.</p>
+      ${steps([
+        `Operating profit after tax (NOPAT): <b>${big(s.nopat0, c)}</b> a year (halfway between the latest year and the middle of the last 3, so a peak year counts only half).`,
+        `Return on invested capital (ROIC) = NOPAT ÷ (shareholders' equity + debt − cash): <b>${pct(s.roic0, 0)}</b> (kept between the discount rate and 100%). It fades to <b>${pct(s.ronic_terminal, 0)}</b> in the long run: strong companies keep about half of their edge over the discount rate (at most 30%).`,
+        isNum(d5.cost_equity) ? `WACC (Eq 5) = E/V × cost of equity + D/V × cost of debt × (1 − tax) = ${pct(1 - d5.debt_to_value, 0)} × ${pct(d5.cost_equity, 2)} + ${pct(d5.debt_to_value, 0)} × ${pct(d5.cost_debt, 2)} × (1 − ${pct(d5.tax_rate, 0)}) = <b>${pct(s.wacc, 2)}</b>.` : `WACC = <b>${pct(s.wacc, 2)}</b>.`,
+        `Growth starts at ${pct(s.growth_start, 1)} and fades to ${pct(s.growth_terminal, 1)} over ${N} years. Each year: NOPAT grows, the reinvestment rate is growth ÷ return on new capital, free cash flow is what is left, and it is discounted by 1 / (1 + ${pct(s.wacc, 2)})ᵗ:`,
+        `<div style="overflow:auto"><table class="small"><thead><tr><th>Year</th><th class="num">Growth</th><th class="num">NOPAT</th><th class="num">Return on new capital</th><th class="num">Reinvested</th><th class="num">FCFF</th><th class="num">Discount factor</th><th class="num">Value today</th></tr></thead><tbody>${rowsV}</tbody></table></div>`,
+        `Sum of the ${N} years: <b>${big(s.pv_explicit, c)}</b>.`,
+        `Terminal value at year ${N}: ${big(last.nopat, c)} × (1 + ${pct(s.growth_terminal, 1)}) × (1 − ${pct(s.terminal_reinvestment_rate, 0)} reinvested) / (${pct(s.wacc, 2)} − ${pct(s.growth_terminal, 1)}) = ${big(s.terminal_value, c)}; in today's money × ${num(last.discount_factor, 3)} = <b>${big(s.pv_terminal, c)}</b> (${pct(s.pv_terminal / s.ev, 0)} of the total, which is why the long-run assumptions matter so much).`,
+        `Enterprise value = ${big(s.pv_explicit, c)} + ${big(s.pv_terminal, c)} = <b>${big(s.ev, c)}</b>.`,
+        `Minus net debt (debt − cash) ${big(s.net_debt, c)}, divided by ${big(s.shares)} shares = <b>${money(s.per_share, c)} per share</b>, against today's price of ${money(r.price, c)} (${pct(s.per_share / r.price - 1, 0, true)}).`,
+      ])}
+      <div class="calc" data-calc="dcfsens"><b>Try it yourself: how sensitive is the value?</b><div class="controls"><label>Change WACC by (points)<input type="number" data-k="dw" value="1" step="0.25"></label><label>Change long-run growth by (points)<input type="number" data-k="dg" value="0" step="0.25"></label></div><div class="calc-out small"></div></div>
+      ${who("DCF is the main intrinsic-value method in investment-bank equity research, M&A fairness opinions and the CFA curriculum; the value-driver form is the one taught in McKinsey's Valuation (Koller, Goedhart & Wessels) and by Aswath Damodaran.")}
+      ${mistakes(["Forgetting that most of the value sits in the terminal value: small changes to WACC or growth move it a lot (try the calculator).", "Letting growth be free: growing needs investment, and the less a company earns on new capital, the more it must reinvest.", "Using a growth rate above the economy's forever.", "Treating the result as precise: banks show it as a range (see the football field in the last lesson)."])}
+      ${quiz("NOPAT next year is 100, growth forever 3%, return on new capital 15%, WACC 9%. What is the business worth?", "Reinvest 3% / 15% = 20%, so free cash flow is 80; 80 / (0.09 − 0.03) = 1,333.")}`;
+    }
+    const rows = s.years.map((y) => `<tr><td>${y.year}</td><td class="num">${pct(y.growth, 1)}</td><td class="num">${big(y.fcff, c)}</td><td class="num">${num(y.discount_factor, 3)}</td><td class="num">${big(y.pv, c)}</td></tr>`).join("");
     return `${question("what is the whole business worth today, based on the cash it will produce?")}
       ${formula("Value = Σₜ FCFFₜ / (1 + WACC)ᵗ + TV / (1 + WACC)ᴺ          TV = FCFF_N × (1 + g) / (WACC − g)          per share = (Value − net debt) / shares",
         [["FCFF", "free cash flow to the firm: cash after running costs, taxes and investment"], ["WACC", `the yearly return lenders and shareholders need (${lref("capm")} gives the shareholders' part)`], ["TV", "terminal value: everything after year N, assuming steady growth g forever"], ["g", "long-run growth, kept below the economy's growth"]])}
@@ -906,6 +929,15 @@
   function dcfValue(s, w, gT) {
     const g1 = s.growth_start, N = s.years.length;
     if (w - gT <= 0.01) return null;
+    if (s.model === "value_driver") {       // same fade as the engine: growth and return on new capital move linearly
+      let nopat = s.nopat0, pvv = 0;
+      for (let t = 1; t <= N; t++) {
+        const g = g1 + (gT - g1) * (t - 1) / Math.max(N - 1, 1), ronic = s.roic0 + (s.ronic_terminal - s.roic0) * t / N;
+        nopat *= 1 + g; pvv += nopat * (1 - Math.min(Math.max(g / ronic, 0), 0.9)) / Math.pow(1 + w, t);
+      }
+      const tv = nopat * (1 + gT) * (1 - Math.min(Math.max(gT / s.ronic_terminal, 0), 0.9)) / (w - gT);
+      return (pvv + tv / Math.pow(1 + w, N) - s.net_debt) / s.shares;
+    }
     let cf = s.fcff0, pv = 0;
     for (let t = 1; t <= N; t++) { const g = g1 + (gT - g1) * (t - 1) / Math.max(N - 1, 1); cf *= 1 + g; pv += cf / Math.pow(1 + w, t); }
     return (pv + cf * (1 + gT) / (w - gT) / Math.pow(1 + w, N) - s.net_debt) / s.shares;

@@ -367,3 +367,23 @@ def test_growth_friendly_dcf_holds_growth_then_fades():
     assert g[:5] == [0.20] * 5 and abs(g[-1] - 0.03) < 1e-12 and all(a >= b for a, b in zip(g, g[1:]))
     assert held["ev"] > base["ev"]                       # keeping growth longer is worth more
     assert base["steps"][0]["growth"] == 0.20 and abs(base["steps"][-1]["growth"] - 0.03) < 1e-12   # default unchanged
+
+
+def test_value_driver_dcf_reinvests_only_what_growth_needs():
+    # no growth: all of NOPAT is free cash flow, and the value is NOPAT / WACC whatever the return on capital
+    flat = valuation.value_driver_dcf(100.0, 0.30, 0.08, 0.0, 0.0, 0.30)
+    assert flat["ok"] and flat["ev"] == pytest.approx(100.0 / 0.08, rel=1e-9)
+    # growth at a return equal to the discount rate adds nothing; at a higher return it adds value
+    at_wacc = valuation.value_driver_dcf(100.0, 0.08, 0.08, 0.05, 0.03, 0.08)
+    above = valuation.value_driver_dcf(100.0, 0.40, 0.08, 0.05, 0.03, 0.20)
+    assert at_wacc["ev"] == pytest.approx(100.0 * 1.05 / 0.08, rel=0.02) and above["ev"] > at_wacc["ev"] * 1.2
+    s1 = above["steps"][0]
+    assert s1["reinvestment_rate"] == pytest.approx(0.05 / (0.40 + (0.20 - 0.40) / 10)) and s1["fcff"] < s1["nopat"]
+
+
+def test_outlier_value_models_are_left_out():
+    from engine.pipeline import analyze as A
+    kept, out = A.drop_outlier_models({"dcf": 20.0, "residual_income": 100.0, "multiples": 110.0, "ddm": 95.0})
+    assert out == ["dcf"] and "dcf" not in kept
+    kept, out = A.drop_outlier_models({"dcf": 20.0, "multiples": 110.0})
+    assert out == [] and len(kept) == 2                     # two models: nothing to compare with
