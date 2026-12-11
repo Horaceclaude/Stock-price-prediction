@@ -418,6 +418,19 @@ def tone(sentence: str) -> str:
 ZH_VALUE = re.compile(r"(?:目標價?|首望|上望|料可達|可達|睇|望)\s*(?:HK)?\$?\s*(\d+(?:\.\d+)?)\s*(?:港?元|蚊)")
 
 
+def _upside_now(x, inf: dict) -> dict:
+    """The expert's stated value against tonight's price (or market value for a whole-company figure). Rows archived
+    before the stated value was kept only know the gap on the night they were read: say so instead of 'today'."""
+    stated = getattr(x, "stated", None)
+    if stated is not None and not pd.isna(stated):
+        whole = getattr(x, "whole", False)
+        ref = inf.get("market_cap") if (whole is True or str(whole).lower() == "true") else inf.get("price")
+        if ref and ref > 0:
+            return {"upside": float(stated) / ref - 1, "upside_basis": "today", "stated": float(stated)}
+    up = getattr(x, "upside", None)
+    return {"upside": None if up is None or pd.isna(up) else float(up), "upside_basis": "then"}
+
+
 def stated_value_zh(sentence: str) -> float | None:
     """A target price in Hong Kong dollars: '首望40元', '料可達115元左右', '目標價450元'."""
     m = ZH_VALUE.search(norm(sentence))
@@ -667,7 +680,8 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
             for sid, m in ments.items():
                 new_rows.append({"video_id": v["video_id"], "channel": ch["name"], "published": v["published"][:10],
                                  "id": sid, "tone": m["tone"], "in_title": m["in_title"],
-                                 "upside": (m["value"] or {}).get("upside"), "title": v["title"][:200],
+                                 "upside": (m["value"] or {}).get("upside"), "stated": (m["value"] or {}).get("stated"),
+                                 "whole": (m["value"] or {}).get("whole_company"), "title": v["title"][:200],
                                  "url": v["url"], "evidence": m["evidence"] or ""})
         channels.append({k: ch.get(k) for k in ("name", "id", "kind", "focus", "who", "why")} |
                         {"url": f"https://www.youtube.com/channel/{ch['id']}", "ok": bool(vids),
@@ -710,7 +724,7 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
                        "other": int(sum(v for k, v in tones.items() if k not in ("positive", "negative"))),
                        "videos": [{"channel": x.channel, "title": x.title, "url": x.url, "published": x.published,
                                    "tone": x.tone, "evidence": x.evidence if isinstance(x.evidence, str) else "",
-                                   "upside": None if pd.isna(x.upside) else float(x.upside)}
+                                   **_upside_now(x, info[sid])}
                                   for x in g.head(8).itertuples(index=False)]}
     good, bad = ("Strong Buy", "Buy"), ("Reduce", "Avoid")
     lists = {

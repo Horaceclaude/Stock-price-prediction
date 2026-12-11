@@ -14,6 +14,7 @@
   const stockLink = (id, s) => `<a href="#/stock/${encodeURIComponent(id)}"><b>${esc(s.symbol)}</b></a> <span class="muted small">${esc(s.name)}</span>`;
   const RATING_CLASS = { "Strong Buy": "pos", Buy: "pos", Hold: "", Reduce: "neg", Avoid: "neg" };
   let data = null;
+  const vsPrice = (v) => (v && v.upside_basis === "today" ? "vs today's price" : "vs the price when it was said");
   const growthOn = () => !!(window.SITE && window.SITE.growthOn());
   const rt = (s) => (growthOn() && s.rating_growth ? s.rating_growth : s.rating);
   const scr = (s) => (growthOn() && s.rating_growth ? s.score_growth : s.score);
@@ -41,7 +42,7 @@
         const s = d.securities[id] || {}, v = (s.videos || [])[0] || {};
         return `<tr><td>${stockLink(id, s)}</td><td class="${RATING_CLASS[rt(s)] || ""}">${esc(rt(s) || "–")} <span class="muted">(${isNum(scr(s)) ? Math.round(scr(s)) : "–"}/100)</span></td>
           <td>${s.positive ? `👍 ${s.positive}` : ""} ${s.negative ? `👎 ${s.negative}` : ""} ${s.other ? `<span class="muted">· ${s.other} other</span>` : ""}<div class="muted">${s.n_videos} video${s.n_videos === 1 ? "" : "s"}, ${s.n_channels} channel${s.n_channels === 1 ? "" : "s"}</div></td>
-          <td>${esc(v.channel || "")}, ${esc(v.published || "")}: ${vlink(v)}${isNum(v.upside) ? ` <span class="muted">(stated value ${pct(v.upside, 0, true)} vs today's price)</span>` : ""}${v.evidence ? `<div class="muted quote">“${esc(v.evidence)}”</div>` : ""}</td></tr>`;
+          <td>${esc(v.channel || "")}, ${esc(v.published || "")}: ${vlink(v)}${isNum(v.upside) ? ` <span class="muted">(stated value ${pct(v.upside, 0, true)} ${vsPrice(v)})</span>` : ""}${v.evidence ? `<div class="muted quote">“${esc(v.evidence)}”</div>` : ""}</td></tr>`;
       }).join("")}</tbody></table></div>`;
   }
 
@@ -70,7 +71,7 @@
     const A = sectionOf(sc, "A"), B = sectionOf(sc, "B"), C = sectionOf(sc, "C"), D = sectionOf(sc, "D"), E = sectionOf(sc, "E"), F = sectionOf(sc, "F");
     const gapBig = call && isNum(call.upside) && isNum(fv.upside) && call.upside - fv.upside > 0.25;
     if (weak(A) || gapBig) out.push(`<b>Cheapness ${gradeOf(A)}:</b> the site's value formulas put a share ${isNum(fv.upside) ? `about ${pct(Math.abs(fv.upside), 0)} ${fv.upside < 0 ? "below" : "above"} today's price` : "below today's price"}` +
-      (call && isNum(call.upside) ? `, while ${esc(call.channel)} put it ${pct(call.upside, 0, true)} vs today's price.` : "."));
+      (call && isNum(call.upside) ? `, while ${esc(call.channel)} put it ${pct(call.upside, 0, true)} ${vsPrice(call)}.` : "."));
     if (weak(D)) {
       const mo = critOf(D, "momentum"), ins = critOf(D, "insiders"), bits = [];
       if (mo && isNum(mo.points) && mo.points / mo.max < 0.35) bits.push("the price has lagged other stocks over the past year (recent losers have tended to keep lagging for a while)");
@@ -128,7 +129,7 @@
     if (!list.length) return `<p class="small muted">None in the last ${d.recent_days || 30} days.</p>`;
     return `<div style="overflow:auto"><table class="small calls"><thead><tr><th>Security</th><th>Who said it, and what</th><th>Does this site agree? Why?</th></tr></thead><tbody>
       ${list.map(({ id, s, vids }) => `<tr><td>${stockLink(id, s)}<div class="muted">${esc(s.market)}</div></td>
-        <td>${vids.slice(0, 3).map((v) => `<div class="call"><b>${esc(v.channel)}</b>, ${esc(v.published)}: ${vlink(v)}${isNum(v.upside) ? ` <span class="${v.upside >= 0 ? "pos" : "neg"}">(their value ${pct(v.upside, 0, true)} vs today's price)</span>` : ""}${v.evidence ? `<div class="muted quote">“${esc(v.evidence)}”</div>` : ""}</div>`).join("")}</td>
+        <td>${vids.slice(0, 3).map((v) => `<div class="call"><b>${esc(v.channel)}</b>, ${esc(v.published)}: ${vlink(v)}${isNum(v.upside) ? ` <span class="${v.upside >= 0 ? "pos" : "neg"}">(their value ${pct(v.upside, 0, true)} ${vsPrice(v)})</span>` : ""}${v.evidence ? `<div class="muted quote">“${esc(v.evidence)}”</div>` : ""}</div>`).join("")}</td>
         <td>${whyCell(tone, V(STOCKS[id]), vids.find((v) => isNum(v.upside)) || vids[0])}</td></tr>`).join("")}</tbody></table></div>`;
   }
   // a plain explanation of why the experts' favourites so often score low here, with tonight's numbers
@@ -153,10 +154,10 @@
       <ol>
         <li><b>The experts often pick fast-growing companies, and often after a big fall</b> (buying the dip). The site's score gives points for a rising price trend and for calm prices, because on average falling, very bumpy stocks have kept doing worse for a while. Right after a crash both look bad.</li>
         ${growthOn() ? `<li><b>You are using the Growth-friendly value method.</b> It starts from the latest year's cash flow, keeps the recent sales growth for 5 years and uses a calmer discount rate, so fast growers get much higher values than with the Cautious method.
-          ${gap ? `Biggest gap left tonight is <b>${esc(gap.s.symbol)}</b>: ${esc(gap.v.channel)} put its value ${pct(gap.v.upside, 0, true)} vs today's price; this method says ${pct(gap.fv, 0, true)}.` : ""}
+          ${gap ? `Biggest gap left tonight is <b>${esc(gap.s.symbol)}</b>: ${esc(gap.v.channel)} put its value ${pct(gap.v.upside, 0, true)} ${vsPrice(gap.v)}; this method says ${pct(gap.fv, 0, true)}.` : ""}
           Analysts still often go further: they forecast more years of fast growth and use lower discount rates. Only the value part of the score (up to 10 of 100 points) depends on the method, so the trend and risk points below still apply.</li>`
         : `<li><b>The site values companies much more cautiously.</b> Its default (“Cautious”) cash-flow formula starts from the <i>median</i> cash flow of the last 3 years, counts pay in shares as a cost, assumes growth slows to about 3% a year and uses a higher discount rate for bumpier shares. For a company whose profits jumped recently, that gives a value far below the price.
-          ${gap ? `Biggest gap tonight is <b>${esc(gap.s.symbol)}</b>: ${esc(gap.v.channel)} put its value ${pct(gap.v.upside, 0, true)} vs today's price; the site's formulas say ${pct(gap.fv, 0, true)}.` : ""}
+          ${gap ? `Biggest gap tonight is <b>${esc(gap.s.symbol)}</b>: ${esc(gap.v.channel)} put its value ${pct(gap.v.upside, 0, true)} ${vsPrice(gap.v)}; the site's formulas say ${pct(gap.fv, 0, true)}.` : ""}
           Analysts who publish a fair value (such as Morningstar) usually forecast several years of strong growth, which gives much higher values. <b>For exceptional fast growers the Cautious method is probably too harsh</b>: switch to the <b>Growth-friendly</b> value method above to see the ratings with a value closer to how analysts work.</li>`}
         <li><b>“Reduce” is not “sell everything” and not “it will fall”.</b> It means a score of 30–45: the model would hold less than a normal share, because the price looks high for the risk over the next year.${near ? ` ${near} of these picks ${near === 1 ? "is" : "are"} within 5 points of “Hold” (45).` : ""}</li>
         <li><b>Different questions.</b> The experts judge the business over many years. The site asks whether the next year's odds are good for an ordinary investor at today's price, after risk.</li>
@@ -178,7 +179,7 @@
         <details><summary class="small"><b>Read this before using it</b></summary><ul class="small">
           <li>Most videos are news and interviews, not buy or sell calls. Titles and descriptions often don't say what the speaker recommends, so most mentions show as 📰 news.</li>
           <li>The tone is read by fixed word rules ("buy", "undervalued", "top pick" / "sell", "overvalued", "avoid"; in Chinese 推介, 增持, 值博 / 減持, 看淡, 不宜沾; "not a buy" and 唔好買 count as negative; questions such as 點睇? stay questions), not by AI. It can be wrong: watch the video before acting.</li>
-          <li>When a description states a value ("worth $650", "our $250 fair value", 首望40元), it is compared with today's price.</li>
+          <li>When a description states a value ("worth $650", "our $250 fair value", 首望40元), it is compared with today's price (with the price on the night it was read, for mentions archived before December 11, 2026).</li>
           <li>Not counted: a guest's employer ("— Liz Ann Sonders, Charles Schwab"; the 【嘉賓】 list), a bank's research on another stock (JPMorgan's note on Nvidia, 匯豐料…), a channel's own company, sponsored shows (特約), and ETFs recommended by a guest from the fund house that issues them.</li>
           <li>Even professionals are often wrong about single stocks. That's why the site keeps a record below, and why a stock appears under "worth a closer look" only when the experts <i>and</i> this site's tested numbers agree.</li></ul></details>
         <p class="small muted">Updated ${esc(String(d.generated || "").replace("T", " ").replace("+00:00", " UTC"))}; ${okN} of ${(d.channels || []).length} channels read; ${d.n_archived_mentions || 0} mentions archived since ${esc(d.archive_since || "–")}.</p></div>
@@ -206,7 +207,7 @@
     const pv = (s.videos || []).filter((v) => v.tone === "positive"), nv = (s.videos || []).filter((v) => v.tone === "negative");
     const why = pv.length && !AGREE.positive.good.includes((r.scorecard || {}).rating) ? weakReasons(r, pv.find((v) => isNum(v.upside)) || pv[0]) : [];
     el.innerHTML = `<div class="card"><h2>What professional YouTube channels said (last ${d.recent_days || 30} days)</h2>
-      <ul class="small">${(s.videos || []).map((v) => `<li>${toneTag(v.tone)} <b>${esc(v.channel)}</b>, ${esc(v.published)}: ${vlink(v)}${isNum(v.upside) ? ` <span class="muted">(stated value ${pct(v.upside, 0, true)} vs today's price)</span>` : ""}${v.evidence ? `<div class="muted quote">“${esc(v.evidence)}”</div>` : ""}</li>`).join("")}</ul>
+      <ul class="small">${(s.videos || []).map((v) => `<li>${toneTag(v.tone)} <b>${esc(v.channel)}</b>, ${esc(v.published)}: ${vlink(v)}${isNum(v.upside) ? ` <span class="muted">(stated value ${pct(v.upside, 0, true)} ${vsPrice(v)})</span>` : ""}${v.evidence ? `<div class="muted quote">“${esc(v.evidence)}”</div>` : ""}</li>`).join("")}</ul>
       <p class="small muted">Tone read from each video's title and description by fixed word rules, not from the video itself. This site rates ${esc(r.symbol)} <b>${esc(rt(s) || "–")}</b>${s.positive && ["Reduce", "Avoid"].includes(rt(s)) ? ": the experts sound more positive than the site's numbers, so look at both before deciding" : s.negative && ["Buy", "Strong Buy"].includes(rt(s)) ? ": the experts sound more negative than the site's numbers, so look at both before deciding" : ""}. <a href="#/experts">All expert videos</a>.</p>
       ${why.length ? `<div class="small"><b>Why this site's rating is lower than the experts' view:</b><ul class="why">${why.map((x) => `<li>${x}</li>`).join("")}</ul>
         <p class="muted">${growthOn() ? "Even with the Growth-friendly value method, the score" : "With the default Cautious value method the site values companies carefully (median cash flow of the last 3 years, growth slowing to about 3% a year; the Growth-friendly method at the top of this page is kinder to fast growers). The score"} gives points for a rising trend and calm prices, so fast growers that have just fallen often land in “Reduce” (score 30–45), which means “hold less than a normal share”, not “sell everything”. <a href="#/experts">More on this</a>.</p></div>` : ""}

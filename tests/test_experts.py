@@ -238,3 +238,15 @@ def test_chinese_videos():
     m = found("ETF攻略", guests)
     assert set(m) == {"HK:0700"}       # guest lines are not mentions; the fund house's own ETF is not a pick
     assert m["HK:0700"]["tone"] == "positive"
+
+
+def test_stated_value_is_compared_with_tonights_price():
+    from types import SimpleNamespace
+    from engine.pipeline import experts as EXP
+    info = {"price": 125.0, "market_cap": 3.0e12}
+    now = EXP._upside_now(SimpleNamespace(stated=250.0, whole=False, upside=0.925), info)
+    assert now["upside_basis"] == "today" and abs(now["upside"] - 1.0) < 1e-12        # $250 vs $125 today, not the old gap
+    whole = EXP._upside_now(SimpleNamespace(stated=4.5e12, whole="True", upside=0.2), info)
+    assert abs(whole["upside"] - 0.5) < 1e-12                                          # a whole-company value vs market value
+    old = EXP._upside_now(SimpleNamespace(stated=float("nan"), whole=float("nan"), upside=0.925), info)
+    assert old == {"upside": 0.925, "upside_basis": "then"}                            # archived before: say "then"
