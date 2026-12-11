@@ -1,0 +1,24 @@
+name: Diagnose data
+# Run by hand to see how SEC tags particular companies' figures (used to find data gaps).
+on:
+  workflow_dispatch:
+    inputs:
+      tickers:
+        description: "US tickers, space-separated"
+        required: true
+        default: "MA XOM AVGO ITW VRSN TD"
+permissions:
+  contents: read
+jobs:
+  sec:
+    runs-on: ubuntu-latest
+    env:
+      SEC_CONTACT_EMAIL: ${{ vars.SEC_CONTACT_EMAIL }}
+      TICKERS: ${{ github.event.inputs.tickers }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python scripts/diagnose_sec.py $TICKERS
