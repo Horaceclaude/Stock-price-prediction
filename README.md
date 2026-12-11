@@ -22,7 +22,8 @@ or ETF it gives:
   trading costs for the next trading day, 3 trading days or 1 week, with the chance of a gain, the typical move, the
   1-in-20 loss and the round-trip cost, next to how close to a coin flip the short-term model was in its own
   out-of-sample tests (built nightly into `data/quick.json`; leveraged and inverse ETFs only if you tick them);
-- a **"YouTube & news" page**: every night the site reads the public feeds of 9 financial-news feeds (MarketWatch, the Wall
+- a **"YouTube & news" page**: about four times a day, weekends included (with the nightly run and by itself at
+  05:41, 11:41 and 17:41 UTC, plus weekend evenings, in `.github/workflows/news.yml`; no AI involved), the site reads the public feeds of 9 financial-news feeds (MarketWatch, the Wall
   Street Journal, Bloomberg, the Financial Times, RTHK and the South China Morning Post: headlines and the newsroom's own
   summaries, with stricter rules that count only analyst calls such as upgrades, downgrades and price-target changes)
   and of 15 professional YouTube channels

@@ -69,6 +69,12 @@ jobs:
           [ -d store ] || exit 0
           # keep a copy of tonight's website data so design-only updates can reuse it
           if [ -d build/data ]; then rm -rf store/site_data && cp -r build/data store/site_data; fi
+          # a YouTube & news refresh may have added mentions after this run copied the archive: keep them too
+          if git clone -q --depth 1 --branch data "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" latest_data 2>/dev/null \
+             && [ -f latest_data/experts/mentions.csv.gz ]; then
+            python scripts/merge_mentions.py store/experts/mentions.csv.gz latest_data/experts/mentions.csv.gz || true
+          fi
+          rm -rf latest_data
           cd store
           rm -rf .git
           git init -q -b data

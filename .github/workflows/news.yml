@@ -1,0 +1,97 @@
+name: Update YouTube & news
+
+# Refreshes the "YouTube & news" page several times a day, weekends included, without re-running the model:
+# reads the YouTube channels' and newsrooms' public feeds, updates the mention archive and republishes the site.
+on:
+  schedule:
+    - cron: "41 5,11,17 * * *"   # 05:41, 11:41, 17:41 UTC every day (the weekday nightly runs from about 23:30)
+    - cron: "41 23 * * 0,6"      # Saturday and Sunday evening too (no nightly run then)
+  workflow_dispatch:
+
+permissions:
+  contents: write   # update the mention archive on the data branch
+  pages: write
+  id-token: write
+
+concurrency:
+  group: news-update
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Skip while the nightly model is running (it reads the same feeds and writes the same archive)
+        id: gate
+        run: |
+          busy=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/nightly.yml/runs?per_page=5" \
+                 -q '[.workflow_runs[] | select(.status == "in_progress" or .status == "queued")] | length')
+          echo "busy=${busy:-0}" >> "$GITHUB_OUTPUT"
+          [ "${busy:-0}" = "0" ] || echo "The nightly run is busy; this refresh is skipped."
+
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.busy == '0'
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        if: steps.gate.outputs.busy == '0'
+        run: pip install -r requirements.txt
+
+      - name: Read the feeds and update the YouTube & news data
+        if: steps.gate.outputs.busy == '0'
+        id: read
+        run: |
+          git clone -q --depth 1 --branch data "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" store
+          echo "base=$(git -C store rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          python -m engine.news_update --store store --data store/site_data
+
+      - name: Save the archive (only if the data branch did not move meanwhile)
+        if: steps.gate.outputs.busy == '0'
+        run: |
+          now=$(git ls-remote "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" refs/heads/data | cut -f1)
+          if [ "$now" != "${{ steps.read.outputs.base }}" ]; then
+            echo "The data branch changed during this refresh; not overwriting it (the next refresh will redo this)."
+            exit 0
+          fi
+          cd store
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "YouTube & news $(date -u +'%F %H:%M')" || exit 0
+          git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:data
+
+      - name: Combine with the website
+        if: steps.gate.outputs.busy == '0'
+        run: |
+          mkdir -p build && cp -r site/* build/
+          cp -r store/site_data build/data
+          [ -f build/data/quick.json ] || python scripts/quick_from_site_data.py build/data
+
+      - uses: actions/configure-pages@v5
+        if: steps.gate.outputs.busy == '0'
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.gate.outputs.busy == '0'
+        with:
+          path: build
+
+  deploy:
+    needs: build
+    if: needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
