@@ -145,10 +145,18 @@
     if (tone === "negative" && disagree) return `${head} The site's strong points: ${esc(st.join(", ") || "none stand out")}. The expert may see a risk the numbers don't yet show.`;
     return `${head}${st.length ? ` Strong points: ${esc(st.join(", "))}.` : ""}`;
   }
+  // the topics the sources brought up about this security (counted on the archived exact words; see "Think like a pro")
+  const TOPIC = { results: "results", growth: "growth", valuation: "valuation", profitability: "margins", theme: "big themes",
+    macro: "economy & rates", competition: "competition", management: "management", capital_return: "dividends & buybacks",
+    balance_sheet: "debt", price_action: "price moves", analyst_calls: "analyst ratings", risk: "risks", deals: "deals", sentiment: "mood" };
+  function topics(s) {
+    const ks = (s.factors || []).filter((k) => TOPIC[k]);
+    return ks.length ? `<div class="muted small" style="margin-top:4px">Talked about: ${ks.map((k) => esc(TOPIC[k])).join(" · ")} <a href="#/pro" title="What the pros talk about">ⓘ</a></div>` : "";
+  }
   function callTable(list, tone, d) {
     if (!list.length) return `<p class="small muted">None in the last ${d.recent_days || 30} days.</p>`;
     return `<div style="overflow:auto"><table class="small calls"><thead><tr><th>Security</th><th>Who said it, and what</th><th>Does this site agree? Why?</th></tr></thead><tbody>
-      ${list.map(({ id, s, vids }) => `<tr><td>${stockLink(id, s)}<div class="muted">${esc(s.market)}</div></td>
+      ${list.map(({ id, s, vids }) => `<tr><td>${stockLink(id, s)}<div class="muted">${esc(s.market)}</div>${topics(s)}</td>
         <td>${vids.slice(0, 3).map((v) => `<div class="call">${srcIcon(v)} <b>${esc(v.channel)}</b>, ${esc(v.published)}: ${vlink(v)}${isNum(v.upside) ? ` <span class="${v.upside >= 0 ? "pos" : "neg"}">(their value ${pct(v.upside, 0, true)} ${vsPrice(v)})</span>` : ""}${exactQuote(v)}</div>`).join("")}</td>
         <td>${whyCell(tone, V(STOCKS[id]), vids.find((v) => isNum(v.upside)) || vids[0])}</td></tr>`).join("")}</tbody></table></div>`;
   }
@@ -205,7 +213,7 @@
           <li>When a description states a value ("worth $650", "our $250 fair value", 首望40元), it is compared with today's price (with the price on the night it was read, for mentions archived before December 11, 2026).</li>
           <li>Not counted: a guest's employer ("— Liz Ann Sonders, Charles Schwab"; the 【嘉賓】 list), a bank's research on another stock (JPMorgan's note on Nvidia, 匯豐料…), a channel's own company, sponsored shows (特約), and ETFs recommended by a guest from the fund house that issues them.</li>
           <li>Even professionals are often wrong about single stocks. That's why the site keeps a record below, and why a stock appears under "worth a closer look" only when the experts <i>and</i> this site's tested numbers agree.</li></ul></details>
-        <p class="small muted">Updated ${esc(String(d.generated || "").replace("T", " ").replace("+00:00", " UTC"))}; ${okY} of ${yt.length} YouTube channels and ${okN} of ${nw.length} newsrooms read; ${d.n_archived_mentions || 0} mentions archived since ${esc(d.archive_since || "–")}. This page refreshes by itself about four times a day, weekends included; prices and ratings come from the last weekday-night run${d.track_record_from ? ", and the track record is redone each night" : ""}.</p></div>
+        <p class="small muted">Updated ${esc(String(d.generated || "").replace("T", " ").replace("+00:00", " UTC"))}; ${okY} of ${yt.length} YouTube channels and ${okN} of ${nw.length} newsrooms read; ${d.n_archived_mentions || 0} mentions archived since ${esc(d.archive_since || "–")}. What they talk about most, and whether to rely on them: <a href="#/pro">Think like a pro</a>. This page refreshes by itself about four times a day, weekends included; prices and ratings come from the last weekday-night run${d.track_record_from ? ", and the track record is redone each night" : ""}.</p></div>
       <div class="card">${window.SITE ? window.SITE.valueSwitch(hasGrowth) : ""}</div>
       <div class="card" id="recommend"><h2>👍 What the experts recommend buying (last ${d.recent_days || 30} days)</h2>${callTable(buys, "positive", d)}
         <p class="small muted">A “buy call” is a video or article whose exact words sound positive about the stock (the words that decided it are in <b>bold</b>), or that states a value at least 10% above today's price. Read or watch the source before acting: the word rules can misread it.</p></div>
