@@ -203,3 +203,29 @@ ul.why li { margin: 3px 0; }
 .pro-table td:first-child { font-size: 16px; text-align: center; width: 28px; }
 .pro-table td { vertical-align: top; }
 .pro-table details summary { font-size: 12px; cursor: pointer; }
+
+/* price chart */
+.pchart .pc-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; }
+.pchart .pc-legend { color: #33403D; font-variant-numeric: tabular-nums; }
+.pchart .pc-legend span { margin-left: 6px; }
+.pc-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0 8px; }
+.pc-bar .seg button, .sim-bar .seg button { border: 1px solid #DDE3E1; background: #fff; padding: 4px 9px; cursor: pointer; font: inherit; }
+.pc-bar .seg button + button, .sim-bar .seg button + button { border-left: none; }
+.pc-bar .seg button:first-child, .sim-bar .seg button:first-child { border-radius: 6px 0 0 6px; }
+.pc-bar .seg button:last-child, .sim-bar .seg button:last-child { border-radius: 0 6px 6px 0; }
+.pc-bar .seg button.on, .sim-bar .seg button.on { background: #0E7C6B; color: #fff; border-color: #0E7C6B; }
+.pc-more { position: relative; }
+.pc-more summary { cursor: pointer; border: 1px solid #DDE3E1; border-radius: 6px; padding: 4px 9px; list-style: none; }
+.pc-menu { position: absolute; z-index: 20; background: #fff; border: 1px solid #DDE3E1; border-radius: 8px; padding: 10px 12px;
+  box-shadow: 0 6px 18px rgba(0,0,0,0.08); min-width: 250px; display: grid; gap: 4px; }
+.pc-menu b { margin-top: 4px; }
+.pc-menu .sw { display: inline-block; width: 10px; height: 3px; margin-right: 4px; vertical-align: middle; }
+.pc-wrap { position: relative; }
+.pc-chart { width: 100%; height: 360px; }
+.pc-stats { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; }
+/* simulator */
+.sim-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 8px 0; }
+.sim-bar input[type=number] { width: 96px; padding: 3px 6px; }
+.sim-bar button.primary { background: #0E7C6B; color: #fff; border: none; border-radius: 6px; padding: 5px 12px; cursor: pointer; font: inherit; }
+.sim-svg { width: 100%; height: auto; display: block; }
+@media (max-width: 640px) { .pc-menu { position: static; box-shadow: none; } }

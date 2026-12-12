@@ -284,6 +284,8 @@
         return `<div class="small muted">With the ${growthOn() ? "Cautious" : "Growth-friendly"} value method: <b>${esc(o.rating)}</b> (${num(o.score, 0)}/100)${o.rating === sc.rating ? ", the same rating" : ""}.</div>`; })() : ""}`}
       </div>
 
+      <div id="price-chart"></div>
+
       ${window.SIMPLE.verdictCard(r)}
 
       <div class="card plain"><h2>In plain words</h2>${window.PLAIN.summary(r)}</div>
@@ -291,6 +293,8 @@
       <div id="experts-card"></div>
 
       ${window.INVEST.shortTermCard(r)}
+
+      <div id="sim-card"></div>
 
       ${window.INVEST.leverageCard(r)}
 
@@ -386,6 +390,8 @@
     bindValueSwitch(app);
     if (window.EXPERTS) window.EXPERTS.stockCard(document.getElementById("experts-card"), r);
     if (window.PRO) window.PRO.stockCard(document.getElementById("pro-card"), r, raw);
+    if (window.PCHART) window.PCHART.render(document.getElementById("price-chart"), r);
+    if (window.SIMUI) window.SIMUI.render(document.getElementById("sim-card"), r);
     window.INVEST.wireBudget(r);
     window.INVEST.wireLeverage(r);
     const upd = () => {

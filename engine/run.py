@@ -34,6 +34,7 @@ from .data import sectors
 from .equations import microstructure as MS
 from .pipeline import allocate
 from .pipeline import analyze as A
+from .pipeline import charts as CH
 from .pipeline import collect as COL
 from .pipeline import experts as EXP
 from .pipeline import quick as QK
@@ -497,6 +498,12 @@ def main(argv=None):
         alloc[m + "_growth"] = allocate.build([dict(r, scorecard=r.get("scorecard_growth") or r["scorecard"]) for r in ok], adj, m)
         log.info("%s portfolios built", m)
     export(ok, models, rf, http, markets, a.phase, t0, alloc)
+    # chart data: daily bars from tonight's prices, then the last five days of 5-minute bars while time allows
+    try:
+        idx_px = {name: price_history(http, sym) for name, sym, m in (("_GSPC", "^GSPC", "US"), ("_HSI", "^HSI", "HK")) if m in markets}
+        CH.write_chart_data(bundles, ok, Path(config.BUILD) / "data", http, t0 + budget - 10 * 60, idx_px)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("chart data step failed: %s", exc)
     # expert videos: what professional YouTube channels said about these securities (never stops the run)
     try:
         ex = EXP.run(http, ok, adj, idx_ret, config.STORE)

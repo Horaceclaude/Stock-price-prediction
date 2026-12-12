@@ -27,7 +27,7 @@ from ..equations import microstructure as MS
 from ..equations import stress as STRESS
 from . import financials as FIN
 from .panel import interim_eps
-from .shortterm import margin_call_level, short_term
+from .shortterm import margin_call_level, short_term, sim_garch
 
 log = logging.getLogger(__name__)
 FIN_WORDS = ("BANK", "INSUR", "REINSUR", "ASSURANCE", "SECURITIES", "FINANCIAL", "CAPITAL", "CREDIT", "BROKER", "PICC")
@@ -898,6 +898,11 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     q = math.log1p(divs_1y / price) if price > 0 else 0.0
     mc = S.monte_carlo_1y(price, bl["mean"], var_1y, garch=gjr if gjr.get("ok") else None, jumps=jumps,
                           regimes=reg, dividend_yield=q, n_paths=config.MC_PATHS, seed=zlib.crc32(meta["id"].encode()))
+    sim_year = {"mu": float(bl["mean"]), "var": float(var_1y), "q": float(q), "garch": sim_garch(gjr),
+                "jumps": {k: float(jumps.get(k, 0.0)) for k in ("lambda", "mu_j", "sigma_j")} if jumps else {},
+                "regimes": ({"transition": [[float(v) for v in row] for row in reg["transition"]],
+                             "sigma": [float(v) for v in reg["sigma"]], "stationary_stress": float(reg.get("stationary_stress", 0.2)),
+                             "p_stress_now": float(reg.get("p_stress_now", 0.0))} if reg and reg.get("ok") else None)}
     tr = mc.pop("total_return_sample")
     p_beat_cash = float(np.mean(tr > rf))
     v95 = S.var_es_from_sample(tr, 0.95)
@@ -940,6 +945,8 @@ def analyze(bundle: dict, ctx: dict) -> dict:
                                   iv_near=ctx.get("iv"), dip=dip, gaps=gaps,
                                   shocks=base.get("std_resid") if base.get("ok") else None,
                                   extra_vol={"vix_beta": ib["var_daily_now"]} if ib and ib.get("ok") else None), "short-term")
+    if st and "sim" in st:
+        st["sim"]["year"] = sim_year          # the 1-year forecast's own simulation, for the website's simulator
     cost = st["round_trip_cost"] if st else MS.round_trip_cost(meta["market"], spread, stamp)
     L.put(63, cost, note=f"round-trip trading cost: spread {spread:.3%} (Corwin-Schultz, floored at one price step) + fees"
           + ("" if stamp or meta["market"] != "HK" else " (no stamp duty)"),

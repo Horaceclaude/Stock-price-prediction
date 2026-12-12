@@ -1,0 +1,204 @@
+"""The website's chart indicators and price simulator (site/indicators.js, site/simcore.js) checked from Python:
+indicators against independent reference implementations, the simulator against the engine's own simulators and
+against closed-form probabilities. Needs Node.js (present on GitHub's runners); skipped where it is missing."""
+import json
+import math
+import shutil
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import pytest
+from scipy import stats
+
+from engine.equations import simulation as SIMPY
+from engine.pipeline import shortterm as ST
+
+NODE = shutil.which("node")
+pytestmark = pytest.mark.skipif(NODE is None, reason="Node.js not installed")
+RUN = Path(__file__).parent / "js" / "run.js"
+
+
+def js(mode: str, data: dict, tmp_path: Path):
+    i, o = tmp_path / f"{mode}_in.json", tmp_path / f"{mode}_out.json"
+    i.write_text(json.dumps(data))
+    subprocess.run([NODE, str(RUN), mode, str(i), str(o)], check=True, timeout=300)
+    return json.loads(o.read_text())
+
+
+def arr(x):
+    return np.array([np.nan if v is None else v for v in x], float)
+
+
+# ------------------------------------------------------------------ reference indicators (written independently)
+def ref_sma(c, n):
+    return np.array([np.nan if i < n - 1 else np.mean(c[i - n + 1:i + 1]) for i in range(len(c))])
+
+
+def ref_ema(c, n):
+    out, a = np.full(len(c), np.nan), 2 / (n + 1)
+    start = int(np.argmax(np.isfinite(c)))
+    if len(c) - start < n:
+        return out
+    out[start + n - 1] = np.mean(c[start:start + n])
+    for i in range(start + n, len(c)):
+        out[i] = a * c[i] + (1 - a) * out[i - 1]
+    return out
+
+
+def ref_rsi(c, n=14):
+    d = np.diff(c)
+    up, dn = np.clip(d, 0, None), np.clip(-d, 0, None)
+    out = np.full(len(c), np.nan)
+    g, l = up[:n].mean(), dn[:n].mean()
+    out[n] = 100 - 100 / (1 + g / l)
+    for i in range(n + 1, len(c)):
+        g = (g * (n - 1) + up[i - 1]) / n
+        l = (l * (n - 1) + dn[i - 1]) / n
+        out[i] = 100 - 100 / (1 + g / l)
+    return out
+
+
+@pytest.fixture(scope="module")
+def ohlcv():
+    rng = np.random.default_rng(11)
+    n = 300
+    c = 100 * np.exp(np.cumsum(rng.normal(0, 0.02, n)))
+    o = c * np.exp(rng.normal(0, 0.005, n))
+    h = np.maximum(o, c) * (1 + np.abs(rng.normal(0, 0.006, n)))
+    lo = np.minimum(o, c) * (1 - np.abs(rng.normal(0, 0.006, n)))
+    v = rng.integers(1000, 5000, n).astype(float)
+    session = [i // 78 for i in range(n)]
+    return {"o": o.tolist(), "h": h.tolist(), "l": lo.tolist(), "c": c.tolist(), "v": v.tolist(), "session": session}
+
+
+def test_indicators_match_the_textbook_definitions(ohlcv, tmp_path):
+    r = js("indicators", ohlcv, tmp_path)
+    c, h, lo, v = (np.array(ohlcv[k]) for k in ("c", "h", "l", "v"))
+    np.testing.assert_allclose(arr(r["sma20"]), ref_sma(c, 20), rtol=1e-12, equal_nan=True)
+    np.testing.assert_allclose(arr(r["ema20"]), ref_ema(c, 20), rtol=1e-12, equal_nan=True)
+    mid = ref_sma(c, 20)
+    sd = np.array([np.nan if i < 19 else np.std(c[i - 19:i + 1]) for i in range(len(c))])   # population SD
+    np.testing.assert_allclose(arr(r["boll"]["up"]), mid + 2 * sd, rtol=1e-12, equal_nan=True)
+    np.testing.assert_allclose(arr(r["boll"]["lo"]), mid - 2 * sd, rtol=1e-12, equal_nan=True)
+    np.testing.assert_allclose(arr(r["rsi14"]), ref_rsi(c, 14), rtol=1e-10, equal_nan=True)
+    line = ref_ema(c, 12) - ref_ema(c, 26)
+    sig = ref_ema(line, 9)
+    np.testing.assert_allclose(arr(r["macd"]["line"]), line, rtol=1e-10, equal_nan=True)
+    np.testing.assert_allclose(arr(r["macd"]["signal"]), sig, rtol=1e-10, equal_nan=True)
+    np.testing.assert_allclose(arr(r["macd"]["hist"]), line - sig, rtol=1e-9, atol=1e-12, equal_nan=True)
+    tr = np.maximum.reduce([h - lo, np.abs(h - np.r_[np.nan, c[:-1]]), np.abs(lo - np.r_[np.nan, c[:-1]])])
+    tr[0] = h[0] - lo[0]
+    atr = np.full(len(c), np.nan)
+    atr[13] = tr[:14].mean()
+    for i in range(14, len(c)):
+        atr[i] = (atr[i - 1] * 13 + tr[i]) / 14
+    np.testing.assert_allclose(arr(r["atr14"]), atr, rtol=1e-12, equal_nan=True)
+    tp = (h + lo + c) / 3
+    ses = np.array(ohlcv["session"])
+    vw = np.empty(len(c))
+    for s in set(ohlcv["session"]):
+        m = ses == s
+        vw[m] = np.cumsum(tp[m] * v[m]) / np.cumsum(v[m])               # restarts every session
+    np.testing.assert_allclose(arr(r["vwap"]), vw, rtol=1e-12)
+
+
+def test_random_numbers_have_the_right_distributions(tmp_path):
+    r = js("rng", {"seed": 42, "n": 40000, "nu": 5.0, "lam": 0.3}, tmp_path)
+    u, z, t, p = (np.array(r[k]) for k in ("u", "z", "t", "p"))
+    assert 0 < u.min() and u.max() < 1 and stats.kstest(u, "uniform").pvalue > 0.001
+    assert stats.kstest(z, "norm").pvalue > 0.001
+    assert stats.kstest(t, "t", args=(5.0,)).pvalue > 0.001
+    assert abs(p.mean() - 0.3) < 0.02 and abs(p.var() - 0.3) < 0.03
+    assert js("rng", {"seed": 42, "n": 5, "nu": 5.0, "lam": 0.3}, tmp_path)["u"] == r["u"][:5]   # same seed, same numbers
+
+
+def _short_inputs():
+    rng = np.random.default_rng(5)
+    shocks = rng.standard_t(4, 1500)
+    garch = {"ok": True, "omega": 2e-6, "alpha": 0.05, "gamma": 0.08, "beta": 0.88, "nu": 6.0, "next_var_daily": 4e-4}
+    return shocks, garch
+
+
+@pytest.mark.parametrize("h", [1, 5, 21])
+def test_short_horizon_simulator_matches_the_engine(h, tmp_path):
+    shocks, garch = _short_inputs()
+    mu, var = 0.001 * h, 4e-4 * h * 1.1
+    eng, _ = ST._simulate(h, garch, None, var, mu, 40000, seed=3, shocks=shocks)
+    sim = {"garch": ST.sim_garch(garch), "shocks": ST.shock_points(shocks), "jumps": {}, "h": {str(h): {"mu": mu, "var": var}}}
+    r = js("short", {"sim": sim, "h": h, "n": 40000, "seed": 9}, tmp_path)
+    assert abs(r["end_mean_raw"] - mu) < 1e-12                    # centred exactly on the forecast's mean
+    assert abs(r["tamed_std"] - math.sqrt(var)) < 1e-9             # and scaled exactly to its spread
+    sd = math.sqrt(var)
+    for q in (0.05, 0.25, 0.5, 0.75, 0.95):
+        assert abs(math.log(r["quantiles"][str(q)]) - np.quantile(eng, q)) < 0.035 * sd, q
+
+
+def test_one_year_simulator_matches_the_engine(tmp_path):
+    garch = {"ok": True, "omega": 3e-6, "alpha": 0.06, "gamma": 0.07, "beta": 0.87, "nu": 5.0, "next_var_daily": 5e-4}
+    jumps = {"lambda": 3.0, "mu_j": -0.02, "sigma_j": 0.05}
+    reg = {"ok": True, "transition": [[0.97, 0.03], [0.10, 0.90]], "sigma": [0.025, 0.06], "stationary_stress": 0.23,
+           "p_stress_now": 0.3}
+    mu, var, q = 0.08, 0.12, 0.02
+    eng = SIMPY.monte_carlo_1y(100.0, mu, var, garch=garch, jumps=jumps, regimes=reg, dividend_yield=q, n_paths=30000, seed=4)
+    year = {"mu": mu, "var": var, "q": q, "garch": ST.sim_garch(garch), "jumps": jumps,
+            "regimes": {k: reg[k] for k in ("transition", "sigma", "stationary_stress", "p_stress_now")}}
+    r = js("year", {"year": year, "n": 30000, "seed": 2}, tmp_path)
+    assert abs(r["tamed_std"] - math.sqrt(var)) < 1e-9
+    for k in ("0.05", "0.25", "0.5", "0.75", "0.95"):
+        assert abs(math.log(r["quantiles"][k] * 100 / eng["price_quantiles"][k])) < 0.035 * math.sqrt(var), k
+
+
+@pytest.mark.parametrize("h", [1, 5])
+def test_touch_probability_matches_the_reflection_principle(h, tmp_path):
+    """Plain random walk (no GARCH, normal shocks, no drift): P(the price touches b at any moment within T) =
+    2 (1 - Phi(b / sigma sqrt(T))). With the Brownian-bridge correction this holds even for one daily step."""
+    var = 4e-4 * h
+    sim = {"garch": None, "shocks": None, "jumps": {}, "h": {str(h): {"mu": 0.0, "var": var}}}
+    b = math.sqrt(var)                                          # one standard deviation above today's price
+    r = js("short", {"sim": sim, "h": h, "n": 60000, "seed": 21, "up": math.exp(b), "down": math.exp(-1.5 * b)}, tmp_path)
+    exact_up = 2 * (1 - stats.norm.cdf(1.0))
+    exact_dn = 2 * (1 - stats.norm.cdf(1.5))
+    se = math.sqrt(exact_up * (1 - exact_up) / 60000)
+    assert abs(r["p_touch_up"] - exact_up) < 4 * se + 0.004
+    assert abs(r["p_touch_down"] - exact_dn) < 4 * math.sqrt(exact_dn * (1 - exact_dn) / 60000) + 0.004
+    assert abs(r["p_end_above"] - (1 - stats.norm.cdf(1.0))) < 0.01        # finishing above is half of touching
+
+
+# ------------------------------------------------------------------ chart data handling (site/chart.js)
+def test_chart_weeks_ranges_and_reference_closes(tmp_path):
+    from engine.pipeline import charts as CH
+    import pandas as pd
+    rng = np.random.default_rng(8)
+    idx = pd.bdate_range("2019-01-02", "2026-12-10")
+    idx = idx[rng.random(len(idx)) > 0.03]                         # some holidays
+    c = 50 * np.exp(np.cumsum(rng.normal(0, 0.015, len(idx))))
+    px = pd.DataFrame({"open": c * 0.995, "high": c * 1.01, "low": c * 0.99, "close": c,
+                       "volume": rng.integers(1, 9, len(idx)) * 1000.0}, index=idx)
+    P = CH.daily_payload(px, None, "USD")
+    day = lambda t: (pd.Timestamp(t) - pd.Timestamp("1970-01-01")).days
+    daily = [{"t": t, "o": o, "h": h, "l": l, "c": cc, "v": v} for t, o, h, l, cc, v in
+             zip(P["d"]["t"], P["d"]["o"], P["d"]["h"], P["d"]["l"], P["d"]["c"], P["d"]["v"])]
+    # two intraday sessions: 9 and 10 Dec 2026 (exchange-local seconds), 5-minute bars
+    t9, t10 = day("2026-12-09") * 86400 + 34200, day("2026-12-10") * 86400 + 34200
+    ts = [t9 + 300 * i for i in range(78)] + [t10 + 300 * i for i in range(78)]
+    I = {"t": ts, "o": [10.0] * 156, "h": [10.1] * 156, "l": [9.9] * 156, "c": [10.0] * 77 + [10.05] + [10.2] * 78,
+         "v": [100] * 156, "range_prev_close": 9.5}
+    r = js("chartdata", {"daily": daily, "P": P, "I": I}, tmp_path)
+    # weekly bars built in the browser = the engine's weekly bars
+    wk = CH.weekly(CH.clean_ohlc(px[px.index >= pd.Timestamp("1970-01-01") + pd.Timedelta(days=P["d"]["t"][0])]))
+    assert [b["t"] for b in r["weekly"]] == [day(t) for t in wk.index]
+    for k, col in (("o", "open"), ("h", "high"), ("l", "low"), ("c", "close"), ("v", "volume")):
+        np.testing.assert_allclose([b[k] for b in r["weekly"]], [CH._sig(x) if k != "v" else x for x in wk[col]], rtol=1e-12)
+    # ranges start on the same calendar day k months back (month ends clamped, as pandas does)
+    last = pd.Timestamp("1970-01-01") + pd.Timedelta(days=P["d"]["t"][-1])
+    for rg, k in (("1M", 1), ("3M", 3), ("6M", 6), ("1Y", 12), ("3Y", 36), ("5Y", 60)):
+        assert r["ranges"][rg]["from"] == day(last - pd.DateOffset(months=k)) * 86400, rg
+    assert r["ranges"]["YTD"]["from"] == day(pd.Timestamp(last.year, 1, 1)) * 86400
+    assert r["ranges"]["1Y"]["unit"] == "daily" and r["ranges"]["5Y"]["unit"] == r["ranges"]["MAX"]["unit"] == "weekly"
+    assert r["ranges"]["MAX"]["n"] == len(P["w"]["t"]) + len(r["weekly"])
+    # 1 day: measured from the official close of the previous session (9 Dec), 5 days: from the close before the first
+    close = dict(zip(P["d"]["t"], P["d"]["c"]))
+    assert r["ref"]["1D"]["ref"] == close[day("2026-12-09")] and r["ref"]["1D"]["n"] == 78
+    prev = max(t for t in P["d"]["t"] if t < day("2026-12-09"))
+    assert r["ref"]["5D"]["ref"] == close[prev] and r["ref"]["5D"]["n"] == 156

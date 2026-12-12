@@ -1,0 +1,6 @@
+TradingView Lightweight Charts™
+Copyright (c) 2026 TradingView, Inc. https://www.tradingview.com/
+
+Version 5.4.0, unmodified, from the npm package "lightweight-charts" (Apache License 2.0, see
+LICENSE-lightweight-charts.txt). Used for the price chart on each stock page; the chart shows TradingView's
+attribution logo and each chart carries a link to https://www.tradingview.com/.

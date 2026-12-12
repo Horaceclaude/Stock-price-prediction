@@ -160,6 +160,32 @@ def range_backtest(var_daily, returns, z: dict, h: int) -> dict:
             "kupiec_05_pvalue": k05["pvalue"], "kupiec_01_pvalue": k01["pvalue"], "method": "out-of-sample combined model"}
 
 
+SIM_POINTS = 512        # order statistics of the shock pool exported for the website's simulator
+
+
+def shock_points(shocks, k: int = SIM_POINTS):
+    """The stock's own standardised daily shocks as the website's simulator draws them: clipped at 10 standard deviations
+    and standardised exactly as in _simulate, then summarised by k evenly spaced order statistics (minimum and maximum
+    included); the browser samples a uniform rank and interpolates between neighbours."""
+    if shocks is None:
+        return None
+    sh = np.asarray(shocks, float)
+    sh = np.clip(sh[np.isfinite(sh)], -SHOCK_CAP, SHOCK_CAP)
+    if len(sh) < 250 or sh.std() <= 0:
+        return None
+    pool = (sh - sh.mean()) / sh.std()
+    q = np.quantile(pool, np.linspace(0.0, 1.0, k))
+    q = (q - q.mean()) / q.std()
+    return [round(float(v), 4) for v in q]
+
+
+def sim_garch(garch: dict | None) -> dict | None:
+    if not (garch and garch.get("ok")):
+        return None
+    return {"omega": float(garch["omega"]), "alpha": float(garch["alpha"]), "gamma": float(garch.get("gamma", 0.0)),
+            "beta": float(garch["beta"]), "nu": float(garch.get("nu") or 1e6), "var0": float(garch["next_var_daily"])}
+
+
 def short_term(sid: str, market: str, price: float, rf: float, re_annual: float, var_1y: float,
                garch_t: dict, gjr: dict, har: dict, ewma_daily: float, jumps: dict, spread: float,
                short_model: dict | None, n_paths: int = 20000, event: dict | None = None,
@@ -178,6 +204,10 @@ def short_term(sid: str, market: str, price: float, rf: float, re_annual: float,
     if iv is not None and np.isfinite(iv) and iv > 0:
         out["implied_vol_near"] = {"iv": float(iv), "days": (iv_near or {}).get("days_near"), "weight": IV_WEIGHT}
     checks = {}
+    # what the website's simulator needs to redraw these paths in the browser (same method as _simulate)
+    sim_g = gjr if gjr and gjr.get("ok") else garch_t
+    out["sim"] = {"method": "filtered historical simulation" if shock_points(shocks) else "Student-t shocks",
+                  "garch": sim_garch(sim_g), "shocks": shock_points(shocks), "jumps": jumps or {}, "h": {}}
     if not (backtest and len(backtest.get("returns", [])) >= 100) and log_returns is not None:
         checks = {str(h): range_coverage(log_returns, h) for h in (1, 5)}
     for h, label in HORIZONS.items():
@@ -213,6 +243,7 @@ def short_term(sid: str, market: str, price: float, rf: float, re_annual: float,
         bl = C.single_asset_bl(prior, TAU * var_h, [{"name": "short-term model", "value": prior + alpha, "slope": slope}])
         logr, low = _simulate(h, gjr if gjr and gjr.get("ok") else garch_t, jumps, var_h, bl["mean"], n_paths,
                               seed=zlib.crc32(f"{sid}:{h}".encode()), shocks=shocks)
+        out["sim"]["h"][str(h)] = {"mu": float(bl["mean"]), "var": float(var_h)}
         gross = np.expm1(logr)
         # expected simple return over h days = the required return for h days times the tested view (Eq 31);
         # taken from the model, not from averaging simulated paths (a few extreme paths could dominate that)

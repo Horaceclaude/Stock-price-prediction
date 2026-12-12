@@ -1,0 +1,309 @@
+/* Price chart on every stock page, in the style of professional charting platforms (see
+   docs/CHARTS_AND_SIMULATION_RESEARCH.md): ranges from 1 day (5-minute bars) to the whole history, candles / bars /
+   line / area, volume, moving averages, Bollinger bands, VWAP, RSI and MACD panels, comparison with the market index,
+   log scale, dividend and results markers, and a crosshair read-out. Data: data/prices/<id>.json and
+   data/intraday/<id>.json, written by the nightly run. Drawing: TradingView Lightweight Charts (Apache-2.0).
+   Indicator maths: site/indicators.js (tested). */
+(function () {
+  "use strict";
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const isNum = (x) => typeof x === "number" && isFinite(x);
+  const DAY = 86400;
+  const RANGES = [["1D", "1 day"], ["5D", "5 days"], ["1M", "1 month"], ["3M", "3 months"], ["6M", "6 months"], ["YTD", "Year to date"],
+                  ["1Y", "1 year"], ["3Y", "3 years"], ["5Y", "5 years"], ["MAX", "All history"]];
+  const TYPES = [["candles", "Candles"], ["bars", "Bars"], ["line", "Line"], ["area", "Area"]];
+  const OVERLAYS = [["sma20", "SMA 20"], ["sma50", "SMA 50"], ["sma200", "SMA 200"], ["ema20", "EMA 20"], ["boll", "Bollinger 20, 2"], ["vwap", "VWAP"]];
+  const PANES = [["vol", "Volume"], ["rsi", "RSI 14"], ["macd", "MACD 12, 26, 9"]];
+  const COL = { sma20: "#2F6690", sma50: "#E3A72F", sma200: "#8E44AD", ema20: "#0E7C6B", boll: "#6B7F7C", vwap: "#C2453A", cmp: "#E3A72F",
+                grid: "#EEF1F5", text: "#33403D", border: "#DDE3E1" };
+  const KEY = "chartPrefs";
+  const cache = {};
+
+  function prefs() {
+    let p = {};
+    try { p = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { p = {}; }
+    return Object.assign({ range: "6M", type: "candles", overlays: ["sma50", "sma200"], panes: ["vol"], log: false, compare: false, events: true, redUp: false }, p);
+  }
+  function save(p) { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch (e) { /* private mode: this page only */ } }
+  async function load(path) {
+    if (path in cache) return cache[path];
+    try { const r = await fetch("data/" + path, { cache: "no-cache" }); cache[path] = r.ok ? await r.json() : null; } catch (e) { cache[path] = null; }
+    return cache[path];
+  }
+
+  // ------------------------------------------------------------------ data shaping
+  const unpack = (b) => b && b.t ? b.t.map((t, i) => ({ t, o: b.o[i], h: b.h[i], l: b.l[i], c: b.c[i], v: b.v[i] || 0 })) : [];
+  function weeklyFrom(daily) {                       // daily bars (t = day number) -> weekly bars dated by their last day
+    const out = [];
+    let cur = null, key = null;
+    for (const b of daily) {
+      const k = Math.floor((b.t + 3) / 7);           // weeks Monday-Sunday (day 0 = Thursday 1 Jan 1970)
+      if (k !== key) { if (cur) out.push(cur); cur = { t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }; key = k; }
+      else { cur.t = b.t; cur.h = Math.max(cur.h, b.h); cur.l = Math.min(cur.l, b.l); cur.c = b.c; cur.v += b.v; }
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+  function monthsBack(date, k) {                    // the same calendar day k months earlier (31 Mar - 1 month = 28/29 Feb)
+    const y = date.getUTCFullYear(), m = date.getUTCMonth() - k;
+    const dim = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    return Date.UTC(y, m, Math.min(date.getUTCDate(), dim)) / 1000 / DAY;
+  }
+  function series(range, P, I) {
+    // returns { bars (time in seconds), unit, intraday, session[] }
+    if (range === "1D" || range === "5D") {
+      const bars = unpack(I).map((b) => ({ ...b, time: b.t }));
+      if (!bars.length) return null;
+      const sess = bars.map((b) => Math.floor(b.t / DAY));
+      const days = [...new Set(sess)];
+      const keep = range === "1D" ? days.slice(-1) : days.slice(-5);
+      const idx = bars.map((_, i) => keep.includes(sess[i]));
+      return { bars: bars.filter((_, i) => idx[i]), all: bars, allSess: sess, session: sess.filter((_, i) => idx[i]), unit: "5-minute", intraday: true };
+    }
+    const daily = unpack(P.d);
+    if (!daily.length) return null;
+    const last = daily[daily.length - 1].t, lastDate = new Date(last * DAY * 1000);
+    if (range === "5Y" || range === "MAX") {
+      const wk = unpack(P.w).concat(weeklyFrom(daily));
+      const from = range === "MAX" ? -Infinity : monthsBack(lastDate, 60);
+      return { all: wk.map((b) => ({ ...b, time: b.t * DAY })), from: from * DAY, unit: "weekly", intraday: false };
+    }
+    const months = { "1M": 1, "3M": 3, "6M": 6, "1Y": 12, "3Y": 36 }[range];
+    const fromDay = range === "YTD" ? Date.UTC(lastDate.getUTCFullYear(), 0, 1) / 1000 / DAY : monthsBack(lastDate, months);
+    return { all: daily.map((b) => ({ ...b, time: b.t * DAY })), from: fromDay * DAY, unit: "daily", intraday: false };
+  }
+
+  function closeBefore(daily, day) {                // close of the last daily bar before a given day (or null)
+    let c = null;
+    for (const b of daily) { if (b.t < day) c = b.c; else break; }
+    return c;
+  }
+  function refClose(s, P, all, shown, firstI, I) {
+    if (s.intraday) {
+      const d0 = Math.floor(shown[0].t / DAY);
+      const c = closeBefore(unpack(P.d), d0);       // official close of the session before the first day shown
+      if (isNum(c)) return c;
+      if (firstI > 0) return all[firstI - 1].c;     // else the last 5-minute close before it
+      if (isNum(I && I.range_prev_close)) return I.range_prev_close;
+      return shown[0].o;
+    }
+    return firstI > 0 ? all[firstI - 1].c : shown[0].o;
+  }
+
+  // ------------------------------------------------------------------ the card
+  async function render(el, r) {
+    if (!el) return;
+    if (!window.LightweightCharts || !window.IND) { el.innerHTML = ""; return; }
+    const fid = r.id.replace(":", "_");
+    el.innerHTML = `<div class="card pchart"><h2>📈 Price chart</h2><p class="muted small">Loading…</p></div>`;
+    const [P, I] = await Promise.all([load("prices/" + fid + ".json"), load("intraday/" + fid + ".json")]);
+    if (!P || !P.d) { el.innerHTML = `<div class="card pchart"><h2>📈 Price chart</h2><p class="small muted">The chart appears after the next nightly update.</p></div>`; return; }
+    const st = prefs();
+    const idxName = r.market === "HK" ? "Hang Seng Index" : "S&P 500", idxFile = r.market === "HK" ? "_HSI" : "_GSPC";
+    const btn = (k, label, on, attr) => `<button data-${attr}="${k}" class="${on ? "on" : ""}" title="${esc(label)}">${esc(k.length <= 3 ? k : label)}</button>`;
+    el.innerHTML = `<div class="card pchart">
+      <div class="pc-head"><h2>📈 Price chart</h2><div class="pc-legend small" aria-live="polite"></div></div>
+      <div class="pc-bar small">
+        <span class="seg">${RANGES.map(([k, l]) => btn(k, l, st.range === k, "rg")).join("")}</span>
+        <span class="seg">${TYPES.map(([k, l]) => `<button data-ty="${k}" class="${st.type === k ? "on" : ""}">${l}</button>`).join("")}</span>
+        <details class="pc-more"><summary>Indicators</summary><div class="pc-menu">
+          <b>On the price</b>${OVERLAYS.map(([k, l]) => `<label><input type="checkbox" data-ov="${k}" ${st.overlays.includes(k) ? "checked" : ""}> <span class="sw" style="background:${COL[k]}"></span>${l}</label>`).join("")}
+          <b>Below the price</b>${PANES.map(([k, l]) => `<label><input type="checkbox" data-pn="${k}" ${st.panes.includes(k) ? "checked" : ""}> ${l}</label>`).join("")}
+          <b>Display</b><label><input type="checkbox" data-op="compare" ${st.compare ? "checked" : ""}> Compare with the ${idxName}</label>
+          <label><input type="checkbox" data-op="log" ${st.log ? "checked" : ""}> Log scale</label>
+          <label><input type="checkbox" data-op="events" ${st.events ? "checked" : ""}> Dividends and results</label>
+          <label><input type="checkbox" data-op="redUp" ${st.redUp ? "checked" : ""}> Red for up, green for down (Hong Kong style)</label>
+        </div></details>
+      </div>
+      <div class="pc-wrap"><div class="pc-chart"></div></div>
+      <div class="pc-stats small"></div>
+      <p class="small muted pc-note"></p>
+      <p class="small muted">Prices are adjusted for splits, not for dividends, as on most charting platforms. Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView Lightweight Charts™</a>, © 2026 TradingView, Inc. (Apache License 2.0).</p></div>`;
+    const box = el.querySelector(".pc-chart"), legend = el.querySelector(".pc-legend"), stats = el.querySelector(".pc-stats"), note = el.querySelector(".pc-note");
+    let chart = null;
+
+    async function draw() {
+      if (chart) { chart.remove(); chart = null; }
+      const s = series(st.range, P, I);
+      if (!s) {
+        box.style.height = "60px";
+        box.innerHTML = `<p class="small muted">${st.range === "1D" || st.range === "5D" ? "5-minute bars appear after the next nightly update." : "No prices for this range."}</p>`;
+        stats.innerHTML = ""; return;
+      }
+      box.innerHTML = "";
+      const LC = window.LightweightCharts, I2 = window.IND;
+      const up = st.redUp ? "#D1352B" : "#0E9F6E", dn = st.redUp ? "#0E9F6E" : "#D1352B";
+      const panes = PANES.map((x) => x[0]).filter((p) => st.panes.includes(p));
+      const ph = { vol: 70, rsi: 90, macd: 100 };
+      const mainH = window.innerWidth < 640 ? 260 : 320;
+      const height = mainH + panes.reduce((a, p) => a + (ph[p] || 0), 0);
+      box.style.height = height + "px";
+      chart = LC.createChart(box, {
+        autoSize: true,
+        layout: { background: { type: "solid", color: "#FFFFFF" }, textColor: COL.text, fontFamily: "inherit", attributionLogo: true,
+                  panes: { separatorColor: COL.border, enableResize: true } },
+        grid: { vertLines: { color: COL.grid }, horzLines: { color: COL.grid } },
+        rightPriceScale: { borderColor: COL.border },
+        timeScale: { borderColor: COL.border, timeVisible: s.intraday, secondsVisible: false, rightOffset: 2 },
+        crosshair: { mode: 0 },
+      });
+      // price format of the price pane (the volume pane keeps its own K / M format)
+      const lastC = s.all.length ? s.all[s.all.length - 1].c : 1;
+      const prec = lastC >= 1000 ? 0 : lastC >= 10 ? 2 : 3;
+      const pf = st.compare ? { priceFormat: { type: "custom", minMove: 0.01, formatter: (x) => (x > 0 ? "+" : "") + x.toFixed(2) + "%" } }
+        : { priceFormat: { type: "price", precision: prec, minMove: Math.pow(10, -prec) } };
+      // the bars to show; indicators are computed on the whole series so the first values are already warmed up
+      const all = s.all, from = s.from, inSet = s.intraday ? new Set(s.bars) : null;
+      const inRange = s.intraday ? (b) => inSet.has(b) : (b) => b.time >= from;
+      const shown = all.filter(inRange);
+      if (!shown.length) { box.style.height = "60px"; box.innerHTML = `<p class="small muted">No prices for this range.</p>`; stats.innerHTML = ""; chart.remove(); chart = null; return; }
+      const closes = all.map((b) => b.c);
+      // the price the range is measured from: the close before the first bar shown (for 1 day: the previous
+      // session's official close from the daily bars), as quote pages measure a day's change
+      const firstI = all.indexOf(shown[0]);
+      const ref = refClose(s, P, all, shown, firstI, I);
+      // comparison mode: every line on the price pane is drawn as % change from that same reference, so moving
+      // averages stay where they belong relative to the price (a % scale would re-base each line on itself)
+      const tf = st.compare ? (v) => (isNum(v) ? (v / ref - 1) * 100 : v) : (v) => v;
+      const asRaw = (vals) => all.map((b, i) => ({ time: b.time, value: vals[i] })).filter((p, i) => isNum(p.value) && inRange(all[i]));
+      const asLine = (vals) => asRaw(vals.map(tf));     // lines on the price pane (in % when comparing)
+      let main;
+      const ohlc = shown.map((b) => ({ time: b.time, open: tf(b.o), high: tf(b.h), low: tf(b.l), close: tf(b.c) }));
+      if (st.type === "candles") main = chart.addSeries(LC.CandlestickSeries, { upColor: up, downColor: dn, wickUpColor: up, wickDownColor: dn, borderVisible: false, ...pf });
+      else if (st.type === "bars") main = chart.addSeries(LC.BarSeries, { upColor: up, downColor: dn, thinBars: false, ...pf });
+      else if (st.type === "line") main = chart.addSeries(LC.LineSeries, { color: "#1B2A2F", lineWidth: 2, ...pf });
+      else main = chart.addSeries(LC.AreaSeries, { lineColor: "#0E7C6B", topColor: "rgba(14,124,107,0.25)", bottomColor: "rgba(14,124,107,0.02)", lineWidth: 2, ...pf });
+      main.setData(st.type === "line" || st.type === "area" ? shown.map((b) => ({ time: b.time, value: tf(b.c) })) : ohlc);
+
+      const overlaySeries = {};
+      const addLine = (key, vals, opts = {}) => {
+        const sr = chart.addSeries(LC.LineSeries, Object.assign({ color: COL[key] || COL.boll, lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, pf, opts));
+        sr.setData(asLine(vals)); overlaySeries[key] = { sr, vals }; return sr;
+      };
+      if (st.overlays.includes("sma20")) addLine("sma20", I2.sma(closes, 20));
+      if (st.overlays.includes("sma50")) addLine("sma50", I2.sma(closes, 50));
+      if (st.overlays.includes("sma200")) addLine("sma200", I2.sma(closes, 200));
+      if (st.overlays.includes("ema20")) addLine("ema20", I2.ema(closes, 20));
+      if (st.overlays.includes("boll")) {
+        const bb = I2.bollinger(closes, 20, 2);
+        addLine("boll", bb.up, { lineStyle: 2 }); overlaySeries.bollLo = { sr: addLine("bollLo", bb.lo, { color: COL.boll, lineStyle: 2 }), vals: bb.lo };
+        overlaySeries.boll.vals = bb.up;
+      }
+      if (st.overlays.includes("vwap") && s.intraday) {
+        const sess = all.map((b) => Math.floor(b.t / DAY));
+        addLine("vwap", I2.vwap(all.map((b) => b.h), all.map((b) => b.l), closes, all.map((b) => b.v), sess), { lineWidth: 2 });
+      }
+      // comparison with the index: both drawn as % change from the first bar shown
+      let cmpAt = null;
+      if (st.compare) {
+        const IXd = await load("prices/" + idxFile + ".json"), IXi = s.intraday ? await load("intraday/" + idxFile + ".json") : null;
+        let ib = [];
+        if (s.intraday) ib = unpack(IXi).map((b) => ({ ...b, time: b.t }));
+        else if (IXd) ib = (s.unit === "weekly" ? unpack(IXd.w).concat(weeklyFrom(unpack(IXd.d))) : unpack(IXd.d)).map((b) => ({ ...b, time: b.t * DAY }));
+        const t0 = shown[0].time, t1 = shown[shown.length - 1].time;
+        const inWin = ib.filter((b) => b.time >= t0 && b.time <= t1);
+        // the index's reference: its close before the same first bar (official daily close for intraday ranges)
+        let iref = null;
+        if (s.intraday && IXd) iref = closeBefore(unpack(IXd.d), Math.floor(t0 / DAY));
+        if (!isNum(iref)) { const before = ib.filter((b) => b.time < t0); iref = before.length ? before[before.length - 1].c : inWin.length ? inWin[0].o : null; }
+        if (inWin.length && isNum(iref)) {
+          const cmp = inWin.map((b) => ({ time: b.time, value: (b.c / iref - 1) * 100 }));
+          chart.addSeries(LC.LineSeries, { color: COL.cmp, lineWidth: 2, title: idxName, priceLineVisible: false, ...pf }).setData(cmp);
+          cmpAt = new Map(cmp.map((p) => [p.time, p.value]));
+        }
+      }
+      // dividends and results on the chart
+      if (st.events && !s.intraday) {
+        const t0 = shown.length ? shown[0].time : 0;
+        const snap = (day) => { const tt = day * DAY; const b = shown.find((x) => x.time >= tt); return b ? b.time : null; };
+        const mk = [];
+        const inside = (day) => day * DAY >= t0;
+        (P.div || []).forEach(([d, amt]) => { const tt = inside(d) && snap(d); if (tt) mk.push({ time: tt, position: "belowBar", color: "#2F6690", shape: "circle", text: "D", id: "d" + d, size: 0.6 }); });
+        (P.results || []).forEach((d) => { const tt = inside(d) && snap(d); if (tt) mk.push({ time: tt, position: "aboveBar", color: "#E3A72F", shape: "square", text: "R", id: "r" + d, size: 0.6 }); });
+        mk.sort((a, b) => a.time - b.time);
+        if (mk.length && LC.createSeriesMarkers) LC.createSeriesMarkers(main, mk);
+      }
+      if (s.intraday && st.range === "1D" && isNum(ref)) main.createPriceLine({ price: tf(ref), color: "#6B7F7C", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "previous close" });
+      // panes below the price
+      let pane = 0;
+      const paneSeries = {};
+      if (panes.includes("vol")) {
+        pane++;
+        const vs = chart.addSeries(LC.HistogramSeries, { priceFormat: { type: "volume" }, priceLineVisible: false, lastValueVisible: false }, pane);
+        vs.setData(shown.map((b, i) => ({ time: b.time, value: b.v, color: (i > 0 ? b.c >= shown[i - 1].c : b.c >= b.o) ? "rgba(14,159,110,0.45)" : "rgba(209,53,43,0.45)" })));
+        paneSeries.vol = vs;
+      }
+      if (panes.includes("rsi")) {
+        pane++;
+        const rs = chart.addSeries(LC.LineSeries, { color: "#8E44AD", lineWidth: 1.5, priceLineVisible: false }, pane);
+        rs.setData(asRaw(I2.rsi(closes, 14)));
+        [70, 30].forEach((lvl) => rs.createPriceLine({ price: lvl, color: "#B0B8B6", lineWidth: 1, lineStyle: 2, axisLabelVisible: false }));
+        paneSeries.rsi = { sr: rs, vals: I2.rsi(closes, 14) };
+      }
+      if (panes.includes("macd")) {
+        pane++;
+        const m = I2.macd(closes, 12, 26, 9);
+        const hs = chart.addSeries(LC.HistogramSeries, { priceLineVisible: false, lastValueVisible: false }, pane);
+        hs.setData(all.map((b, i) => ({ time: b.time, value: m.hist[i], color: m.hist[i] >= 0 ? "rgba(14,159,110,0.5)" : "rgba(209,53,43,0.5)" })).filter((p, i) => isNum(p.value) && inRange(all[i])));
+        chart.addSeries(LC.LineSeries, { color: "#2F6690", lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false }, pane).setData(asRaw(m.line));
+        chart.addSeries(LC.LineSeries, { color: "#E3A72F", lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false }, pane).setData(asRaw(m.signal));
+        paneSeries.macd = m;
+      }
+      // log or % scale for the price pane only: every pane below keeps a normal scale of its own
+      if (chart.priceScale) {
+        chart.priceScale("right", 0).applyOptions({ mode: !st.compare && st.log ? 1 : 0 });
+        for (let kk = 1; kk <= pane; kk++) chart.priceScale("right", kk).applyOptions({ mode: 0 });
+      }
+      // pane heights as relative weights, so the panels keep their proportions whatever the card width
+      const ps = chart.panes ? chart.panes() : [];
+      if (ps.length > 1 && ps[0].setStretchFactor) {
+        ps[0].setStretchFactor(mainH);
+        let k = 1;
+        for (const p of panes) { if (ps[k]) ps[k].setStretchFactor(ph[p]); k++; }
+      }
+      chart.timeScale().fitContent();
+
+      // read-out: the bar under the crosshair (or the last bar)
+      const byTime = new Map(all.map((b, i) => [b.time, i]));
+      const ccy = r.currency || "";
+      const fmtT = (t) => { const d = new Date(t * 1000); const ds = d.toISOString().slice(0, 10); return s.intraday ? ds + " " + d.toISOString().slice(11, 16) : ds; };
+      const num = (x, d = 2) => (isNum(x) ? x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : "–");
+      const show = (i) => {
+        const b = all[i];
+        if (!b) return;
+        const prev = i > 0 ? all[i - 1].c : null, ch = isNum(prev) ? b.c / prev - 1 : null;
+        const ov = Object.entries(overlaySeries).filter(([kk]) => kk !== "bollLo").map(([kk, o]) => !isNum(o.vals[i]) ? ""
+          : kk === "boll" ? `<span style="color:${COL.boll}">Bollinger ${num(overlaySeries.bollLo.vals[i])} – ${num(o.vals[i])}</span>`
+          : `<span style="color:${COL[kk] || COL.boll}">${esc((OVERLAYS.find((x) => x[0] === kk) || [kk, kk])[1])} ${num(o.vals[i])}</span>`).join(" ");
+        const rsiV = paneSeries.rsi && isNum(paneSeries.rsi.vals[i]) ? ` · RSI ${num(paneSeries.rsi.vals[i], 1)}` : "";
+        const macdV = paneSeries.macd && isNum(paneSeries.macd.line[i]) ? ` · MACD ${num(paneSeries.macd.line[i], 3)} / ${num(paneSeries.macd.signal[i], 3)}` : "";
+        const pc = (x) => `<span class="${x >= 0 ? "pos" : "neg"}">${x >= 0 ? "+" : ""}${x.toFixed(2)}%</span>`;
+        const cmpV = st.compare ? ` · since start ${pc((b.c / ref - 1) * 100)}${cmpAt && cmpAt.has(b.time) ? `, ${esc(idxName)} ${pc(cmpAt.get(b.time))}` : ""}` : "";
+        legend.innerHTML = `<b>${esc(fmtT(b.time))}</b> O ${num(b.o)} H ${num(b.h)} L ${num(b.l)} C <b>${num(b.c)}</b> ${isNum(ch) ? pc(ch * 100) : ""} · Vol ${b.v ? b.v.toLocaleString() : "–"}${cmpV} ${ov}${rsiV}${macdV}`;
+      };
+      show(all.indexOf(shown[shown.length - 1]));
+      chart.subscribeCrosshairMove((param) => { if (param && param.time != null && byTime.has(param.time)) show(byTime.get(param.time)); else show(all.indexOf(shown[shown.length - 1])); });
+
+      // range statistics
+      const lastB = shown[shown.length - 1];
+      const hi = Math.max(...shown.map((b) => b.h)), lo = Math.min(...shown.map((b) => b.l));
+      const chg = lastB.c / ref - 1;
+      const yearAgo = s.intraday ? null : all.filter((b) => b.time >= lastB.time - 365 * DAY);
+      stats.innerHTML = `<span><b>${esc((RANGES.find((x) => x[0] === st.range) || [0, ""])[1])}:</b> <span class="${chg >= 0 ? "pos" : "neg"}">${chg >= 0 ? "+" : ""}${(chg * 100).toFixed(2)}%</span></span>
+        <span><b>High</b> ${num(hi)} · <b>Low</b> ${num(lo)} ${esc(ccy)}</span>
+        ${yearAgo && yearAgo.length && s.unit === "daily" ? `<span><b>52-week range</b> ${num(Math.min(...yearAgo.map((b) => b.l)))} – ${num(Math.max(...yearAgo.map((b) => b.h)))}</span>` : ""}
+        <span><b>Bars:</b> ${esc(s.unit)}</span>`;
+      note.innerHTML = s.intraday ? "5-minute bars of the last trading days, in the exchange's local time, as of the nightly update (not live)."
+        : s.unit === "weekly" ? "Weekly bars: each bar is one week (indicators count weeks, so SMA 50 means 50 weeks)." : "Daily bars as of the last close.";
+    }
+
+    el.querySelectorAll("[data-rg]").forEach((b) => b.onclick = () => { st.range = b.dataset.rg; save(st); el.querySelectorAll("[data-rg]").forEach((x) => x.classList.toggle("on", x === b)); draw(); });
+    el.querySelectorAll("[data-ty]").forEach((b) => b.onclick = () => { st.type = b.dataset.ty; save(st); el.querySelectorAll("[data-ty]").forEach((x) => x.classList.toggle("on", x === b)); draw(); });
+    el.querySelectorAll("[data-ov]").forEach((c) => c.onchange = () => { st.overlays = [...el.querySelectorAll("[data-ov]:checked")].map((x) => x.dataset.ov); save(st); draw(); });
+    el.querySelectorAll("[data-pn]").forEach((c) => c.onchange = () => { st.panes = [...el.querySelectorAll("[data-pn]:checked")].map((x) => x.dataset.pn); save(st); draw(); });
+    el.querySelectorAll("[data-op]").forEach((c) => c.onchange = () => { st[c.dataset.op] = c.checked; save(st); draw(); });
+    await draw();
+  }
+
+  window.PCHART = { render, weeklyFrom, series, refClose, closeBefore, monthsBack };
+})();

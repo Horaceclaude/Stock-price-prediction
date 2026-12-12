@@ -1,0 +1,166 @@
+"""Price data for the website's charts (written nightly, read by site/chart.js; no AI involved).
+
+For every security, data/prices/<id>.json holds:
+  d  daily bars for the last 3 years       t = days since 1970-01-01, o/h/l/c prices, v volume
+  w  weekly bars for all earlier history    (each week dated by its last trading day)
+  div   dividends: [day, amount]            results: past results-announcement days
+and data/intraday/<id>.json the last five trading days of 5-minute bars (t = exchange-local seconds), fetched from
+Yahoo Finance's public chart endpoint like the daily history. Prices are split-adjusted as Yahoo reports them
+(not dividend-adjusted, as on most charting platforms). Arrays are compact so a stock page loads them quickly.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import math
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from ..data.http import Http
+from ..data.prices import CHART
+
+log = logging.getLogger(__name__)
+DAILY_YEARS = 3
+EPOCH = pd.Timestamp("1970-01-01")
+
+
+def _sig(x, digits: int = 6):
+    """A price rounded to 6 significant digits (enough for any tick size), None if missing."""
+    if x is None or not np.isfinite(x):
+        return None
+    if x == 0:
+        return 0.0
+    return float(f"{float(x):.{digits}g}")
+
+
+def _day(ts) -> int:
+    return int((pd.Timestamp(ts).normalize() - EPOCH).days)
+
+
+def _bars(df: pd.DataFrame) -> dict:
+    return {"t": [_day(t) for t in df.index], "o": [_sig(v) for v in df["open"]], "h": [_sig(v) for v in df["high"]],
+            "l": [_sig(v) for v in df["low"]], "c": [_sig(v) for v in df["close"]],
+            "v": [int(v) if np.isfinite(v) else 0 for v in df["volume"].fillna(0)]}
+
+
+def clean_ohlc(px: pd.DataFrame) -> pd.DataFrame:
+    """Rows with a close; a missing open/high/low takes the close, and high/low always contain open and close."""
+    df = px[["open", "high", "low", "close", "volume"]].copy() if "volume" in px else px[["open", "high", "low", "close"]].assign(volume=0.0)
+    df = df[df["close"].notna() & (df["close"] > 0)]
+    for k in ("open", "high", "low"):
+        df[k] = df[k].where(df[k].notna() & (df[k] > 0), df["close"])
+    df["high"] = df[["open", "high", "low", "close"]].max(axis=1)
+    df["low"] = df[["open", "high", "low", "close"]].min(axis=1)
+    return df.sort_index()
+
+
+def weekly(df: pd.DataFrame) -> pd.DataFrame:
+    """Weekly bars: first open, highest high, lowest low, last close, total volume; dated by the week's last trading day."""
+    if df.empty:
+        return df
+    g = df.groupby(df.index.to_period("W-FRI"))
+    out = pd.DataFrame({"open": g["open"].first(), "high": g["high"].max(), "low": g["low"].min(),
+                        "close": g["close"].last(), "volume": g["volume"].sum()})
+    out.index = pd.DatetimeIndex(g.apply(lambda x: x.index.max()).values)
+    return out
+
+
+def daily_payload(px: pd.DataFrame, events: dict | None = None, currency: str | None = None,
+                  years_daily: int = DAILY_YEARS) -> dict:
+    df = clean_ohlc(px)
+    if df.empty:
+        return {}
+    # the daily part starts on the first trading day of a week, so the weekly part below never splits a week
+    first_week = (df.index.max() - pd.DateOffset(years=years_daily)).to_period("W-FRI")
+    wk = df.index.to_period("W-FRI")
+    recent, older = df[wk > first_week], df[wk <= first_week]
+    out = {"currency": currency, "d": _bars(recent), "w": _bars(weekly(older)) if len(older) else None}
+    if "dividend" in px:
+        dv = px["dividend"].fillna(0.0)
+        out["div"] = [[_day(t), _sig(v)] for t, v in dv[dv > 0].items()]
+    res = [d for d in ((events or {}).get("results_dates") or []) if d]
+    out["results"] = sorted({_day(d) for d in res if pd.notna(pd.to_datetime(d, errors="coerce"))})
+    return out
+
+
+def parse_intraday(j: dict) -> dict | None:
+    """5-minute bars from Yahoo's chart answer; times shifted to the exchange's local clock (so a chart shows the
+    exchange's own trading hours). range_prev_close is the close before the first day fetched (Yahoo's
+    chartPreviousClose); the website takes the previous session's official close from the daily bars."""
+    try:
+        res = j["chart"]["result"][0]
+    except (KeyError, TypeError, IndexError):
+        return None
+    ts = res.get("timestamp") or []
+    q = ((res.get("indicators") or {}).get("quote") or [{}])[0]
+    if not ts or not q:
+        return None
+    meta = res.get("meta") or {}
+    off = int(meta.get("gmtoffset") or 0)
+    rows = []
+    for i, t in enumerate(ts):
+        o, h, lo, c, v = (q.get(k, [None] * len(ts))[i] for k in ("open", "high", "low", "close", "volume"))
+        if c is None or not math.isfinite(c) or c <= 0:
+            continue
+        o = o if o is not None and math.isfinite(o) and o > 0 else c
+        h = max(x for x in (h, o, c) if x is not None and math.isfinite(x))
+        lo = min(x for x in (lo, o, c) if x is not None and math.isfinite(x) and x > 0)
+        rows.append((int(t) + off, _sig(o), _sig(h), _sig(lo), _sig(c), int(v) if v is not None and math.isfinite(v) else 0))
+    if len(rows) < 10:
+        return None
+    t, o, h, lo, c, v = (list(x) for x in zip(*rows))
+    return {"t": t, "o": o, "h": h, "l": lo, "c": c, "v": v, "interval": "5m", "tz": meta.get("exchangeTimezoneName"),
+            "range_prev_close": _sig(meta.get("chartPreviousClose"))}
+
+
+def fetch_intraday(http: Http, symbol: str) -> dict | None:
+    j = http.get_json(CHART.format(symbol=symbol), {"interval": "5m", "range": "5d", "includePrePost": "false"},
+                      max_age=6 * 3600)
+    return parse_intraday(j) if j else None
+
+
+def _dump(obj, path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, separators=(",", ":"), allow_nan=False))
+
+
+def write_chart_data(bundles: list[dict], results: list[dict], out: Path, http: Http, deadline: float,
+                     indexes: dict[str, pd.DataFrame] | None = None) -> dict:
+    """Daily files for every analysed security (from the prices already downloaded tonight), then intraday files for
+    as many as the time left allows (each one request to Yahoo, paced politely by Http)."""
+    by_id = {b["meta"]["id"]: b for b in bundles}
+    stats = {"daily": 0, "intraday": 0, "intraday_failed": 0, "intraday_skipped": 0}
+    for r in results:
+        b = by_id.get(r["id"])
+        if b is None or b.get("prices") is None:
+            continue
+        p = daily_payload(b["prices"], b.get("events"), r.get("currency"))
+        if p:
+            _dump(p, out / "prices" / (r["id"].replace(":", "_") + ".json"))
+            stats["daily"] += 1
+    for name, df in (indexes or {}).items():
+        if df is not None and len(df):
+            _dump(daily_payload(df, None, None), out / "prices" / f"{name}.json")
+    symbols = [(name, sym) for name, sym in (("_GSPC", "^GSPC"), ("_HSI", "^HSI"))] + \
+              [(r["id"].replace(":", "_"), (by_id.get(r["id"]) or {}).get("meta", {}).get("yahoo")) for r in results]
+    for name, sym in symbols:
+        if not sym:
+            continue
+        if time.time() > deadline:
+            stats["intraday_skipped"] += 1
+            continue
+        try:
+            d = fetch_intraday(http, sym)
+        except Exception as exc:  # noqa: BLE001 - one bad answer must not stop the run
+            log.debug("intraday %s failed: %s", sym, exc)
+            d = None
+        if d:
+            _dump(d, out / "intraday" / f"{name}.json")
+            stats["intraday"] += 1
+        else:
+            stats["intraday_failed"] += 1
+    log.info("chart data: %s", stats)
+    return stats

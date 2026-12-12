@@ -1,0 +1,40 @@
+// Runs the website's chart and simulator maths on inputs prepared by tests/test_site_js.py and writes the results.
+//   node tests/js/run.js indicators|chartdata|short|year|rng in.json out.json
+const fs = require("fs");
+const path = require("path");
+const IND = require(path.join(__dirname, "../../site/indicators.js"));
+const SIM = require(path.join(__dirname, "../../site/simcore.js"));
+const [mode, inp, outp] = process.argv.slice(2);
+const d = JSON.parse(fs.readFileSync(inp, "utf8"));
+let out;
+if (mode === "indicators") {
+  const { o, h, l, c, v, session } = d;
+  out = { sma20: IND.sma(c, 20), ema20: IND.ema(c, 20), boll: IND.bollinger(c, 20, 2), rsi14: IND.rsi(c, 14),
+          macd: IND.macd(c, 12, 26, 9), atr14: IND.atr(h, l, c, 14), vwap: IND.vwap(h, l, c, v, session) };
+} else if (mode === "short" || mode === "year") {
+  const res = mode === "short" ? SIM.simulateShort(d.sim, d.h, d.n, d.seed) : SIM.simulateYear(d.year, d.n, d.seed);
+  const H = res.h, n = res.n, endRaw = Array.from(res.levels.subarray((H - 1) * n));
+  const o = SIM.outcomes(res, { up: d.up, down: d.down, seed: d.seed, cost: d.cost || 0 });
+  out = { end_mean_raw: endRaw.reduce((a, b) => a + b, 0) / n, quantiles: o.quantiles, p_up: o.p_up,
+          p_touch_up: o.p_touch_up, p_touch_down: o.p_touch_down, p_end_above: o.p_end_above, p_end_below: o.p_end_below,
+          tamed_std: (() => { const t = SIM.tamed(res.levels.subarray((H - 1) * n)); const m = t.reduce((a, b) => a + b, 0) / n;
+                              return Math.sqrt(t.reduce((a, b) => a + (b - m) ** 2, 0) / n); })() };
+} else if (mode === "chartdata") {
+  global.window = global.window || {};
+  require(path.join(__dirname, "../../site/chart.js"));
+  const PC = global.window.PCHART;
+  out = { weekly: PC.weeklyFrom(d.daily), ranges: {}, ref: {} };
+  for (const rg of ["1M", "3M", "6M", "YTD", "1Y", "3Y", "5Y", "MAX"]) {
+    const s = PC.series(rg, d.P, null);
+    out.ranges[rg] = { from: s.from, unit: s.unit, n: s.all.length, first_shown: (s.all.find((b) => b.time >= s.from) || {}).time };
+  }
+  for (const rg of ["1D", "5D"]) {
+    const s = PC.series(rg, d.P, d.I);
+    out.ref[rg] = { ref: PC.refClose(s, d.P, s.all, s.bars, s.all.indexOf(s.bars[0]), d.I), n: s.bars.length, first: s.bars[0].t };
+  }
+} else if (mode === "rng") {
+  const R = SIM.makeRng(d.seed), u = [], z = [], t = [], p = [];
+  for (let i = 0; i < d.n; i++) { u.push(R()); z.push(R.normal()); t.push(R.t(d.nu)); p.push(R.poisson(d.lam)); }
+  out = { u, z, t, p };
+}
+fs.writeFileSync(outp, JSON.stringify(out));
