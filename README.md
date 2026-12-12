@@ -17,7 +17,7 @@ or ETF it gives:
 - a **beginner slide deck**, [docs/Investing-from-Zero.pptx](docs/Investing-from-Zero.pptx): what stocks, ETFs, indexes and
   dividends really are, how to stay safe and how buying works, then every page of the website click by click with
   real screenshots (including Quick trades, why the YouTube experts' picks often score Reduce and the two value
-  methods), a full worked example and a checklist (62 slides, for complete beginners);
+  methods), a full worked example and a checklist (64 slides, for complete beginners);
 - a **"Quick trades" ranking** for holding a day to a week: every stock and ETF ranked by its expected result after
   trading costs for the next trading day, 3 trading days or 1 week, with the chance of a gain, the typical move, the
   1-in-20 loss and the round-trip cost, next to how close to a coin flip the short-term model was in its own
