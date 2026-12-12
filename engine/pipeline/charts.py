@@ -10,6 +10,7 @@ Yahoo Finance's public chart endpoint like the daily history. Prices are split-a
 """
 from __future__ import annotations
 
+import bisect
 import json
 import logging
 import math
@@ -86,6 +87,25 @@ def daily_payload(px: pd.DataFrame, events: dict | None = None, currency: str | 
     return out
 
 
+def _trading_periods(meta: dict) -> list[tuple[int, int, int]]:
+    """(start, end, UTC offset) of each trading day in Yahoo's answer. The offset is per day, so bars from before a
+    daylight-saving change keep their own clock time (meta.gmtoffset is only today's offset)."""
+    tp = meta.get("tradingPeriods")
+    if isinstance(tp, dict):
+        tp = tp.get("regular")
+    out = []
+
+    def walk(x):
+        if isinstance(x, dict):
+            if all(isinstance(x.get(k), (int, float)) for k in ("start", "end", "gmtoffset")):
+                out.append((int(x["start"]), int(x["end"]), int(x["gmtoffset"])))
+        elif isinstance(x, list):
+            for y in x:
+                walk(y)
+    walk(tp)
+    return sorted(out)
+
+
 def parse_intraday(j: dict) -> dict | None:
     """5-minute bars from Yahoo's chart answer; times shifted to the exchange's local clock (so a chart shows the
     exchange's own trading hours). range_prev_close is the close before the first day fetched (Yahoo's
@@ -100,6 +120,12 @@ def parse_intraday(j: dict) -> dict | None:
         return None
     meta = res.get("meta") or {}
     off = int(meta.get("gmtoffset") or 0)
+    periods = _trading_periods(meta)
+    starts = [p[0] for p in periods]
+
+    def offset(t: int) -> int:                      # the offset of the trading day the bar belongs to
+        k = bisect.bisect_right(starts, t) - 1
+        return periods[k][2] if k >= 0 else off
     rows = []
     for i, t in enumerate(ts):
         o, h, lo, c, v = (q.get(k, [None] * len(ts))[i] for k in ("open", "high", "low", "close", "volume"))
@@ -108,7 +134,7 @@ def parse_intraday(j: dict) -> dict | None:
         o = o if o is not None and math.isfinite(o) and o > 0 else c
         h = max(x for x in (h, o, c) if x is not None and math.isfinite(x))
         lo = min(x for x in (lo, o, c) if x is not None and math.isfinite(x) and x > 0)
-        rows.append((int(t) + off, _sig(o), _sig(h), _sig(lo), _sig(c), int(v) if v is not None and math.isfinite(v) else 0))
+        rows.append((int(t) + offset(int(t)), _sig(o), _sig(h), _sig(lo), _sig(c), int(v) if v is not None and math.isfinite(v) else 0))
     if len(rows) < 10:
         return None
     t, o, h, lo, c, v = (list(x) for x in zip(*rows))

@@ -62,3 +62,21 @@ def test_simulator_inputs_from_the_short_term_model():
     g = ST.sim_garch({"ok": True, "omega": 1e-6, "alpha": 0.05, "beta": 0.9, "next_var_daily": 2e-4})
     assert g == {"omega": 1e-6, "alpha": 0.05, "gamma": 0.0, "beta": 0.9, "nu": 1e6, "var0": 2e-4}
     assert ST.sim_garch({"ok": False}) is None
+
+
+def test_intraday_keeps_each_days_own_clock_across_a_daylight_saving_change():
+    # Friday 31 Oct 2025 (New York on UTC-4) and Monday 3 Nov 2025 (UTC-5): both sessions open at 09:30 local time
+    fri, mon = 1761917400, 1762180200                               # 13:30 UTC and 14:30 UTC
+    ts = [fri + 300 * i for i in range(10)] + [mon + 300 * i for i in range(10)]
+    q = {k: [10.0] * 20 for k in ("open", "high", "low", "close")}
+    q["volume"] = [1] * 20
+    periods = [[{"timezone": "EDT", "start": fri, "end": fri + 23400, "gmtoffset": -14400}],
+               [{"timezone": "EST", "start": mon, "end": mon + 23400, "gmtoffset": -18000}]]
+    j = {"chart": {"result": [{"timestamp": ts, "indicators": {"quote": [q]},
+                               "meta": {"gmtoffset": -18000, "tradingPeriods": periods}}]}}
+    d = CH.parse_intraday(j)
+    open_times = [t % 86400 for t in (d["t"][0], d["t"][10])]
+    assert open_times == [9 * 3600 + 1800, 9 * 3600 + 1800]       # 09:30 on both days
+    # without trading periods every bar takes today's offset (the old behaviour)
+    j["chart"]["result"][0]["meta"].pop("tradingPeriods")
+    assert CH.parse_intraday(j)["t"][0] % 86400 == 8 * 3600 + 1800
