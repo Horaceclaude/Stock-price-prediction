@@ -96,7 +96,7 @@
     {
       const uv = fv.upside_vs_market;
       out.push({ q: "Is it cheap or expensive?", m: !isNum(uv) ? "na" : uv > 0.10 ? "pass" : uv < -0.10 ? "fail" : "mid",
-        v: isNum(fv.value) ? `Fair value ${money(fv.value, r.currency)} (${pct(fv.upside, 0, true)} vs the price; the typical stock is ${pct(fv.market_median_gap, 0, true)} by the same formulas, so ${pct(uv, 0, true)} relative)` : "No fair value (not enough figures)",
+        v: isNum(fv.value) ? `Fair value ${money(fv.value, r.currency)} (${pct(fv.upside, 0, true)} vs the price; the typical stock is ${pct(Math.expm1(fv.market_median_gap), 0, true)} by the same formulas, so ${pct(uv, 0, true)} relative)` : "No fair value (not enough figures)",
         why: `Buying below what the business is worth leaves a margin of safety (Graham). Cheap stocks have beaten expensive ones over long periods (${cite("ff")}), though not every year. Compared with the typical stock, because today's interest rates make every share look dear by the formulas.` });
     }
     // 6. balance sheet
@@ -198,7 +198,8 @@
     cell.classList.remove("muted");
     if (!s) { cell.innerHTML = `Not mentioned by the tracked YouTube channels or newsrooms in the last ${(d || {}).recent_days || 30} days`; return; }
     if (!c.n_calls) { cell.innerHTML = `Mentioned ${s.n_videos} time${s.n_videos === 1 ? "" : "s"} in the last ${(d || {}).recent_days || 30} days, but no buy or sell call${(s.factors || []).length ? `; they talked about ${s.factors.map(factorName).join(", ")}` : ""}`; return; }
-    cell.innerHTML = `${c.n_calls} call${c.n_calls === 1 ? "" : "s"} (${s.positive} 👍, ${s.negative} 👎). ${c.proven_sources ? `Weighted by each source's measured record: <b>${pct(c.p_beat_market, 0)}</b> chance it beats the market over the next month (${c.proven_sources} source${c.proven_sources === 1 ? "" : "s"} with 10 or more checked calls).` : "None of these sources has 10 checked calls yet, so their calls don't move the odds from 50%: <b>unproven</b>."} <a href="#/experts">Details</a>`;
+    const up = (c.calls || []).filter((x) => x.tone === "positive").length, down = (c.calls || []).filter((x) => x.tone === "negative").length;
+    cell.innerHTML = `${c.n_calls} source${c.n_calls === 1 ? "" : "s"} with a call (${up} 👍, ${down} 👎; each source's latest call counts once). ${c.proven_sources ? `Weighted by each source's measured record: <b>${pct(c.p_beat_market, 0)}</b> chance it beats the market over the next month (${c.proven_sources} source${c.proven_sources === 1 ? "" : "s"} with 10 or more checked calls).` : "None of these sources has 10 checked calls yet, so their calls don't move the odds from 50%: <b>unproven</b>."} <a href="#/experts">Details</a>`;
   }
 
   // ------------------------------------------------------------------------------------------ the page
