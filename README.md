@@ -75,6 +75,16 @@ or ETF it gives:
   *Growth-friendly* (latest year's cash flow, recent sales growth kept for 5 years, a calmer discount rate, next year's
   profits), which is closer to how analysts value fast growers; the choice changes the value points, score, rating and
   Invest my money plans on every page;
+- a **professional price chart** on every stock page: 1 day, 3 days and 5 days of 5-minute bars, then 1 month to the
+  whole history; candles, bars, line, area, baseline or Heikin Ashi; volume, moving averages, Bollinger bands, VWAP,
+  RSI, MACD, Stochastic, ATR and on-balance volume; comparison with the S&P 500 or Hang Seng Index from the same
+  starting close; log scale; dividend and results markers; red-for-up colours as an option (drawn with TradingView
+  Lightweight Charts, Apache-2.0);
+- a **price simulator** on every stock page: thousands of possible price paths for 1 day, 3 days, 1 week, 1 month or
+  1 year, run in your browser with the same models as the forecasts; the chance of ending above a target or below a
+  stop, of touching either along the way, which comes first, the "expected move", the worst drop along the way and
+  the result on an amount after costs, with a volatility box for what-ifs. Which features were taken from 120 charting
+  and 118 simulation platforms, one by one, is in `docs/CHARTS_AND_SIMULATION_RESEARCH.md`;
 - every equation's result for that stock, plus the model's own out-of-sample track record.
 
 It runs **without API keys and without Claude/AI after it is built**. A scheduled GitHub Actions job
@@ -196,8 +206,9 @@ python -m http.server -d build 8000   # open http://localhost:8000
 ```
 engine/equations/   the 86 equations (pure functions, unit-tested in tests/)
 engine/data/        downloaders: Yahoo, SEC, HKEX/HKEXnews, SFC, FINRA, Treasury, HKMA, Ken French, Damodaran
-engine/pipeline/    collect → panel → models → analyze → score
+engine/pipeline/    collect → panel → models → analyze → score (charts.py writes the chart and simulator data)
 engine/run.py       the nightly job
-site/               the static website (reads build/data/*.json)
+site/               the static website (reads build/data/*.json); chart.js, indicators.js, sim.js and simcore.js
+                    draw the price chart and run the simulator in the browser; vendor/ holds Lightweight Charts
 .github/workflows/  nightly job + tests
 ```
