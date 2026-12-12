@@ -106,6 +106,7 @@
       <div class="pc-bar small">
         <span class="seg">${RANGES.map(([k, l]) => btn(k, l, st.range === k, "rg")).join("")}</span>
         <span class="seg">${TYPES.map(([k, l]) => `<button data-ty="${k}" class="${st.type === k ? "on" : ""}">${l}</button>`).join("")}</span>
+        <button class="pc-measure-btn" data-measure title="Click two points on the chart to see the change between them">📏 Measure</button>
         <details class="pc-more"><summary>Indicators</summary><div class="pc-menu">
           <b>On the price</b>${OVERLAYS.map(([k, l]) => `<label><input type="checkbox" data-ov="${k}" ${st.overlays.includes(k) ? "checked" : ""}> <span class="sw" style="background:${COL[k]}"></span>${l}</label>`).join("")}
           <b>Below the price</b>${PANES.map(([k, l]) => `<label><input type="checkbox" data-pn="${k}" ${st.panes.includes(k) ? "checked" : ""}> ${l}</label>`).join("")}
@@ -117,9 +118,12 @@
       </div>
       <div class="pc-wrap"><div class="pc-chart"></div></div>
       <div class="pc-stats small"></div>
+      <p class="small pc-measure" hidden></p>
       <p class="small muted pc-note"></p>
       <p class="small muted">Prices are adjusted for splits, not for dividends, as on most charting platforms. Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView Lightweight Charts™</a>, © 2026 TradingView, Inc. (Apache License 2.0).</p></div>`;
     const box = el.querySelector(".pc-chart"), legend = el.querySelector(".pc-legend"), stats = el.querySelector(".pc-stats"), note = el.querySelector(".pc-note");
+    const measureOut = el.querySelector(".pc-measure"), measureBtn = el.querySelector("[data-measure]");
+    let measuring = false;
     let chart = null;
 
     async function draw() {
@@ -321,6 +325,41 @@
       };
       show(all.indexOf(shown[shown.length - 1]));
       chart.subscribeCrosshairMove((param) => { if (param && param.time != null && byTime.has(param.time)) show(byTime.get(param.time)); else show(all.indexOf(shown[shown.length - 1])); });
+
+      // measure: two clicks give the change between two bars (closes), the time between them and the range in between
+      let mA = null, mMarks = null;
+      const mText = (a, b) => {
+        if (a > b) [a, b] = [b, a];
+        const A = all[a], B = all[b], seg = all.slice(a, b + 1);
+        const ch = B.c / A.c - 1, bars = b - a;
+        const hiM = Math.max(...seg.map((x) => x.h)), loM = Math.min(...seg.map((x) => x.l));
+        const cal = Math.round((B.time - A.time) / DAY);
+        const unitW = s.unit === "weekly" ? "week" : s.intraday ? "5-minute bar" : "trading day";
+        return `<b>Measured:</b> ${esc(fmtT(A.time))} close ${num(A.c)} → ${esc(fmtT(B.time))} close ${num(B.c)}: <span class="${ch >= 0 ? "pos" : "neg"}"><b>${ch >= 0 ? "+" : ""}${(ch * 100).toFixed(2)}%</b></span>`
+          + ` (${num(B.c - A.c)} ${esc(ccy)}) over ${bars} ${unitW}${bars === 1 ? "" : "s"}${!s.intraday ? `, ${cal} calendar day${cal === 1 ? "" : "s"}` : ""};`
+          + ` highest ${num(hiM)}, lowest ${num(loM)} in between. <button class="linklike" data-mclear>Clear</button>`;
+      };
+      const setMarks = (pts) => {
+        if (!LC.createSeriesMarkers) return;
+        if (mMarks && mMarks.setMarkers) mMarks.setMarkers([]);
+        const mk = pts.map((i, k) => ({ time: all[i].time, position: "aboveBar", color: "#2F6690", shape: "arrowDown", text: k ? "B" : "A", id: "m" + k }));
+        mMarks = mMarks && mMarks.setMarkers ? (mMarks.setMarkers(mk), mMarks) : LC.createSeriesMarkers(main, mk);
+      };
+      chart.subscribeClick((param) => {
+        if (!measuring || !param || param.time == null || !byTime.has(param.time)) return;
+        const i = byTime.get(param.time);
+        if (mA === null) { mA = i; setMarks([i]); measureOut.hidden = false; measureOut.innerHTML = "Now click a second point."; return; }
+        setMarks([mA, i]); measureOut.innerHTML = mText(mA, i); mA = null;
+        const c = measureOut.querySelector("[data-mclear]");
+        if (c) c.onclick = () => { setMarks([]); measureOut.hidden = true; measureOut.innerHTML = ""; };
+      });
+      measureBtn.onclick = () => {
+        measuring = !measuring; mA = null; measureBtn.classList.toggle("on", measuring);
+        measureOut.hidden = !measuring && !measureOut.innerHTML.startsWith("<b>Measured");
+        if (measuring) { measureOut.hidden = false; measureOut.innerHTML = "Click a first point on the chart."; }
+      };
+      measureOut.hidden = true; measureOut.innerHTML = ""; measureBtn.classList.toggle("on", measuring);
+      if (measuring) { measureOut.hidden = false; measureOut.innerHTML = "Click a first point on the chart."; }
 
       // range statistics
       const lastB = shown[shown.length - 1];

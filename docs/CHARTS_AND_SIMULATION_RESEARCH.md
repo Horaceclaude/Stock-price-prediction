@@ -186,6 +186,7 @@ Almost every platform above offers the same core. That core is what this site's 
 | Crosshair read-out (open, high, low, close, change, volume, indicator values) | nearly all | yes |
 | Red for up (Hong Kong and mainland style) | Futu/moomoo, Sina, East Money, Tonghuashun | option in the menu |
 | Range statistics (change, high, low, 52-week range) | Yahoo, Google, broker apps | yes |
+| Measure the change between two points | Apple Stocks (two-finger touch), TradingView (measure tool) | 📏 Measure: two clicks give the change, the number of bars and calendar days, and the high and low in between |
 
 Left out on purpose, and why:
 
@@ -197,8 +198,6 @@ Left out on purpose, and why:
   are not there; the seven kept are the most widely used and the patterns detected by software are unreliable signals.
 - **Renko, Kagi, point and figure, footprint and order-book heatmaps.** Niche, and order-flow charts need tick data.
 - **Bar replay.** Needs long intraday history, which free data does not provide.
-- **Two-point measuring (Apple Stocks).** A good idea for a later version: the crosshair read-out already shows the
-  change from the start of the range in compare mode.
 
 ---------------------------------------------------------------------------------------------------------------------
 
