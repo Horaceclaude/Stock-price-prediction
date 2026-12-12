@@ -10,7 +10,8 @@ let out;
 if (mode === "indicators") {
   const { o, h, l, c, v, session } = d;
   out = { sma20: IND.sma(c, 20), ema20: IND.ema(c, 20), boll: IND.bollinger(c, 20, 2), rsi14: IND.rsi(c, 14),
-          macd: IND.macd(c, 12, 26, 9), atr14: IND.atr(h, l, c, 14), vwap: IND.vwap(h, l, c, v, session) };
+          macd: IND.macd(c, 12, 26, 9), atr14: IND.atr(h, l, c, 14), vwap: IND.vwap(h, l, c, v, session),
+          stoch: IND.stochastic(h, l, c, 14, 3, 3), obv: IND.obv(c, v), ha: IND.heikinAshi(o, h, l, c) };
 } else if (mode === "short" || mode === "year") {
   const res = mode === "short" ? SIM.simulateShort(d.sim, d.h, d.n, d.seed) : SIM.simulateYear(d.year, d.n, d.seed);
   const H = res.h, n = res.n, endRaw = Array.from(res.levels.subarray((H - 1) * n));

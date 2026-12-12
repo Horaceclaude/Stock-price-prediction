@@ -7,7 +7,12 @@
      RSI(14)       Wilder (1978): average gain / average loss, first averages simple, then Wilder smoothing
      MACD          EMA(12) - EMA(26); signal = EMA(9) of MACD; histogram = MACD - signal
      ATR(14)       Wilder's average of the true range
-     VWAP          sum of typical price x volume / sum of volume, restarted every trading session */
+     VWAP          sum of typical price x volume / sum of volume, restarted every trading session
+     Stochastic    slow stochastic (Lane): %K = SMA(3) of 100 (close - lowest low 14) / (highest high 14 - lowest low 14),
+                   %D = SMA(3) of %K; undefined while the 14-bar range is zero
+     OBV           on-balance volume (Granville): add the volume on an up close, subtract it on a down close
+     Heikin Ashi   close = (O+H+L+C)/4, open = average of the previous Heikin Ashi open and close (first: (O+C)/2),
+                   high / low = the extremes of high / low and the Heikin Ashi open and close */
 (function (root) {
   "use strict";
   const isNum = (x) => typeof x === "number" && isFinite(x);
@@ -99,7 +104,52 @@
     return out;
   }
 
-  const api = { sma, ema, bollinger, rsi, macd, atr, vwap };
+  // SMA that is defined only where all n values are defined
+  function smaDefined(xs, n) {
+    const out = new Array(xs.length).fill(null);
+    for (let i = n - 1; i < xs.length; i++) {
+      let s = 0, ok = true;
+      for (let j = i - n + 1; j <= i; j++) { if (!isNum(xs[j])) { ok = false; break; } s += xs[j]; }
+      if (ok) out[i] = s / n;
+    }
+    return out;
+  }
+
+  function stochastic(h, l, c, n = 14, kSmooth = 3, dSmooth = 3) {
+    const raw = new Array(c.length).fill(null);
+    for (let i = n - 1; i < c.length; i++) {
+      let hh = -Infinity, ll = Infinity;
+      for (let j = i - n + 1; j <= i; j++) { if (h[j] > hh) hh = h[j]; if (l[j] < ll) ll = l[j]; }
+      raw[i] = hh > ll ? (100 * (c[i] - ll)) / (hh - ll) : null;
+    }
+    const k = smaDefined(raw, kSmooth);
+    return { k, d: smaDefined(k, dSmooth) };
+  }
+
+  function obv(c, v) {
+    const out = new Array(c.length).fill(null);
+    if (!c.length) return out;
+    let s = 0;
+    out[0] = 0;
+    for (let i = 1; i < c.length; i++) {
+      if (c[i] > c[i - 1]) s += v[i] || 0; else if (c[i] < c[i - 1]) s -= v[i] || 0;
+      out[i] = s;
+    }
+    return out;
+  }
+
+  function heikinAshi(o, h, l, c) {
+    const ho = new Array(c.length), hc = new Array(c.length), hh = new Array(c.length), hl = new Array(c.length);
+    for (let i = 0; i < c.length; i++) {
+      hc[i] = (o[i] + h[i] + l[i] + c[i]) / 4;
+      ho[i] = i === 0 ? (o[0] + c[0]) / 2 : (ho[i - 1] + hc[i - 1]) / 2;
+      hh[i] = Math.max(h[i], ho[i], hc[i]);
+      hl[i] = Math.min(l[i], ho[i], hc[i]);
+    }
+    return { o: ho, h: hh, l: hl, c: hc };
+  }
+
+  const api = { sma, ema, bollinger, rsi, macd, atr, vwap, stochastic, obv, heikinAshi };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.IND = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -101,6 +101,26 @@ def test_indicators_match_the_textbook_definitions(ohlcv, tmp_path):
         m = ses == s
         vw[m] = np.cumsum(tp[m] * v[m]) / np.cumsum(v[m])               # restarts every session
     np.testing.assert_allclose(arr(r["vwap"]), vw, rtol=1e-12)
+    # slow stochastic 14, 3, 3 (pandas rolling windows as the reference)
+    import pandas as pd
+    hh, ll = pd.Series(h).rolling(14).max(), pd.Series(lo).rolling(14).min()
+    k = (100 * (pd.Series(c) - ll) / (hh - ll)).rolling(3).mean()
+    d = k.rolling(3).mean()
+    np.testing.assert_allclose(arr(r["stoch"]["k"]), k.to_numpy(), rtol=1e-11, equal_nan=True)
+    np.testing.assert_allclose(arr(r["stoch"]["d"]), d.to_numpy(), rtol=1e-11, equal_nan=True)
+    # on-balance volume
+    ob = np.r_[0, np.cumsum(np.sign(np.diff(c)) * v[1:])]
+    np.testing.assert_allclose(arr(r["obv"]), ob, rtol=1e-12)
+    # Heikin Ashi
+    o = np.array(ohlcv["o"])
+    hc = (o + h + lo + c) / 4
+    ho = np.empty(len(c)); ho[0] = (o[0] + c[0]) / 2
+    for i in range(1, len(c)):
+        ho[i] = (ho[i - 1] + hc[i - 1]) / 2
+    np.testing.assert_allclose(arr(r["ha"]["c"]), hc, rtol=1e-12)
+    np.testing.assert_allclose(arr(r["ha"]["o"]), ho, rtol=1e-12)
+    np.testing.assert_allclose(arr(r["ha"]["h"]), np.maximum.reduce([h, ho, hc]), rtol=1e-12)
+    np.testing.assert_allclose(arr(r["ha"]["l"]), np.minimum.reduce([lo, ho, hc]), rtol=1e-12)
 
 
 def test_random_numbers_have_the_right_distributions(tmp_path):

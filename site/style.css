@@ -220,7 +220,7 @@ ul.why li { margin: 3px 0; }
   box-shadow: 0 6px 18px rgba(0,0,0,0.08); min-width: 250px; display: grid; gap: 4px; }
 .pc-menu b { margin-top: 4px; }
 .pc-menu .sw { display: inline-block; width: 10px; height: 3px; margin-right: 4px; vertical-align: middle; }
-.pc-wrap { position: relative; }
+.pc-wrap { position: relative; isolation: isolate; z-index: 0; }   /* the chart library uses layers up to 50: keep them under the menus */
 .pc-chart { width: 100%; height: 360px; }
 .pc-stats { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; }
 /* simulator */

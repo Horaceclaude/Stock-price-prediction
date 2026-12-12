@@ -9,11 +9,11 @@
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const isNum = (x) => typeof x === "number" && isFinite(x);
   const DAY = 86400;
-  const RANGES = [["1D", "1 day"], ["5D", "5 days"], ["1M", "1 month"], ["3M", "3 months"], ["6M", "6 months"], ["YTD", "Year to date"],
+  const RANGES = [["1D", "1 day"], ["3D", "3 days"], ["5D", "5 days"], ["1M", "1 month"], ["3M", "3 months"], ["6M", "6 months"], ["YTD", "Year to date"],
                   ["1Y", "1 year"], ["3Y", "3 years"], ["5Y", "5 years"], ["MAX", "All history"]];
-  const TYPES = [["candles", "Candles"], ["bars", "Bars"], ["line", "Line"], ["area", "Area"]];
+  const TYPES = [["candles", "Candles"], ["bars", "Bars"], ["line", "Line"], ["area", "Area"], ["baseline", "Baseline"], ["ha", "Heikin Ashi"]];
   const OVERLAYS = [["sma20", "SMA 20"], ["sma50", "SMA 50"], ["sma200", "SMA 200"], ["ema20", "EMA 20"], ["boll", "Bollinger 20, 2"], ["vwap", "VWAP"]];
-  const PANES = [["vol", "Volume"], ["rsi", "RSI 14"], ["macd", "MACD 12, 26, 9"]];
+  const PANES = [["vol", "Volume"], ["rsi", "RSI 14"], ["macd", "MACD 12, 26, 9"], ["stoch", "Stochastic 14, 3, 3"], ["atr", "ATR 14 (average range per bar)"], ["obv", "On-balance volume"]];
   const COL = { sma20: "#2F6690", sma50: "#E3A72F", sma200: "#8E44AD", ema20: "#0E7C6B", boll: "#6B7F7C", vwap: "#C2453A", cmp: "#E3A72F",
                 grid: "#EEF1F5", text: "#33403D", border: "#DDE3E1" };
   const KEY = "chartPrefs";
@@ -51,12 +51,12 @@
   }
   function series(range, P, I) {
     // returns { bars (time in seconds), unit, intraday, session[] }
-    if (range === "1D" || range === "5D") {
+    if (range === "1D" || range === "3D" || range === "5D") {
       const bars = unpack(I).map((b) => ({ ...b, time: b.t }));
       if (!bars.length) return null;
       const sess = bars.map((b) => Math.floor(b.t / DAY));
       const days = [...new Set(sess)];
-      const keep = range === "1D" ? days.slice(-1) : days.slice(-5);
+      const keep = days.slice(-{ "1D": 1, "3D": 3, "5D": 5 }[range]);
       const idx = bars.map((_, i) => keep.includes(sess[i]));
       return { bars: bars.filter((_, i) => idx[i]), all: bars, allSess: sess, session: sess.filter((_, i) => idx[i]), unit: "5-minute", intraday: true };
     }
@@ -127,14 +127,14 @@
       const s = series(st.range, P, I);
       if (!s) {
         box.style.height = "60px";
-        box.innerHTML = `<p class="small muted">${st.range === "1D" || st.range === "5D" ? "5-minute bars appear after the next nightly update." : "No prices for this range."}</p>`;
+        box.innerHTML = `<p class="small muted">${["1D", "3D", "5D"].includes(st.range) ? "5-minute bars appear after the next nightly update." : "No prices for this range."}</p>`;
         stats.innerHTML = ""; return;
       }
       box.innerHTML = "";
       const LC = window.LightweightCharts, I2 = window.IND;
       const up = st.redUp ? "#D1352B" : "#0E9F6E", dn = st.redUp ? "#0E9F6E" : "#D1352B";
       const panes = PANES.map((x) => x[0]).filter((p) => st.panes.includes(p));
-      const ph = { vol: 70, rsi: 90, macd: 100 };
+      const ph = { vol: 70, rsi: 90, macd: 100, stoch: 90, atr: 80, obv: 80 };
       const mainH = window.innerWidth < 640 ? 260 : 320;
       const height = mainH + panes.reduce((a, p) => a + (ph[p] || 0), 0);
       box.style.height = height + "px";
@@ -169,11 +169,22 @@
       const asLine = (vals) => asRaw(vals.map(tf));     // lines on the price pane (in % when comparing)
       let main;
       const ohlc = shown.map((b) => ({ time: b.time, open: tf(b.o), high: tf(b.h), low: tf(b.l), close: tf(b.c) }));
-      if (st.type === "candles") main = chart.addSeries(LC.CandlestickSeries, { upColor: up, downColor: dn, wickUpColor: up, wickDownColor: dn, borderVisible: false, ...pf });
+      const upA = st.redUp ? "rgba(209,53,43," : "rgba(14,159,110,", dnA = st.redUp ? "rgba(14,159,110," : "rgba(209,53,43,";
+      if (st.type === "candles" || st.type === "ha") main = chart.addSeries(LC.CandlestickSeries, { upColor: up, downColor: dn, wickUpColor: up, wickDownColor: dn, borderVisible: false, ...pf });
       else if (st.type === "bars") main = chart.addSeries(LC.BarSeries, { upColor: up, downColor: dn, thinBars: false, ...pf });
       else if (st.type === "line") main = chart.addSeries(LC.LineSeries, { color: "#1B2A2F", lineWidth: 2, ...pf });
+      else if (st.type === "baseline" && LC.BaselineSeries) main = chart.addSeries(LC.BaselineSeries, { baseValue: { type: "price", price: tf(ref) }, lineWidth: 2,
+        topLineColor: up, topFillColor1: upA + "0.28)", topFillColor2: upA + "0.04)", bottomLineColor: dn, bottomFillColor1: dnA + "0.04)", bottomFillColor2: dnA + "0.28)", ...pf });
       else main = chart.addSeries(LC.AreaSeries, { lineColor: "#0E7C6B", topColor: "rgba(14,124,107,0.25)", bottomColor: "rgba(14,124,107,0.02)", lineWidth: 2, ...pf });
-      main.setData(st.type === "line" || st.type === "area" ? shown.map((b) => ({ time: b.time, value: tf(b.c) })) : ohlc);
+      if (st.type === "ha") {
+        // Heikin Ashi is computed over the whole series, so the first candle shown is already settled
+        const ha = I2.heikinAshi(all.map((b) => b.o), all.map((b) => b.h), all.map((b) => b.l), closes);
+        main.setData(all.map((b, i) => ({ time: b.time, open: tf(ha.o[i]), high: tf(ha.h[i]), low: tf(ha.l[i]), close: tf(ha.c[i]) })).filter((x, i) => inRange(all[i])));
+        // the scale shows the real last price, not the averaged Heikin Ashi close
+        main.applyOptions({ lastValueVisible: false, priceLineVisible: false });
+        const lc = shown[shown.length - 1].c;
+        main.createPriceLine({ price: tf(lc), color: lc >= (shown.length > 1 ? shown[shown.length - 2].c : lc) ? up : dn, lineWidth: 1, lineStyle: 3, axisLabelVisible: true, title: "" });
+      } else main.setData(["line", "area", "baseline"].includes(st.type) ? shown.map((b) => ({ time: b.time, value: tf(b.c) })) : ohlc);
 
       const overlaySeries = {};
       const addLine = (key, vals, opts = {}) => {
@@ -249,6 +260,30 @@
         chart.addSeries(LC.LineSeries, { color: "#E3A72F", lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false }, pane).setData(asRaw(m.signal));
         paneSeries.macd = m;
       }
+      if (panes.includes("stoch")) {
+        pane++;
+        const so = I2.stochastic(all.map((b) => b.h), all.map((b) => b.l), closes, 14, 3, 3);
+        const ks = chart.addSeries(LC.LineSeries, { color: "#2F6690", lineWidth: 1.5, priceLineVisible: false }, pane);
+        ks.setData(asRaw(so.k));
+        chart.addSeries(LC.LineSeries, { color: "#E3A72F", lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false }, pane).setData(asRaw(so.d));
+        [80, 20].forEach((lvl) => ks.createPriceLine({ price: lvl, color: "#B0B8B6", lineWidth: 1, lineStyle: 2, axisLabelVisible: false }));
+        paneSeries.stoch = so;
+      }
+      if (panes.includes("atr")) {
+        pane++;
+        const a = I2.atr(all.map((b) => b.h), all.map((b) => b.l), closes, 14);
+        chart.addSeries(LC.LineSeries, { color: "#C2453A", lineWidth: 1.5, priceLineVisible: false, priceFormat: { type: "price", precision: prec, minMove: Math.pow(10, -prec) } }, pane).setData(asRaw(a));
+        paneSeries.atr = a;
+      }
+      if (panes.includes("obv")) {
+        pane++;
+        const ob = I2.obv(closes, all.map((b) => b.v));
+        // shown from the start of the range, as charting platforms do (its level has no meaning, only its direction)
+        const base = isNum(ob[firstI]) ? ob[firstI] : 0;
+        chart.addSeries(LC.LineSeries, { color: "#0E7C6B", lineWidth: 1.5, priceLineVisible: false, priceFormat: { type: "volume" } }, pane)
+          .setData(asRaw(ob.map((x) => (isNum(x) ? x - base : x))));
+        paneSeries.obv = { vals: ob, base };
+      }
       // log or % scale for the price pane only: every pane below keeps a normal scale of its own
       if (chart.priceScale) {
         chart.priceScale("right", 0).applyOptions({ mode: !st.compare && st.log ? 1 : 0 });
@@ -277,9 +312,12 @@
           : `<span style="color:${COL[kk] || COL.boll}">${esc((OVERLAYS.find((x) => x[0] === kk) || [kk, kk])[1])} ${num(o.vals[i])}</span>`).join(" ");
         const rsiV = paneSeries.rsi && isNum(paneSeries.rsi.vals[i]) ? ` · RSI ${num(paneSeries.rsi.vals[i], 1)}` : "";
         const macdV = paneSeries.macd && isNum(paneSeries.macd.line[i]) ? ` · MACD ${num(paneSeries.macd.line[i], 3)} / ${num(paneSeries.macd.signal[i], 3)}` : "";
+        const stoV = paneSeries.stoch && isNum(paneSeries.stoch.k[i]) ? ` · Stoch ${num(paneSeries.stoch.k[i], 1)} / ${num(paneSeries.stoch.d[i], 1)}` : "";
+        const atrV = paneSeries.atr && isNum(paneSeries.atr[i]) ? ` · ATR ${num(paneSeries.atr[i], prec)} (${num(100 * paneSeries.atr[i] / b.c, 1)}%)` : "";
+        const obvV = paneSeries.obv && isNum(paneSeries.obv.vals[i]) ? ` · OBV ${Math.round(paneSeries.obv.vals[i] - paneSeries.obv.base).toLocaleString()}` : "";
         const pc = (x) => `<span class="${x >= 0 ? "pos" : "neg"}">${x >= 0 ? "+" : ""}${x.toFixed(2)}%</span>`;
         const cmpV = st.compare ? ` · since start ${pc((b.c / ref - 1) * 100)}${cmpAt && cmpAt.has(b.time) ? `, ${esc(idxName)} ${pc(cmpAt.get(b.time))}` : ""}` : "";
-        legend.innerHTML = `<b>${esc(fmtT(b.time))}</b> O ${num(b.o)} H ${num(b.h)} L ${num(b.l)} C <b>${num(b.c)}</b> ${isNum(ch) ? pc(ch * 100) : ""} · Vol ${b.v ? b.v.toLocaleString() : "–"}${cmpV} ${ov}${rsiV}${macdV}`;
+        legend.innerHTML = `<b>${esc(fmtT(b.time))}</b> O ${num(b.o)} H ${num(b.h)} L ${num(b.l)} C <b>${num(b.c)}</b> ${isNum(ch) ? pc(ch * 100) : ""} · Vol ${b.v ? b.v.toLocaleString() : "–"}${cmpV} ${ov}${rsiV}${macdV}${stoV}${atrV}${obvV}`;
       };
       show(all.indexOf(shown[shown.length - 1]));
       chart.subscribeCrosshairMove((param) => { if (param && param.time != null && byTime.has(param.time)) show(byTime.get(param.time)); else show(all.indexOf(shown[shown.length - 1])); });
@@ -293,8 +331,10 @@
         <span><b>High</b> ${num(hi)} · <b>Low</b> ${num(lo)} ${esc(ccy)}</span>
         ${yearAgo && yearAgo.length && s.unit === "daily" ? `<span><b>52-week range</b> ${num(Math.min(...yearAgo.map((b) => b.l)))} – ${num(Math.max(...yearAgo.map((b) => b.h)))}</span>` : ""}
         <span><b>Bars:</b> ${esc(s.unit)}</span>`;
-      note.innerHTML = s.intraday ? "5-minute bars of the last trading days, in the exchange's local time, as of the nightly update (not live)."
-        : s.unit === "weekly" ? "Weekly bars: each bar is one week (indicators count weeks, so SMA 50 means 50 weeks)." : "Daily bars as of the last close.";
+      note.innerHTML = (s.intraday ? "5-minute bars of the last trading days, in the exchange's local time, as of the nightly update (not live)."
+        : s.unit === "weekly" ? "Weekly bars: each bar is one week (indicators count weeks, so SMA 50 means 50 weeks)." : "Daily bars as of the last close.")
+        + (st.type === "ha" ? " Heikin Ashi candles are averages that smooth the trend: they do not show the real open and close (the read-out above does)." : "")
+        + (st.type === "baseline" ? " Baseline: green above, red below the starting price of the range." : "");
     }
 
     el.querySelectorAll("[data-rg]").forEach((b) => b.onclick = () => { st.range = b.dataset.rg; save(st); el.querySelectorAll("[data-rg]").forEach((x) => x.classList.toggle("on", x === b)); draw(); });
