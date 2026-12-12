@@ -58,13 +58,14 @@ def parent_share(recs: list[dict]) -> float:
     """Share of the group's profit after tax that belongs to the company's own shareholders; the rest belongs to the
     minority shareholders of its subsidiaries (holding companies such as First Pacific own about half of their main
     businesses). Median of the last 3 years of net profit ÷ (profit before tax − tax), between 0.2 and 1; taken as 1
-    unless clearly below 0.9, since one-off items also move the ratio a little."""
+    unless clearly below 0.9, since one-off items also move the ratio a little. It needs at least two years that agree
+    within 35%: a year in which tax or one-offs swallowed the profit (Ericsson 2024) says nothing about minorities."""
     vals = []
     for x in recs[-3:]:
         pt, tx, ni = x.get("pretax_income", np.nan), x.get("income_tax", np.nan), x.get("net_income", np.nan)
         if all(v is not None and np.isfinite(v) for v in (pt, tx, ni)) and pt - tx > 0 and ni > 0:
             vals.append(ni / (pt - tx))
-    if not vals:
+    if len(vals) < 2 or max(vals) > 1.35 * min(vals):
         return 1.0
     sh = float(np.median(vals))
     return float(np.clip(sh, 0.2, 1.0)) if sh < 0.9 else 1.0
@@ -185,11 +186,14 @@ def peer_group(meta: dict, financial: bool) -> str:
 
 def drop_outlier_models(vals: dict) -> tuple[dict, list]:
     """Triangulation, as in a bank's valuation "football field": with three or more value models, one that is more than
-    3 times above or below the middle of the others is left out (it usually reflects a data problem or a one-off year)."""
+    3 times above or below the middle of all of them is left out (it usually reflects a data problem or a one-off year).
+    The middle of all models, not of the others: with three models one extreme value would drag the middle of the other
+    two so far that a sound model looked like an outlier too, and nothing would be left out."""
     keys = [k for k, v in vals.items() if v is not None and np.isfinite(v) and v > 0]
     if len(keys) < 3:
         return vals, []
-    out = [k for k in keys if abs(np.log(vals[k]) - np.median([np.log(vals[j]) for j in keys if j != k])) > np.log(3)]
+    mid = float(np.median([np.log(vals[k]) for k in keys]))
+    out = [k for k in keys if abs(np.log(vals[k]) - mid) > np.log(3)]
     if len(out) >= len(keys) - 1:
         return vals, []          # no agreeing majority to compare with
     return {k: v for k, v in vals.items() if k not in out}, out

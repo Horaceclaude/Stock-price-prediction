@@ -290,10 +290,13 @@ def test_holding_companies_keep_only_their_own_share_of_the_group():
     rec = lambda pt, tx, ni: {"pretax_income": pt, "income_tax": tx, "net_income": ni}
     # a First Pacific-like holding company: about 45% of the group's profit after tax is its own
     assert abs(A.parent_share([rec(1.9, 0.45, 0.65), rec(1.8, 0.4, 0.62), rec(2.0, 0.5, 0.70)]) - 0.65 / 1.45) < 1e-12
-    assert A.parent_share([rec(100, 20, 79)]) == 1.0          # 99%: one-offs, not minority holders
-    assert A.parent_share([rec(100, 20, 4)]) == 0.2           # floor
-    assert A.parent_share([rec(100, 20, 90)]) == 1.0          # above 1 (minorities lost money) counts as 1
-    assert A.parent_share([rec(-5, 1, 2), {"net_income": 3}]) == 1.0   # nothing usable
+    assert A.parent_share([rec(100, 20, 79), rec(100, 20, 78)]) == 1.0     # 98-99%: one-offs, not minority holders
+    assert A.parent_share([rec(100, 20, 4), rec(100, 20, 4.4)]) == 0.2     # floor
+    assert A.parent_share([rec(100, 20, 90), rec(100, 20, 88)]) == 1.0     # above 1 (minorities lost money) counts as 1
+    assert A.parent_share([rec(-5, 1, 2), {"net_income": 3}]) == 1.0      # nothing usable
+    assert A.parent_share([rec(100, 20, 40)]) == 1.0                       # one year is not enough
+    # Ericsson-like: a normal year (99%) and a year in which tax swallowed the profit (5%) disagree: not minorities
+    assert A.parent_share([rec(25.2, 6.4, 18.7), rec(-26.4, 1.0, -26.1), rec(4.9, 3.9, 0.05)]) == 1.0
 
 
 def test_reinsurer_short_name_is_financial():

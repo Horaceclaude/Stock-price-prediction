@@ -7,6 +7,7 @@ Eq 46 Hamilton (1989) Markov regime switching
 """
 from __future__ import annotations
 
+import inspect
 import warnings
 
 import numpy as np
@@ -144,13 +145,21 @@ def hamilton_regimes(returns) -> dict:
         scale = r.std()
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
+            # random starting points: a seeded generator (statsmodels 0.15+ takes `rng`; older versions draw from numpy's
+            # global generator, which is seeded and put back), so the same prices always give the same regimes
+            fit_kw = {"disp": False, "search_reps": reps}
+            if "rng" in inspect.signature(MarkovRegression.fit).parameters:
+                fit_kw["rng"] = np.random.default_rng(20240101 + reps)
+            state = np.random.get_state()
+            np.random.seed(20240101 + reps)
             try:
-                res = MarkovRegression(r / scale, k_regimes=2, trend="c", switching_variance=True).fit(
-                    disp=False, search_reps=reps)
+                res = MarkovRegression(r / scale, k_regimes=2, trend="c", switching_variance=True).fit(**fit_kw)
                 if not np.all(np.isfinite(np.asarray(res.params))):
                     res = None
             except Exception:
                 res = None
+            finally:
+                np.random.set_state(state)
         if res is not None:
             break
     if res is None:

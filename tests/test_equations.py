@@ -387,6 +387,13 @@ def test_outlier_value_models_are_left_out():
     assert out == ["dcf"] and "dcf" not in kept
     kept, out = A.drop_outlier_models({"dcf": 20.0, "multiples": 110.0})
     assert out == [] and len(kept) == 2                     # two models: nothing to compare with
+    # three models with one extreme value (NWS Holdings, 12 Dec 2026): only the extreme one goes
+    kept, out = A.drop_outlier_models({"dcf": 131.33, "residual_income": 10.43, "multiples": 6.48})
+    assert out == ["dcf"] and set(kept) == {"residual_income", "multiples"}
+    kept, out = A.drop_outlier_models({"dcf": 4.49, "residual_income": 6.63, "multiples": 40.29})
+    assert out == ["multiples"]
+    kept, out = A.drop_outlier_models({"dcf": 1.0, "residual_income": 10.0, "multiples": 100.0})
+    assert out == [] and len(kept) == 3                     # no two agree: nothing to compare with
 
 
 def test_reverse_dcf_finds_the_growth_the_price_assumes():
@@ -419,3 +426,19 @@ def test_trend_signals_moving_averages_and_52_week_high():
     assert abs(t["vs_high_52w"] - (359 / 359.5 - 1)) < 1e-12 and t["ma50_above_ma200"] is True
     short = trend_signals(px.iloc[:120])
     assert "vs_ma200" not in short and "vs_high_52w" not in short and "vs_ma50" in short
+
+
+
+def test_regime_model_gives_the_same_answer_every_time():
+    import numpy as np
+    from engine.equations import timeseries as TS
+    rng = np.random.default_rng(7)
+    r = np.concatenate([rng.normal(0.002, 0.02, 300), rng.normal(-0.004, 0.06, 80), rng.normal(0.002, 0.02, 140)])
+    np.random.seed(1)
+    a = TS.hamilton_regimes(r)
+    np.random.seed(999)                                    # whatever state the worker process happens to be in
+    b = TS.hamilton_regimes(r)
+    assert a.get("ok") and a["p_stress_now"] == b["p_stress_now"]
+    state = np.random.get_state()[1][:5].tolist()
+    TS.hamilton_regimes(r)
+    assert np.random.get_state()[1][:5].tolist() == state   # the global generator is left as it was
