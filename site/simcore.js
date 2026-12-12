@@ -142,10 +142,11 @@
   // up / down: price levels as multiples of today's price (e.g. 1.1 and 0.9); cost: round-trip cost (share)
   function outcomes(res, opt = {}) {
     const { h, n, levels, vars, scale } = res;
-    const end = tamed(levels.subarray((h - 1) * n)), s = sortedCopy(end);
+    // counts use the raw end values (taming only steadies the quantiles: it would hide the most extreme 0.1%)
+    const end = levels.subarray((h - 1) * n), s = sortedCopy(tamed(end));
     const bU = opt.up ? Math.log(opt.up) : null, bD = opt.down ? Math.log(opt.down) : null;
     const R = makeRng((opt.seed || 1) + 7919), cost = opt.cost || 0;
-    let up = 0, gain = 0, endU = 0, endD = 0, hitU = 0, hitD = 0, firstU = 0, firstD = 0, tie = 0;
+    let up = 0, gain = 0, endU = 0, endD = 0, endIn = 0, hitU = 0, hitD = 0, firstU = 0, firstD = 0, tie = 0;
     const mins = new Float64Array(n);
     for (let i = 0; i < n; i++) {
       const e = end[i];
@@ -153,6 +154,7 @@
       if (Math.exp(e) - 1 - cost > 0) gain++;
       if (bU !== null && e >= bU) endU++;
       if (bD !== null && e <= bD) endD++;
+      if (bU !== null && bD !== null && e > bD && e < bU) endIn++;
       let x0 = 0, tu = -1, td = -1, mn = 0;
       for (let t = 0; t < h; t++) {
         const x1 = levels[t * n + i], v = vars[t * n + i] * scale * scale;
@@ -173,6 +175,7 @@
     return {
       n, quantiles: Object.fromEntries(qs.map((q) => [q, Math.exp(quantileSorted(s, q))])),
       p_up: p(up), p_gain_after_costs: p(gain), p_end_above: bU === null ? null : p(endU), p_end_below: bD === null ? null : p(endD),
+      p_end_between: bU === null || bD === null ? null : p(endIn),
       p_touch_up: bU === null ? null : p(hitU), p_touch_down: bD === null ? null : p(hitD),
       p_up_first: bU === null || bD === null ? null : p(firstU + tie / 2), p_down_first: bU === null || bD === null ? null : p(firstD + tie / 2),
       median_worst_drop: Math.expm1(quantileSorted(sortedCopy(mins), 0.5)),

@@ -17,7 +17,7 @@ if (mode === "indicators") {
   const H = res.h, n = res.n, endRaw = Array.from(res.levels.subarray((H - 1) * n));
   const o = SIM.outcomes(res, { up: d.up, down: d.down, seed: d.seed, cost: d.cost || 0 });
   out = { end_mean_raw: endRaw.reduce((a, b) => a + b, 0) / n, quantiles: o.quantiles, p_up: o.p_up,
-          p_touch_up: o.p_touch_up, p_touch_down: o.p_touch_down, p_end_above: o.p_end_above, p_end_below: o.p_end_below,
+          p_touch_up: o.p_touch_up, p_touch_down: o.p_touch_down, p_end_above: o.p_end_above, p_end_below: o.p_end_below, p_end_between: o.p_end_between,
           tamed_std: (() => { const t = SIM.tamed(res.levels.subarray((H - 1) * n)); const m = t.reduce((a, b) => a + b, 0) / n;
                               return Math.sqrt(t.reduce((a, b) => a + (b - m) ** 2, 0) / n); })() };
 } else if (mode === "chartdata") {

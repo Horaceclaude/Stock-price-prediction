@@ -183,6 +183,8 @@ def test_touch_probability_matches_the_reflection_principle(h, tmp_path):
     assert abs(r["p_touch_up"] - exact_up) < 4 * se + 0.004
     assert abs(r["p_touch_down"] - exact_dn) < 4 * math.sqrt(exact_dn * (1 - exact_dn) / 60000) + 0.004
     assert abs(r["p_end_above"] - (1 - stats.norm.cdf(1.0))) < 0.01        # finishing above is half of touching
+    assert abs(r["p_end_between"] - (stats.norm.cdf(1.0) - stats.norm.cdf(-1.5))) < 0.01
+    assert abs(r["p_end_above"] + r["p_end_below"] + r["p_end_between"] - 1) < 1e-12
 
 
 # ------------------------------------------------------------------ chart data handling (site/chart.js)

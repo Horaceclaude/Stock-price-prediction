@@ -83,7 +83,9 @@
     const S0 = r.price, ccy = r.currency || "", cost = (r.short_term || {}).round_trip_cost || 0;
     const avail = HZ.filter(([k]) => (k === "year" ? sim.year && isNum(sim.year.var) : sim.h[k]));
     if (!avail.length) { el.innerHTML = ""; return; }
-    const state = { hz: avail.find(([k]) => k === "5") ? "5" : avail[0][0], n: 5000, amount: 10000, up: null, down: null };
+    const state = { hz: avail.find(([k]) => k === "5") ? "5" : avail[0][0], n: 5000, amount: 10000, up: null, down: null, vol: null };
+    const daysOf = (key) => HZ.find((x) => x[0] === key)[2];
+    const modelVol = (key) => Math.sqrt((horizonVar(sim, key) || 0) * 252 / daysOf(key));   // a year, as a share
     const defaults = (key) => { const sd = Math.sqrt(horizonVar(sim, key) || 0); return { up: +(S0 * Math.exp(sd)).toPrecision(4), down: +(S0 * Math.exp(-sd)).toPrecision(4) }; };
     Object.assign(state, defaults(state.hz));
     el.innerHTML = `<div class="card sim"><h2>🎲 Price simulator</h2>
@@ -94,6 +96,7 @@
         <label>Invest <input data-amt type="number" min="0" step="100" value="${state.amount}"> ${esc(ccy)}</label>
         <label>Target <input data-up type="number" step="any" value="${state.up}"></label>
         <label>Stop <input data-down type="number" step="any" value="${state.down}"></label>
+        <label title="The model's volatility for this period, as a yearly figure. Change it to see what a calmer or wilder market would do.">Volatility <input data-vol type="number" min="1" max="400" step="1" value="${(100 * modelVol(state.hz)).toFixed(0)}">% a year</label>
         <button data-run class="primary">Run again</button>
       </div>
       <div class="sim-out"><p class="small muted">Simulating…</p></div></div>`;
@@ -108,8 +111,12 @@
         const key = state.hz, days = HZ.find((x) => x[0] === key)[2];
         const n = key === "year" ? Math.min(state.n, 10000) : state.n;
         const seed = window.SIMCORE.hashSeed(`${r.id}:${key}:${runCounter}`);
+        // a volatility typed by the user replaces the model's spread for this period (the model's average stays)
+        const vUse = isNum(state.vol) && state.vol > 0 ? state.vol * state.vol * days / 252 : null;
+        const simUse = vUse === null || key === "year" ? sim : { ...sim, h: { ...sim.h, [key]: { ...sim.h[key], var: vUse } } };
+        const yearUse = vUse === null || key !== "year" ? sim.year : { ...sim.year, var: vUse };
         let res;
-        try { res = key === "year" ? window.SIMCORE.simulateYear(sim.year, n, seed) : window.SIMCORE.simulateShort(sim, +key, n, seed); }
+        try { res = key === "year" ? window.SIMCORE.simulateYear(yearUse, n, seed) : window.SIMCORE.simulateShort(simUse, +key, n, seed); }
         catch (e) { out.innerHTML = `<p class="small muted">Not available for this period.</p>`; return; }
         const upM = isNum(state.up) && state.up > 0 ? state.up / S0 : null, dnM = isNum(state.down) && state.down > 0 ? state.down / S0 : null;
         const o = window.SIMCORE.outcomes(res, { up: upM, down: dnM, seed, cost });
@@ -121,11 +128,16 @@
         const yv = (sim.year || {}).var;
         const expGross = key === "year" ? Math.exp(res.mu - res.q + 0.5 * res.variance) - 1 : Math.exp(res.mu + 0.5 * (isNum(yv) ? yv * days / 252 : res.variance)) - 1;
         const q = o.quantiles, A = state.amount;
+        // the "expected move" options platforms show: one standard deviation of the period's return, either side of today
+        const sdH = Math.sqrt(res.variance), endRaw = res.levels.subarray((res.h - 1) * res.n);
+        let inside = 0;
+        for (let i = 0; i < endRaw.length; i++) if (Math.abs(endRaw[i]) <= sdH) inside++;
         const se = (p) => (isNum(p) ? "±" + (Math.sqrt(p * (1 - p) / n) * 196).toFixed(1) : "");
         const row = (label, p, extra = "") => `<tr><td>${label}</td><td class="num"><b>${pct(p, 1)}</b></td><td class="num muted">${se(p)}</td><td class="small muted">${extra}</td></tr>`;
         out.innerHTML = `
           <div class="sim-chart">${svgPaths(histTail, res, band, paths, S0, state.up, state.down, ccy, days)}</div>
           <p class="small muted">Shaded: where the price was in the middle 50% (dark) and 90% (light) of the paths each day; green line: the middle path; thin lines: 40 of the ${n.toLocaleString()} paths.</p>
+          <p class="small"><b>Typical move</b> over ${esc(HZ.find((x) => x[0] === key)[1])} (one standard deviation, what options platforms call the “expected move”): ${num(S0 * Math.exp(-sdH))} to ${num(S0 * Math.exp(sdH))} ${esc(ccy)} (${pct(Math.exp(-sdH) - 1, 1, true)} / ${pct(Math.exp(sdH) - 1, 1, true)}); ${pct(inside / endRaw.length, 0)} of the paths ended inside it${isNum(state.vol) ? `, with the volatility you set (${(100 * state.vol).toFixed(0)}% a year; the model's is ${(100 * modelVol(key)).toFixed(0)}%)` : ""}.</p>
           <div class="grid g2">
             <div><h3>Chances</h3><div style="overflow:auto"><table class="small"><thead><tr><th>What happens</th><th>Chance</th><th>Margin</th><th></th></tr></thead><tbody>
               ${row("Price ends higher than today", o.p_up)}
@@ -134,6 +146,7 @@
               ${upM ? row(`Touches the target at any moment`, o.p_touch_up, "including during the day") : ""}
               ${dnM ? row(`Ends at or below the stop (${num(state.down)})`, o.p_end_below) : ""}
               ${dnM ? row(`Touches the stop at any moment`, o.p_touch_down, "a stop order would sell here") : ""}
+              ${upM && dnM && upM > dnM ? row("Ends between the stop and the target", o.p_end_between) : ""}
               ${upM && dnM ? row("Reaches the target before the stop", o.p_up_first) : ""}
               ${upM && dnM ? row("Reaches the stop before the target", o.p_down_first) : ""}
             </tbody></table></div>
@@ -151,12 +164,17 @@
     }
     el.querySelectorAll("[data-hz]").forEach((b) => b.onclick = () => {
       state.hz = b.dataset.hz; el.querySelectorAll("[data-hz]").forEach((x) => x.classList.toggle("on", x === b));
-      Object.assign(state, defaults(state.hz)); el.querySelector("[data-up]").value = state.up; el.querySelector("[data-down]").value = state.down; run(false);
+      Object.assign(state, defaults(state.hz)); el.querySelector("[data-up]").value = state.up; el.querySelector("[data-down]").value = state.down;
+      state.vol = null; el.querySelector("[data-vol]").value = (100 * modelVol(state.hz)).toFixed(0); run(false);
     });
     el.querySelector("[data-n]").onchange = (e) => { state.n = +e.target.value; run(false); };
     el.querySelector("[data-amt]").onchange = (e) => { state.amount = Math.max(0, +e.target.value || 0); run(false); };
     el.querySelector("[data-up]").onchange = (e) => { state.up = +e.target.value || null; run(false); };
     el.querySelector("[data-down]").onchange = (e) => { state.down = +e.target.value || null; run(false); };
+    el.querySelector("[data-vol]").onchange = (e) => {
+      const v = +e.target.value / 100, m = modelVol(state.hz);
+      state.vol = isNum(v) && v > 0 && Math.abs(v - m) > 0.005 ? v : null; run(false);
+    };
     el.querySelector("[data-run]").onclick = () => run(true);
     run(false);
   }
