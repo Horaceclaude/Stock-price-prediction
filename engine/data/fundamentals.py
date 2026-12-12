@@ -190,7 +190,10 @@ def _merge_facts(old: dict | None, new: dict | None) -> dict | None:
     return out
 
 
-def _unit_facts(concept: dict, per_share: bool, shares: bool = False):
+def _unit_facts(concept: dict, per_share: bool, shares: bool = False, currency: str | None = None):
+    """The facts of one concept in one unit. With `currency` (the company's latest reporting currency) only that
+    currency is used, so a company that switched currency (Diageo: pounds until 2023, dollars since) never mixes
+    the two in one table."""
     units = concept.get("units", {})
     if shares:
         keys = [k for k in units if k == "shares"]
@@ -198,28 +201,48 @@ def _unit_facts(concept: dict, per_share: bool, shares: bool = False):
         keys = [k for k in units if "/shares" in k]
     else:
         keys = [k for k in units if "/" not in k and k != "shares" and k != "pure"]
+    if currency and not shares:
+        keys = [k for k in keys if k.split("/")[0] == currency]
     if not keys:
         return None, []
     key = max(keys, key=lambda k: len(units[k]))
     return key.split("/")[0], units[key]
 
 
+def _reporting_currency(taxos: dict) -> str | None:
+    """The currency of the company's most recent annual sales or profit figures (ties: the one with more facts)."""
+    best = None
+    for field in ("revenue", "net_income", "_profit_loss", "total_assets"):
+        for cname in SEC_CONCEPTS.get(field, []):
+            for tx in taxos.values():
+                for unit, facts in ((tx.get(cname) or {}).get("units") or {}).items():
+                    if "/" in unit or unit in ("shares", "pure"):
+                        continue
+                    ends = [f.get("end", "") for f in facts if f.get("form") in ANNUAL_FORMS]
+                    if ends:
+                        cand = (max(ends), len(facts), unit)
+                        best = cand if best is None or cand > best else best
+    return best[2] if best else None
+
+
 def sec_fundamentals(facts: dict) -> pd.DataFrame:
     """Annual (10-K/20-F) and quarterly (10-Q) values as first reported, with their filing dates."""
     if not facts:
         return pd.DataFrame()
-    taxo = {**facts.get("facts", {}).get("ifrs-full", {}), **facts.get("facts", {}).get("us-gaap", {})}
+    # both taxonomies: a company can move from US GAAP to IFRS (Agnico Eagle, Banco de Chile) and use the same tag
+    # name in both, the old one ending years ago; each version is a candidate, chosen period by period below
+    taxos = {k: v for k, v in facts.get("facts", {}).items() if k in ("us-gaap", "ifrs-full")}
+    main_ccy = _reporting_currency(taxos)
     rows: dict = {}
     currency = None
     for field, concepts in SEC_CONCEPTS.items():
         # Concepts are tried in priority order and the best one is chosen PERIOD BY PERIOD: companies switch
         # tags over time (e.g. "SalesRevenueNet" until 2017, "RevenueFromContractWithCustomer..." from 2018),
         # so stopping at the first tag with any data would leave recent years empty.
-        for pri, cname in enumerate(concepts):
-            c = taxo.get(cname)
-            if not c:
-                continue
-            ccy, facts_list = _unit_facts(c, per_share=field.startswith("eps"), shares=field.startswith("_shares"))
+        cands = [(pri, tx[cname]) for pri, cname in enumerate(concepts) for tx in taxos.values() if cname in tx]
+        for pri, c in cands:
+            ccy, facts_list = _unit_facts(c, per_share=field.startswith("eps"), shares=field.startswith("_shares"),
+                                          currency=main_ccy)
             if not facts_list:
                 continue
             if not field.startswith("eps") and not field.startswith("_shares") and ccy:
@@ -260,6 +283,8 @@ def sec_fundamentals(facts: dict) -> pd.DataFrame:
         if f not in df:
             df[f] = np.nan
     df["net_income"] = df["net_income"].fillna(df["_profit_loss"] - df["_nci"].fillna(0))
+    # last resort (Deutsche Bank tags no profit line for recent years): profit before tax minus tax and minorities
+    df["net_income"] = df["net_income"].fillna(df["pretax_income"] - df["income_tax"] - df["_nci"].fillna(0))
     df["total_debt"] = df["_ltd"].fillna(0) + df["_std"].fillna(0)
     df["long_term_debt"] = df["_ltd"]      # Piotroski's leverage test and Beneish's LVGI use long-term debt only
     df.loc[df["_ltd"].isna() & df["_std"].isna(), "total_debt"] = np.nan

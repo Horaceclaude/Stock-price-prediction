@@ -332,7 +332,7 @@
         `Sum of the ${N} years: <b>${big(s.pv_explicit, c)}</b>.`,
         `Terminal value at year ${N}: ${big(last.nopat, c)} × (1 + ${pct(s.growth_terminal, 1)}) × (1 − ${pct(s.terminal_reinvestment_rate, 0)} reinvested) / (${pct(s.wacc, 2)} − ${pct(s.growth_terminal, 1)}) = ${big(s.terminal_value, c)}; in today's money × ${num(last.discount_factor, 3)} = <b>${big(s.pv_terminal, c)}</b> (${pct(s.pv_terminal / s.ev, 0)} of the total, which is why the long-run assumptions matter so much).`,
         `Enterprise value = ${big(s.pv_explicit, c)} + ${big(s.pv_terminal, c)} = <b>${big(s.ev, c)}</b>.`,
-        `Minus net debt (debt − cash) ${big(s.net_debt, c)}, divided by ${big(s.shares)} shares = <b>${money(s.per_share, c)} per share</b>, against today's price of ${money(r.price, c)} (${pct(s.per_share / r.price - 1, 0, true)}).`,
+        `${bridge(s, c)}, divided by ${big(s.shares)} shares = <b>${money(s.per_share, c)} per share</b>, against today's price of ${money(r.price, c)} (${pct(s.per_share / r.price - 1, 0, true)}).`,
       ])}
       <div class="calc" data-calc="dcfsens"><b>Try it yourself: how sensitive is the value?</b><div class="controls"><label>Change WACC by (points)<input type="number" data-k="dw" value="1" step="0.25"></label><label>Change long-run growth by (points)<input type="number" data-k="dg" value="0" step="0.25"></label></div><div class="calc-out small"></div></div>
       ${who("DCF is the main intrinsic-value method in investment-bank equity research, M&A fairness opinions and the CFA curriculum; the value-driver form is the one taught in McKinsey's Valuation (Koller, Goedhart & Wessels) and by Aswath Damodaran.")}
@@ -352,7 +352,7 @@
         `Sum of the ${N} years: <b>${big(s.pv_explicit, c)}</b>.`,
         `Terminal value at year ${N}: ${big(last.fcff, c)} × (1 + ${pct(s.growth_terminal, 1)}) / (${pct(s.wacc, 2)} − ${pct(s.growth_terminal, 1)}) = ${big(s.terminal_value, c)}; in today's money × ${num(last.discount_factor, 3)} = <b>${big(s.pv_terminal, c)}</b> (${pct(s.pv_terminal / s.ev, 0)} of the total, which is why the long-run assumptions matter so much).`,
         `Enterprise value = ${big(s.pv_explicit, c)} + ${big(s.pv_terminal, c)} = <b>${big(s.ev, c)}</b>.`,
-        `Minus net debt (debt − cash) ${big(s.net_debt, c)}, divided by ${big(s.shares)} shares = <b>${money(s.per_share, c)} per share</b>, against today's price of ${money(r.price, c)} (${pct(s.per_share / r.price - 1, 0, true)}).`,
+        `${bridge(s, c)}, divided by ${big(s.shares)} shares = <b>${money(s.per_share, c)} per share</b>, against today's price of ${money(r.price, c)} (${pct(s.per_share / r.price - 1, 0, true)}).`,
       ])}
       <div class="calc" data-calc="dcfsens"><b>Try it yourself: how sensitive is the value?</b><div class="controls"><label>Change WACC by (points)<input type="number" data-k="dw" value="1" step="0.25"></label><label>Change long-run growth by (points)<input type="number" data-k="dg" value="0" step="0.25"></label></div><div class="calc-out small"></div></div>
       ${who("DCF is the main intrinsic-value method in investment-bank equity research, M&A fairness opinions and the CFA curriculum (see Rosenbaum & Pearl, Investment Banking: Valuation; McKinsey, Valuation).")}
@@ -926,6 +926,11 @@
     if (isNum(q["0.1"]) && isNum(q["0.9"])) rows.push({ name: "Price in 1 year (simulated)", note: "8 in 10 outcomes; the dot is the median", lo: q["0.1"], base: q["0.5"], hi: q["0.9"] });
     return rows;
   }
+  // from the business's value to the shareholders': minus net debt, then (holding companies) only the company's own share
+  const ownShare = (s) => (isNum(s.parent_share) ? s.parent_share : 1);
+  const bridge = (s, c) => ownShare(s) < 1
+    ? `Minus net debt (debt − cash) ${big(s.net_debt, c)}, times the company's own share of the group, <b>${pct(ownShare(s), 0)}</b> (minority shareholders of its subsidiaries own the rest; measured as net profit ÷ profit after tax)`
+    : `Minus net debt (debt − cash) ${big(s.net_debt, c)}`;
   function dcfValue(s, w, gT) {
     const g1 = s.growth_start, N = s.years.length;
     if (w - gT <= 0.01) return null;
@@ -936,11 +941,11 @@
         nopat *= 1 + g; pvv += nopat * (1 - Math.min(Math.max(g / ronic, 0), 0.9)) / Math.pow(1 + w, t);
       }
       const tv = nopat * (1 + gT) * (1 - Math.min(Math.max(gT / s.ronic_terminal, 0), 0.9)) / (w - gT);
-      return (pvv + tv / Math.pow(1 + w, N) - s.net_debt) / s.shares;
+      return (pvv + tv / Math.pow(1 + w, N) - s.net_debt) * ownShare(s) / s.shares;
     }
     let cf = s.fcff0, pv = 0;
     for (let t = 1; t <= N; t++) { const g = g1 + (gT - g1) * (t - 1) / Math.max(N - 1, 1); cf *= 1 + g; pv += cf / Math.pow(1 + w, t); }
-    return (pv + cf * (1 + gT) / (w - gT) / Math.pow(1 + w, N) - s.net_debt) / s.shares;
+    return (pv + cf * (1 + gT) / (w - gT) / Math.pow(1 + w, N) - s.net_debt) * ownShare(s) / s.shares;
   }
   function riValue(d8, rr) {
     if (!(rr > 0.005)) return null;

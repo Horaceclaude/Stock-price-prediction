@@ -245,3 +245,51 @@ def test_sec_predecessor_history_is_merged():
     assert len(m["facts"]["us-gaap"]["Revenues"]["units"]["USD"]) == 2
     df = F.sec_fundamentals(m)
     assert set(df["ptype"]) == {"FY", "I"}
+
+
+def _flows(tag, years, val, unit="USD", form="10-K"):
+    return {tag: {"units": {unit: [{"start": f"{y}-01-01", "end": f"{y}-12-31", "val": val, "form": form,
+                                    "filed": f"{y + 1}-03-10"} for y in years]}}}
+
+
+def test_sec_uses_both_taxonomies_period_by_period():
+    """Agnico Eagle / Banco de Chile: an old US-GAAP 'ProfitLoss' ending in 2013 must not hide the IFRS one."""
+    gaap = {**_flows("ProfitLoss", [2012, 2013], 1.0, form="20-F")}
+    ifrs = {**_flows("Revenue", [2023, 2024, 2025], 8.0, form="40-F"), **_flows("ProfitLoss", [2023, 2024, 2025], 2.0, form="40-F")}
+    df = F.sec_fundamentals({"facts": {"us-gaap": gaap, "ifrs-full": ifrs}})
+    fy = df[df["ptype"] == "FY"].set_index("period_end")
+    assert fy.loc["2025-12-31", "net_income"] == 2.0 and fy.loc["2013-12-31", "net_income"] == 1.0
+
+
+def test_sec_keeps_one_currency_after_a_switch():
+    """Diageo: pounds until 2023, dollars (with restated 2023) since; only the latest currency is used."""
+    ifrs = {"Revenue": {"units": {"GBP": [{"start": f"{y}-07-01", "end": f"{y + 1}-06-30", "val": 15.0, "form": "20-F", "filed": f"{y + 1}-08-01"} for y in (2020, 2021, 2022)],
+                                  "USD": [{"start": f"{y}-07-01", "end": f"{y + 1}-06-30", "val": 20.0, "form": "20-F", "filed": f"{y + 1}-08-01"} for y in (2022, 2023, 2024)]}},
+            "ProfitLossAttributableToOrdinaryEquityHoldersOfParentEntity": {"units": {
+                "GBP": [{"start": f"{y}-07-01", "end": f"{y + 1}-06-30", "val": 3.0, "form": "20-F", "filed": f"{y + 1}-08-01"} for y in (2019, 2020, 2021, 2022)],
+                "USD": [{"start": f"{y}-07-01", "end": f"{y + 1}-06-30", "val": 4.0, "form": "20-F", "filed": f"{y + 1}-08-01"} for y in (2022, 2023, 2024)]}}}
+    df = F.sec_fundamentals({"facts": {"ifrs-full": ifrs}})
+    fy = df[df["ptype"] == "FY"].sort_values("period_end")
+    assert [str(pd.Timestamp(d).date()) for d in fy["period_end"]] == ["2023-06-30", "2024-06-30", "2025-06-30"]
+    assert list(fy["revenue"]) == [20.0] * 3 and list(fy["net_income"]) == [4.0] * 3     # never pounds and dollars mixed
+
+
+def test_sec_profit_from_pretax_minus_tax_as_last_resort():
+    ifrs = {**_flows("Revenue", [2024, 2025], 30.0, "EUR", "20-F"), **_flows("ProfitLossBeforeTax", [2024, 2025], 6.0, "EUR", "20-F"),
+            **_flows("IncomeTaxExpenseContinuingOperations", [2024, 2025], 1.5, "EUR", "20-F"),
+            **_flows("ProfitLossAttributableToNoncontrollingInterests", [2025], 0.5, "EUR", "20-F")}
+    df = F.sec_fundamentals({"facts": {"ifrs-full": ifrs}})
+    fy = df[df["ptype"] == "FY"].set_index("period_end")
+    assert fy.loc["2024-12-31", "net_income"] == 4.5 and fy.loc["2025-12-31", "net_income"] == 4.0
+
+
+def test_hk_revenue_line_wordings():
+    from engine.data import hkex as H
+    assert H._split_line("Turnover 3 & 4 1,234 5,678") == ("turnover", [4.0, 1234.0, 5678.0])   # last two are the years
+    assert H._split_line("Revenue (note) 40,252 37,600")[0] == "revenue"
+    assert H._split_line("1. Total operating revenue 1,234.5 1,100.2")[0] == "total operating revenue"
+    assert H._split_line("I. Total operating revenue 1,234 1,100")[0] == "total operating revenue"
+    import re
+    rx = dict(H._FIELDS["income"])["revenue"]
+    assert all(re.search(rx, x) for x in ("turnover", "revenue", "total operating revenue", "net revenues"))
+    assert not re.search(rx, "other revenue") and not re.search(rx, "operating revenue costs")

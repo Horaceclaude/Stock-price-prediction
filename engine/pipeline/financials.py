@@ -26,7 +26,9 @@ def _ratio(a, b):
 def summary(fund: pd.DataFrame, texts: list, events: dict | None, fx: float) -> dict:
     if fund is None or not len(fund):
         return {}
-    fy = fund[fund["ptype"] == "FY"].sort_values("period_end").drop_duplicates("period_end", keep="last").tail(5)
+    fy = fund[fund["ptype"] == "FY"].sort_values("period_end").drop_duplicates("period_end", keep="last")
+    # a balance sheet without a year's sales or profit (e.g. the end of a short transition period) is not a year
+    fy = fy[fy["revenue"].notna() | fy["net_income"].notna()].tail(5) if {"revenue", "net_income"} <= set(fy) else fy.tail(5)
     rows = []
     prev = None
     for _, r in fy.iterrows():

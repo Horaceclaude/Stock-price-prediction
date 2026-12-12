@@ -284,3 +284,20 @@ def test_implied_growth_is_judged_against_the_typical_stock():
     assert "implied_excess_market_median" not in rs[11]["fair_value"]["details"]["dcf"]       # a bound, not a growth
     assert rs[12]["fair_value_growth"]["details"]["dcf"]["implied_excess_market_median"] == med["growth"]
     assert A.implied_growth_vs_market(rs[:5], "US") == {"cautious": None, "growth": None}    # too few to say
+
+
+def test_holding_companies_keep_only_their_own_share_of_the_group():
+    rec = lambda pt, tx, ni: {"pretax_income": pt, "income_tax": tx, "net_income": ni}
+    # a First Pacific-like holding company: about 45% of the group's profit after tax is its own
+    assert abs(A.parent_share([rec(1.9, 0.45, 0.65), rec(1.8, 0.4, 0.62), rec(2.0, 0.5, 0.70)]) - 0.65 / 1.45) < 1e-12
+    assert A.parent_share([rec(100, 20, 79)]) == 1.0          # 99%: one-offs, not minority holders
+    assert A.parent_share([rec(100, 20, 4)]) == 0.2           # floor
+    assert A.parent_share([rec(100, 20, 90)]) == 1.0          # above 1 (minorities lost money) counts as 1
+    assert A.parent_share([rec(-5, 1, 2), {"net_income": 3}]) == 1.0   # nothing usable
+
+
+def test_reinsurer_short_name_is_financial():
+    assert A.is_financial({"name": "CHINA RE"}, {})
+    assert A.is_financial({"name": "China Reinsurance (Group) Corporation"}, {})
+    assert not A.is_financial({"name": "RE/MAX HOLDINGS"}, {"current_assets": 1.0})
+    assert not A.is_financial({"name": "CHINA RESOURCES LAND"}, {"current_assets": 1.0})

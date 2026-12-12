@@ -30,8 +30,9 @@ from .panel import interim_eps
 from .shortterm import margin_call_level, short_term
 
 log = logging.getLogger(__name__)
-FIN_WORDS = ("BANK", "INSUR", "ASSURANCE", "SECURITIES", "FINANCIAL", "CAPITAL", "CREDIT", "BROKER", "PICC")
-FIN_WORD_RE = re.compile(r"\b(LIFE|SEC)\b")   # whole words only: "CHINA LIFE", "GF SEC", but not "LIFETECH"
+FIN_WORDS = ("BANK", "INSUR", "REINSUR", "ASSURANCE", "SECURITIES", "FINANCIAL", "CAPITAL", "CREDIT", "BROKER", "PICC")
+# whole words only: "CHINA LIFE", "GF SEC", but not "LIFETECH"; "RE" only as the last word ("CHINA RE", a reinsurer)
+FIN_WORD_RE = re.compile(r"\b(LIFE|SEC)\b|\bRE$")
 TAU = 0.05            # Black-Litterman uncertainty of the prior mean (as a share of return variance)
 ARIMA_SLOPE = 0.05    # time-series return forecasts barely beat the mean (Goyal & Welch 2008): small fixed weight
 def trend_signals(px: pd.DataFrame) -> dict:
@@ -51,6 +52,22 @@ def trend_signals(px: pd.DataFrame) -> dict:
     if "vs_ma50" in out and "vs_ma200" in out and out["vs_ma50"] is not None and out["vs_ma200"] is not None:
         out["ma50_above_ma200"] = bool(float(adj.iloc[-50:].mean()) > float(adj.iloc[-200:].mean()))
     return out
+
+
+def parent_share(recs: list[dict]) -> float:
+    """Share of the group's profit after tax that belongs to the company's own shareholders; the rest belongs to the
+    minority shareholders of its subsidiaries (holding companies such as First Pacific own about half of their main
+    businesses). Median of the last 3 years of net profit ÷ (profit before tax − tax), between 0.2 and 1; taken as 1
+    unless clearly below 0.9, since one-off items also move the ratio a little."""
+    vals = []
+    for x in recs[-3:]:
+        pt, tx, ni = x.get("pretax_income", np.nan), x.get("income_tax", np.nan), x.get("net_income", np.nan)
+        if all(v is not None and np.isfinite(v) for v in (pt, tx, ni)) and pt - tx > 0 and ni > 0:
+            vals.append(ni / (pt - tx))
+    if not vals:
+        return 1.0
+    sh = float(np.median(vals))
+    return float(np.clip(sh, 0.2, 1.0)) if sh < 0.9 else 1.0
 
 
 def growth_reference(r: dict):
@@ -498,6 +515,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
               years_used=len(fcffs))
         # Value-driver inputs (McKinsey / Damodaran): operating profit after tax (NOPAT) and the return it earns on the
         # capital invested in the business (ROIC = NOPAT / (equity + debt - cash)).
+        own = parent_share(recs)            # the company's own share of the group (minority holders own the rest)
         nopats = [x.get("operating_income", np.nan) * (1 - tax) for x in recs[-3:]]
         nopat_last = nopats[-1] if nopats else np.nan
         nopat_med = float(np.nanmedian(nopats)) if any(np.isfinite(v) for v in nopats) else np.nan
@@ -515,18 +533,21 @@ def analyze(bundle: dict, ctx: dict) -> dict:
             ronic_t = float(min(w + RONIC_PERSIST * (roic0 - w), max(RONIC_CAP, w)))
             d = V.value_driver_dcf(nopat0 * fx, roic0, w, min(g1, w - 0.01), g_t_dcf, ronic_t)
             if d.get("ok"):
-                eq_val = (d["ev"] - (debt - cash) * fx) / shares
+                # the business's value belongs to the group; minority holders of subsidiaries own part of it
+                eq_val = (d["ev"] - (debt - cash) * fx) * own / shares
                 if eq_val > 0:
                     fair["dcf"] = eq_val
                 val_detail["dcf"] = {"model": "value driver", "nopat_start": nopat0 * fx, "roic": roic if np.isfinite(roic) else None,
+                                     "parent_share": own,
                                      "roic_used": roic0, "return_on_new_capital_long_run": ronic_t,
                                      "growth_start": min(g1, w - 0.01), "growth_terminal": g_t_dcf, "terminal_share": d["terminal_share"]}
                 # what today's price assumes: the starting growth that makes this same model equal the market's price
-                ig = V.implied_growth(price * shares + (debt - cash) * fx, nopat0 * fx, roic0, w, g_t_dcf, ronic_t)
+                ig = V.implied_growth(price * shares / own + (debt - cash) * fx, nopat0 * fx, roic0, w, g_t_dcf, ronic_t)
                 if ig.get("ok"):
                     val_detail["dcf"]["implied_growth"] = ig["growth"]
                     val_detail["dcf"]["implied_growth_bound"] = ig["bound"]
                 out["dcf_steps"] = {"model": "value_driver", "nopat0": nopat0 * fx, "roic0": roic0, "ronic_terminal": ronic_t,
+                                    "parent_share": own,
                                     "fcff0": fcff0 * fx if np.isfinite(fcff0) else None, "wacc": w, "years": d["steps"],
                                     "terminal_value": d["terminal_value"], "terminal_reinvestment_rate": d["terminal_reinvestment_rate"],
                                     "pv_terminal": d["pv_terminal"], "pv_explicit": d["pv_explicit"], "ev": d["ev"],
@@ -537,13 +558,13 @@ def analyze(bundle: dict, ctx: dict) -> dict:
             g_t_dcf = max(0.0, min(g_t, w - MIN_DCF_SPREAD))
             d = V.dcf_enterprise_value(fcff0 * fx, w, min(g1, w - 0.01), g_t_dcf)
             if d.get("ok"):
-                eq_val = (d["ev"] - (debt - cash) * fx) / shares
+                eq_val = (d["ev"] - (debt - cash) * fx) * own / shares
                 if eq_val > 0:
                     fair["dcf"] = eq_val
                 val_detail["dcf"] = {"growth_start": min(g1, w - 0.01), "growth_terminal": g_t_dcf,
                                      "terminal_share": d["terminal_share"]}
                 # every step, so the "Learn the maths" page can walk through this company's own calculation
-                out["dcf_steps"] = {"model": "fcff", "fcff0": fcff0 * fx, "wacc": w, "years": d["steps"], "terminal_value": d["terminal_value"],
+                out["dcf_steps"] = {"model": "fcff", "fcff0": fcff0 * fx, "wacc": w, "parent_share": own, "years": d["steps"], "terminal_value": d["terminal_value"],
                                     "pv_terminal": d["pv_terminal"], "pv_explicit": d["pv_explicit"], "ev": d["ev"],
                                     "net_debt": (debt - cash) * fx, "shares": shares, "per_share": eq_val,
                                     "growth_start": min(g1, w - 0.01), "growth_terminal": g_t_dcf}
@@ -561,7 +582,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
             g_t_g = max(0.0, min(g_t, w_g - MIN_DCF_SPREAD))
             dg = V.value_driver_dcf(nopat_last * fx, roic_g, w_g, g_growth, g_t_g, ronic_g, years=10, hold_years=5)
             if dg.get("ok"):
-                eq_g = (dg["ev"] - (debt - cash) * fx) / shares
+                eq_g = (dg["ev"] - (debt - cash) * fx) * own / shares
                 if eq_g > 0:
                     fair_g["dcf"] = eq_g
                 val_g["dcf"] = {"model": "value driver", "nopat_start": nopat_last * fx, "cash_flow_start": dg["steps"][0]["fcff"],
@@ -569,7 +590,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
                                 "growth_start": g_growth, "years_held": 5, "growth_terminal": g_t_g, "discount_rate": w_g,
                                 "discount_rate_cautious": w, "beta_used": beta_g, "terminal_share": dg["terminal_share"],
                                 "per_share": eq_g}
-                igg = V.implied_growth(price * shares + (debt - cash) * fx, nopat_last * fx, roic_g, w_g, g_t_g, ronic_g,
+                igg = V.implied_growth(price * shares / own + (debt - cash) * fx, nopat_last * fx, roic_g, w_g, g_t_g, ronic_g,
                                        years=10, hold_years=5)
                 if igg.get("ok"):
                     val_g["dcf"]["implied_growth"] = igg["growth"]
@@ -591,7 +612,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
                 g_t_g = max(0.0, min(g_t, w_g - MIN_DCF_SPREAD))
                 dg = V.dcf_enterprise_value(cf_g * fx, w_g, g_growth, g_t_g, years=10, hold_years=5)
                 if dg.get("ok"):
-                    eq_g = (dg["ev"] - (debt - cash) * fx) / shares
+                    eq_g = (dg["ev"] - (debt - cash) * fx) * own / shares
                     if eq_g > 0:
                         fair_g["dcf"] = eq_g
                     val_g["dcf"] = {"cash_flow_start": cf_g * fx, "growth_start": g_growth, "years_held": 5,

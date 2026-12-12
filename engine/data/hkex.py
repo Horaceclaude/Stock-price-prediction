@@ -201,7 +201,8 @@ def _numeric_lines(page: str) -> int:
     return sum(1 for ln in page.split("\n") if len(_NUM_RE.findall(ln)) >= 2)
 _FIELDS = {
     "income": [
-        ("revenue", r"^(total )?revenues?$|^turnover$|^revenue from (contracts|operations)|^total (operating )?income$|^operating income$"),
+        ("revenue", r"^(total )?revenues?$|^turnover$|^revenue from (contracts|operations)|^total (operating )?income$|^operating income$"
+                    r"|^(total )?operating revenues?$|^(total )?net revenues?$"),
         ("cogs", r"^cost of (sales|revenues?|goods sold|services)"),
         ("gross_profit", r"^gross profit"),
         ("operating_income", r"^operating profit|^profit from operations|^operating (profit|income) before"),
@@ -258,7 +259,12 @@ def _split_line(line: str):
     label = re.sub(r"^(?:\(?-?\d[\d,]*(?:\.\d+)?\)?|[–—-])\s+(?=[A-Za-z(])", "", label)
     # trailing note references: "4", "4, 5", "34 (a)", "2(b)"
     label = re.sub(r"(?:\s+\d+(?:\s*\(\w\))?(?:\s*,\s*\d+(?:\s*\(\w\))?)*,?)+$", "", label)
+    # "Turnover 3 & 4" (the last note number was read as part of the figures), "Revenue (note)", "Revenue (notes 3, 4)"
+    label = re.sub(r"(?:\s+\d+)?\s+(?:&|and)$", "", label)
+    label = re.sub(r"\s*\((?:note|notes)\b[^)]*\)$", "", label, flags=re.I)
     label = re.sub(r"^[\s–—\-•·]+", "", label).strip().lower()
+    # numbered lines in mainland-style statements: "1. Total operating revenue", "I. Total operating revenue"
+    label = re.sub(r"^(?:\d{1,2}|[ivx]{1,4})[.)、]\s*", "", label)
     return label, [_to_num(t) for t in nums]
 
 
