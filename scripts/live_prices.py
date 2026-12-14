@@ -23,6 +23,7 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from engine.data.http import Http  # noqa: E402
@@ -31,6 +32,13 @@ SPARK = "https://query1.finance.yahoo.com/v8/finance/spark"
 BATCH = 20
 # trading hours in UTC (both markets, with and without US daylight saving), weekdays
 SESSIONS = {"HK": (1 * 60 + 25, 8 * 60 + 15), "US": (13 * 60 + 25, 21 * 60 + 15)}
+ZONES = {"HK": "Asia/Hong_Kong", "US": "America/New_York"}
+
+
+def tz_offset(market: str, t: int) -> int:
+    """Seconds to add to a UTC time to get the exchange's clock at that moment (daylight saving included); the
+    nightly chart files use the exchange's clock too."""
+    return int(datetime.fromtimestamp(int(t), timezone.utc).astimezone(ZoneInfo(ZONES[market])).utcoffset().total_seconds())
 
 
 def yahoo_symbol(row: dict) -> str | None:
@@ -120,7 +128,8 @@ def run(out: Path, market: str, index_rows: list[dict], http: Http, budget_s: fl
         for sym in chunk:
             d = got.get(sym)
             row = by_sym[sym]
-            off = int(((d or {}).get("meta") or {}).get("gmtoffset") or 0)
+            first_t = next((x for x in (d or {}).get("t") or [] if x is not None), None)
+            off = int(((d or {}).get("meta") or {}).get("gmtoffset") or 0) or (tz_offset(market, first_t) if first_t else 0)
             bars = five_minute_bars(d["t"], d["c"], off) if d else []
             if not bars:
                 failed += 1

@@ -38,6 +38,7 @@ from .pipeline import charts as CH
 from .pipeline import collect as COL
 from .pipeline import experts as EXP
 from .pipeline import quick as QK
+from .pipeline import quickscore as QS
 from .pipeline import models as M
 from .pipeline import panel as P
 from .pipeline import score as SC
@@ -401,7 +402,7 @@ def main(argv=None):
     log.info("weekly panel rows: %d (%.0fs)", len(spanel), time.time() - t0)
 
     # ---------------- 3. market models
-    ctx_m, models = {}, {}
+    ctx_m, models, quick_inputs = {}, {}, {}
     for m in markets:
         mb = [b for b in stocks_only if b["meta"]["market"] == m]
         agg = market_aggregates(mb, fx_now, m, rf[m], damo)
@@ -433,6 +434,10 @@ def main(argv=None):
         models[m]["hvz_r2"] = hvz.get("r2")
         log.info("%s model: %s, selected=%s", m, models[m].get("status"), models[m].get("selected"))
         sm = M.run_short_market(spanel, m, costs) if len(spanel) else {"status": "no data", "horizons": {}}
+        # today's signal values feed only the Quick score (Eq 90): keep them out of what every analysis worker gets
+        quick_inputs[m] = {h: {"selected": hv.get("selected") or [], "live_z": hv.pop("live_z", {}),
+                               "live_raw": hv.pop("live_raw", {}), "signs": hv.pop("signs", {})}
+                           for h, hv in sm.get("horizons", {}).items()}
         ctx_m[m]["short_model"] = sm
         models[m]["short"] = {"status": sm.get("status"), "live_date": sm.get("live_date"),
                               "horizons": {h: {k: v for k, v in hv.items() if k != "live"} for h, hv in sm.get("horizons", {}).items()}}
@@ -498,8 +503,15 @@ def main(argv=None):
         models[m]["median_implied_growth_excess"] = A.implied_growth_vs_market(ok, m)
     for m in markets:
         models[m]["range_accuracy"] = range_accuracy([r for r in ok if r["market"] == m])
-    alloc = {}
     adj = {b["meta"]["id"]: b["prices"]["adjclose"] for b in bundles}
+    # Eq 90: the Quick score, recalculated from today's data every night (never stops the run)
+    for m in markets:
+        try:
+            models[m]["quick_score"] = quick_scores(ok, m, ctx_m[m].get("short_model") or {}, quick_inputs.get(m) or {},
+                                                    adj, costs)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("%s quick score failed: %s", m, exc)
+    alloc = {}
     for m in markets:
         alloc[m] = allocate.build(ok, adj, m)
         # the same plans with the growth-friendly ratings
@@ -546,6 +558,46 @@ def warranted_pb_fits(df: pd.DataFrame, min_n: int = 15) -> dict:
         pb_lo, pb_hi = np.percentile(g["pb"].values, [5, 95])
         out[name] = {"a": float(inter), "b": float(slope), "n": int(len(g)), "r2": float(r2),
                      "roe_range": [float(roe_lo), float(roe_hi)], "pb_range": [float(pb_lo), float(pb_hi)]}
+    return out
+
+
+def quick_scores(ok: list[dict], m: str, sm: dict, inputs: dict, adj: dict, costs: dict) -> dict:
+    """Eq 90 for one market: score every security, attach score / change / history / drivers to its short-term
+    numbers, archive today's scores (store/quick_scores) and measure the score's live track record."""
+    day = sm.get("live_date")
+    res = [r for r in ok if r["market"] == m]
+    q = QS.compute(sm, inputs, [r["id"] for r in res])
+    out = {"weights": q["weights"], "day": day,
+           "tests": {h: {k: (sm.get("horizons") or {}).get(h, {}).get(k) for k in ("test_years", "top_decile", "direction_hit_rate")}
+                     for h in QS.QUICK_HORIZONS},
+           "n_scored": len(q["scores"])}
+    if not q["scores"] or not day:
+        out["status"] = "no short-term signal passed its out-of-sample test in this market tonight"
+        for r in res:
+            if isinstance(r.get("equations"), dict):
+                r["equations"]["90"] = {"status": "not available", "note": out["status"]}
+        return out
+    folder = Path(config.STORE) / "quick_scores"
+    ch = QS.change_and_history(folder, m, day, q["scores"])
+    for r in res:
+        v = q["scores"].get(r["id"])
+        if v and isinstance(r.get("short_term"), dict):
+            r["short_term"]["quick_score"] = {**v, **ch.get(r["id"], {}), "day": day}
+            if isinstance(r.get("equations"), dict):
+                r["equations"]["90"] = {"status": "used", "value": v["score"],
+                                        "note": "Quick score: today's short-term signals vs the rest of the market (50 = average)",
+                                        "detail": {"by_horizon": v["by_h"], "weights": q["weights"]}}
+        elif isinstance(r.get("equations"), dict):
+            r["equations"]["90"] = {"status": "not available", "note": "no short-term forecast for this security tonight"}
+    alphas = {h: (sm.get("horizons") or {}).get(h, {}).get("live") or {} for h in QS.QUICK_HORIZONS}
+    try:
+        QS.write_archive(folder, m, day, q["scores"], alphas)
+    except OSError as exc:
+        log.warning("quick score archive not written: %s", exc)
+    out["live"] = QS.live_record(folder, m, {r["id"]: adj.get(r["id"]) for r in res if adj.get(r["id"]) is not None}, costs)
+    out["status"] = "ok"
+    log.info("%s quick score: %d scored, weights %s, live record %s", m, len(q["scores"]), q["weights"],
+             {h: v.get("days") for h, v in out["live"].get("horizons", {}).items()})
     return out
 
 
@@ -596,7 +648,7 @@ def export(results: list[dict], models: dict, rf: dict, http: Http, markets, pha
     index = []
     for r in results:
         sc, fc = r["scorecard"], r["forecast"]
-        index.append({"id": r["id"], "s": r["symbol"], "n": r["name"], "m": r["market"], "c": r["currency"],
+        index.append({"id": r["id"], "s": r["symbol"], "y": r.get("yahoo"), "n": r["name"], "m": r["market"], "c": r["currency"],
                       "p": r["price"], "sc": sc["score"], "rt": sc["rating"], "cf": sc["confidence"],
                       "er": fc["expected_total_return"], "pu": fc["prob_price_up"],
                       "up": (r.get("fair_value") or {}).get("upside"), "mc": r.get("market_cap"),

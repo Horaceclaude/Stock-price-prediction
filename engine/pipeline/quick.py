@@ -38,7 +38,13 @@ def rows(results: list[dict]) -> list[dict]:
         if not h:
             continue
         etf = r.get("etf") or {}
-        out.append({"id": r["id"], "s": r.get("symbol"), "n": r.get("name"), "m": r.get("market"), "c": r.get("currency"),
+        qs = st.get("quick_score") or {}
+        quick = {}
+        if qs.get("score") is not None:
+            # Eq 90: q = Quick score today, dq = change since the last run, qh = by horizon, qd = what moved it
+            quick = {"q": qs["score"], "dq": qs.get("change"), "qh": qs.get("by_h"),
+                     "qd": [[d.get("text"), 1 if d.get("up") else 0] for d in qs.get("drivers") or []]}
+        out.append({**quick, "id": r["id"], "s": r.get("symbol"), "n": r.get("name"), "m": r.get("market"), "c": r.get("currency"),
                     "p": _f(r.get("price"), 4), "rt": (r.get("scorecard") or {}).get("rating"),
                     "rt2": (r.get("scorecard_growth") or r.get("scorecard") or {}).get("rating"),
                     "t": "ETF" if r.get("is_etf") else "S", "li": bool(etf.get("leveraged_inverse")),
@@ -59,8 +65,21 @@ def accuracy(markets: dict) -> dict:
     return acc
 
 
+def quick_accuracy(markets: dict) -> dict:
+    """Per market: the Quick score's horizon weights, its out-of-sample test (a buyer of the top 10% vs the average
+    security, before and after costs) and its live track record since the nightly archive began."""
+    out = {}
+    for m, mm in (markets or {}).items():
+        q = (mm or {}).get("quick_score") or {}
+        if q:
+            out[m] = {"status": q.get("status"), "day": q.get("day"), "weights": q.get("weights"),
+                      "tests": q.get("tests"), "live": q.get("live"), "n": q.get("n_scored")}
+    return out
+
+
 def build(results: list[dict], markets: dict, generated: str | None = None) -> dict:
-    return {"generated": generated, "horizons": HORIZONS, "accuracy": accuracy(markets), "rows": rows(results)}
+    return {"generated": generated, "horizons": HORIZONS, "accuracy": accuracy(markets), "quick": quick_accuracy(markets),
+            "rows": rows(results)}
 
 
 def from_site_data(folder: Path | str) -> dict:

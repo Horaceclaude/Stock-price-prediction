@@ -318,17 +318,26 @@ def run_short_market(sp: pd.DataFrame, market: str, costs: dict) -> dict:
                         "calibration_slope": slope, "calibration": cal, "direction_hit_rate": hit,
                         "bates_granger_weights": w, "model_mse": mse})
             if hz <= 5:  # weekly rebalanced top-minus-bottom decile, before and after trading costs
-                rows = []
+                rows, buy = [], []
                 for d, g in o.dropna(subset=["combo", tcol]).groupby("date"):
-                    if len(g) < 30:
+                    if len(g) < 30 or g["combo"].nunique() < 10:   # no view that day: nothing to rank
                         continue
                     qq = g["combo"].rank(pct=True)
                     top, bot = g[qq >= 0.9], g[qq <= 0.1]
                     gross = top[tcol].mean() - bot[tcol].mean()
                     rows.append((gross, gross - top["cost"].mean() - bot["cost"].mean()))
+                    # a buyer of the top 10% (no short selling): how much it beat the average security, before and
+                    # after one round trip of trading costs
+                    edge = top[tcol].mean() - g[tcol].mean()
+                    buy.append((edge, edge - top["cost"].mean()))
                 if len(rows) > 20:
                     arr = np.array(rows)
                     res["long_short"] = {"periods": len(arr), "gross_mean": float(arr[:, 0].mean()),
+                                         "net_mean": float(arr[:, 1].mean()),
+                                         "gross_hit_rate": float((arr[:, 0] > 0).mean()),
+                                         "net_hit_rate": float((arr[:, 1] > 0).mean())}
+                    arr = np.array(buy)
+                    res["top_decile"] = {"periods": len(arr), "gross_mean": float(arr[:, 0].mean()),
                                          "net_mean": float(arr[:, 1].mean()),
                                          "gross_hit_rate": float((arr[:, 0] > 0).mean()),
                                          "net_hit_rate": float((arr[:, 1] > 0).mean())}
@@ -344,6 +353,14 @@ def run_short_market(sp: pd.DataFrame, market: str, costs: dict) -> dict:
         res["selected"] = feats
         res["ic_table"] = {k: {"mean_ic": v.get("mean_ic"), "t_nw": v.get("t_nw")} for k, v in table.items()}
         res["live"] = {i: float(a) for i, a in zip(live["id"], np.asarray(alpha, float)) if np.isfinite(a)}
+        # today's value of each selected signal, as a rank (-0.5 ... +0.5) and as measured, so the Quick score
+        # (Eq 90) can say which signals moved a security; run.py takes these out before the model is shared
+        if feats:
+            zs = live[["z_" + f for f in feats]].to_numpy(float)
+            raw = live[feats].to_numpy(float)
+            res["live_z"] = {i: [round(float(v), 4) if np.isfinite(v) else None for v in row] for i, row in zip(live["id"], zs)}
+            res["live_raw"] = {i: [float(v) if np.isfinite(v) else None for v in row] for i, row in zip(live["id"], raw)}
+            res["signs"] = {f: float(np.sign((table.get(f) or {}).get("mean_ic") or 0.0)) for f in feats}
         out["horizons"][str(hz)] = res
         log.info("%s %sd model: selected=%s", market, hz, feats)
     return out

@@ -232,7 +232,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     lev = float(lev) if lev is not None and np.isfinite(lev) else None
     li = bool(meta.get("leveraged_inverse")) if is_etf else False
     etp, stamp = MS.cost_flags(meta)
-    out = {"id": meta["id"], "symbol": meta["symbol"], "name": meta.get("name"), "market": meta["market"],
+    out = {"id": meta["id"], "symbol": meta["symbol"], "yahoo": meta.get("yahoo"), "name": meta.get("name"), "market": meta["market"],
            "currency": meta.get("price_currency") or meta.get("trading_currency"), "price": price,
            "price_date": str(px.index[-1].date()), "board_lot": int(meta.get("board_lot") or 1),
            "stale_days": int(meta.get("stale_days") or 0), "is_etf": is_etf}
