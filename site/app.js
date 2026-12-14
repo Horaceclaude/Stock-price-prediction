@@ -208,7 +208,7 @@
       label = "After hours"; ch = q.change; base = "since the last close";
       extra = ` Close ${dayName} (provisional): ${money(q.reg, ccy)} <span class="${cls(q.regChange)}">${pct(q.regChange, 2, true)}</span>.`;
     } else if (["after", "weekend", "post", "before"].includes(sess) || !isToday) { label = `Close ${dayName} (provisional)`; ch = q.change; base = "since the previous close"; }
-    else { label = "Live"; ch = q.change; base = "today"; }
+    else { label = "Live"; ch = q.change; base = "since the last close"; }
     const big = `<b>${money(q.price, ccy)}</b> <span class="${cls(ch)}" style="font-size:16px"><b>${pct(ch, 2, true)}</b></span> <span class="tag">${esc(label)}</span>`
       + ` <span class="muted small">last full update: close ${esc(r.price_date)} ${money(r.price, ccy)}</span>`;
     const line = `<span class="muted">${esc(label)} price at ${esc(q.at)}, ${delayed}; the change is ${esc(base)}.${extra} Scores use closing prices: the full update after each close (16:40 HKT, 16:25 New York time) recalculates them.</span>`;
