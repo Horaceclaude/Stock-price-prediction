@@ -261,7 +261,9 @@ def refresh_prices(http: Http, bundles: list[dict], deadline: float | None = Non
                 at = datetime.fromisoformat(str(b.get("collected"))).replace(tzinfo=timezone.utc).timestamp()
             except ValueError:
                 at = 0.0
-        if is_current(at, sym, now):
+        px0 = b.get("prices")
+        last_day = px0.index[-1].date() if px0 is not None and len(px0) else None
+        if is_current(at, sym, now, last_day=last_day):
             out["current"] += 1
             continue
         if deadline is not None and time.time() > deadline:
@@ -271,6 +273,8 @@ def refresh_prices(http: Http, bundles: list[dict], deadline: float | None = Non
         if px is None or len(px) < 260 or px.attrs.get("stale_days", 0) > 0:
             out["failed"] += 1
             continue
+        if px.attrs.get("filled_last_day"):
+            out["filled"] = out.get("filled", 0) + 1
         b["prices"] = px
         b["prices_at"] = time.time()
         meta["stale_days"] = 0

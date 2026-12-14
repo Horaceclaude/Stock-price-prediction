@@ -84,7 +84,10 @@ for years beats most short-term traders, professional or not.
   one to two hours (each update re-collects company data only for the market that has just closed). The full update
   downloads prices again whenever its saved copy predates the market's latest close
   (before 14 December it reused copies up to 18 hours old, which is why the update of 14 December 08:51 UTC still
-  showed Friday's Hong Kong closes). The old 22:17 UTC timer remains as a backup and is skipped when an update was
+  showed Friday's Hong Kong closes). Yahoo fills a Hong Kong share's daily bar hours after the close: on 14 December
+  at 18:30 UTC the day's row was still empty while the quote had the 16:08 HKT close. The update then builds the
+  day's bar from the quote (close, day high and low, volume) and the day's 5-minute bars (open), and a saved copy
+  that lacks the latest trading day is asked for again. The old 22:17 UTC timer remains as a backup and is skipped when an update was
   started in the last 5 hours.
 
 ## Measured after the first run (14 December 2026, prices of 11 December)

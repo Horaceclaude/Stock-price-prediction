@@ -92,3 +92,63 @@ def test_refresh_prices_updates_only_stale_markets_and_keeps_the_bundle_age(tmp_
     monkeypatch.setattr(COL, "price_history", stale)
     out = COL.refresh_prices(None, [hk2], now=now)
     assert out["failed"] == 1 and "prices_at" not in hk2
+
+
+def test_a_copy_missing_the_latest_day_is_asked_for_again():
+    # fetched after the Hong Kong close but still without Monday (Yahoo's daily row was empty): stale after an hour
+    fri, mon = pd.Timestamp("2026-12-11").date(), pd.Timestamp("2026-12-14").date()
+    assert PR.expected_last_day("0700.HK", ts("2026-12-14T19:00")) == mon
+    assert PR.expected_last_day("AAPL", ts("2026-12-14T19:00")) == fri
+    assert not PR.is_current(ts("2026-12-14T17:10"), "0700.HK", ts("2026-12-14T19:00"), last_day=fri)
+    assert PR.is_current(ts("2026-12-14T18:30"), "0700.HK", ts("2026-12-14T19:00"), last_day=fri)   # just asked
+    assert PR.is_current(ts("2026-12-14T17:10"), "0700.HK", ts("2026-12-14T19:00"), last_day=mon)
+    assert PR.is_current(ts("2026-12-14T17:10"), "AAPL", ts("2026-12-14T19:00"), last_day=fri)
+
+
+class FakeHttp:
+    def __init__(self, answer):
+        self.answer, self.calls = answer, []
+
+    def get_json(self, url, params=None, **kw):
+        self.calls.append((url, params))
+        return self.answer
+
+
+def test_a_closed_day_is_built_from_the_quote_and_the_five_minute_bars():
+    """Yahoo's daily row for Monday 14 Dec was empty at 18:30 UTC while the quote had the 16:08 HKT close."""
+    df = _px("2026-12-11")
+    off = 8 * 3600
+    mon_open = int(ts("2026-12-14T01:30"))
+    bars = {"meta": {"gmtoffset": off},
+            "timestamp": [mon_open - 3 * 86400 + 300 * i for i in range(3)] + [mon_open + 300 * i for i in range(4)],
+            "indicators": {"quote": [{"open": [9, 9, 9, 348.0, 349.0, 350.0, 351.0], "high": [9, 9, 9, 349.5, 350.5, 352.0, 351.5],
+                                      "low": [9, 9, 9, 347.5, 348.5, 349.5, 350.5], "close": [9, 9, 9, 349.0, 350.0, 351.0, 351.2],
+                                      "volume": [1, 1, 1, 100, 200, 300, 400]}]}}
+    http = FakeHttp({"chart": {"result": [bars]}})
+    res = {"meta": {"regularMarketPrice": 351.2, "regularMarketTime": int(ts("2026-12-14T08:08")), "gmtoffset": off,
+                    "regularMarketDayHigh": 352.4, "regularMarketDayLow": 347.0, "regularMarketVolume": 12345678},
+           "events": {"dividends": {}}}
+    out = PR.fill_closed_day(df, res, http, "0700.HK", now=ts("2026-12-14T18:30"))
+    last = out.iloc[-1]
+    assert out.index[-1] == pd.Timestamp("2026-12-14") and out.attrs["filled_last_day"] == "2026-12-14"
+    assert (last["open"], last["high"], last["low"], last["close"], last["volume"]) == (348.0, 352.4, 347.0, 351.2, 12345678)
+    assert last["adjclose"] == 351.2 and len(out) == len(df) + 1
+    assert http.calls[0][1] == {"interval": "5m", "range": "5d", "includePrePost": "false"}   # the charts' request
+    # not while the day is still trading, and not when Yahoo's daily row is already there
+    assert len(PR.fill_closed_day(df, res, FakeHttp({"chart": {"result": [bars]}}), "0700.HK", now=ts("2026-12-14T05:00"))) == len(df)
+    full = _px("2026-12-14")
+    assert len(PR.fill_closed_day(full, res, FakeHttp({"chart": {"result": [bars]}}), "0700.HK", now=ts("2026-12-14T18:30"))) == len(full)
+    # no 5-minute bars for the day: left for the next run
+    assert len(PR.fill_closed_day(df, res, FakeHttp(None), "0700.HK", now=ts("2026-12-14T18:30"))) == len(df)
+
+
+def test_refresh_prices_asks_again_for_a_history_without_the_latest_day(tmp_path, monkeypatch):
+    monkeypatch.setattr(COL, "BUNDLES", tmp_path)
+    b = {"meta": {"id": "HK:0700", "yahoo": "0700.HK"}, "prices": _px("2026-12-11"), "prices_at": ts("2026-12-14T17:10"),
+         "collected": "2026-12-14T04:18:00"}
+    COL.save_bundle(b)
+    filled = _px("2026-12-14")
+    filled.attrs["filled_last_day"] = "2026-12-14"
+    monkeypatch.setattr(COL, "price_history", lambda http, sym: filled)
+    out = COL.refresh_prices(None, [b], now=ts("2026-12-14T19:00"))
+    assert out["refreshed"] == 1 and out["filled"] == 1 and b["prices"].index[-1] == pd.Timestamp("2026-12-14")

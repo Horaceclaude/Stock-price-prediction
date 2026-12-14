@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -45,16 +45,31 @@ def last_final_close(market: str, now: float | None = None) -> float:
     return cand.timestamp()
 
 
-def is_current(fetched_at: float | None, symbol: str, now: float | None = None) -> bool:
+def expected_last_day(symbol: str, now: float | None = None):
+    """The exchange-local date of the market's latest final close (None for a currency)."""
+    m = symbol_market(symbol)
+    if m is None:
+        return None
+    return datetime.fromtimestamp(last_final_close(m, now), ZoneInfo(FINAL_CLOSE[m][0])).date()
+
+
+def is_current(fetched_at: float | None, symbol: str, now: float | None = None, last_day=None) -> bool:
     """True when a download made at `fetched_at` already includes the latest final close of the symbol's market (for
     a currency: of both markets). The website is rebuilt after each market's close, so a cache that is merely a few
-    hours old can miss a whole trading day: freshness is measured from the close, not by age."""
+    hours old can miss a whole trading day: freshness is measured from the close, not by age. With `last_day` (the
+    copy's last date), a copy that still lacks the latest trading day is not current either, unless it was fetched
+    in the last hour (Yahoo can be late with a day; an exchange holiday has none): it is asked for again next run."""
     if not fetched_at:
         return False
     now = time.time() if now is None else now
     m = symbol_market(symbol)
     marks = [last_final_close(m, now)] if m else [last_final_close("HK", now), last_final_close("US", now)]
-    return fetched_at >= max(marks) and now - fetched_at < 7 * 86400
+    if not (fetched_at >= max(marks) and now - fetched_at < 7 * 86400):
+        return False
+    exp = expected_last_day(symbol, now)
+    if last_day is not None and exp is not None and last_day < exp and now - fetched_at > 3600:
+        return False
+    return True
 
 
 def cache_max_age(symbol: str, now: float | None = None) -> float:
@@ -119,6 +134,68 @@ def _chart_frame(res: dict) -> pd.DataFrame | None:
     return df
 
 
+def _pos(x):
+    try:
+        x = float(x)
+    except (TypeError, ValueError):
+        return None
+    return x if np.isfinite(x) and x > 0 else None
+
+
+def fill_closed_day(df: pd.DataFrame | None, res: dict, http: Http | None, symbol: str, now: float | None = None):
+    """Yahoo fills a Hong Kong share's daily bar hours after the close: until then the day's row has no prices (seen
+    on 14 Dec 2026 at 18:30 UTC, ten hours after the close), while the quote in the answer's meta already has the
+    closing price and time. When that day has closed (its final close is the market's latest), build its bar from
+    the quote (close, day high and low, volume) and the day's 5-minute bars (open; the same request the charts make,
+    so it is downloaded only once)."""
+    m = symbol_market(symbol)
+    if m is None or df is None or not len(df) or http is None:
+        return df
+    meta = res.get("meta") or {}
+    price, t = _pos(meta.get("regularMarketPrice")), meta.get("regularMarketTime")
+    if price is None or not t:
+        return df
+    now = time.time() if now is None else now
+    zone = ZoneInfo(FINAL_CLOSE[m][0])
+    day = expected_last_day(symbol, now)
+    if datetime.fromtimestamp(int(t), zone).date() != day or df.index[-1].date() >= day:
+        return df
+    j = http.get_json(CHART.format(symbol=symbol), {"interval": "5m", "range": "5d", "includePrePost": "false"},
+                      max_age=cache_max_age(symbol, now))
+    o = hi = lo = None
+    vol = 0.0
+    try:
+        r = j["chart"]["result"][0]
+        off = (r.get("meta") or {}).get("gmtoffset", 0) or 0
+        q = r["indicators"]["quote"][0]
+        for i, ts in enumerate(r.get("timestamp") or []):
+            if ts is None or datetime.fromtimestamp(int(ts) + off, timezone.utc).date() != day:
+                continue
+            bo, bh, bl = _pos(q["open"][i]), _pos(q["high"][i]), _pos(q["low"][i])
+            if bo is None:
+                continue
+            o = bo if o is None else o
+            hi = bh if hi is None or (bh and bh > hi) else hi
+            lo = bl if lo is None or (bl and bl < lo) else lo
+            vol += _pos(q["volume"][i]) or 0.0
+    except (KeyError, IndexError, TypeError):
+        return df
+    if o is None:
+        return df          # no 5-minute bars for the day either: the next run asks again
+    hi = max(x for x in (hi, _pos(meta.get("regularMarketDayHigh")), price, o) if x)
+    lo = min(x for x in (lo, _pos(meta.get("regularMarketDayLow")), price, o) if x)
+    div = 0.0
+    for ev in ((res.get("events") or {}).get("dividends") or {}).values():
+        if datetime.fromtimestamp(int(ev["date"]) + (meta.get("gmtoffset", 0) or 0), timezone.utc).date() == day:
+            div += float(ev["amount"])
+    row = pd.DataFrame({"open": [o], "high": [hi], "low": [lo], "close": [price], "volume": [_pos(meta.get("regularMarketVolume")) or vol],
+                        "adjclose": [price], "dividend": [div]}, index=[pd.Timestamp(day)])
+    out = pd.concat([df, row[df.columns]]) if set(df.columns) <= set(row.columns) else pd.concat([df, row])
+    out.attrs.update(df.attrs)
+    out.attrs["filled_last_day"] = str(day)
+    return out
+
+
 def price_history(http: Http, symbol: str, max_age_hours: float | None = None) -> pd.DataFrame | None:
     """Full daily history (open/high/low/close/adjclose/volume/dividend), cached as parquet. The cached copy is used
     only while it includes the market's latest final close (is_current), or, if max_age_hours is given, while it is
@@ -126,16 +203,24 @@ def price_history(http: Http, symbol: str, max_age_hours: float | None = None) -
     folder = Path(config.CACHE) / "prices"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / (symbol.replace("^", "_").replace("=", "_") + ".parquet")
-    fresh = (lambda t: time.time() - t < max_age_hours * 3600) if max_age_hours is not None else (lambda t: is_current(t, symbol))
-    if path.exists() and fresh(path.stat().st_mtime):
-        df = pd.read_parquet(path)
-        df.attrs["stale_days"] = 0
-        return df
+    if path.exists():
+        cached = pd.read_parquet(path)
+        t = path.stat().st_mtime
+        ok = (time.time() - t < max_age_hours * 3600) if max_age_hours is not None else \
+            is_current(t, symbol, last_day=cached.index[-1].date() if len(cached) else None)
+        if ok:
+            cached.attrs["stale_days"] = 0
+            return cached
     # explicit period (range=max silently returns monthly bars)
     end = int(time.time() // 86400 + 1) * 86400
     j = http.get_json(CHART.format(symbol=symbol), {"period1": "0", "period2": str(end), "interval": "1d",
                                                     "events": "div,split"}, cache=False)
     df = _parse_chart(j) if j else None
+    if df is not None and len(df) >= 5:
+        try:
+            df = fill_closed_day(df, j["chart"]["result"][0], http, symbol)
+        except (KeyError, IndexError, TypeError, ValueError) as exc:
+            log.warning("could not fill the last day of %s: %s", symbol, exc)
     if df is None or len(df) < 5:
         if path.exists():  # keep the previous copy; mark how old it is
             old = pd.read_parquet(path)
