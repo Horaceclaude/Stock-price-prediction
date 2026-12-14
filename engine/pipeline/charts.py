@@ -211,7 +211,10 @@ def write_chart_data(bundles: list[dict], results: list[dict], out: Path, http: 
         if d:
             _dump(d, out / "intraday" / f"{name}.json")
             stats["intraday"] += 1
-            rv_rows += [{"id": name, **row} for row in realized_variance(d)]
+            try:   # one odd series must not stop the chart files of the securities after it
+                rv_rows += [{"id": name, **row} for row in realized_variance(d)]
+            except (ValueError, TypeError, ZeroDivisionError) as exc:
+                log.debug("realised variance %s skipped: %s", name, exc)
         else:
             stats["intraday_failed"] += 1
     if rv_rows:
