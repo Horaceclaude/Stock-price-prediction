@@ -215,6 +215,9 @@ def main(argv=None):
     ap.add_argument("--collect-share", type=float, default=0.55, help="share of the budget for downloading")
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2)))
     ap.add_argument("--max-new-pdfs", type=int, default=4)
+    ap.add_argument("--collect-markets", default="",
+                    help="re-collect company data only for these markets (e.g. HK after the Hong Kong close); every "
+                         "market's prices are still brought up to its latest close")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
     t0 = time.time()
@@ -247,9 +250,12 @@ def main(argv=None):
     # ---------------- 1. collect (oldest bundles first, within the time budget)
     uni["age"] = [0 if COL.bundle_is_fresh(i) else 1 for i in uni["id"]]
     collected = skipped = 0
+    only = {m.strip() for m in a.collect_markets.split(",") if m.strip()}
     for row in uni.sort_values("age", ascending=False).to_dict("records"):
         if COL.bundle_is_fresh(row["id"]):
             continue
+        if only and row.get("market") not in only and COL.bundle_path(row["id"]).exists():
+            continue   # its own market's update re-collects it; its prices are refreshed below
         if time.time() - t0 > budget * a.collect_share:
             skipped += 1
             continue

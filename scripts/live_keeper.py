@@ -12,7 +12,7 @@ What it does, every few minutes on weekdays:
   * US pre-market 04:00-09:30 and after hours 16:00-20:15 New York time: every 10 minutes; regular session every 5;
   * pushes the files to the branch "live" (one commit, replaced each time), which the website reads;
   * at 16:40 HKT and 16:25 New York time starts the full update (nightly.yml) for the market that has just
-    closed, so every score, table and chart includes that day's close within about an hour of it.
+    closed, so every score, table and chart includes that day's close within one to two hours of it.
 
     python scripts/live_keeper.py --out live [--minutes 345] [--after RUN_ID]
 
@@ -94,7 +94,8 @@ def due_updates(now: datetime, done: dict, phase_name: str) -> list[tuple[str, d
         at = lt.replace(hour=h, minute=mi, second=0, microsecond=0)
         key = f"update-{m}-{lt.date().isoformat()}"
         if at <= lt < at + timedelta(hours=CATCH_UP_HOURS) and key not in done:
-            out.append((key, {"phase": phase_name, "reason": f"after the {'Hong Kong' if m == 'HK' else 'US'} close"}))
+            out.append((key, {"phase": phase_name, "reason": f"after the {'Hong Kong' if m == 'HK' else 'US'} close",
+                              "collect": m}))
     return out
 
 

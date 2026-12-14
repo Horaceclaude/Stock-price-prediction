@@ -1,7 +1,7 @@
 name: Full update (after each market closes)
 
 # Started by the live-prices job right after each close (16:40 HKT and 16:25 New York time, see
-# scripts/live_keeper.py), so every score, table and chart includes that day's close within about an hour. The timer
+# scripts/live_keeper.py), so every score, table and chart includes that day's close within one to two hours. The timer
 # below is only a backup: GitHub starts timed runs late (this one usually about 23:30 UTC), and a timed run is
 # skipped when an update was started in the last 5 hours.
 on:
@@ -16,6 +16,10 @@ on:
       reason:
         description: "Why this update runs (shown in the log)"
         default: "started by hand"
+        required: false
+      collect:
+        description: "Re-collect company data only for these markets (HK, US or both: leave empty)"
+        default: ""
         required: false
 
 permissions:
@@ -85,7 +89,9 @@ jobs:
           restore-keys: spp-cache-
 
       - name: Run the model (download, panel, models, forecasts, website data)
-        run: python -m engine.run --phase "$SPP_PHASE" --budget-minutes 290
+        env:
+          COLLECT: ${{ inputs.collect }}
+        run: python -m engine.run --phase "$SPP_PHASE" --budget-minutes 290 --collect-markets "$COLLECT"
 
       - name: Save download cache
         if: always()

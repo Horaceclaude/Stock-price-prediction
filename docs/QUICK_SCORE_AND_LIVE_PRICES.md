@@ -81,7 +81,8 @@ for years beats most short-term traders, professional or not.
 - **Scores and everything else after each close.** Scores are not recalculated from live prices (the models are
   tested on closing prices). Instead the live job starts the full update right after each market closes: 16:40 HKT
   for Hong Kong and 16:25 New York time for the US, so every score, table and chart includes that day's close within
-  about an hour. The full update downloads prices again whenever its saved copy predates the market's latest close
+  one to two hours (each update re-collects company data only for the market that has just closed). The full update
+  downloads prices again whenever its saved copy predates the market's latest close
   (before 14 December it reused copies up to 18 hours old, which is why the update of 14 December 08:51 UTC still
   showed Friday's Hong Kong closes). The old 22:17 UTC timer remains as a backup and is skipped when an update was
   started in the last 5 hours.

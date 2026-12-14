@@ -129,6 +129,7 @@ def test_keeper_starts_each_full_update_once_after_the_close():
     assert LK.due_updates(at(8, 39), {}, "phase1") == []
     due = LK.due_updates(at(8, 40), {}, "phase1")
     assert [k for k, _ in due] == ["update-HK-2026-12-14"] and due[0][1]["reason"] == "after the Hong Kong close"
+    assert due[0][1]["collect"] == "HK" and due[0][1]["phase"] == "phase1"
     assert LK.due_updates(at(9, 30), {"update-HK-2026-12-14": "x"}, "all") == []
     assert [k for k, _ in LK.due_updates(at(10, 0), {}, "all")] == ["update-HK-2026-12-14"]   # catch-up
     assert LK.due_updates(at(11, 41), {}, "all") == []                                     # too late: the timer's job
