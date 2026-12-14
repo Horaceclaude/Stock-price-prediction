@@ -5,8 +5,8 @@ name: Live prices (every 15 minutes in trading hours)
 # republished. Free data is delayed (Hong Kong by at least 15 minutes), and scheduled runs can start late.
 on:
   schedule:
-    - cron: "4,19,34,49 1-8 * * 1-5"    # Hong Kong session, 09:30-16:00 HKT = 01:30-08:00 UTC
-    - cron: "4,19,34,49 13-21 * * 1-5"  # US session, 09:30-16:00 New York = 13:30/14:30-20:00/21:00 UTC
+    - cron: "4,19,34,49 1-8 * * 1-5"    # Hong Kong session, 09:30-16:10 HKT = 01:30-08:10 UTC, last run 08:34
+    - cron: "4,19,34,49 13-21 * * 1-5"  # US session, 09:30-16:00 New York = 13:30/14:30-20:00/21:00 UTC, last run 21:19
   workflow_dispatch:
     inputs:
       market:

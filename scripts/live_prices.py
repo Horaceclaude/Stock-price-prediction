@@ -30,8 +30,9 @@ from engine.data.http import Http  # noqa: E402
 
 SPARK = "https://query1.finance.yahoo.com/v8/finance/spark"
 BATCH = 20
-# trading hours in UTC (both markets, with and without US daylight saving), weekdays
-SESSIONS = {"HK": (1 * 60 + 25, 8 * 60 + 15), "US": (13 * 60 + 25, 21 * 60 + 15)}
+# trading hours in UTC (both markets, with and without US daylight saving), weekdays, plus about half an hour after
+# the close, so one run catches the closing auction (Hong Kong 16:00-16:10) through the 15-minute delay
+SESSIONS = {"HK": (1 * 60 + 25, 8 * 60 + 45), "US": (13 * 60 + 25, 21 * 60 + 30)}
 ZONES = {"HK": "Asia/Hong_Kong", "US": "America/New_York"}
 
 

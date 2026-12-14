@@ -43,6 +43,7 @@ def test_trading_hours_and_symbols():
     at = lambda h, m, d=14: datetime(2026, 12, d, h, m, tzinfo=timezone.utc)  # noqa: E731
     assert LP.markets_open(at(2, 0)) == ["HK"] and LP.markets_open(at(15, 0)) == ["US"]
     assert LP.markets_open(at(10, 0)) == [] and LP.markets_open(at(15, 0, 13)) == []   # between sessions; Sunday
+    assert LP.markets_open(at(8, 34)) == ["HK"] and LP.markets_open(at(21, 19)) == ["US"]   # one run after each close
     assert LP.yahoo_symbol({"m": "HK", "s": "700"}) == "0700.HK" and LP.yahoo_symbol({"m": "US", "s": "BRK.B"}) == "BRK-B"
     assert LP.yahoo_symbol({"m": "US", "s": "X", "y": "^GSPC"}) == "^GSPC"
 
