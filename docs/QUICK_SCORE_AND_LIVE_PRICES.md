@@ -64,4 +64,23 @@ for years beats most short-term traders, professional or not.
   range, and they have no volume until the nightly update replaces them.
 - Scores do not change during the day: they use closing prices and are recalculated every night.
 
-## Measured after the first run (to be filled in)
+## Measured after the first run (14 December 2026, prices of 11 December)
+
+- **Scored:** 500 US and 500 Hong Kong company shares (ETFs have no Quick score: the short-term models are trained on
+  company shares). Scores are spread evenly from 0 to 100, about 100 shares in each band of ten.
+- **Which horizons count tonight:** United States: only the 3-day model passed (weight 2.5); the next-day and 1-week
+  models found no reliable signal. Hong Kong: all three (weights 2.1, 3.3 and 2.9).
+- **Out of sample, 2024-2026 (153 weekly tests, years the models had not seen), buying the top 10% vs the average
+  share:**
+  - United States, 3 days: **+0.40% before costs, +0.38% after**, better than the average in 58% of tests.
+  - Hong Kong: next day +0.04%, 3 days +0.17%, 1 week +0.02% before costs; **after buying and selling (stamp duty
+    0.1% each way plus spreads) -0.35%, -0.25% and -0.39%**. In Hong Kong the edge is real but smaller than the costs,
+    so the page shows the expected result after costs next to every score.
+- **What tops the list tonight:** in the US, shares that fell hard over the last week or month but whose latest
+  results beat the trend (for example Dell, Vertiv, Bloom Energy; Nvidia scores 99 after a 26.5% fall in a month
+  with revenue up 106%); in Hong Kong, banks that fell against their sector last week (BOC Hong Kong, Dah Sing,
+  Standard Chartered): the short-term bounce-back effect.
+- **Live record:** the first archived day is 11 December 2026; from the next nightly run on, every day's scores are
+  checked against what happened over the next 1, 3 and 5 trading days and shown on the Quick trades page.
+- **Live prices:** tested on GitHub: 550 of 560 Hong Kong and 584 of 584 US securities refreshed in about 35 seconds
+  per market (the 10 missing are small Hong Kong shares Yahoo has no intraday prices for).

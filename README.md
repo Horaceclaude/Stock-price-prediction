@@ -22,6 +22,14 @@ or ETF it gives:
   trading costs for the next trading day, 3 trading days or 1 week, with the chance of a gain, the typical move, the
   1-in-20 loss and the round-trip cost, next to how close to a coin flip the short-term model was in its own
   out-of-sample tests (built nightly into `data/quick.json`; leveraged and inverse ETFs only if you tick them);
+- a **Quick score (0-100, Eq 90) that changes every trading day**: each night the next-day, 3-day and 1-week models
+  are re-trained, tested on years they had not seen, and blended with weights from that test (no score when none
+  passed); every share gets the signals that moved it in plain words, the change since yesterday, a 20-day history and
+  a live track record from a nightly archive (`store/quick_scores` on the data branch). How it works and its limits:
+  `docs/QUICK_SCORE_AND_LIVE_PRICES.md`;
+- **live prices every 15 minutes in trading hours** (`.github/workflows/live.yml`, `scripts/live_prices.py`): every
+  security's latest price and today's 5-minute bars go to the branch `live`, which charts, stock pages and Quick
+  trades read straight from GitHub (delayed; Hong Kong by at least 15 minutes);
 - a **backtest of the Quick trades ranking** (research, not on the site): `docs/QUICK_TRADES_BACKTEST.md`, made by
   `scripts/backtest_quick.py` on GitHub ("Backtest quick trades" workflow) with the nightly run's saved prices;
 - a **"YouTube & news" page**: about four times a day, weekends included (with the nightly run and by itself at
@@ -210,5 +218,5 @@ engine/pipeline/    collect → panel → models → analyze → score (charts.p
 engine/run.py       the nightly job
 site/               the static website (reads build/data/*.json); chart.js, indicators.js, sim.js and simcore.js
                     draw the price chart and run the simulator in the browser; vendor/ holds Lightweight Charts
-.github/workflows/  nightly job + tests
+.github/workflows/  nightly job, live prices (every 15 minutes in trading hours), news, tests
 ```

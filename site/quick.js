@@ -58,7 +58,8 @@
     if (!el) return;
     const S = window.SITE, q = (r.short_term || {}).quick_score, qa = (mm || {}).quick_score;
     if (!q || !S.isNum(q.score)) {
-      el.innerHTML = qa && qa.status && qa.status !== "ok" ? `<div class="card"><h2>⚡ Quick score</h2><p class="small muted">No Quick score tonight: ${S.esc(qa.status)}.</p></div>` : "";
+      el.innerHTML = r.is_etf ? `<div class="card"><h2>⚡ Quick score</h2><p class="small muted">ETFs have no Quick score: the short-term models behind it are trained on company shares. This fund's own short-term numbers (expected result after costs, typical move, 1-in-20 loss) are in the table below.</p></div>`
+        : qa && qa.status && qa.status !== "ok" ? `<div class="card"><h2>⚡ Quick score</h2><p class="small muted">No Quick score tonight: ${S.esc(qa.status)}.</p></div>` : "";
       return;
     }
     const hist = (q.history || []).filter((x) => S.isNum(x[1]));
@@ -99,7 +100,9 @@
       (state.t === "ALL" || (state.t === "ETF") === (r.t === "ETF")) && (state.li || !r.li));
     const total = rows.length, positive = rows.filter((r) => r.h[H][0] > 0).length;
     if (state.pos) rows = rows.filter((r) => r.h[H][0] > 0);
-    const key = SORTS[state.sort][1];
+    // ETFs have no Quick score: a list without any falls back to the expected result after costs
+    const noScore = (state.sort === "quick" || state.sort === "rise") && !rows.some((r) => r.q != null);
+    const key = SORTS[noScore ? "exp" : state.sort][1];
     rows.sort((a, b) => key(b, H) - key(a, H));
     // ranking by the average result favours the bumpiest stocks: say so when it happens
     const med = (xs) => { const v = xs.filter(S.isNum).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : NaN; };
@@ -118,7 +121,7 @@
         “Short-term outlook” table on each stock's page.</p>
         <div class="notice small" style="margin:10px 0 0"><b>⚡ Quick score (0-100), new every trading day.</b> Each night the short-term models are re-trained, tested on years they had not seen,
           and every security is ranked by today's signals (last day's, week's and month's moves, unusual volume, overnight and daytime returns, recent results...).
-          50 = average, 90 = the top 10% today; ▲/▼ = change since yesterday; point at a score to see what moved it. How reliable it has been:
+          50 = average, 90 = the top 10% today; ▲/▼ = change since yesterday; point at a score to see what moved it. Company shares only (no score for ETFs). How reliable it has been:
           <ul style="margin:6px 0">${reliability((d.quick || {}).US, "United States")}${reliability((d.quick || {}).HK, "Hong Kong")}</ul></div>
         <div class="notice small" style="margin:10px 0 0"><b>Read this first.</b> Over a day or a week, prices move mostly at random. In tests on ${esc2(((d.accuracy.US || {})[H] || {}).years || "recent years")} the site's short-term model:
           <ul style="margin:6px 0">${accuracyText(d, H)}</ul>
@@ -136,6 +139,7 @@
         <p class="small"><b>${positive.toLocaleString()}</b> of ${total.toLocaleString()} securities have an expected gain after costs for “${esc2(label)}”.
           ${state.li ? ' <span class="neg">Leveraged and inverse ETFs move 2–3× as much and reset every day: built for single-day trades, and losses add up fast.</span>' : ""}</p>
         ${bumpy}
+        ${noScore ? `<p class="small"><b>ETFs have no Quick score</b> (the short-term models behind it are trained on company shares), so this list is sorted by the expected result after costs.</p>` : ""}
         ${(() => { const mv = rows.filter((r) => r.dq != null && r.dq !== 0);
           if (mv.length < 6) return "";
           const up = mv.slice().sort((a, b) => b.dq - a.dq).slice(0, 4), dn = mv.slice().sort((a, b) => a.dq - b.dq).slice(0, 4);
