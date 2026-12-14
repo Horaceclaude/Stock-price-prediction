@@ -22,7 +22,7 @@ import pandas as pd
 
 from .. import config
 from ..data.http import Http
-from ..data.prices import CHART
+from ..data.prices import CHART, cache_max_age
 
 log = logging.getLogger(__name__)
 DAILY_YEARS = 3
@@ -167,8 +167,9 @@ def realized_variance(d: dict) -> list[dict]:
 
 
 def fetch_intraday(http: Http, symbol: str) -> dict | None:
+    # a cached copy only if it was fetched after the market's latest final close (runs follow each close)
     j = http.get_json(CHART.format(symbol=symbol), {"interval": "5m", "range": "5d", "includePrePost": "false"},
-                      max_age=6 * 3600)
+                      max_age=cache_max_age(symbol))
     return parse_intraday(j) if j else None
 
 

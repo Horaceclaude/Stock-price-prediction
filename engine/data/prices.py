@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import logging
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -14,6 +16,53 @@ from .http import Http
 log = logging.getLogger(__name__)
 CHART = "https://query2.finance.yahoo.com/v8/finance/chart/{symbol}"
 CLOSE_TIME = {"America/New_York": (16, 0), "Asia/Hong_Kong": (16, 10)}  # local regular-session close
+# When a day's closing prices are final on Yahoo's free data, in the exchange's local time: Hong Kong after the
+# 16:00-16:10 closing auction plus the 15-minute delay of free data, the US a little after the 16:00 close.
+FINAL_CLOSE = {"HK": ("Asia/Hong_Kong", 16, 30), "US": ("America/New_York", 16, 20)}
+HK_INDEXES = {"^HSI", "^VHSI", "^HSCE", "^HSTECH"}
+
+
+def symbol_market(symbol: str) -> str | None:
+    """HK or US for a Yahoo symbol; None for a currency (traded around the clock)."""
+    s = str(symbol or "").upper()
+    if s.endswith("=X"):
+        return None
+    return "HK" if s.endswith(".HK") or s in HK_INDEXES else "US"
+
+
+def last_final_close(market: str, now: float | None = None) -> float:
+    """UTC seconds of the latest weekday moment, at or before `now`, at which the market's closing prices are final
+    (FINAL_CLOSE). Exchange holidays are not known here: on a holiday they only cost one extra download."""
+    zone, h, m = FINAL_CLOSE[market]
+    tz = ZoneInfo(zone)
+    local = datetime.fromtimestamp(time.time() if now is None else now, tz)
+    day = local.date()
+    for _ in range(8):
+        cand = datetime(day.year, day.month, day.day, h, m, tzinfo=tz)
+        if cand <= local and cand.weekday() < 5:
+            break
+        day -= timedelta(days=1)
+    return cand.timestamp()
+
+
+def is_current(fetched_at: float | None, symbol: str, now: float | None = None) -> bool:
+    """True when a download made at `fetched_at` already includes the latest final close of the symbol's market (for
+    a currency: of both markets). The website is rebuilt after each market's close, so a cache that is merely a few
+    hours old can miss a whole trading day: freshness is measured from the close, not by age."""
+    if not fetched_at:
+        return False
+    now = time.time() if now is None else now
+    m = symbol_market(symbol)
+    marks = [last_final_close(m, now)] if m else [last_final_close("HK", now), last_final_close("US", now)]
+    return fetched_at >= max(marks) and now - fetched_at < 7 * 86400
+
+
+def cache_max_age(symbol: str, now: float | None = None) -> float:
+    """A max_age (seconds) for Http.get that accepts only responses fetched after the market's latest final close."""
+    now = time.time() if now is None else now
+    m = symbol_market(symbol)
+    marks = [last_final_close(m, now)] if m else [last_final_close("HK", now), last_final_close("US", now)]
+    return max(60.0, now - max(marks))
 
 
 def _parse_chart(j: dict, now: float | None = None) -> pd.DataFrame | None:
@@ -70,12 +119,15 @@ def _chart_frame(res: dict) -> pd.DataFrame | None:
     return df
 
 
-def price_history(http: Http, symbol: str, max_age_hours: float = 18) -> pd.DataFrame | None:
-    """Full daily history (open/high/low/close/adjclose/volume/dividend), cached as parquet."""
+def price_history(http: Http, symbol: str, max_age_hours: float | None = None) -> pd.DataFrame | None:
+    """Full daily history (open/high/low/close/adjclose/volume/dividend), cached as parquet. The cached copy is used
+    only while it includes the market's latest final close (is_current), or, if max_age_hours is given, while it is
+    younger than that."""
     folder = Path(config.CACHE) / "prices"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / (symbol.replace("^", "_").replace("=", "_") + ".parquet")
-    if path.exists() and time.time() - path.stat().st_mtime < max_age_hours * 3600:
+    fresh = (lambda t: time.time() - t < max_age_hours * 3600) if max_age_hours is not None else (lambda t: is_current(t, symbol))
+    if path.exists() and fresh(path.stat().st_mtime):
         df = pd.read_parquet(path)
         df.attrs["stale_days"] = 0
         return df

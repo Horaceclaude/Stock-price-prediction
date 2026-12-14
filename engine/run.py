@@ -264,6 +264,9 @@ def main(argv=None):
         log.info("Yahoo statements with no figures at all (not cached; retried next run): %s", empties)
 
     bundles = [b for b in (COL.load_bundle(i) for i in uni["id"]) if b is not None]
+    # prices up to each market's latest close, however recent the rest of a bundle is (runs follow each close)
+    px_stats = COL.refresh_prices(http, bundles, deadline=t0 + budget * 0.75)
+    log.info("daily prices after the latest close: %s", px_stats)
     # tonight's universe decides what each security is (a cached bundle may predate a change, e.g. ETF tags)
     rowmap = uni.set_index("id").to_dict("index")
     for b in bundles:

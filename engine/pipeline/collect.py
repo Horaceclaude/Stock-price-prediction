@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import logging
+import os
 import pickle
 import re
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -15,7 +16,7 @@ from .. import config
 from ..data import fundamentals as F
 from ..data import hkex, sectors, us_extra
 from ..data.http import Http
-from ..data.prices import price_history
+from ..data.prices import is_current, price_history
 from ..equations import text_signals
 
 log = logging.getLogger(__name__)
@@ -238,3 +239,45 @@ def collect_stock(http: Http, row: dict, max_new_pdfs: int = 4) -> dict | None:
 def bundle_is_fresh(sid: str, hours: float = 18) -> bool:
     p = bundle_path(sid)
     return p.exists() and time.time() - p.stat().st_mtime < hours * 3600
+
+
+def refresh_prices(http: Http, bundles: list[dict], deadline: float | None = None, now: float | None = None) -> dict:
+    """Bring every bundle's daily prices up to its market's latest final close.
+
+    A bundle keeps its company data for up to 18 hours (bundle_is_fresh), but the website is rebuilt after each
+    market's close (Hong Kong about 16:40 HKT, the US about 16:25 New York time), so a bundle collected in the
+    morning would otherwise show the previous day's prices all evening. Only the prices are downloaded again (one
+    request per security, for the market that has closed since); the bundle file keeps its original time, so the
+    slower company data is still refreshed on its own schedule."""
+    out = {"refreshed": 0, "current": 0, "failed": 0, "left": 0}
+    for b in bundles:
+        meta = b.get("meta") or {}
+        sym = meta.get("yahoo")
+        if not sym:
+            continue
+        at = b.get("prices_at")
+        if at is None:
+            try:
+                at = datetime.fromisoformat(str(b.get("collected"))).replace(tzinfo=timezone.utc).timestamp()
+            except ValueError:
+                at = 0.0
+        if is_current(at, sym, now):
+            out["current"] += 1
+            continue
+        if deadline is not None and time.time() > deadline:
+            out["left"] += 1
+            continue
+        px = price_history(http, sym)
+        if px is None or len(px) < 260 or px.attrs.get("stale_days", 0) > 0:
+            out["failed"] += 1
+            continue
+        b["prices"] = px
+        b["prices_at"] = time.time()
+        meta["stale_days"] = 0
+        p = bundle_path(meta["id"])
+        st = p.stat() if p.exists() else None
+        save_bundle(b)
+        if st is not None:
+            os.utime(p, (st.st_atime, st.st_mtime))   # company data keeps its own age
+        out["refreshed"] += 1
+    return out
