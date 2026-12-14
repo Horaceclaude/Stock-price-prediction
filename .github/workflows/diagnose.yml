@@ -7,10 +7,19 @@ on:
         description: "US tickers, space-separated"
         required: true
         default: "MA XOM AVGO ITW VRSN TD"
+      what:
+        description: "Checks to run: sec, news, prices (space-separated)"
+        required: false
+        default: "sec news"
+      symbols:
+        description: "Yahoo symbols for the prices check"
+        required: false
+        default: "0700.HK 0005.HK AAPL"
 permissions:
   contents: read
 jobs:
   sec:
+    if: contains(github.event.inputs.what || 'sec news', 'sec')
     runs-on: ubuntu-latest
     env:
       SEC_CONTACT_EMAIL: ${{ vars.SEC_CONTACT_EMAIL }}
@@ -23,6 +32,7 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python scripts/diagnose_sec.py $TICKERS
   news:
+    if: contains(github.event.inputs.what || 'sec news', 'news')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,3 +41,13 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - run: python scripts/diagnose_news.py
+  prices:
+    if: contains(github.event.inputs.what || '', 'prices')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python scripts/diagnose_prices.py ${{ github.event.inputs.symbols }}
