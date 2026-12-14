@@ -1,79 +1,199 @@
-/* Live prices between nightly runs. The "Live prices" workflow pushes small files to the branch "live" every 15
-   minutes in trading hours (latest price of every security, today's 5-minute bars of each one); GitHub serves them
-   from raw.githubusercontent.com to any website. Prices are delayed (Hong Kong by at least 15 minutes) and a run
-   can start late, so every use shows the time of the price. Nothing here changes a score: scores are recalculated
-   from closing prices every night. */
+/* Live prices between the full updates. scripts/live_keeper.py pushes small files to the branch "live" every 5
+   minutes in trading hours (every 10 in the US pre-market and after hours): the latest price of every security and
+   today's 5-minute bars of each one. GitHub serves them from raw.githubusercontent.com (cached up to 5 minutes), and
+   open pages ask again every 90 seconds, so prices and charts move without reloading. Prices are delayed (Hong Kong
+   by at least 15 minutes) and every use shows their time. Scores are not recalculated from live prices: they use
+   closing prices and are recalculated by the full update that starts after each market closes. */
 (function () {
   "use strict";
-  const cache = {};
+  const W = typeof window !== "undefined" ? window : {};
   const ZONE = { HK: "Asia/Hong_Kong", US: "America/New_York" };
+  const CITY = { HK: "HKT", US: "New York time" };
+  const NAME = { HK: "Hong Kong", US: "US" };
+  // sessions on the exchange's clock (minutes after midnight), as in scripts/live_prices.py
+  const SESS = { HK: [[570, 720, "regular"], [720, 780, "lunch"], [780, 970, "regular"]],
+                 US: [[240, 570, "pre"], [570, 960, "regular"], [960, 1200, "post"]] };
+  const REG = { HK: [570, 970], US: [570, 960] };
+  const POLL_MS = 90 * 1000;
+  const store = {};
 
   function repo() {
-    const meta = (window.SITE && window.SITE.meta && window.SITE.meta()) || {};
+    const meta = (W.SITE && W.SITE.meta && W.SITE.meta()) || {};
     if (meta.repo) return meta.repo;
     const h = location.hostname, seg = location.pathname.split("/").filter(Boolean)[0];
     return h.endsWith(".github.io") && seg ? h.split(".")[0] + "/" + seg : "Horaceclaude/Stock-price-prediction";
   }
-  async function get(path, ms = 5000) {
-    if (path in cache) return cache[path];
+  // one request per file per poll interval, shared by every part of the page; a failed poll keeps the last answer
+  function get(path, maxAgeMs = POLL_MS - 5000) {
+    const c = store[path];
+    if (c && Date.now() - c.at < maxAgeMs) return c.p;
     const url = "https://raw.githubusercontent.com/" + repo() + "/live/" + path;
-    cache[path] = Promise.race([
-      fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      new Promise((res) => setTimeout(() => res(null), ms)),
-    ]);
-    return cache[path];
+    const prev = c ? c.p : Promise.resolve(null);
+    const p = Promise.race([
+      fetch(url, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      new Promise((res) => setTimeout(() => res(null), 8000)),
+    ]).then((v) => (v === null ? prev : v));
+    store[path] = { at: Date.now(), p };
+    return p;
   }
-  const day = (sec, market) => new Date(sec * 1000).toLocaleDateString("en-CA", { timeZone: ZONE[market] });   // YYYY-MM-DD
-  const clock = (sec, market) => new Date(sec * 1000).toLocaleTimeString("en-GB", { timeZone: ZONE[market], hour: "2-digit", minute: "2-digit" }) + (market === "HK" ? " HKT" : " New York");
 
-  // the latest price of one security, only when it is newer than the nightly close (otherwise null)
-  async function quote(r) {
-    const doc = await get(r.market + "/quotes.json");
+  // ------------------------------------------------------------------ clocks and sessions
+  function parts(market, d) {
+    const f = new Intl.DateTimeFormat("en-GB", { timeZone: ZONE[market], weekday: "short", year: "numeric", month: "2-digit",
+                                                 day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    const p = Object.fromEntries(f.formatToParts(d || new Date()).map((x) => [x.type, x.value]));
+    const h = +p.hour % 24;
+    return { wd: p.weekday, date: `${p.year}-${p.month}-${p.day}`, mins: h * 60 + +p.minute, y: +p.year, mo: +p.month, d: +p.day, h, mi: +p.minute };
+  }
+  function offsetMin(market, d) {              // exchange clock minus UTC, in minutes
+    const now = d || new Date(), p = parts(market, now);
+    return Math.round((Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi) - Math.floor(now.getTime() / 60000) * 60000) / 60000);
+  }
+  // session at a moment: pre, regular, lunch, post, before (weekday, before trading), after (weekday, after), weekend
+  function session(market, d) {
+    const p = parts(market, d);
+    if (p.wd === "Sat" || p.wd === "Sun") return Object.assign({ name: "weekend" }, p);
+    for (const [a, b, n] of SESS[market]) if (p.mins >= a && p.mins < b) return Object.assign({ name: n }, p);
+    return Object.assign({ name: p.mins < SESS[market][0][0] ? "before" : "after" }, p);
+  }
+  // the next 09:30 on the exchange's clock (weekdays; holidays are not known here), as a Date
+  function nextOpen(market, d) {
+    const now = d || new Date(), off = offsetMin(market, now), loc = now.getTime() + off * 60000;
+    const base = new Date(loc);
+    for (let k = 0; k < 8; k++) {
+      const t = Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate() + k, 9, 30);
+      const wd = new Date(t).getUTCDay();
+      if (wd === 0 || wd === 6 || t <= loc) continue;
+      return new Date(t - off * 60000);
+    }
+    return null;
+  }
+  const myZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return ""; } };
+  const exClock = (date, market) => date.toLocaleTimeString("en-GB", { timeZone: ZONE[market], hour: "2-digit", minute: "2-digit" });
+  const myClock = (date) => date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  // " (22:30 your time)", only when the reader is not in the exchange's time zone
+  const yours = (date, market) => (myZone() && myZone() !== ZONE[market] ? ` (${myClock(date)} your time)` : "");
+  const day = (sec, market) => new Date(sec * 1000).toLocaleDateString("en-CA", { timeZone: ZONE[market] });   // YYYY-MM-DD
+  const clock = (sec, market) => exClock(new Date(sec * 1000), market) + " " + CITY[market] + yours(new Date(sec * 1000), market);
+  const sessionOfBar = (market, tLocal) => { const m = Math.floor((((tLocal % 86400) + 86400) % 86400) / 60); return m < REG[market][0] ? "pre" : m >= REG[market][1] ? "post" : "regular"; };
+
+  // one line on the state of a market, e.g. "US pre-market trading (thin, from 04:00); the regular session opens
+  // today at 09:30 New York time (22:30 your time)."
+  function marketLine(market, st, d) {
+    const now = d || new Date(), s = session(market, now), n = NAME[market];
+    if (st && st.no_trading_today && s.name !== "weekend") return `${n} market: no trading today (a holiday); prices are from the last trading day.`;
+    const open = nextOpen(market, now);
+    const od = open ? parts(market, open) : null;
+    const when = open ? `${od.date === s.date ? "today" : "on " + open.toLocaleDateString("en-GB", { timeZone: ZONE[market], weekday: "long" })} at 09:30 ${CITY[market]}${yours(open, market)}` : "";
+    if (s.name === "regular") return `${n} market open.`;
+    if (s.name === "lunch") return `${n} market: lunch break until 13:00 HKT.`;
+    if (s.name === "pre") return `${n} pre-market trading (thin, from 04:00); the regular session opens ${when}.`;
+    if (s.name === "post") return `${n} market closed at 16:00 ${CITY[market]}; after-hours trading (thin) until 20:00.`;
+    if (s.name === "before") return `${n} market opens ${when}${market === "US" ? "; pre-market trading from 04:00" : ""}.`;
+    return `${n} market closed; it opens ${when}.`;
+  }
+
+  // ------------------------------------------------------------------ prices
+  function shape(q, market) {
+    const reg = q[3] > 0 ? q[3] : null, sess = q[4] || "regular";
+    return { price: q[0], prev: q[1], time: q[2], at: clock(q[2], market), date: day(q[2], market), session: sess,
+             reg, change: q[1] > 0 ? q[0] / q[1] - 1 : null, regChange: reg && q[1] > 0 ? reg / q[1] - 1 : null,
+             extChange: reg && sess === "post" ? q[0] / reg - 1 : null };
+  }
+  // the latest price of one security when it is newer than the full update's close (otherwise null): a later day,
+  // or the same day's after-hours trading
+  async function quote(r, fresh) {
+    const doc = await get(r.market + "/quotes.json", fresh ? 0 : undefined);
     const q = doc && doc.q && doc.q[r.id];
     if (!q || !(q[0] > 0) || !(q[2] > 0)) return null;
-    if (day(q[2], r.market) <= String(r.price_date)) return null;
-    return { price: q[0], prev: q[1], change: q[1] > 0 ? q[0] / q[1] - 1 : null, time: q[2], at: clock(q[2], r.market),
-             made: doc.generated, date: day(q[2], r.market) };
+    const out = Object.assign(shape(q, r.market), { made: doc.generated });
+    const pd = String(r.price_date || "");
+    if (out.date < pd || (out.date === pd && out.session !== "post")) return null;
+    out.sameDay = out.date === pd;          // after hours of the day the full update already has
+    return out;
   }
-  // every security's latest price for one market (Quick trades page), with the session date
-  async function quotes(market) {
-    const doc = await get(market + "/quotes.json");
+  // every security's latest price for one market (Quick trades and the rankings)
+  async function quotes(market, fresh) {
+    const doc = await get(market + "/quotes.json", fresh ? 0 : undefined);
     if (!doc || !doc.q) return null;
     const out = {};
-    for (const [id, q] of Object.entries(doc.q)) if (q[0] > 0 && q[2] > 0) out[id] = { price: q[0], prev: q[1], change: q[1] > 0 ? q[0] / q[1] - 1 : null, date: day(q[2], market), at: clock(q[2], market) };
-    return { made: doc.generated, q: out };
+    for (const [id, q] of Object.entries(doc.q)) if (q[0] > 0 && q[2] > 0) out[id] = shape(q, market);
+    return { made: doc.generated, session: doc.session, q: out };
   }
-  // today's 5-minute bars of one security: {prev, bars: [[exchange-clock seconds, o, h, l, c], ...]}; asked for only
-  // when the quotes file lists the security (it lists exactly those with bars), so no request ends in "not found"
-  async function bars(r) {
-    const doc = await get(r.market + "/quotes.json");
-    return doc && doc.q && doc.q[r.id] ? get(r.market + "/bars/" + r.id.replace(":", "_") + ".json") : null;
+  async function status(fresh) { return get("status.json", fresh ? 0 : undefined); }
+  // today's 5-minute bars of one security: {day, prev, bars: [[exchange-clock seconds, o, h, l, c], ...]}; asked for
+  // only when the quotes file lists the security (it lists exactly those with bars), so no request ends in "not found"
+  async function bars(r, fresh) {
+    const doc = await get(r.market + "/quotes.json", fresh ? 0 : undefined);
+    return doc && doc.q && doc.q[r.id] ? get(r.market + "/bars/" + r.id.replace(":", "_") + ".json", fresh ? 0 : undefined) : null;
   }
 
-  // merge live bars into the nightly chart data (P: daily file, I: 5-minute file). Live bars replace or extend the
-  // latest session; a provisional daily bar is added for a day the daily file does not have yet. Returns null when
-  // the live data is not newer than the nightly data.
-  function merge(P, I, L) {
+  // merge live bars into the nightly chart data (P: daily file, I: 5-minute file). The full update's bars are kept
+  // (they have volumes); live bars extend them, replace a session the full update saw only in part, and add the US
+  // pre-market and after hours (flagged in I.x). The daily file gets a provisional bar for a newer day, built from
+  // the regular session only. Returns null when the live data adds nothing.
+  function merge(P, I, L, market) {
     const B = (L && L.bars) || [];
     if (!P || !P.d || !B.length) return null;
-    const lastLive = B[B.length - 1][0], firstLive = B[0][0];
-    const lastNight = I && I.t && I.t.length ? I.t[I.t.length - 1] : -Infinity;
+    const mk = market || (L && L.id && String(L.id).startsWith("HK") ? "HK" : "US");
+    const src = I && I.t ? I : { t: [], o: [], h: [], l: [], c: [], v: [] };
+    const lastLive = B[B.length - 1][0];
+    const lastNight = src.t.length ? src.t[src.t.length - 1] : -Infinity;
     if (lastLive <= lastNight) return null;
-    const keep = I && I.t ? I.t.map((t, k) => k).filter((k) => I.t[k] < firstLive) : [];
-    const pick = (arr) => keep.map((k) => arr[k]);
-    const I2 = Object.assign({}, I || { interval: "5m" }, {
-      t: pick((I || {}).t || []).concat(B.map((b) => b[0])), o: pick((I || {}).o || []).concat(B.map((b) => b[1])),
-      h: pick((I || {}).h || []).concat(B.map((b) => b[2])), l: pick((I || {}).l || []).concat(B.map((b) => b[3])),
-      c: pick((I || {}).c || []).concat(B.map((b) => b[4])), v: pick((I || {}).v || []).concat(B.map(() => 0)),
-    });
-    const dnum = Math.floor(lastLive / 86400), d = P.d, n = d.t.length;
-    const bar = { t: dnum, o: B[0][1], h: Math.max(...B.map((b) => b[2])), l: Math.min(...B.map((b) => b[3])), c: B[B.length - 1][4], v: 0 };
-    const P2 = Object.assign({}, P, { d: { t: d.t.slice(), o: d.o.slice(), h: d.h.slice(), l: d.l.slice(), c: d.c.slice(), v: d.v.slice() }, _tr: undefined });
-    if (d.t[n - 1] === dnum) { P2.d.o[n - 1] = bar.o; P2.d.h[n - 1] = bar.h; P2.d.l[n - 1] = bar.l; P2.d.c[n - 1] = bar.c; }
-    else if (d.t[n - 1] < dnum) { for (const k of ["t", "o", "h", "l", "c", "v"]) P2.d[k].push(bar[k]); }
-    return { P: P2, I: I2, upTo: lastLive, bars: B.length };
+    // the full update's last bar is final once its session had ended; before that, live bars win from that bar on
+    const nightDone = src.t.length > 0 && Math.floor((((lastNight % 86400) + 86400) % 86400) / 60) >= REG[mk][1] - 10;
+    const liveFrom = nightDone ? lastNight + 1 : lastNight;
+    const rows = new Map();
+    src.t.forEach((t, k) => rows.set(t, [t, src.o[k], src.h[k], src.l[k], src.c[k], (src.v || [])[k] || 0, 0]));
+    for (const b of B) if (b[0] >= liveFrom || !rows.has(b[0])) rows.set(b[0], [b[0], b[1], b[2], b[3], b[4], 0, sessionOfBar(mk, b[0]) === "regular" ? 0 : 1]);
+    const all = [...rows.values()].sort((a, b) => a[0] - b[0]);
+    const col = (k) => all.map((x) => x[k]);
+    const I2 = Object.assign({}, src.interval ? src : { interval: "5m" }, { t: col(0), o: col(1), h: col(2), l: col(3), c: col(4), v: col(5), x: col(6) });
+    // provisional daily bar: the regular session of the latest day that has one, if newer than the daily file (or
+    // a day the full update caught only in part)
+    const P2 = Object.assign({}, P, { _tr: undefined });
+    let daily = false;
+    const regRows = all.filter((x) => x[6] === 0 && sessionOfBar(mk, x[0]) === "regular");
+    if (regRows.length) {
+      const dnum = Math.floor(regRows[regRows.length - 1][0] / 86400);
+      const dayRows = regRows.filter((x) => Math.floor(x[0] / 86400) === dnum);
+      const bar = { t: dnum, o: dayRows[0][1], h: Math.max(...dayRows.map((x) => x[2])), l: Math.min(...dayRows.map((x) => x[3])), c: dayRows[dayRows.length - 1][4], v: 0 };
+      const d = P.d, n = d.t.length;
+      const fresh = dayRows[dayRows.length - 1][0] > lastNight || !nightDone;
+      if (d.t[n - 1] < dnum || (d.t[n - 1] === dnum && fresh && dayRows[dayRows.length - 1][0] >= liveFrom)) {
+        P2.d = { t: d.t.slice(), o: d.o.slice(), h: d.h.slice(), l: d.l.slice(), c: d.c.slice(), v: d.v.slice() };
+        if (d.t[n - 1] === dnum) { P2.d.h[n - 1] = Math.max(d.h[n - 1], bar.h); P2.d.l[n - 1] = Math.min(d.l[n - 1], bar.l); P2.d.c[n - 1] = bar.c; }
+        else for (const k of ["t", "o", "h", "l", "c", "v"]) P2.d[k].push(bar[k]);
+        daily = true;
+      }
+    }
+    return { P: P2, I: I2, upTo: lastLive, bars: B.length, daily, extended: B.some((b) => sessionOfBar(mk, b[0]) !== "regular") };
   }
 
-  window.LIVE = { quote, quotes, bars, merge, day, clock, repo };
-  if (typeof module !== "undefined") module.exports = { merge };
+  // ------------------------------------------------------------------ refresh while a page is open
+  const watchers = new Set();
+  let timer = null;
+  const lastSeen = {};
+  function watch(fn) {
+    watchers.add(fn);
+    if (!timer) timer = setInterval(poll, POLL_MS);
+    return () => watchers.delete(fn);
+  }
+  async function poll() {
+    if ((typeof document !== "undefined" && document.hidden) || !watchers.size) return;
+    const docs = await Promise.all(["HK", "US"].map((m) => get(m + "/quotes.json", 0)));
+    const changed = {};
+    ["HK", "US"].forEach((m, i) => { const g = docs[i] && docs[i].generated; changed[m] = !!g && g !== lastSeen[m]; if (g) lastSeen[m] = g; });
+    if (!changed.HK && !changed.US) return;
+    get("status.json", 0);
+    for (const fn of [...watchers]) { try { fn(changed); } catch (e) { /* a page that is gone */ } }
+  }
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+    // what the first loads saw, so the first poll reports only real changes
+    ["HK", "US"].forEach((m) => get(m + "/quotes.json").then((d) => { if (d && lastSeen[m] === undefined) lastSeen[m] = d.generated; }));
+  }
+
+  W.LIVE = { quote, quotes, bars, status, merge, watch, day, clock, repo, session, nextOpen, marketLine, sessionOfBar, offsetMin, _poll: poll };
+  if (typeof module !== "undefined") module.exports = { merge, session, nextOpen, marketLine, sessionOfBar, offsetMin, parts };
 })();

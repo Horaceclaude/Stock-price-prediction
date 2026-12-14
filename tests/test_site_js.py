@@ -302,3 +302,39 @@ def test_live_bars_replace_or_extend_the_latest_session(tmp_path):
     assert out2["d"]["t"][-1] == day0 + 3 and out2["d"]["c"][-1] == 12.2 and len(out2["d"]["t"]) == 3
     # live data that is not newer than the nightly bars changes nothing
     assert js("livemerge", {"P": P2, "I": I2, "L": {"bars": [[mon, 11.6, 11.7, 11.5, 11.6]]}}, tmp_path) is None
+
+
+def test_live_extended_hours_and_market_clock(tmp_path):
+    """US pre-market and after-hours bars are added to the 5-minute chart (flagged, drawn faded) but never make a
+    daily bar; the full update's complete session keeps its bars and volumes; the market clock knows the sessions."""
+    day0 = 20433                                    # a day number (only the time of day matters here)
+    P = {"d": {"t": [day0 - 1, day0], "o": [10, 11], "h": [11, 12], "l": [9, 10], "c": [10.5, 11.5], "v": [100, 200]}}
+    fri = day0 * 86400
+    I = {"t": [fri + 34200, fri + 57300], "o": [11, 11.4], "h": [11.3, 11.6], "l": [10.9, 11.3], "c": [11.2, 11.5],
+         "v": [5, 60], "interval": "5m"}       # 09:30 and 15:55: a complete session
+    mon = (day0 + 3) * 86400
+    pre = {"bars": [[mon + 4 * 3600, 11.5, 11.6, 11.5, 11.6], [mon + 9 * 3600, 11.6, 11.7, 11.6, 11.7]]}
+    post_same = {"bars": [[fri + 57300, 11.4, 11.55, 11.3, 11.45], [fri + 16 * 3600, 11.5, 11.6, 11.5, 11.55]]}
+    reg_mon = {"bars": pre["bars"] + [[mon + 34200, 11.7, 11.9, 11.6, 11.8]]}
+    out = js("livemerge2", {"merges": [{"P": P, "I": I, "L": pre, "market": "US"},
+                                       {"P": P, "I": I, "L": post_same, "market": "US"},
+                                       {"P": P, "I": I, "L": reg_mon, "market": "US"}],
+                            "moments": [["US", "2026-12-14T10:50:00Z"], ["HK", "2026-12-14T10:50:00Z"],
+                                        ["US", "2026-12-14T15:00:00Z"], ["US", "2026-12-14T22:00:00Z"],
+                                        ["HK", "2026-12-14T04:30:00Z"], ["US", "2026-12-19T15:00:00Z"],
+                                        ["US", "2026-07-14T13:45:00Z"]]}, tmp_path)
+    m_pre, m_post, m_reg = out["merges"]
+    # pre-market only: bars added and flagged, no daily bar for Monday yet
+    assert m_pre["i"]["t"][-2:] == [mon + 4 * 3600, mon + 9 * 3600] and m_pre["i"]["x"] == [0, 0, 1, 1]
+    assert m_pre["d"]["t"] == [day0 - 1, day0] and not m_pre["daily"] and m_pre["extended"]
+    # after hours of the day the full update has: its 15:55 bar (with volume 60) is kept, 16:00 added
+    assert m_post["i"]["t"] == [fri + 34200, fri + 57300, fri + 16 * 3600] and m_post["i"]["v"] == [5, 60, 0]
+    assert m_post["i"]["c"][1] == 11.5 and m_post["i"]["x"] == [0, 0, 1] and not m_post["daily"]
+    # the regular session opens: a provisional daily bar from the regular bars only
+    assert m_reg["d"]["t"][-1] == day0 + 3 and m_reg["d"]["o"][-1] == 11.7 and m_reg["d"]["c"][-1] == 11.8 and m_reg["daily"]
+    assert out["sessions"] == ["pre", "after", "regular", "post", "lunch", "weekend", "regular"]
+    assert out["opens"][0] == "2026-12-14T14:30:00.000Z" and out["opens"][1] == "2026-12-15T01:30:00.000Z"
+    assert out["opens"][5] == "2026-12-21T14:30:00.000Z"                    # Saturday -> Monday
+    assert out["lines"][0].startswith("US pre-market trading") and "09:30 New York time" in out["lines"][0]
+    assert out["lines"][1].startswith("Hong Kong market closed") and "on Tuesday at 09:30 HKT" in out["lines"][1]
+    assert out["lines"][4] == "Hong Kong market: lunch break until 13:00 HKT."

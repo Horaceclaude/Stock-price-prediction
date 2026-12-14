@@ -147,6 +147,7 @@
       <div id="experts-home"></div>
       <div class="card">
         <h2>Rankings</h2>
+        <div id="live-strip" class="small muted"></div>
         <p class="small">These rank by the next year. Trading for a day to a week instead? See <a href="#/quick"><b>Quick trades</b></a>, which ranks by the next day, 3 days and week after trading costs.</p>
         ${valueSwitch(!!(state.indexRaw[0] || {}).rt2)}
         <div class="tabs">${tab("ALL", "All markets")}${tab("US", "United States")}${tab("HK", "Hong Kong")}</div>
@@ -157,11 +158,11 @@
           <thead><tr><th>Name</th><th>Market</th><th class="num">Price</th><th class="num">Score</th><th>Rating</th><th class="num">Typical 1-day move</th><th class="num">1-week expected (after costs)</th><th class="num">Expected 1-y return</th><th class="num">P(price up, 1 y)</th></tr></thead>
           <tbody>${rows.slice(0, 300).map((x) => `<tr class="click" data-id="${esc(x.id)}">
             <td><b>${esc(x.s)}</b>${tag(x)} <span class="muted">${esc(x.n)}</span></td><td>${esc(x.m)}</td>
-            <td class="num">${money(x.p, x.c)}</td><td class="num"><b>${num(x.sc, 0)}</b></td><td>${badge(x.rt)}</td>
+            <td class="num livep" data-lp="${esc(x.id)}">${money(x.p, x.c)}</td><td class="num"><b>${num(x.sc, 0)}</b></td><td>${badge(x.rt)}</td>
             <td class="num">${isNum(x.s1) ? "±" + pct(x.s1, 1) : "–"}</td><td class="num ${cls(x.w1)}">${pct(x.w1, 2, true)}</td>
             <td class="num ${cls(x.er)}">${pct(x.er, 1, true)}</td><td class="num">${pct(x.pu, 0)}</td></tr>`).join("")}</tbody>
         </table></div>
-        <p class="muted small">${rows.length > 300 ? "Showing the first 300 of " + rows.length + ". " : ""}Click a row or search for anything covered. "Typical 1-day move" is one standard deviation: about 2 days in 3 move less than this. The orange tag marks leveraged or inverse ETFs.</p>
+        <p class="muted small">${rows.length > 300 ? "Showing the first 300 of " + rows.length + ". " : ""}Price: the latest price from the live feed when the market has traded since the last full update (with today's change), otherwise the last close. Click a row or search for anything covered. "Typical 1-day move" is one standard deviation: about 2 days in 3 move less than this. The orange tag marks leveraged or inverse ETFs.</p>
       </div>`;
     app.querySelectorAll("[data-m]").forEach((b) => b.onclick = () => { state.market = b.dataset.m; home(); });
     app.querySelectorAll("[data-k]").forEach((b) => b.onclick = () => { state.kind = b.dataset.k; home(); });
@@ -170,6 +171,44 @@
     app.querySelectorAll("tr[data-id]").forEach((tr) => tr.onclick = () => go(tr.dataset.id));
     bindValueSwitch(app);
     if (window.EXPERTS) window.EXPERTS.homeCard(document.getElementById("experts-home"));
+    homeLive(rows.slice(0, 300), false);
+  }
+  // the rankings' prices and the markets' state from the live feed, kept up to date while the page is open
+  let homeWatch = null;
+  async function homeLive(rows, fresh) {
+    const L = window.LIVE, strip = document.getElementById("live-strip");
+    if (!L || !strip) return;
+    if (!homeWatch) homeWatch = L.watch(() => { if (document.getElementById("live-strip")) homeLive(null, true); else { homeWatch(); homeWatch = null; } });
+    const [qs, st] = await Promise.all([Promise.all(["US", "HK"].map((m) => L.quotes(m, fresh))), L.status(fresh)]);
+    const by = { US: qs[0], HK: qs[1] }, mst = (st && st.markets) || {};
+    strip.innerHTML = ["HK", "US"].map((m) => {
+      const u = mst[m] && mst[m].updated ? Math.max(0, Math.round((Date.now() - new Date(mst[m].updated).getTime()) / 60000)) : null;
+      return `<span><span class="live-dot ${L.session(m).name === "regular" ? "on" : ""}"></span>${esc(L.marketLine(m, mst[m]))}${u != null ? ` Prices checked ${u < 1 ? "just now" : u + " min ago"}.` : ""}</span>`;
+    }).join("");
+    const idx = new Map((state.index || []).map((x) => [x.id, x]));
+    document.querySelectorAll("[data-lp]").forEach((td) => {
+      const x = idx.get(td.dataset.lp), lq = x && by[x.m], q = lq && lq.q[x.id];
+      const pd = x && x.pd ? String(x.pd) : (state.meta.price_dates || {})[x && x.m] || "";
+      const newer = q && (q.date > pd || (q.date === pd && q.session === "post")) && pd;
+      td.innerHTML = newer ? `<span title="${esc((q.session === "pre" ? "Pre-market" : q.session === "post" ? "After hours" : "Live") + " at " + q.at + ", delayed; last close " + money(x.p, x.c))}">${money(q.price, x.c)} <span class="small ${cls(q.session === "post" && q.extChange != null && q.date === pd ? q.extChange : q.change)}">${pct(q.session === "post" && q.extChange != null && q.date === pd ? q.extChange : q.change, 1, true)}</span>${q.session !== "regular" ? ` <span class="tag">${q.session === "pre" ? "pre" : "AH"}</span>` : ""}</span>` : money(x.p, x.c);
+    });
+  }
+
+  // ---------------------------------------------------------------- live price line (stock page)
+  function liveLine(q, r, ccy) {
+    if (!q) return "";
+    const L = window.LIVE, sess = L.session(r.market).name, delayed = `delayed${r.market === "HK" ? " at least 15 minutes" : ""}`;
+    const chg = (x, what) => `<span class="${cls(x)}">${pct(x, 2, true)}</span> ${what}`;
+    // "today" only while it is still that day on the exchange's clock; otherwise the date (e.g. late at night)
+    const isToday = q.date === L.session(r.market).date;
+    const dayName = isToday ? "today" : "on " + new Date(q.date + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+    let main;
+    if (q.session === "pre") main = `<b>Pre-market:</b> ${money(q.price, ccy)} ${chg(q.change, "vs the last close")}`;
+    else if (q.session === "post" && q.sameDay) main = `<b>After hours:</b> ${money(q.price, ccy)} ${chg(q.extChange, `vs the close ${dayName}`)}`;
+    else if (q.session === "post") main = `<b>Close ${dayName} (provisional):</b> ${money(q.reg, ccy)} ${chg(q.regChange, "")} · <b>After hours:</b> ${money(q.price, ccy)} ${chg(q.extChange, "")}`;
+    else if (["after", "weekend", "post", "before"].includes(sess) || !isToday) main = `<b>Close ${dayName} (provisional):</b> ${money(q.price, ccy)} ${chg(q.change, "")}`;
+    else main = `<b>Live:</b> ${money(q.price, ccy)} ${chg(q.change, "today")}`;
+    return `${main} <span class="muted">at ${esc(q.at)}, ${delayed}. Scores use closing prices: the full update after each close (16:40 HKT, 16:25 New York time) recalculates them.</span>`;
   }
 
   // ---------------------------------------------------------------- fan chart
@@ -403,11 +442,15 @@
     if (window.PRO) window.PRO.stockCard(document.getElementById("pro-card"), r, raw);
     if (window.PCHART) window.PCHART.render(document.getElementById("price-chart"), r);
     if (window.QUICK && window.QUICK.stockCard) window.QUICK.stockCard(document.getElementById("quick-card"), r, mm);
-    if (window.LIVE) window.LIVE.quote(r).then((q) => {
-      const el = document.getElementById("live-price");
-      if (!q || !el) return;
-      el.innerHTML = `<b>Live:</b> ${money(q.price, ccy)} <span class="${cls(q.change)}">${pct(q.change, 2, true)} today</span> <span class="muted">at ${esc(q.at)}, delayed${r.market === "HK" ? " at least 15 minutes" : ""}. Scores use closing prices and are recalculated every night.</span>`;
-    });
+    if (window.LIVE) {   // the latest delayed price, kept up to date while the page is open
+      const liveEl = document.getElementById("live-price");
+      const showLive = async (fresh) => {
+        if (!document.body.contains(liveEl)) { stopLive(); return; }
+        liveEl.innerHTML = liveLine(await window.LIVE.quote(r, fresh), r, ccy);
+      };
+      const stopLive = window.LIVE.watch((ch) => { if (ch[r.market]) showLive(true); });
+      showLive(false);
+    }
     if (window.SIMUI) window.SIMUI.render(document.getElementById("sim-card"), r);
     window.INVEST.wireBudget(r);
     window.INVEST.wireLeverage(r);

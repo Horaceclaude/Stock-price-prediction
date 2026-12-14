@@ -242,3 +242,9 @@ ul.why li { margin: 3px 0; }
 .qdrivers { margin: 4px 0 8px 18px; padding: 0; }
 .qspark { display: block; margin: 6px 0 2px; }
 #live-price { margin-top: 4px; }
+/* live prices: market status line on the chart and the home page */
+.pc-status { margin: 2px 0 6px; color: var(--text-secondary); }
+.live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--border); margin-right: 6px; vertical-align: 1px; }
+.live-dot.on { background: #0E9F6E; box-shadow: 0 0 0 3px rgba(14,159,110,0.18); }
+#live-strip { margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.livep { white-space: nowrap; }

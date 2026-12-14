@@ -652,7 +652,7 @@ def export(results: list[dict], models: dict, rf: dict, http: Http, markets, pha
     for r in results:
         sc, fc = r["scorecard"], r["forecast"]
         index.append({"id": r["id"], "s": r["symbol"], "y": r.get("yahoo"), "n": r["name"], "m": r["market"], "c": r["currency"],
-                      "p": r["price"], "sc": sc["score"], "rt": sc["rating"], "cf": sc["confidence"],
+                      "p": r["price"], "pd": r.get("price_date"), "sc": sc["score"], "rt": sc["rating"], "cf": sc["confidence"],
                       "er": fc["expected_total_return"], "pu": fc["prob_price_up"],
                       "up": (r.get("fair_value") or {}).get("upside"), "mc": r.get("market_cap"),
                       "sc2": (r.get("scorecard_growth") or sc)["score"], "rt2": (r.get("scorecard_growth") or sc)["rating"],
@@ -682,6 +682,8 @@ def export(results: list[dict], models: dict, rf: dict, http: Http, markets, pha
            "n_stocks": len(results), "risk_free": rf, "runtime_seconds": round(time.time() - t0),
            "sec_configured": bool(config.SEC_CONTACT_EMAIL), "http": http.stats,
            "repo": config.REPO_URL.split("github.com/")[-1],          # where the website finds the live-price branch
+           "price_dates": {m: max((str(r.get("price_date")) for r in results if r.get("market") == m and r.get("price_date")), default=None)
+                           for m in markets},
            "live_track_record": live_track_record(results)}, build / "data" / "meta.json")
 
 

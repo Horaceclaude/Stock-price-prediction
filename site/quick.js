@@ -3,7 +3,7 @@
    is smaller than the trading cost, and how close to a coin flip short-term direction was in the site's own tests. */
 (function () {
   "use strict";
-  let DATA = null, LIVEQ = {};
+  let DATA = null, LIVEQ = {}, quickWatch = null;
   const state = { h: "1", m: "ALL", t: "ALL", li: false, pos: false, sort: "quick", n: 50 };
   const HLABEL = { "1": "next day", "3": "3 days", "5": "1 week" };
   const SORTS = {
@@ -49,8 +49,11 @@
   }
   function livecell(r) {
     const S = window.SITE, lq = LIVEQ[r.m], q = lq && lq.q[r.id], day = ((DATA.quick || {})[r.m] || {}).day;
-    if (!q || (day && q.date <= day)) return '<span class="muted">–</span>';
-    return `<span title="${S.esc("at " + q.at + ", delayed")}">${S.money(q.price, r.c)} <span class="${S.cls(q.change)}">${S.pct(q.change, 1, true)}</span></span>`;
+    // newer than the closes the Quick score used: a later day, or the same day's after hours
+    if (!q || (day && (q.date < day || (q.date === day && q.session !== "post")))) return '<span class="muted">–</span>';
+    const ch = q.session === "post" && q.date === day && q.extChange != null ? q.extChange : q.change;
+    const lab = q.session === "pre" ? "Pre-market" : q.session === "post" ? "After hours" : "Live";
+    return `<span title="${S.esc(lab + " at " + q.at + ", delayed" + (q.session === "post" && q.date === day ? "; change since today's close" : "; change since the last close"))}">${S.money(q.price, r.c)} <span class="${S.cls(ch)}">${S.pct(ch, 1, true)}</span>${q.session !== "regular" ? ` <span class="tag">${q.session === "pre" ? "pre" : "AH"}</span>` : ""}</span>`;
   }
 
   // the Quick score card on a stock's own page
@@ -145,7 +148,7 @@
           const up = mv.slice().sort((a, b) => b.dq - a.dq).slice(0, 4), dn = mv.slice().sort((a, b) => a.dq - b.dq).slice(0, 4);
           const chip = (r) => `<a href="#/stock/${encodeURIComponent(r.id)}" class="chip">${S.esc(r.s)} <span class="${r.dq > 0 ? "pos" : "neg"}">${r.dq > 0 ? "▲" : "▼"}${Math.abs(r.dq)}</span> → ${r.q}</a>`;
           return `<p class="small"><b>Biggest Quick score changes since yesterday:</b> ${up.map(chip).join(" ")} · ${dn.map(chip).join(" ")}</p>`; })()}
-        ${Object.values(LIVEQ).some(Boolean) ? `<p class="small muted"><b>Now</b> = the latest price from the live feed (refreshed about every 15 minutes in trading hours, delayed${state.m !== "US" ? "; Hong Kong at least 15 minutes" : ""}). The Quick score itself uses closing prices and changes once a night.</p>` : ""}
+        ${Object.values(LIVEQ).some(Boolean) ? `<p class="small muted"><b>Now</b> = the latest price from the live feed (refreshed every 5 minutes in trading hours and every 10 in the US pre-market and after hours, delayed${state.m !== "US" ? "; Hong Kong at least 15 minutes" : ""}; this page updates by itself). The Quick score itself uses closing prices: the full update after each close (16:40 HKT, 16:25 New York time) recalculates it.</p>` : ""}
         <div style="overflow:auto"><table class="qtable">
           <thead><tr><th class="num">#</th><th>Name</th><th class="num" title="Quick score today (0-100) and change since yesterday">Quick score</th><th class="opt">Market</th><th class="num opt">Price</th><th class="num opt">Now</th><th class="opt">Rating</th>
             <th class="num">Expected after costs</th><th class="num opt">On 10,000</th><th class="num">Chance of a gain</th>
@@ -194,10 +197,19 @@
     }
     if (!d.rows.some((r) => r.q != null) && state.sort === "quick") state.sort = "exp";   // data from before the Quick score
     render(app, d);
-    if (window.LIVE) {   // the latest delayed prices, when the live feed has them: shown without waiting
-      const got = await Promise.all(["US", "HK"].map((m) => window.LIVE.quotes(m)));
-      LIVEQ = { US: got[0], HK: got[1] };
-      if (got.some(Boolean) && document.querySelector(".qtable")) render(app, d);
+    if (window.LIVE) {   // the latest delayed prices, when the live feed has them, kept up to date while the page is open
+      const fill = async (fresh) => {
+        const got = await Promise.all(["US", "HK"].map((m) => window.LIVE.quotes(m, fresh)));
+        LIVEQ = { US: got[0], HK: got[1] };
+        if (got.some(Boolean) && document.querySelector(".qtable")) {
+          const y = window.scrollY;
+          render(app, d);
+          window.scrollTo(0, y);
+        }
+      };
+      if (quickWatch) quickWatch();
+      quickWatch = window.LIVE.watch(() => { if (document.querySelector(".qtable")) fill(true); else { quickWatch(); quickWatch = null; } });
+      fill(false);
     }
   }
 

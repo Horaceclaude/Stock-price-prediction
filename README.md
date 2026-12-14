@@ -27,9 +27,11 @@ or ETF it gives:
   passed); every share gets the signals that moved it in plain words, the change since yesterday, a 20-day history and
   a live track record from a nightly archive (`store/quick_scores` on the data branch). How it works and its limits:
   `docs/QUICK_SCORE_AND_LIVE_PRICES.md`;
-- **live prices every 15 minutes in trading hours** (`.github/workflows/live.yml`, `scripts/live_prices.py`): every
-  security's latest price and today's 5-minute bars go to the branch `live`, which charts, stock pages and Quick
-  trades read straight from GitHub (delayed; Hong Kong by at least 15 minutes);
+- **live prices every 5 minutes in trading hours**, US pre-market and after hours included (`.github/workflows/live.yml`,
+  `scripts/live_keeper.py`, `scripts/live_prices.py`): every security's latest price and today's 5-minute bars go to
+  the branch `live`, which charts, stock pages, the rankings and Quick trades read straight from GitHub and refresh
+  by themselves (delayed; Hong Kong by at least 15 minutes). The same job starts the full update right after each
+  market closes (16:40 HKT, 16:25 New York time), so scores and charts include each day's close within about an hour;
 - a **backtest of the Quick trades ranking** (research, not on the site): `docs/QUICK_TRADES_BACKTEST.md`, made by
   `scripts/backtest_quick.py` on GitHub ("Backtest quick trades" workflow) with the nightly run's saved prices;
 - a **"YouTube & news" page**: about four times a day, weekends included (with the nightly run and by itself at
@@ -110,8 +112,9 @@ publishes a static site on GitHub Pages.
    name `SEC_CONTACT_EMAIL`, value = an email you are happy to send to sec.gov (it goes only in the request
    header the SEC requires; it is never published). Without it, US stocks fall back to Yahoo's fundamentals
    and a built-in list of 121 large US companies.
-3. **First run**: *Actions → Nightly forecast → Run workflow* (phase `phase1`). It then runs every weeknight.
-   The site appears at `https://<your-user>.github.io/<repo>/`.
+3. **First run**: *Actions → Full update (after each market closes) → Run workflow* (phase `phase1`), then
+   *Actions → Live prices → Run workflow*. The live job keeps itself running on weekdays and starts the full update
+   after each close. The site appears at `https://<your-user>.github.io/<repo>/`.
 4. Optional: repository variable `UNIVERSE_PHASE` = `all` to cover every listed stock instead of the
    largest ~500 per market. The job works through the list over several nights (oldest data first).
 
@@ -218,5 +221,5 @@ engine/pipeline/    collect → panel → models → analyze → score (charts.p
 engine/run.py       the nightly job
 site/               the static website (reads build/data/*.json); chart.js, indicators.js, sim.js and simcore.js
                     draw the price chart and run the simulator in the browser; vendor/ holds Lightweight Charts
-.github/workflows/  nightly job, live prices (every 15 minutes in trading hours), news, tests
+.github/workflows/  full update (after each close), live prices (every 5 minutes, keeps itself running), news, tests
 ```

@@ -13,7 +13,7 @@ and costs that are never forgotten. That is what this upgrade does.
 
 | What professionals have | Why it decides short-term trading | What this site has |
 |---|---|---|
-| Real-time prices and the full order book, in microseconds | Most of a short-term edge is gone within seconds to minutes | Prices refreshed every 15 minutes in trading hours, delayed (Hong Kong by at least 15 minutes, as the exchange requires for free data) |
+| Real-time prices and the full order book, in microseconds | Most of a short-term edge is gone within seconds to minutes | Prices refreshed every 5 minutes in trading hours (10 in the US pre-market and after hours), delayed (Hong Kong by at least 15 minutes, as the exchange requires for free data) |
 | Costs of a few hundredths of a percent, often rebates for providing prices | Short-term edges are about 0.1-0.5% per trade; retail costs are similar or bigger (Hong Kong: 0.1% stamp duty each way plus the spread) | Shows the expected result after costs for every security and holding period |
 | Hundreds of positions at once | A small edge only shows up reliably across many trades; with 3-5 positions, luck dominates | Ranks the whole market, but each user holds a few |
 | Paid data: analyst revisions, order flow, options flow, card spending, web traffic | The signals with the most short-term power are in data that costs millions a year | Free data only: prices, volume, results, filings, short selling, news headlines |
@@ -46,23 +46,45 @@ for years beats most short-term traders, professional or not.
 | 6. Explain each day's score | Which signals moved it, in plain words | Done: the top 3 drivers on every stock page and in the Quick trades list |
 | 7. Change since yesterday and history | A score that moves should show how | Done: ▲/▼ change and a 20-day history from a nightly archive |
 | 8. Live track record of the score itself | Keep every day's scores and check them against what happened | Done: starts with the first archived day and fills in by itself |
-| 9. Fresher prices during the day | Prices between nightly runs | Done: **live prices every 15 minutes in trading hours** on charts, stock pages and the Quick trades list |
+| 9. Fresher prices during the day | Prices between the full updates | Done: **live prices every 5 minutes in trading hours**, US pre-market and after hours included, on charts, stock pages, the rankings and the Quick trades list, which update by themselves while open |
 | 10. Recalculate the score during the day | A score from mid-session prices | Not done: the models are trained and tested on closing prices, so a mid-day score would be untested. Free intraday history is only about 60 days; once the site's own archive holds months of intraday data, an intraday model can be tested |
 | 11. Regime-dependent weights | Different weights in calm and stressed markets | Not yet: needs its own out-of-sample test first |
 | 12. Real-time data and order books | Tick data, depth, trade flow | Not possible for free: exchange licences |
 
 ## Live prices: what they are, and their limits
 
-- A GitHub workflow runs every 15 minutes in each market's trading hours, fetches every security's 1-minute prices
-  (20 securities per request, about 30 requests per market, paced and with an honest User-Agent) and turns them
-  into 5-minute bars, pushed as small files to the branch `live`.
-- The website reads them straight from GitHub. Nothing is republished, so the page shows them within minutes
-  (GitHub caches each file for up to 5 minutes).
-- Delays: Hong Kong prices are at least 15 minutes old (exchange rule for free data), US prices a few minutes; a
-  scheduled run can start late when GitHub is busy. Every place that shows a live price says what time it is from.
-- Live bars are built from 1-minute prices, so their high and low can be slightly narrower than the true trading
-  range, and they have no volume until the nightly update replaces them.
-- Scores do not change during the day: they use closing prices and are recalculated every night.
+- **Why a job that keeps running, not a timer.** GitHub's scheduler starts this repository's timed jobs late, by 1
+  to 7 hours, and sometimes not at all. On 14 December 2026 the 15-minute live timer did not run once, the YouTube &
+  news refresh set for 05:41 UTC ran at 10:59, and the nightly update set for 22:17 UTC usually starts about 23:30.
+  Runs started by a `workflow_dispatch` event begin within seconds, so one run of `.github/workflows/live.yml`
+  (`scripts/live_keeper.py`) loops for up to 5 h 45 min and then starts its successor. The timers remain only as a
+  watchdog (a timed run that finds a live run working stops at once). The job keeps one of GitHub's free runners busy
+  on weekdays, mostly waiting between refreshes.
+- **What it fetches.** Every security's prices from Yahoo's spark endpoint, 20 securities per request (about 30
+  requests per market, paced, with an honest User-Agent): 1-minute prices in the regular session, turned into
+  5-minute bars; 5-minute prices in the US pre-market (04:00-09:30 New York time) and after hours (16:00-20:00).
+  Every 5 minutes in regular trading, every 10 in the extended hours. Hong Kong: 09:30-12:00 and 13:00-16:10
+  (closing auction included), fetched until 16:35 because of the 15-minute delay.
+- **Where it goes.** Small files on the branch `live` (`<market>/quotes.json`, `<market>/bars/<id>.json`,
+  `status.json`), read by the website straight from GitHub (cached up to 5 minutes). Open pages ask again every
+  90 seconds, so prices, charts and the market's state change without reloading.
+- **What the pages show.** Each market's state (open, lunch break, pre-market, after hours, closed, with the next
+  opening time in the exchange's and the reader's time zone); the stock page's live line (live price, pre-market,
+  after hours, or a provisional close); today's 5-minute bars on the chart, with US pre-market and after-hours bars
+  drawn faded; a provisional daily bar built from the regular session only; live prices in the rankings and the
+  Quick trades list.
+- **Delays and limits.** Hong Kong prices are at least 15 minutes old (exchange rule for free data), US prices a few
+  minutes. Live bars are built from 1-minute (or, in extended hours, 5-minute) prices, so their high and low can be
+  slightly narrower than the true trading range, and they have no volume until the full update replaces them.
+  Exchange holidays are not known in advance: on one, the job notices that the prices stay on the last trading day
+  and asks only every 30 minutes.
+- **Scores and everything else after each close.** Scores are not recalculated from live prices (the models are
+  tested on closing prices). Instead the live job starts the full update right after each market closes: 16:40 HKT
+  for Hong Kong and 16:25 New York time for the US, so every score, table and chart includes that day's close within
+  about an hour. The full update downloads prices again whenever its saved copy predates the market's latest close
+  (before 14 December it reused copies up to 18 hours old, which is why the update of 14 December 08:51 UTC still
+  showed Friday's Hong Kong closes). The old 22:17 UTC timer remains as a backup and is skipped when an update was
+  started in the last 5 hours.
 
 ## Measured after the first run (14 December 2026, prices of 11 December)
 
