@@ -1,4 +1,6 @@
 """Chart data written nightly for the website: daily and weekly bars, dividends, results dates, 5-minute bars."""
+import math
+
 import numpy as np
 import pandas as pd
 
@@ -80,3 +82,16 @@ def test_intraday_keeps_each_days_own_clock_across_a_daylight_saving_change():
     # without trading periods every bar takes today's offset (the old behaviour)
     j["chart"]["result"][0]["meta"].pop("tradingPeriods")
     assert CH.parse_intraday(j)["t"][0] % 86400 == 8 * 3600 + 1800
+
+
+def test_realized_variance_per_day_from_5_minute_bars():
+    day1, day2 = 20000 * 86400 + 34200, 20001 * 86400 + 34200
+    t = [day1 + 300 * i for i in range(12)] + [day2 + 300 * i for i in range(12)]
+    o = [100.0] * 24
+    c = [100.0 * math.exp(0.001 * (i + 1)) for i in range(12)] + [101.0 * math.exp(-0.002 * (i + 1)) for i in range(12)]
+    o[12] = 101.0                                               # the second day opens at 101
+    rows = CH.realized_variance({"t": t, "o": o, "c": c})
+    assert [r["day"] for r in rows] == [20000, 20001] and rows[0]["bars"] == 12
+    assert math.isclose(rows[0]["rv"], 12 * 0.001 ** 2, rel_tol=1e-9)   # 12 returns of 0.1%
+    assert math.isclose(rows[1]["rv"], 12 * 0.002 ** 2, rel_tol=1e-9)
+    assert rows[0]["overnight_sq"] is None and math.isclose(rows[1]["overnight_sq"], math.log(101.0 / c[11]) ** 2)

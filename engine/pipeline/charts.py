@@ -20,6 +20,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .. import config
 from ..data.http import Http
 from ..data.prices import CHART
 
@@ -142,6 +143,29 @@ def parse_intraday(j: dict) -> dict | None:
             "range_prev_close": _sig(meta.get("chartPreviousClose"))}
 
 
+def realized_variance(d: dict) -> list[dict]:
+    """Daily realised variance from 5-minute bars (Andersen, Bollerslev, Diebold & Labys 2003): for each trading day,
+    the sum of squared 5-minute log returns (the first one from that day's open), plus the squared overnight return
+    from the previous day's last bar kept apart. Archived nightly so a HAR-RV volatility model (Corsi 2009) can be
+    fitted and tested once months of history exist."""
+    t, o, c = d.get("t") or [], d.get("o") or [], d.get("c") or []
+    out, prev_close, cur, rv, n, first_open, last = [], None, None, 0.0, 0, None, None
+    for ti, oi, ci in zip(t, o, c):
+        day = int(ti // 86400)
+        if day != cur:
+            if cur is not None and n >= 10:
+                out.append({"day": cur, "rv": rv, "bars": n, "overnight_sq": on_sq})
+            on_sq = math.log(oi / prev_close) ** 2 if prev_close else None
+            cur, rv, n, first_open = day, math.log(ci / oi) ** 2, 1, oi
+        else:
+            rv += math.log(ci / last) ** 2
+            n += 1
+        last = prev_close = ci
+    if cur is not None and n >= 10:
+        out.append({"day": cur, "rv": rv, "bars": n, "overnight_sq": on_sq})
+    return out
+
+
 def fetch_intraday(http: Http, symbol: str) -> dict | None:
     j = http.get_json(CHART.format(symbol=symbol), {"interval": "5m", "range": "5d", "includePrePost": "false"},
                       max_age=6 * 3600)
@@ -172,6 +196,7 @@ def write_chart_data(bundles: list[dict], results: list[dict], out: Path, http: 
             _dump(daily_payload(df, None, None), out / "prices" / f"{name}.json")
     symbols = [(name, sym) for name, sym in (("_GSPC", "^GSPC"), ("_HSI", "^HSI"))] + \
               [(r["id"].replace(":", "_"), (by_id.get(r["id"]) or {}).get("meta", {}).get("yahoo")) for r in results]
+    rv_rows = []
     for name, sym in symbols:
         if not sym:
             continue
@@ -186,7 +211,16 @@ def write_chart_data(bundles: list[dict], results: list[dict], out: Path, http: 
         if d:
             _dump(d, out / "intraday" / f"{name}.json")
             stats["intraday"] += 1
+            rv_rows += [{"id": name, **row} for row in realized_variance(d)]
         else:
             stats["intraday_failed"] += 1
+    if rv_rows:
+        try:   # archived on the data branch: the 5-minute bars themselves are only kept for 5 days
+            p = Path(config.STORE) / "realized_vol" / f"{time.strftime('%Y-%m-%d', time.gmtime())}.csv.gz"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            pd.DataFrame(rv_rows).to_csv(p, index=False, compression="gzip")
+            stats["realized_vol_rows"] = len(rv_rows)
+        except OSError as exc:
+            log.warning("realised volatility archive not written: %s", exc)
     log.info("chart data: %s", stats)
     return stats
