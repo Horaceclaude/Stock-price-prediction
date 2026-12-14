@@ -1,0 +1,60 @@
+name: Live prices (every 15 minutes in trading hours)
+
+# Between nightly runs, refresh every security's latest price and today's 5-minute bars for the market that is
+# trading, and push them to the branch "live". The website reads them from raw.githubusercontent.com, so nothing is
+# republished. Free data is delayed (Hong Kong by at least 15 minutes), and scheduled runs can start late.
+on:
+  schedule:
+    - cron: "4,19,34,49 1-8 * * 1-5"    # Hong Kong session, 09:30-16:00 HKT = 01:30-08:00 UTC
+    - cron: "4,19,34,49 13-21 * * 1-5"  # US session, 09:30-16:00 New York = 13:30/14:30-20:00/21:00 UTC
+  workflow_dispatch:
+    inputs:
+      market:
+        description: "US, HK or auto (the market trading now)"
+        default: "auto"
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: live-prices
+  cancel-in-progress: false
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            engine
+            scripts
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install requests
+      - name: Keep the other market's files (current branch "live")
+        run: |
+          if git ls-remote --exit-code --heads origin live >/dev/null 2>&1; then
+            git clone -q --depth 1 --branch live "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" live
+            rm -rf live/.git
+          else
+            mkdir -p live
+          fi
+      - name: Fetch live prices
+        run: python scripts/live_prices.py live "${{ inputs.market || 'auto' }}"
+      - name: Publish to the branch "live"
+        run: |
+          cd live
+          [ -n "$(ls -A)" ] || exit 0
+          git init -q -b live
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Live prices $(date -u +%FT%H:%MZ)"
+          for i in 1 2 3; do git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" live && break; sleep $((i * 5)); done
