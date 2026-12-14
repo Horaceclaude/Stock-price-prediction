@@ -1,32 +1,59 @@
-name: Live prices (every 15 minutes in trading hours)
+name: Live prices (every 5-10 minutes on trading days)
 
-# Between nightly runs, refresh every security's latest price and today's 5-minute bars for the market that is
-# trading, and push them to the branch "live". The website reads them from raw.githubusercontent.com, so nothing is
-# republished. Free data is delayed (Hong Kong by at least 15 minutes), and scheduled runs can start late.
+# One run keeps the website's live prices fresh for up to about 5 h 45 min, then starts its successor
+# (scripts/live_keeper.py). It refreshes the market that is trading every 5 minutes (US pre-market and after hours
+# every 10), pushes the files to the branch "live" (read by the website from raw.githubusercontent.com), and starts
+# the full update (nightly.yml) right after each market closes: 16:40 HKT and 16:25 New York time.
+#
+# GitHub starts timed runs late, often by hours, so the timers below are only a watchdog: a timed run that finds a
+# live run already working stops at once; if the chain ever breaks, the next timed run starts it again.
 on:
-  schedule:
-    - cron: "4,19,34,49 1-8 * * 1-5"    # Hong Kong session, 09:30-16:10 HKT = 01:30-08:10 UTC, last run 08:34
-    - cron: "4,19,34,49 13-21 * * 1-5"  # US session, 09:30-16:00 New York = 13:30/14:30-20:00/21:00 UTC, last run 21:19
   workflow_dispatch:
     inputs:
-      market:
-        description: "US, HK or auto (the market trading now)"
-        default: "auto"
+      after:
+        description: "Leave empty (used by a live run to hand over to the next one)"
+        default: ""
         required: false
+      minutes:
+        description: "How long this run keeps the prices fresh (at most 345)"
+        default: "345"
+        required: false
+  schedule:
+    - cron: "13 */2 * * 1-5"          # every 2 hours on weekdays
+    - cron: "13 0 * * 6"              # Friday's US after hours (Saturday 00:13 UTC)
+    - cron: "13 17,19,21,23 * * 0"    # Sunday evening UTC, ready for Monday morning in Hong Kong
 
 permissions:
-  contents: write
-
-concurrency:
-  group: live-prices
-  cancel-in-progress: false
+  contents: write   # push the branch "live"
+  actions: write    # start the next live run and the full update after each close
 
 jobs:
-  live:
+  gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 3
+    outputs:
+      go: ${{ steps.check.outputs.go }}
+    steps:
+      - name: Is another run already keeping the prices?
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AFTER: ${{ inputs.after }}
+        run: |
+          if [ -n "$AFTER" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          n=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/live.yml/runs?per_page=30" \
+              -q "[.workflow_runs[] | select(.status != \"completed\" and .id < ${GITHUB_RUN_ID})] | length")
+          if [ "${n:-0}" = "0" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; else
+            echo "go=false" >> "$GITHUB_OUTPUT"; echo "An earlier live run is working; this one is not needed."; fi
+
+  live:
+    needs: gate
+    if: needs.gate.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      SPP_PHASE: ${{ vars.UNIVERSE_PHASE || 'phase1' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,23 +65,5 @@ jobs:
           python-version: "3.12"
       - name: Install
         run: pip install requests
-      - name: Keep the other market's files (current branch "live")
-        run: |
-          if git ls-remote --exit-code --heads origin live >/dev/null 2>&1; then
-            git clone -q --depth 1 --branch live "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" live
-            rm -rf live/.git
-          else
-            mkdir -p live
-          fi
-      - name: Fetch live prices
-        run: python scripts/live_prices.py live "${{ inputs.market || 'auto' }}"
-      - name: Publish to the branch "live"
-        run: |
-          cd live
-          [ -n "$(ls -A)" ] || exit 0
-          git init -q -b live
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -qm "Live prices $(date -u +%FT%H:%MZ)"
-          for i in 1 2 3; do git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" live && break; sleep $((i * 5)); done
+      - name: Keep the live prices fresh
+        run: python scripts/live_keeper.py --out live --minutes "${{ inputs.minutes || '345' }}" --after "${{ inputs.after }}"

@@ -42,8 +42,20 @@ def test_exchange_clocks_follow_daylight_saving():
 def test_trading_hours_and_symbols():
     at = lambda h, m, d=14: datetime(2026, 12, d, h, m, tzinfo=timezone.utc)  # noqa: E731
     assert LP.markets_open(at(2, 0)) == ["HK"] and LP.markets_open(at(15, 0)) == ["US"]
-    assert LP.markets_open(at(10, 0)) == [] and LP.markets_open(at(15, 0, 13)) == []   # between sessions; Sunday
-    assert LP.markets_open(at(8, 34)) == ["HK"] and LP.markets_open(at(21, 19)) == ["US"]   # one run after each close
+    assert LP.markets_open(at(8, 50)) == [] and LP.markets_open(at(15, 0, 13)) == []   # between sessions; Sunday
+    assert LP.markets_open(at(8, 34)) == ["HK"] and LP.markets_open(at(21, 19)) == ["US"]   # after each close
+    # Monday 14 Dec, 10:50 UTC = 05:50 New York: the US pre-market (the user's screenshot of a US share)
+    assert LP.phase("US", at(10, 50)) == ("pre", 600) and LP.phase("HK", at(10, 50))[0] == "closed"
+    assert LP.phase("US", at(15, 0)) == ("regular", 300) and LP.phase("US", at(22, 0)) == ("post", 600)
+    assert LP.phase("US", at(1, 30, 15))[0] == "closed"                                  # 20:30 New York
+    assert LP.phase("HK", at(4, 40))[0] == "closed" and LP.phase("HK", at(5, 15))[0] == "regular"   # lunch
+    # summer time moves the US windows an hour earlier in UTC
+    assert LP.phase("US", datetime(2026, 7, 14, 13, 45, tzinfo=timezone.utc))[0] == "regular"
+    assert LP.next_window("HK", at(10, 50)) == at(1, 35, 15)
+    assert LP.next_window("US", at(1, 30, 19)) == at(9, 0, 21)                            # Saturday -> Monday 04:00
+    assert LP.session_of("US", 1797211800 // 86400 * 86400 + 5 * 3600) == "pre"
+    assert LP.session_of("US", 1797211800 // 86400 * 86400 + 16 * 3600) == "post"
+    assert LP.session_of("HK", 1797211800 // 86400 * 86400 + 16 * 3600 + 300) == "regular"   # closing auction
     assert LP.yahoo_symbol({"m": "HK", "s": "700"}) == "0700.HK" and LP.yahoo_symbol({"m": "US", "s": "BRK.B"}) == "BRK-B"
     assert LP.yahoo_symbol({"m": "US", "s": "X", "y": "^GSPC"}) == "^GSPC"
 
@@ -63,10 +75,83 @@ def test_run_writes_quotes_and_bars_only_for_securities_with_prices(tmp_path):
     ans = {"0700.HK,0005.HK,^HSI": {"0700.HK": {"timestamp": t, "close": [350.0 + i for i in range(7)], "chartPreviousClose": 347.2},
                                      "0005.HK": {"timestamp": t, "close": [None] * 7}}}
     rows = [{"id": "HK:0700", "m": "HK", "s": "0700"}, {"id": "HK:0005", "m": "HK", "s": "0005"}, {"id": "US:AAPL", "m": "US", "s": "AAPL"}]
-    res = LP.run(tmp_path, "HK", rows, FakeHttp(ans))
+    now = datetime(2026, 12, 14, 1, 40, tzinfo=timezone.utc)
+    res = LP.run(tmp_path, "HK", rows, FakeHttp(ans), now=now)
     assert res["ok"] == 1 and res["failed"] == 2                          # HSBC had no prices; the index had no answer
     q = json.loads((tmp_path / "HK" / "quotes.json").read_text())
-    assert list(q["q"]) == ["HK:0700"] and q["q"]["HK:0700"] == [356.0, 347.2, t[-1]]
+    assert list(q["q"]) == ["HK:0700"] and q["q"]["HK:0700"] == [356.0, 347.2, t[-1], 356.0, "regular"]
+    assert q["session"] == "regular" and q["day"] == "2026-12-14" == q["today"]
     b = json.loads((tmp_path / "HK" / "bars" / "HK_0700.json").read_text())
     assert b["tz_offset"] == 8 * 3600 and len(b["bars"]) == 2 and b["bars"][-1][4] == 356.0
     assert not (tmp_path / "HK" / "bars" / "HK_0005.json").exists()
+
+
+def test_us_extended_hours_keep_the_fine_regular_bars(tmp_path):
+    """Pre-market (5-minute prices) then the regular session (1-minute, without the pre-market) then after hours
+    (5-minute prices for the whole day): each fetch decides only its own session's bars."""
+    rows = [{"id": "US:AAPL", "m": "US", "s": "AAPL"}]
+    day = 1797206400                                  # 2026-12-14 00:00 UTC
+    et = lambda h, m: day + (h + 5) * 3600 + m * 60   # noqa: E731  New York (winter) clock -> UTC
+    pre = {"timestamp": [et(4, 0), et(4, 5), et(9, 25)], "close": [240.5, 240.7, 241.0], "chartPreviousClose": 240.05}
+    reg = {"timestamp": [et(9, 30) + 60 * i for i in range(10)], "close": [241 + 0.1 * i for i in range(10)],
+           "chartPreviousClose": 240.05}
+    post = {"timestamp": [et(9, 30), et(9, 35), et(16, 0), et(16, 5)], "close": [999.0, 999.0, 242.0, 242.5],
+            "chartPreviousClose": 240.05}
+    http = FakeHttp({})
+    for sess, data, hm in (("pre", pre, (9, 26)), ("regular", reg, (9, 41)), ("post", post, (16, 6))):
+        http.answers = {"AAPL,^GSPC": {"AAPL": data}}
+        now = datetime.fromtimestamp(et(*hm), timezone.utc)
+        assert LP.phase("US", now)[0] == sess
+        LP.run(tmp_path, "US", rows, http, now=now, sess=sess)
+    b = json.loads((tmp_path / "US" / "bars" / "US_AAPL.json").read_text())
+    off = -5 * 3600
+    times = [x[0] - off for x in b["bars"]]
+    assert times == [et(4, 0), et(4, 5), et(9, 25), et(9, 30), et(9, 35), et(16, 0), et(16, 5)]
+    assert all(x[4] != 999.0 for x in b["bars"])          # the coarse after-hours answer did not overwrite 09:30-09:35
+    assert b["bars"][4][1:] == [241.5, 241.9, 241.5, 241.9] and b["prev"] == 240.05 and b["day"] == "2026-12-14"
+    assert b["bars"][5][1] == 241.9                       # a single-price bar opens at the previous close
+    q = json.loads((tmp_path / "US" / "quotes.json").read_text())["q"]["US:AAPL"]
+    assert q[0] == 242.5 and q[1] == 240.05 and q[3] == 241.9 and q[4] == "post"
+    # a fetch that returns nothing keeps today's bars and quote
+    http.answers = {}
+    now = datetime.fromtimestamp(et(16, 20), timezone.utc)
+    res = LP.run(tmp_path, "US", rows, http, now=now, sess="post")
+    assert res["kept"] == 1 and json.loads((tmp_path / "US" / "quotes.json").read_text())["q"]["US:AAPL"][0] == 242.5
+
+
+spec_k = importlib.util.spec_from_file_location("live_keeper", ROOT / "scripts" / "live_keeper.py")
+LK = importlib.util.module_from_spec(spec_k)
+spec_k.loader.exec_module(LK)
+
+
+def test_keeper_starts_each_full_update_once_after_the_close():
+    at = lambda h, m, d=14: datetime(2026, 12, d, h, m, tzinfo=timezone.utc)  # noqa: E731
+    assert LK.due_updates(at(8, 39), {}, "phase1") == []
+    due = LK.due_updates(at(8, 40), {}, "phase1")
+    assert [k for k, _ in due] == ["update-HK-2026-12-14"] and due[0][1]["reason"] == "after the Hong Kong close"
+    assert LK.due_updates(at(9, 30), {"update-HK-2026-12-14": "x"}, "all") == []
+    assert [k for k, _ in LK.due_updates(at(10, 0), {}, "all")] == ["update-HK-2026-12-14"]   # catch-up
+    assert LK.due_updates(at(11, 41), {}, "all") == []                                     # too late: the timer's job
+    assert [k for k, i in LK.due_updates(at(21, 25), {"update-HK-2026-12-14": "x"}, "all")] == ["update-US-2026-12-14"]
+    assert LK.due_updates(at(21, 25, 19), {}, "all") == []                                 # Saturday
+    assert LK.next_update_time(at(10, 0), {"update-HK-2026-12-14": "x"}) == at(21, 25)
+    assert LK.next_update_time(at(22, 0), {"update-HK-2026-12-14": "x", "update-US-2026-12-14": "x"}) == at(8, 40, 15)
+    # a failed start is held back for 5 minutes, then tried again
+    held = LK.held({}, {"update-HK-2026-12-14": (1, at(8, 40).timestamp())}, at(8, 43))
+    assert LK.due_updates(at(8, 43), held, "phase1") == []
+    assert LK.due_updates(at(8, 46), LK.held({}, {"update-HK-2026-12-14": (1, at(8, 40).timestamp())}, at(8, 46)), "phase1")
+
+
+def test_keeper_refresh_times_and_hand_over():
+    t = datetime(2026, 12, 14, 15, 7, 43, tzinfo=timezone.utc).timestamp()
+    assert datetime.fromtimestamp(LK.next_fetch(t, 300), timezone.utc).strftime("%H:%M:%S") == "15:10:20"
+    t2 = datetime(2026, 12, 14, 15, 10, 20, tzinfo=timezone.utc).timestamp()
+    assert datetime.fromtimestamp(LK.next_fetch(t2, 300), timezone.utc).strftime("%H:%M:%S") == "15:15:20"
+    runs = [{"id": 5, "status": "in_progress"}, {"id": 9, "status": "queued"}]
+    assert LK.older_keeper(runs, 9, None) == 5          # an older run is working: stop
+    assert LK.older_keeper(runs, 9, 5) is None          # ... unless it is the run handing over
+    assert LK.older_keeper(runs, 5, None) is None       # the oldest run carries on
+    sat = datetime(2026, 12, 19, 2, 0, tzinfo=timezone.utc)
+    assert LK.first_work(sat, {}) - sat > LK.timedelta(hours=LK.SUCCESSOR_WITHIN_H)   # weekend: no successor
+    sun = datetime(2026, 12, 20, 21, 13, tzinfo=timezone.utc)
+    assert LK.first_work(sun, {}) == datetime(2026, 12, 21, 1, 35, tzinfo=timezone.utc)

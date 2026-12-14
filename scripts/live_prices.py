@@ -1,18 +1,21 @@
-"""Live prices for the website between nightly runs.
+"""Live prices for the website between the after-close runs.
 
-For every security of a market that is trading, fetch today's 1-minute prices from Yahoo's spark endpoint, 20
-securities per request (about 30 requests per market, paced by the site's polite HTTP client with its honest
-User-Agent), turn them into 5-minute bars, and write:
+For every security of a market that is trading, fetch today's prices from Yahoo's spark endpoint, 20 securities per
+request (about 30 requests per market, paced by the site's polite HTTP client with its honest User-Agent), turn them
+into 5-minute bars, and write:
 
-    <out>/<market>/quotes.json        latest price, previous close and time for every security (Quick trades page)
-    <out>/<market>/bars/<id>.json     today's 5-minute bars of one security (its chart)
+    <out>/<market>/quotes.json        latest price, previous close, time and session for every security
+    <out>/<market>/bars/<id>.json     today's 5-minute bars of one security (its chart), extended hours included
 
     python scripts/live_prices.py <out folder> [US|HK|auto] [site data URL or folder with index.json]
 
-.github/workflows/live.yml runs this every 15 minutes in trading hours and pushes the files to the branch "live";
-the website reads them from raw.githubusercontent.com, so nothing is republished. The prices are delayed: Hong Kong
-by at least 15 minutes (the exchange's rule for free data), the US by a few minutes, and a run can start late when
-GitHub's scheduler is busy. Every file says when it was made.
+scripts/live_keeper.py calls run() every few minutes all trading day (.github/workflows/live.yml) and pushes the
+files to the branch "live"; the website reads them from raw.githubusercontent.com, so nothing is republished.
+
+Sessions (each exchange's own clock, so daylight saving is handled): Hong Kong 09:30-12:00 and 13:00-16:10 (closing
+auction included); the US pre-market 04:00-09:30, regular session 09:30-16:00 and after hours 16:00-20:00. Hong Kong
+prices are delayed at least 15 minutes (the exchange's rule for free data), so its windows run 25 minutes past each
+part of the day. US extended-hours prices come from thin trading and are marked as such on the website.
 """
 from __future__ import annotations
 
@@ -21,7 +24,7 @@ import math
 import os
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -30,16 +33,68 @@ from engine.data.http import Http  # noqa: E402
 
 SPARK = "https://query1.finance.yahoo.com/v8/finance/spark"
 BATCH = 20
-# trading hours in UTC (both markets, with and without US daylight saving), weekdays, plus about half an hour after
-# the close, so one run catches the closing auction (Hong Kong 16:00-16:10) through the 15-minute delay
-SESSIONS = {"HK": (1 * 60 + 25, 8 * 60 + 45), "US": (13 * 60 + 25, 21 * 60 + 30)}
 ZONES = {"HK": "Asia/Hong_Kong", "US": "America/New_York"}
+# Fetch windows on the exchange's clock, weekdays: (from minute, to minute after local midnight, session, seconds
+# between refreshes). Hong Kong: data delayed 15 minutes, so 09:35-12:25 and 13:10-16:35. US: real-time data.
+WINDOWS = {
+    "HK": [(9 * 60 + 35, 12 * 60 + 25, "regular", 300), (13 * 60 + 10, 16 * 60 + 35, "regular", 300)],
+    "US": [(4 * 60, 9 * 60 + 30, "pre", 600), (9 * 60 + 30, 16 * 60 + 5, "regular", 300), (16 * 60 + 5, 20 * 60 + 15, "post", 600)],
+}
+# what each fetch asks for: 1-minute prices in the regular session (5-minute bars with a real high and low), 5-minute
+# prices in the thin extended hours (much smaller answers)
+FETCH = {"regular": {"interval": "1m", "includePrePost": "false"},
+         "pre": {"interval": "5m", "includePrePost": "true"}, "post": {"interval": "5m", "includePrePost": "true"}}
+REGULAR = {"HK": (9 * 60 + 30, 16 * 60 + 10), "US": (9 * 60 + 30, 16 * 60)}   # regular session on the local clock
 
 
 def tz_offset(market: str, t: int) -> int:
     """Seconds to add to a UTC time to get the exchange's clock at that moment (daylight saving included); the
     nightly chart files use the exchange's clock too."""
     return int(datetime.fromtimestamp(int(t), timezone.utc).astimezone(ZoneInfo(ZONES[market])).utcoffset().total_seconds())
+
+
+def local(market: str, now: datetime) -> datetime:
+    return now.astimezone(ZoneInfo(ZONES[market]))
+
+
+def phase(market: str, now: datetime) -> tuple[str, int]:
+    """(session, seconds between refreshes) at `now` (a UTC datetime): "pre", "regular", "post" or "closed"."""
+    lt = local(market, now)
+    if lt.weekday() >= 5:
+        return "closed", 0
+    mins = lt.hour * 60 + lt.minute
+    for a, b, name, every in WINDOWS[market]:
+        if a <= mins < b:
+            return name, every
+    return "closed", 0
+
+
+def next_window(market: str, now: datetime) -> datetime:
+    """UTC start of the next fetch window (now, if one is open)."""
+    if phase(market, now)[0] != "closed":
+        return now
+    tz = ZoneInfo(ZONES[market])
+    lt = local(market, now)
+    for k in range(8):
+        d = (lt + timedelta(days=k)).date()
+        if d.weekday() >= 5:
+            continue
+        for a, _b, _n, _e in WINDOWS[market]:
+            start = datetime(d.year, d.month, d.day, a // 60, a % 60, tzinfo=tz)
+            if start > lt:
+                return start.astimezone(timezone.utc)
+    return now + timedelta(days=7)
+
+
+def markets_open(now: datetime) -> list[str]:
+    return [m for m in ZONES if phase(m, now)[0] != "closed"]
+
+
+def session_of(market: str, t_local: int) -> str:
+    """Session of a bar from its exchange-clock time (seconds): pre, regular or post."""
+    mins = (int(t_local) % 86400) // 60
+    a, b = REGULAR[market]
+    return "pre" if mins < a else "post" if mins >= b else "regular"
 
 
 def yahoo_symbol(row: dict) -> str | None:
@@ -51,13 +106,6 @@ def yahoo_symbol(row: dict) -> str | None:
     if row.get("m") == "HK":
         return f"{int(s):04d}.HK" if s.isdigit() else s + ".HK"
     return s.replace(".", "-")
-
-
-def markets_open(now: datetime) -> list[str]:
-    if now.weekday() >= 5:
-        return []
-    mins = now.hour * 60 + now.minute
-    return [m for m, (a, b) in SESSIONS.items() if a <= mins <= b]
 
 
 def _num(x):
@@ -94,10 +142,13 @@ def parse_spark(j) -> dict[str, dict]:
     return out
 
 
-def five_minute_bars(t: list, c: list, offset: int) -> list[list]:
-    """1-minute closes -> 5-minute bars [local time (exchange clock, like the nightly chart files), open, high, low,
-    close]; the open/high/low are those of the 1-minute closes (a little narrower than the true trade range)."""
+def five_minute_bars(t: list, c: list, offset: int, defer_open: bool = False) -> list[list]:
+    """1-minute (or 5-minute) closes -> 5-minute bars [local time (exchange clock, like the nightly chart files),
+    open, high, low, close]. From 1-minute prices the open/high/low are those of the 1-minute closes (a little
+    narrower than the true trade range); a bar with a single price opens at the previous bar's close, so its body
+    shows the move (with defer_open its open is left as None, to be filled by fill_opens after merging)."""
     bars: dict[int, list] = {}
+    n: dict[int, int] = {}
     for ti, ci in zip(t, c):
         ci = _num(ci)
         if ci is None or ti is None:
@@ -106,46 +157,118 @@ def five_minute_bars(t: list, c: list, offset: int) -> list[list]:
         b = bars.get(k)
         if b is None:
             bars[k] = [k + offset, ci, ci, ci, ci]
+            n[k] = 1
         else:
             b[2], b[3], b[4] = max(b[2], ci), min(b[3], ci), ci
-    return [[b[0]] + [round(v, 6) for v in b[1:]] for _, b in sorted(bars.items())]
+            n[k] += 1
+    out = []
+    for k, b in sorted(bars.items()):
+        row = [b[0]] + [round(v, 6) for v in b[1:]]
+        if n[k] == 1:
+            row[1] = None
+        out.append(row)
+    return out if defer_open else fill_opens(out)
 
 
-def run(out: Path, market: str, index_rows: list[dict], http: Http, budget_s: float = 420) -> dict:
+def fill_opens(bars: list[list]) -> list[list]:
+    """A bar without an open (a single price) opens at the previous bar's close (the first bar at its own close)."""
+    for i, b in enumerate(bars):
+        if b[1] is None:
+            o = bars[i - 1][4] if i else b[4]
+            b[1], b[2], b[3] = o, max(b[2], o), min(b[3], o)
+    return bars
+
+
+def merge_bars(old: list[list], new: list[list]) -> list[list]:
+    """Today's bars kept from earlier fetches (e.g. the pre-market, when the regular session is fetched without it),
+    with every bar of the new fetch replacing the stored one at the same time."""
+    by_t = {b[0]: b for b in old or []}
+    by_t.update({b[0]: b for b in new or []})
+    return [by_t[t] for t in sorted(by_t)]
+
+
+def bar_day(t_local: int) -> str:
+    return datetime.fromtimestamp(int(t_local), timezone.utc).strftime("%Y-%m-%d")
+
+
+def run(out: Path, market: str, index_rows: list[dict], http: Http, budget_s: float = 420, now: datetime | None = None,
+        sess: str | None = None) -> dict:
+    """One refresh of one market: fetch, merge with today's stored bars, write quotes.json and the bars files."""
+    now = now or datetime.now(timezone.utc)
+    sess = sess or phase(market, now)[0]
+    params = dict(FETCH.get(sess if market == "US" else "regular", FETCH["regular"]), range="1d")
+    today = local(market, now).strftime("%Y-%m-%d")
     rows = [r for r in index_rows if r.get("m") == market and yahoo_symbol(r)]
     rows += [{"id": i, "m": market, "y": y} for i, y, m in (("_GSPC", "^GSPC", "US"), ("_HSI", "^HSI", "HK")) if m == market]
     by_sym = {yahoo_symbol(r): r for r in rows}
     syms = list(by_sym)
+    folder = out / market
+    (folder / "bars").mkdir(parents=True, exist_ok=True)
+    old_quotes = {}
+    try:
+        old_quotes = json.loads((folder / "quotes.json").read_text()).get("q") or {}
+    except (OSError, ValueError):
+        pass
     t0 = time.time()
-    quotes, ok, failed, shapes = {}, 0, 0, set()
-    (out / market / "bars").mkdir(parents=True, exist_ok=True)
+    quotes, ok, failed, shapes, newest, kept = {}, 0, 0, set(), None, 0
     for i in range(0, len(syms), BATCH):
         if time.time() - t0 > budget_s:
             failed += len(syms) - i
             break
         chunk = syms[i:i + BATCH]
-        j = http.get_json(SPARK, {"symbols": ",".join(chunk), "range": "1d", "interval": "1m"}, max_age=0, cache=False)
+        j = http.get_json(SPARK, dict(params, symbols=",".join(chunk)), max_age=0, cache=False, timeout=30, retries=1)
         got = parse_spark(j)
         shapes.add("spark.result" if isinstance(j, dict) and "spark" in j else "by-symbol" if got else "none")
         for sym in chunk:
             d = got.get(sym)
             row = by_sym[sym]
+            fid = row["id"].replace(":", "_")
+            path = folder / "bars" / (fid + ".json")
             first_t = next((x for x in (d or {}).get("t") or [] if x is not None), None)
-            off = int(((d or {}).get("meta") or {}).get("gmtoffset") or 0) or (tz_offset(market, first_t) if first_t else 0)
-            bars = five_minute_bars(d["t"], d["c"], off) if d else []
-            if not bars:
+            off = int(((d or {}).get("meta") or {}).get("gmtoffset") or 0) or (tz_offset(market, first_t) if first_t else tz_offset(market, int(now.timestamp())))
+            new = five_minute_bars(d["t"], d["c"], off, defer_open=True) if d else []
+            stored = {}
+            try:
+                stored = json.loads(path.read_text())
+            except (OSError, ValueError):
+                pass
+            if new:
+                day = bar_day(new[-1][0])
+                new = [b for b in new if bar_day(b[0]) == day]          # the latest day of the answer only
+                base = stored.get("bars") if stored.get("day") == day else []
+                if params["interval"] == "5m":
+                    # an extended-hours fetch has coarse 5-minute prices for the whole day: it only decides the bars
+                    # of its own session; the stored 1-minute-based bars of the other sessions win
+                    own = [b for b in new if session_of(market, b[0]) == sess]
+                    other = [b for b in new if session_of(market, b[0]) != sess]
+                    bars = merge_bars(merge_bars(other, base), own)
+                else:
+                    bars = merge_bars(base, new)
+                bars = fill_opens(bars)
+                prev = stored.get("prev") if stored.get("day") == day and stored.get("prev") else d.get("prev")
+                last_t = max(int(x) for x, y in zip(d["t"], d["c"]) if _num(y) is not None and x is not None)
+            elif stored.get("day") == today and stored.get("bars"):
+                bars, day, prev = stored["bars"], stored["day"], stored.get("prev")   # keep what we had
+                last_t = (old_quotes.get(row["id"]) or [None, None, None])[2] or bars[-1][0] - stored.get("tz_offset", off)
+                kept += 1
+            else:
                 failed += 1
                 continue
             ok += 1
-            last_t = max(int(x) for x, y in zip(d["t"], d["c"]) if _num(y) is not None and x is not None)
-            quotes[row["id"]] = [bars[-1][4], d["prev"], last_t]
-            (out / market / "bars" / (row["id"].replace(":", "_") + ".json")).write_text(
-                json.dumps({"id": row["id"], "prev": d["prev"], "tz_offset": off, "bars": bars}, separators=(",", ":")))
-    doc = {"generated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "market": market,
-           "source": "Yahoo Finance (delayed; Hong Kong at least 15 minutes)", "n": ok, "failed": failed,
-           "fields": ["last price", "previous close", "time of last price (UTC seconds)"], "q": quotes}
-    (out / market / "quotes.json").write_text(json.dumps(doc, separators=(",", ":")))
-    return {"market": market, "ok": ok, "failed": failed, "shapes": sorted(shapes), "seconds": round(time.time() - t0)}
+            last = bars[-1]
+            reg = [b for b in bars if session_of(market, b[0]) == "regular"]
+            quotes[row["id"]] = [last[4], prev, last_t, reg[-1][4] if reg else None, session_of(market, last[0])]
+            newest = max(newest or "", day)
+            path.write_text(json.dumps({"id": row["id"], "day": day, "prev": prev, "tz_offset": off, "bars": bars},
+                                       separators=(",", ":")))
+    doc = {"generated": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "market": market, "session": sess, "day": newest,
+           "today": today, "source": "Yahoo Finance (delayed; Hong Kong at least 15 minutes)", "n": ok, "failed": failed,
+           "fields": ["last price", "previous close", "time of last price (UTC seconds)",
+                      "last regular-session price of the day", "session of the last price (pre, regular, post)"],
+           "q": quotes}
+    (folder / "quotes.json").write_text(json.dumps(doc, separators=(",", ":")))
+    return {"market": market, "session": sess, "ok": ok, "failed": failed, "kept": kept, "day": newest,
+            "shapes": sorted(shapes), "seconds": round(time.time() - t0)}
 
 
 def load_index(src: str) -> list[dict]:
@@ -157,21 +280,25 @@ def load_index(src: str) -> list[dict]:
     return json.loads((Path(src) / "index.json").read_text())
 
 
+def site_data_url() -> str:
+    owner, repo = os.environ["GITHUB_REPOSITORY"].split("/")
+    return f"https://{owner.lower()}.github.io/{repo}/data"
+
+
 def main():
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "live")
     which = sys.argv[2] if len(sys.argv) > 2 else "auto"
     src = sys.argv[3] if len(sys.argv) > 3 else None
-    if not src:
-        owner, repo = os.environ["GITHUB_REPOSITORY"].split("/")
-        src = f"https://{owner.lower()}.github.io/{repo}/data"
-    mk = markets_open(datetime.now(timezone.utc)) if which == "auto" else [which]
+    now = datetime.now(timezone.utc)
+    mk = markets_open(now) if which == "auto" else [which]
     if not mk:
         print("no market is trading now; nothing to do")
         return
-    index_rows = load_index(src)
+    index_rows = load_index(src or site_data_url())
     http = Http(cache_dir=Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "live_cache")
     for m in mk:
-        print(json.dumps(run(out, m, index_rows, http)))
+        s = phase(m, now)[0]
+        print(json.dumps(run(out, m, index_rows, http, now=now, sess=s if s != "closed" else "regular")))
 
 
 if __name__ == "__main__":
