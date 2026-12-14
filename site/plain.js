@@ -185,7 +185,7 @@
     const g = Object.values(GLOSSARY).sort((a, b) => a[0].localeCompare(b[0]));
     return `
       <div class="card"><h2>Beginner's guide</h2>
-        <p>This site looks at large US and Hong Kong companies and the most traded ETFs every night and, for each one, estimates what might happen to its price over the next day, week, month and year. It uses 86 methods taught in university finance courses and research and used by banks, but you don't need to understand them to use it. Each page explains its numbers in plain words.</p></div>
+        <p>This site looks at large US and Hong Kong companies and the most traded ETFs every night and, for each one, estimates what might happen to its price over the next day, week, month and year. It uses 89 methods taught in university finance courses and research and used by banks, but you don't need to understand them to use it. Each page explains its numbers in plain words.</p></div>
       <div class="card"><h2>The basics in five points</h2><ol>
         <li><b>A share is a small piece of a company.</b> If the company makes more money over time, its shares usually become worth more.</li>
         <li><b>Prices move every day</b> with news, interest rates and investors' moods. Nobody can predict exactly where a price will go, so the site gives <i>ranges</i> and <i>odds</i>, not a single promise.</li>

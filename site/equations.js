@@ -86,6 +86,9 @@ window.EQUATIONS = [
   {n:84, c:"Risk", name:"Historical stress tests", p:"Asks: if a real past crisis happened again, how much would this stock or fund lose? Uses the actual fall if it was listed then, otherwise its market sensitivity times the market's fall.", f:"loss = P(trough)/P(peak) − 1 over each crisis window;  if not listed: β × market loss", why:"Shows the worst realistic case in money terms, which averages and ranges can hide.", src:"Federal Reserve CCAR / DFAST supervisory stress tests; Basel Committee (2018) stress-testing principles"},
   {n:85, c:"Risk", name:"Basel FRTB expected shortfall (97.5%, 10 days)", p:"The average loss on the worst 2.5% of two-week periods. Since the Basel Committee's trading-book reform, banks must hold capital against exactly this measure instead of plain Value at Risk.", f:"ES₀.₉₇₅ = E[loss | loss ≥ VaR₀.₉₇₅] over a 10-trading-day horizon", why:"Captures how bad the bad cases are (not just how often they happen), on the standard banks themselves must meet.", src:"Basel Committee on Banking Supervision, Minimum capital requirements for market risk (FRTB, 2016, revised 2019); Artzner et al. (1999)"},
   {n:86, c:"Risk", name:"Market vs company-specific risk (factor risk split)", p:"Splits the ups and downs into the part that comes from the whole market and broad styles (which no amount of spreading can remove) and the part specific to this company (which mostly cancels out when you own many holdings).", f:"systematic share = R² of the factor (or market) regression = β²σ²_m / σ²_i for one factor;  specific share = 1 − R²", why:"Tells you how much buying more different holdings would reduce this one's risk.", src:"Sharpe (1964); Rosenberg (1974) and the MSCI Barra risk models; Grinold & Kahn, Active Portfolio Management"},
+  {n:87, c:"Accuracy & honesty checks", name:"Calibrated price ranges (split conformal)", p:"Each security's short-term ranges are widened or narrowed by what its own past ranges needed: if its 80% ranges caught the move only 70% of the time, they are widened until they would have caught it 80% of the time.", f:"s_k = needed widening for past window k;  c = 1 + n/(n+125)·(80th percentile of s_k − 1), kept within 0.8–1.6;  range = c × model range", why:"Turns any model's ranges into ranges that hold as often as they say, learned only from past windows; tested on later windows it never saw.", src:"Vovk, Gammerman & Shafer (2005); Angelopoulos & Bates (2023)"},
+  {n:88, c:"Valuation", name:"Warranted price-to-book from return on equity", p:"For banks and insurers: the price-to-book the market pays for each level of profitability, fitted across the market's own financials, applied to this company's return on equity.", f:"log(P/B) = a + b·ROE (Theil–Sen fit across the market's financials);  value = book value per share × e^(a + b·ROE)", why:"A bank earning less on its equity is worth less per unit of book value; a plain peer average ignores that.", src:"Wilcox (1984); Damodaran, Investment Valuation, ch. 20; Theil (1950), Sen (1968)"},
+  {n:89, c:"Risk", name:"Uncertainty rating", p:"How wide the range of sensible values is for this security: how much the value models disagree, how far the market price is from them, and how bumpy the price is.", f:"U = √(sd(log model values)² + (½·|log(fair value / price)|)² + (½·σ_1y)²);  Low < 0.30 ≤ Medium < 0.45 ≤ High < 0.65 ≤ Very high < 1.00 ≤ Extreme", why:"The same fair value deserves more trust when every method agrees and the market is close; it sets the Confidence shown on each page and scales the suggested position size.", src:"In the spirit of Morningstar's Uncertainty Rating (Morningstar equity research methodology)"},
 ];
 
 // Who uses each method in practice (banks, regulators, asset managers) or where it comes from.
@@ -176,6 +179,9 @@ window.USED_BY = {
   84: "The question asked in the Federal Reserve's CCAR/DFAST and the European Banking Authority's stress tests.",
   85: "The Basel Committee's trading-book rules (FRTB, 2019): banks hold capital against 97.5% Expected Shortfall.",
   86: "MSCI Barra and other factor risk models split risk into market/factor and specific parts.",
+  87: "Conformal prediction: the standard way to give any model's ranges guaranteed coverage (Vovk et al. 2005).",
+  88: "The P/B–ROE regression used by bank analysts to compare banks (Wilcox 1984; Damodaran).",
+  89: "Morningstar sets the margin of safety it asks for from each stock's Uncertainty Rating.",
 };
 
 // What kind of method each equation is, so readers can see which models are industry standards, which come from
@@ -188,7 +194,7 @@ window.TIER_INFO = {
 };
 window.EQ_TIER = (() => {
   const t = {};
-  [1, 4, 5, 6, 7, 8, 9, 10, 12, 15, 16, 20, 21, 22, 27, 28, 29, 30, 31, 40, 41, 44, 62, 63, 67, 68, 69, 70, 71, 76, 77, 79, 80, 82, 83, 84, 85, 86].forEach((n) => { t[n] = "standard"; });
+  [1, 4, 5, 6, 7, 8, 9, 10, 12, 15, 16, 20, 21, 22, 27, 28, 29, 30, 31, 40, 41, 44, 62, 63, 67, 68, 69, 70, 71, 76, 77, 79, 80, 82, 83, 84, 85, 86, 87, 88, 89].forEach((n) => { t[n] = "standard"; });
   [11, 13, 14, 17, 18, 23, 24, 26, 32, 34, 35, 36, 37, 38, 39, 42, 43, 45, 46, 47, 48, 49, 50, 51, 52, 54, 55, 56, 61, 64, 65, 66, 72, 73, 74, 75, 81].forEach((n) => { t[n] = "frontier"; });
   [2, 3, 33, 53, 57, 58, 59, 60, 78].forEach((n) => { t[n] = "test"; });
   [19, 25].forEach((n) => { t[n] = "baseline"; });

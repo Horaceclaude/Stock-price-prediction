@@ -134,17 +134,40 @@ def range_coverage(log_returns, h: int, lam: float = 0.94, window: int = 500) ->
     return {"ok": True, "inside_rate": hits / n, "n": n, "kupiec_pvalue": k["pvalue"], "pass": k["pass"]}
 
 
+CAL_PRIOR_N = 125          # Eq 87: a security's own calibration counts fully only after many test windows
+CAL_BOUNDS = (0.8, 1.6)    # never narrow a range by more than 20% or widen it by more than 60%
+
+
+def calibration_factor(scales, prior_n: float = CAL_PRIOR_N, level: float = 0.8) -> float:
+    """Eq 87 (split-conformal calibration, Vovk et al. 2005; Angelopoulos & Bates 2023): `scales` are, for past test
+    windows, the factor by which the 80% range would have had to be widened (>1) or could have been narrowed (<1) to
+    just contain the move. Their 80th percentile is the factor that would have made the range right 80% of the time;
+    it is shrunk towards 1 (no change) by n / (n + prior_n), so a few windows cannot move the range much."""
+    sc = np.asarray(scales, float)
+    sc = sc[np.isfinite(sc)]
+    if len(sc) < 20:
+        return 1.0
+    raw = float(np.quantile(sc, level))
+    w = len(sc) / (len(sc) + prior_n)
+    return float(np.clip(1.0 + w * (raw - 1.0), *CAL_BOUNDS))
+
+
 def range_backtest(var_daily, returns, z: dict, h: int) -> dict:
     """Out-of-sample check of the ranges exactly as the site draws them: the combined volatility forecast
     made the day before (models fitted only on earlier data) times this stock's simulated quantile
     multipliers. Counts how often the actual h-day move fell inside the 80% range and below the
-    1-in-20 and 1-in-100 loss levels; Kupiec test (Eq 57) on each."""
+    1-in-20 and 1-in-100 loss levels; Kupiec test (Eq 57) on each.
+    It also measures the calibration of Eq 87 honestly: the factor is learned on the first half of the test windows
+    only and scored on the second half, next to the uncalibrated ranges on the same days."""
     v = np.asarray(var_daily, float)
     x = np.asarray(returns, float)
     n = len(x) // h
     if n < 20:
         return {"ok": False}
     inside = b05 = b01 = 0
+    scale = np.empty(n)
+    moves = np.empty(n)
+    sds = np.empty(n)
     for k in range(n):
         i = k * h
         sd = math.sqrt(v[i] * h)
@@ -152,12 +175,24 @@ def range_backtest(var_daily, returns, z: dict, h: int) -> dict:
         inside += int(z["0.1"] * sd <= move <= z["0.9"] * sd)
         b05 += int(move < z["0.05"] * sd)
         b01 += int(move < z["0.01"] * sd)
+        # widening needed to contain this move in the 80% range (z["0.1"] < 0 < z["0.9"])
+        scale[k] = move / (z["0.9"] * sd) if move >= 0 else move / (z["0.1"] * sd)
+        moves[k], sds[k] = move, sd
     k80 = E.kupiec_pof(n, n - inside, 0.20)
     k05 = E.kupiec_pof(n, b05, 0.05)
     k01 = E.kupiec_pof(n, b01, 0.01)
+    half = n // 2
+    c_half = calibration_factor(scale[:half])
+    m2, s2 = moves[half:], sds[half:]
+
+    def rates(c):
+        return {"inside": int(np.sum((z["0.1"] * c * s2 <= m2) & (m2 <= z["0.9"] * c * s2))),
+                "breach_05": int(np.sum(m2 < z["0.05"] * c * s2)), "breach_01": int(np.sum(m2 < z["0.01"] * c * s2))}
     return {"ok": True, "n": n, "inside": inside, "breach_05": b05, "breach_01": b01, "inside_rate": inside / n,
             "breach_05_rate": b05 / n, "breach_01_rate": b01 / n, "kupiec_pvalue": k80["pvalue"], "pass": k80["pass"],
-            "kupiec_05_pvalue": k05["pvalue"], "kupiec_01_pvalue": k01["pvalue"], "method": "out-of-sample combined model"}
+            "kupiec_05_pvalue": k05["pvalue"], "kupiec_01_pvalue": k01["pvalue"], "method": "out-of-sample combined model",
+            "calibration": calibration_factor(scale),
+            "calibration_test": {"n": int(len(m2)), "factor_from_first_half": c_half, "raw": rates(1.0), "calibrated": rates(c_half)}}
 
 
 SIM_POINTS = 512        # order statistics of the shock pool exported for the website's simulator
@@ -210,6 +245,26 @@ def short_term(sid: str, market: str, price: float, rf: float, re_annual: float,
                   "garch": sim_garch(sim_g), "shocks": shock_points(shocks), "jumps": jumps or {}, "h": {}}
     if not (backtest and len(backtest.get("returns", [])) >= 100) and log_returns is not None:
         checks = {str(h): range_coverage(log_returns, h) for h in (1, 5)}
+    live_g = gjr if gjr and gjr.get("ok") else garch_t
+    if backtest and len(backtest.get("returns", [])) >= 100:
+        for h in (1, 5):
+            # the range shape for the test comes from the same method, using only data from BEFORE the test days
+            if backtest.get("garch") and backtest.get("shocks") is not None:
+                shape, _ = _simulate(h, backtest["garch"], None, 1e-4 * h, 0.0, min(n_paths, 20000),
+                                     seed=zlib.crc32(f"{sid}:bt:{h}".encode()), shocks=backtest["shocks"])
+            else:
+                shape, _ = _simulate(h, live_g, None, 1e-4 * h, 0.0, min(n_paths, 20000),
+                                     seed=zlib.crc32(f"{sid}:bt:{h}".encode()), shocks=shocks)
+            sd_l = float(np.std(shape))
+            mu_l = float(np.mean(shape))
+            z = {f"{q:g}": (float(np.quantile(shape, q)) - mu_l) / sd_l for q in (0.01, 0.05, 0.1, 0.9)} if sd_l > 0 else None
+            if z:
+                checks[str(h)] = range_backtest(backtest["var"], backtest["returns"], z, h)
+    # Eq 87: widen (or narrow) the ranges by what this security's own past test windows showed was needed
+    c1 = (checks.get("1") or {}).get("calibration", 1.0) or 1.0
+    c5 = (checks.get("5") or {}).get("calibration", 1.0) or 1.0
+    cal = {1: c1, 3: math.sqrt(c1 * c5), 5: c5}
+    out["range_calibration"] = {str(h): round(float(cal.get(h, c5)), 4) for h in HORIZONS}
     for h, label in HORIZONS.items():
         comps = {}
         for name, m in (("gjr_t", gjr), ("garch_t", garch_t)):
@@ -231,6 +286,8 @@ def short_term(sid: str, market: str, price: float, rf: float, re_annual: float,
         if "implied_vol_near" in out and h >= 5:
             comps["implied"] = iv**2 * h / 252
             var_h = (1 - IV_WEIGHT) * var_h + IV_WEIGHT * comps["implied"]
+        c_h = float(cal.get(h, c5))
+        var_h *= c_h * c_h
         # Eq 77: if results are due inside this holding period, add the typical extra results-day variance
         d = event.get("days")
         includes_results = bool(d is not None and np.isfinite(d) and 0 <= d < h and event.get("jump_var"))
@@ -265,7 +322,7 @@ def short_term(sid: str, market: str, price: float, rf: float, re_annual: float,
             "signal_to_noise": float(abs(exp_g) / math.sqrt(var_h)) if var_h > 0 else 0.0,
             "cost_to_expected_gain": float(cost / exp_g) if exp_g > 0 else None,
             "alpha": float(alpha), "model_weight": float(bl["weights"].get("short-term model", 0.0)),
-            "includes_results": includes_results,
+            "includes_results": includes_results, "calibration_factor": c_h,
             "sizing": {"mu_excess": float(exp_g - cost - cash), "sigma2": float(np.var(net)), "param_var": float(bl["var"]),
                        "es99": float(-srt[: int(0.01 * len(srt))].mean())},
             # for the leverage tool: end-of-period gross return and the path's lowest point (incl. the typical
@@ -273,18 +330,6 @@ def short_term(sid: str, market: str, price: float, rf: float, re_annual: float,
             "lev": {"end": [round(float(v), 5) for v in np.quantile(gross, LEV_GRID)],
                     "low": [round(float(v), 5) for v in np.quantile(np.expm1(np.minimum(low + dip, 0.0)), LEV_GRID)]},
         }
-        if h in (1, 5) and backtest and len(backtest.get("returns", [])) >= 100:
-            # the range shape for the test comes from the same method, using only data from BEFORE the test days
-            if backtest.get("garch") and backtest.get("shocks") is not None:
-                shape, _ = _simulate(h, backtest["garch"], None, 1e-4 * h, 0.0, min(n_paths, 20000),
-                                     seed=zlib.crc32(f"{sid}:bt:{h}".encode()), shocks=backtest["shocks"])
-            else:
-                shape = logr
-            sd_l = float(np.std(shape))
-            mu_l = float(np.mean(shape))
-            z = {f"{q:g}": (float(np.quantile(shape, q)) - mu_l) / sd_l for q in (0.01, 0.05, 0.1, 0.9)} if sd_l > 0 else None
-            if z:
-                checks[str(h)] = range_backtest(backtest["var"], backtest["returns"], z, h)
         if h == 21:
             # Eq 79 example for the ledger: 2x leverage, default maintenance margin, within 1 month
             L, m = 2.0, MAINTENANCE[market]

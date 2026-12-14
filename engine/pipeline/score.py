@@ -160,6 +160,47 @@ def etf_criterion_scores(res: dict) -> dict:
     return s
 
 
+UNCERTAINTY_LEVELS = ((0.30, "Low"), (0.45, "Medium"), (0.65, "High"), (1.00, "Very high"), (float("inf"), "Extreme"))
+
+
+def uncertainty(res: dict, fv_key: str = "fair_value") -> dict:
+    """Eq 89: how uncertain this security's value and outlook are, from three measurable parts, in the spirit of
+    Morningstar's Uncertainty Rating (the width of the range of plausible fair values):
+      models   how much the value models disagree (standard deviation of their logs; 0.35 when only one model works)
+      market   half the gap between the blended fair value and the price, in logs: a market that strongly disagrees
+               usually knows of risks the accounts don't show (bad loans, debts, governance)
+      price    half the stock's yearly volatility
+    combined as sqrt(models^2 + market^2 + price^2) and banded Low < 0.30 <= Medium < 0.45 <= High < 0.65 <= Very high
+    < 1.00 <= Extreme (on December 2026 data: about 9%, 26%, 35%, 23% and 7% of stocks). ETFs have no fair value, so
+    only the price part counts."""
+    price = res.get("price")
+    sig = ((res.get("forecast") or {}).get("volatility") or {}).get("sigma_1y")
+    s_price = 0.5 * float(sig) if sig is not None and math.isfinite(sig) else 0.2
+    s_models = s_market = None
+    fv = res.get(fv_key) or {}
+    if not res.get("is_etf") and price and price > 0:
+        vals = [v for k, v in (fv.get("models") or {}).items() if k in (fv.get("weights") or {}) and v and v > 0]
+        if len(vals) >= 2:
+            s_models = float(np_std_log(vals))
+        elif len(vals) == 1:
+            s_models = 0.35
+        if fv.get("value") and fv["value"] > 0:
+            s_market = 0.5 * abs(math.log(fv["value"] / price))
+    if res.get("is_etf"):
+        total = s_price
+    else:
+        total = math.sqrt((s_models if s_models is not None else 0.45) ** 2 + (s_market if s_market is not None else 0.45) ** 2
+                          + s_price ** 2)
+    level = next(name for cut, name in UNCERTAINTY_LEVELS if total < cut)
+    return {"level": level, "value": round(total, 3), "parts": {"models": s_models, "market": s_market, "price": round(s_price, 3)}}
+
+
+def np_std_log(vals) -> float:
+    lv = [math.log(v) for v in vals]
+    m = sum(lv) / len(lv)
+    return math.sqrt(sum((x - m) ** 2 for x in lv) / len(lv))
+
+
 def scorecard(res: dict, market_model: dict, fv_key: str = "fair_value") -> dict:
     is_etf = bool(res.get("is_etf"))
     s = etf_criterion_scores(res) if is_etf else criterion_scores(res, fv_key)
@@ -215,17 +256,15 @@ def scorecard(res: dict, market_model: dict, fv_key: str = "fair_value") -> dict
         rating = "Avoid"
     if etf.get("leveraged_inverse") and rating in ("Strong Buy", "Buy"):
         rating = "Hold"  # the issuers themselves describe these as short-term trading tools
-    ev = market_model.get("evaluation", {})
-    band_ok = (ev.get("band_80") or {}).get("pass")
-    model_ok = market_model.get("status") == "ok" and len(market_model.get("selected", [])) > 0
-    if is_etf:  # the tested stock-ranking model is not applied to ETFs, so their expected return is the plain prior
-        confidence = "Medium" if coverage >= 0.6 else "Low"
-    elif model_ok and band_ok and coverage >= 0.8:
-        confidence = "High"
-    elif coverage >= 0.6 and market_model.get("status") == "ok":
-        confidence = "Medium"
-    else:
+    # confidence comes from this security's own uncertainty (Eq 89) and data coverage; it used to depend only on
+    # market-wide tests, which gave every security the same label
+    unc = uncertainty(res, fv_key)
+    if coverage < 0.6 or unc["level"] in ("Very high", "Extreme"):
         confidence = "Low"
+    elif unc["level"] == "Low" and coverage >= 0.8:
+        confidence = "High"
+    else:
+        confidence = "Medium"
     conf_mult = {"High": 1.0, "Medium": 0.75, "Low": 0.5}[confidence]
     si = res["sizing_inputs"]
     # one rule for both the single-stock calculator and the portfolio page:
@@ -235,6 +274,7 @@ def scorecard(res: dict, market_model: dict, fv_key: str = "fair_value") -> dict
     example = sizing.position_size(si["mu_excess"], si["sigma2"], si["param_var"], si["es99"], si["price"],
                                    si["lot_size"], 100_000.0, si["adv_value"], "balanced", conf_mult * rating_factor, allowed)
     return {"score": round(total, 1), "rating": rating, "confidence": confidence, "confidence_multiplier": conf_mult,
+            "uncertainty": unc,
             "coverage": round(coverage, 2), "red_flags": flags, "sections": sections,
             "sizing": {"allowed": allowed, "rating_factor": rating_factor, "profiles": sizing.PROFILES,
                        "liquidity_share_of_adv": sizing.LIQUIDITY_SHARE_OF_ADV, "example_100k_balanced": example}}

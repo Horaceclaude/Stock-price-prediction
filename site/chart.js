@@ -22,7 +22,7 @@
   function prefs() {
     let p = {};
     try { p = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { p = {}; }
-    return Object.assign({ range: "6M", type: "candles", overlays: ["sma50", "sma200"], panes: ["vol"], log: false, compare: false, events: true, redUp: false }, p);
+    return Object.assign({ range: "6M", type: "candles", overlays: ["sma50", "sma200"], panes: ["vol"], log: false, compare: false, events: true, redUp: false, totalReturn: false }, p);
   }
   function save(p) { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch (e) { /* private mode: this page only */ } }
   async function load(path) {
@@ -48,6 +48,31 @@
     const y = date.getUTCFullYear(), m = date.getUTCMonth() - k;
     const dim = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
     return Date.UTC(y, m, Math.min(date.getUTCDate(), dim)) / 1000 / DAY;
+  }
+  // total return: every price before an ex-dividend day is multiplied by (1 - dividend / close before that day), the
+  // standard adjusted-close method (CRSP, Yahoo "Adj Close"); daily and weekly bars, volumes unchanged
+  function withDividends(P) {
+    if (!P || !(P.div || []).length || !P.d) return P;
+    if (P._tr) return P._tr;
+    const daily = unpack(P.d), weekly = unpack(P.w);
+    const all = weekly.concat(daily);                     // ascending: older weekly bars, then the daily part
+    const facts = [];                                     // [day, factor]
+    for (const [day, amt] of P.div) {
+      let prev = null;
+      for (const b of all) { if (b.t < day) prev = b.c; else break; }
+      if (isNum(prev) && prev > 0 && isNum(amt) && amt > 0 && amt < prev) facts.push([day, 1 - amt / prev]);
+    }
+    const adj = (bars) => {
+      const out = { t: [], o: [], h: [], l: [], c: [], v: [] };
+      for (const b of bars) {
+        let f = 1;
+        for (const [day, k] of facts) if (b.t < day) f *= k;
+        out.t.push(b.t); out.o.push(b.o * f); out.h.push(b.h * f); out.l.push(b.l * f); out.c.push(b.c * f); out.v.push(b.v);
+      }
+      return out;
+    };
+    P._tr = Object.assign({}, P, { d: adj(daily), w: weekly.length ? adj(weekly) : P.w });
+    return P._tr;
   }
   function series(range, P, I) {
     // returns { bars (time in seconds), unit, intraday, session[] }
@@ -112,6 +137,7 @@
           <b>Below the price</b>${PANES.map(([k, l]) => `<label><input type="checkbox" data-pn="${k}" ${st.panes.includes(k) ? "checked" : ""}> ${l}</label>`).join("")}
           <b>Display</b><label><input type="checkbox" data-op="compare" ${st.compare ? "checked" : ""}> Compare with the ${idxName}</label>
           <label><input type="checkbox" data-op="log" ${st.log ? "checked" : ""}> Log scale</label>
+          <label title="Prices before each dividend are lowered by that dividend's share of the price, so the line shows what an investor who reinvested every dividend earned (like an adjusted close)"><input type="checkbox" data-op="totalReturn" ${st.totalReturn ? "checked" : ""}> Include dividends (total return)</label>
           <label><input type="checkbox" data-op="events" ${st.events ? "checked" : ""}> Dividends and results</label>
           <label><input type="checkbox" data-op="redUp" ${st.redUp ? "checked" : ""}> Red for up, green for down (Hong Kong style)</label>
         </div></details>
@@ -128,7 +154,7 @@
 
     async function draw() {
       if (chart) { chart.remove(); chart = null; }
-      const s = series(st.range, P, I);
+      const s = series(st.range, st.totalReturn ? withDividends(P) : P, I);
       if (!s) {
         box.style.height = "60px";
         box.innerHTML = `<p class="small muted">${["1D", "3D", "5D"].includes(st.range) ? "5-minute bars appear after the next nightly update." : "No prices for this range."}</p>`;
@@ -373,7 +399,8 @@
       note.innerHTML = (s.intraday ? "5-minute bars of the last trading days, in the exchange's local time, as of the nightly update (not live)."
         : s.unit === "weekly" ? "Weekly bars: each bar is one week (indicators count weeks, so SMA 50 means 50 weeks)." : "Daily bars as of the last close.")
         + (st.type === "ha" ? " Heikin Ashi candles are averages that smooth the trend: they do not show the real open and close (the read-out above does)." : "")
-        + (st.type === "baseline" ? " Baseline: green above, red below the starting price of the range." : "");
+        + (st.type === "baseline" ? " Baseline: green above, red below the starting price of the range." : "")
+        + (st.totalReturn && !s.intraday ? " Total return: prices before each dividend are lowered by that dividend's share of the price, so changes include reinvested dividends (the index line, if shown, does not)." : "");
     }
 
     el.querySelectorAll("[data-rg]").forEach((b) => b.onclick = () => { st.range = b.dataset.rg; save(st); el.querySelectorAll("[data-rg]").forEach((x) => x.classList.toggle("on", x === b)); draw(); });
@@ -384,5 +411,5 @@
     await draw();
   }
 
-  window.PCHART = { render, weeklyFrom, series, refClose, closeBefore, monthsBack };
+  window.PCHART = { render, weeklyFrom, series, refClose, closeBefore, monthsBack, withDividends };
 })();

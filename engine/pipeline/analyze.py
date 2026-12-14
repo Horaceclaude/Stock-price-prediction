@@ -110,7 +110,7 @@ RONIC_PERSIST, RONIC_CAP = 0.5, 0.30            # share of today's return-on-cap
 RONIC_PERSIST_GROWTH, RONIC_CAP_GROWTH = 0.75, 0.40   # growth-friendly
 MIN_WACC_SPREAD = 0.02     # floor on (discount rate - risk-free): cheap debt must not price a company below government bonds
 ETF_NA = "not applicable to an ETF: a fund holding many securities has no company financial statements of its own"
-REPORT_EQS = (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 37, 38, 39, 42, 43, 83)
+REPORT_EQS = (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 37, 38, 39, 42, 43, 83, 88)
 VOL_TEST_DAYS = 500        # Eq 78: days held back to test the volatility models out of sample
 
 
@@ -669,8 +669,24 @@ def analyze(bundle: dict, ctx: dict) -> dict:
             if np.isfinite(ebitda) and ebitda > 0 and pm.get("ev_ebitda"):
                 mult_vals["ev_ebitda"] = (ebitda * pm["ev_ebitda"] - (debt - cash) * fx) / shares
             if financial and np.isfinite(eq):
-                mult_vals["pb"] = V.multiple_value(eq * fx / shares, pm.get("pb"))
-        mv = [v for v in mult_vals.values() if v is not None and np.isfinite(v) and v > 0]
+                # Eq 88: the price-to-book the market pays banks and insurers with this return on equity, where a fit
+                # exists; otherwise the peer group's median price-to-book
+                fit = (ctx.get("pb_roe") or {}).get(group) or (ctx.get("pb_roe") or {}).get("_financial")
+                if fit and np.isfinite(roe) and eq > 0:
+                    w_pb = float(np.clip(math.exp(fit["a"] + fit["b"] * float(np.clip(roe, -0.1, 0.35))), 0.05, 10.0))
+                    mult_vals["pb"] = eq * fx / shares * w_pb
+                    mult_vals["warranted_pb"] = w_pb
+                else:
+                    mult_vals["pb"] = V.multiple_value(eq * fx / shares, pm.get("pb"))
+        mv = [v for k, v in mult_vals.items() if k != "warranted_pb" and v is not None and np.isfinite(v) and v > 0]
+        if "warranted_pb" in mult_vals:
+            fit = (ctx.get("pb_roe") or {}).get(group) or (ctx.get("pb_roe") or {}).get("_financial")
+            L.put(88, mult_vals["warranted_pb"], note=f"price-to-book the market pays financials with a {roe:.1%} return on "
+                  f"equity (fit over {fit['n']} companies, R² {fit['r2']:.2f})", value_per_share=mult_vals.get("pb"))
+        elif not financial:
+            L.put(88, status="not applicable", note="used for banks and insurers, whose value is tied to their book value")
+        else:
+            L.na(88, "no return on equity or too few financials to fit")
         if mv:
             fair["multiples"] = float(np.median(mv))
         if np.isfinite(shares) and not financial:
@@ -947,6 +963,16 @@ def analyze(bundle: dict, ctx: dict) -> dict:
                                   extra_vol={"vix_beta": ib["var_daily_now"]} if ib and ib.get("ok") else None), "short-term")
     if st and "sim" in st:
         st["sim"]["year"] = sim_year          # the 1-year forecast's own simulation, for the website's simulator
+    rcal = (st or {}).get("range_calibration") or {}
+    rc1 = ((st or {}).get("range_check") or {}).get("1") or {}
+    if rcal and rc1.get("calibration_test"):
+        t = rc1["calibration_test"]
+        L.put(87, rcal.get("1"), note="factor applied to the next-day range (1 = no change), learned from this security's own "
+              "past test windows", factor_1w=rcal.get("5"), test_windows=t["n"],
+              later_half_inside_raw=t["raw"]["inside"] / t["n"] if t["n"] else None,
+              later_half_inside_calibrated=t["calibrated"]["inside"] / t["n"] if t["n"] else None)
+    else:
+        L.na(87, "needs the out-of-sample range test (3 years of prices)")
     cost = st["round_trip_cost"] if st else MS.round_trip_cost(meta["market"], spread, stamp)
     L.put(63, cost, note=f"round-trip trading cost: spread {spread:.3%} (Corwin-Schultz, floored at one price step) + fees"
           + ("" if stamp or meta["market"] != "HK" else " (no stamp duty)"),

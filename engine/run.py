@@ -143,6 +143,7 @@ def market_aggregates(bundles: list[dict], fx_now: dict, market: str, rf: float,
         out["peer_multiples"][name] = {k: float(g[k].clip(upper=g[k].quantile(0.95)).median())
                                        for k in ("pe", "ev_ebitda", "pb") if g[k].notna().sum() >= 5}
         out["roe_star"][name] = float(g["roe"].clip(-0.5, 0.6).median())
+    out["pb_roe"] = warranted_pb_fits(df)
     # Eq 40: implied ERP from the aggregate cash yield of the covered market
     cap = df["mcap"].sum()
     cash_yield = (df["divs"].clip(lower=0).fillna(0).sum() + df["buybacks"].clip(lower=0).fillna(0).sum()) / cap
@@ -419,7 +420,8 @@ def main(argv=None):
                     "home_crp": damo.get(HOME[m], {}).get("crp", 0.0), "index_ret": idx_ret[m],
                     "index_name": INDEX[m][1], "factors": fac, "factor_freq": freq, "factor_cols": cols,
                     "factor_premia": premia, "factor_source": src, "roe_star": agg["roe_star"] or {"_market": 0.10},
-                    "peer_multiples": agg["peer_multiples"] or {"_market": {}}, "hvz": hvz, "median_fv_gap": med_gap,
+                    "peer_multiples": agg["peer_multiples"] or {"_market": {}}, "pb_roe": agg.get("pb_roe") or {},
+                    "hvz": hvz, "median_fv_gap": med_gap,
                     "short_note": ("FINRA short volume / total volume, last 20 days" if m == "US"
                                    else "days to cover: SFC short position / 20-day average volume"),
                     "implied_index": implied.get(m),
@@ -484,6 +486,10 @@ def main(argv=None):
             if r["market"] == m:
                 if (r.get("fair_value") or {}).get("value"):
                     r["scorecard"] = SC.scorecard(r, models[m])
+                    u = r["scorecard"].get("uncertainty") or {}
+                    if isinstance(r.get("equations"), dict) and u:
+                        r["equations"]["89"] = {"status": "used", "value": u.get("value"),
+                                                "note": f"uncertainty rating: {u.get('level')}", "detail": u.get("parts")}
                 if not r.get("is_etf") and (r.get("fair_value_growth") or {}).get("value"):
                     r["scorecard_growth"] = SC.scorecard(r, models[m], "fair_value_growth")
         # "what growth does the price already assume?" is judged against the typical stock in the same way
@@ -515,6 +521,27 @@ def main(argv=None):
     log.info("done in %.0fs", time.time() - t0)
 
 
+def warranted_pb_fits(df: pd.DataFrame, min_n: int = 15) -> dict:
+    """Eq 88 (warranted price-to-book, Wilcox 1984; Damodaran, "Investment Valuation", ch. 20): across the market's banks
+    and insurers, how much more the market pays per unit of book value for each extra point of return on equity:
+    log(P/B) = a + b x ROE, fitted with the Theil-Sen estimator (median of pairwise slopes), so a few banks priced for
+    distress or a few unusual business models cannot tilt the line. One fit for all financials, plus one per peer group
+    with at least `min_n` members."""
+    from scipy import stats as sst
+    fin = df[df["financial"] & (df["pb"] > 0.02) & (df["pb"] < 20) & df["roe"].between(-0.2, 0.4)]
+    out = {}
+    for name, g in [("_financial", fin)] + list(fin.groupby("group")):
+        if len(g) < min_n:
+            continue
+        y, x = np.log(g["pb"].values), g["roe"].values
+        slope, inter, _, _ = sst.theilslopes(y, x)
+        if not (np.isfinite(slope) and slope > 0):
+            continue
+        r2 = 1 - np.var(y - (inter + slope * x)) / np.var(y) if np.var(y) > 0 else 0.0
+        out[name] = {"a": float(inter), "b": float(slope), "n": int(len(g)), "r2": float(r2)}
+    return out
+
+
 def range_accuracy(results: list[dict]) -> dict:
     """Market-level, out-of-sample accuracy of the short-term ranges: every stock's held-back test days
     pooled (stocks and ETFs separately). 80% ranges should contain the move 80% of the time; the 1-in-20
@@ -524,6 +551,7 @@ def range_accuracy(results: list[dict]) -> dict:
         res = {}
         for h in ("1", "5"):
             n = inside = b05 = b01 = k = 0
+            ct = {"n": 0, "raw": {"inside": 0, "breach_05": 0, "breach_01": 0}, "calibrated": {"inside": 0, "breach_05": 0, "breach_01": 0}}
             for r in results:
                 if not sel(r):
                     continue
@@ -534,9 +562,19 @@ def range_accuracy(results: list[dict]) -> dict:
                     b05 += x["breach_05"]
                     b01 += x["breach_01"]
                     k += 1
+                    t = x.get("calibration_test")
+                    if t and t.get("n"):
+                        ct["n"] += t["n"]
+                        for w in ("raw", "calibrated"):
+                            for kk in ct[w]:
+                                ct[w][kk] += t[w][kk]
             if n:
                 res[h] = {"n": n, "n_securities": k, "inside_rate": inside / n, "breach_05_rate": b05 / n,
                           "breach_01_rate": b01 / n}
+                if ct["n"]:
+                    # Eq 87 scored on the later half of the test windows (factors learned on the earlier half)
+                    res[h]["calibration_test"] = {"n": ct["n"], **{w: {kk + "_rate": v / ct["n"] for kk, v in ct[w].items()}
+                                                               for w in ("raw", "calibrated")}}
         if res:
             out[kind] = res
     return out

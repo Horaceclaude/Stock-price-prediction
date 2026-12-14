@@ -29,6 +29,8 @@ if (mode === "indicators") {
     const s = PC.series(rg, d.P, null);
     out.ranges[rg] = { from: s.from, unit: s.unit, n: s.all.length, first_shown: (s.all.find((b) => b.time >= s.from) || {}).time };
   }
+  const tr = PC.withDividends(d.P);
+  out.total_return = { d_c: tr.d.c, w_c: tr.w ? tr.w.c : null };
   for (const rg of ["1D", "5D"]) {
     const s = PC.series(rg, d.P, d.I);
     out.ref[rg] = { ref: PC.refClose(s, d.P, s.all, s.bars, s.all.indexOf(s.bars[0]), d.I), n: s.bars.length, first: s.bars[0].t };

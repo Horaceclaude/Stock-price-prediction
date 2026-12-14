@@ -40,6 +40,7 @@ YAHOO_TYPES = {
     "OrdinarySharesNumber": "shares_outstanding", "EBIT": "_ebit", "ShareIssued": "_shares_issued",
     "LongTermDebt": "long_term_debt",
     "OperatingRevenue": "_op_revenue",
+    "CommonStockEquity": "_common_equity",
 }
 _DIAG: dict[str, int] = {}             # symbols logged as missing revenue, per market
 POSITIVE_OUTFLOWS = {"capex", "dividends_paid", "buybacks", "interest_expense"}
@@ -93,6 +94,12 @@ def yahoo_fundamentals(http: Http, symbol: str, market: str) -> pd.DataFrame:
         df["revenue"] = df["revenue"].fillna(df["_op_revenue"])
     df["revenue"] = df["revenue"].fillna(df["gross_profit"] + df["cogs"].abs())
     df["shares_outstanding"] = df["shares_outstanding"].fillna(df.get("_shares_issued"))
+    # book value belongs to ordinary shareholders only: preference shares and perpetual bonds (large at many Chinese
+    # banks, counted in total equity) are left out when Yahoo reports common equity
+    if "_common_equity" in df:
+        ce = df["_common_equity"].where((df["_common_equity"] > 0)
+                                        & (df["equity"].isna() | (df["_common_equity"] <= df["equity"] * 1.0001)))
+        df["equity"] = ce.fillna(df["equity"])
     for f in POSITIVE_OUTFLOWS:
         df[f] = df[f].abs()
     # conservative availability lags (HK listing rules: annual results within 3 months, interim within 2;
@@ -128,6 +135,7 @@ SEC_CONCEPTS = {
     "_nci": ["NetIncomeLossAttributableToNoncontrollingInterest", "ProfitLossAttributableToNoncontrollingInterests"],
     # share counts when the cover-page figure is missing (Mastercard reports it per share class, which is not kept)
     "_shares_bs": ["CommonStockSharesOutstanding", "NumberOfSharesOutstanding"],
+    "_preferred": ["PreferredStockValue", "PreferredStockValueOutstanding", "PreferredStockIncludingAdditionalPaidInCapital"],
     "_shares_wavg": ["WeightedAverageNumberOfDilutedSharesOutstanding", "WeightedAverageNumberOfSharesOutstandingBasic"],
     "eps_diluted": ["EarningsPerShareDiluted", "DilutedEarningsLossPerShare"],
     "eps_basic": ["EarningsPerShareBasic", "BasicEarningsLossPerShare"],
@@ -279,7 +287,7 @@ def sec_fundamentals(facts: dict) -> pd.DataFrame:
         return pd.DataFrame()
     df = pd.DataFrame(rows.values())
     df = df[[c for c in df.columns if not (c.endswith("__filed") or c.endswith("__pri"))]]
-    for f in FIELDS + ["_ltd", "_std", "_profit_loss", "_nci", "_shares_bs", "_shares_wavg"]:
+    for f in FIELDS + ["_ltd", "_std", "_profit_loss", "_nci", "_shares_bs", "_shares_wavg", "_preferred"]:
         if f not in df:
             df[f] = np.nan
     df["net_income"] = df["net_income"].fillna(df["_profit_loss"] - df["_nci"].fillna(0))
@@ -314,6 +322,9 @@ def sec_fundamentals(facts: dict) -> pd.DataFrame:
     # (it then includes minority interests, a small difference for most companies)
     df["total_liabilities"] = df["total_liabilities"].fillna(df["total_assets"] - df["equity"])
     df.loc[df["total_liabilities"] <= 0, "total_liabilities"] = np.nan
+    # book value belongs to ordinary shareholders only: preferred stock (large at US banks) is left out
+    pref = df["_preferred"].where((df["_preferred"] > 0) & (df["_preferred"] < 0.5 * df["equity"]))
+    df["equity"] = df["equity"] - pref.fillna(0.0)
     df = df.dropna(subset=["revenue", "net_income", "total_assets"], how="all")
     return df[["period_end", "ptype", "months", "available", "currency", "source"] + FIELDS].sort_values("period_end")
 

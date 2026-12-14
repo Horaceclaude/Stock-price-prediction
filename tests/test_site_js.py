@@ -224,3 +224,34 @@ def test_chart_weeks_ranges_and_reference_closes(tmp_path):
     assert r["ref"]["1D"]["ref"] == close[day("2026-12-09")] and r["ref"]["1D"]["n"] == 78
     prev = max(t for t in P["d"]["t"] if t < day("2026-12-09"))
     assert r["ref"]["5D"]["ref"] == close[prev] and r["ref"]["5D"]["n"] == 156
+
+
+def test_total_return_mode_matches_the_adjusted_close_method(tmp_path):
+    """Adjusted close (CRSP / Yahoo): every close before an ex-dividend day times (1 - dividend / previous close)."""
+    from engine.pipeline import charts as CH
+    import pandas as pd
+    idx = pd.bdate_range("2021-01-04", "2026-12-10")
+    c = np.linspace(50, 80, len(idx))
+    px = pd.DataFrame({"open": c, "high": c * 1.01, "low": c * 0.99, "close": c, "volume": 1000.0,
+                       "dividend": 0.0}, index=idx)
+    ex = [idx[300], idx[900], idx[1400]]                          # one in the weekly part, two in the daily part
+    for k, d in enumerate(ex):
+        px.loc[d, "dividend"] = 1.0 + k
+    P = CH.daily_payload(px, None, "USD")
+    daily = [{"t": t, "o": 1, "h": 1, "l": 1, "c": 1, "v": 0} for t in P["d"]["t"][:3]]
+    I = {"t": [P["d"]["t"][-1] * 86400 + 34200 + 300 * i for i in range(20)], "o": [1.0] * 20, "h": [1.0] * 20,
+         "l": [1.0] * 20, "c": [1.0] * 20, "v": [1] * 20}
+    r = js("chartdata", {"daily": daily, "P": P, "I": I}, tmp_path)["total_return"]
+    bars = list(zip(P["w"]["t"], P["w"]["c"])) + list(zip(P["d"]["t"], P["d"]["c"]))
+    def factor(t):
+        f = 1.0
+        for day, amt in P["div"]:
+            prev = [cc for tt, cc in bars if tt < day][-1]
+            if t < day:
+                f *= 1 - amt / prev
+        return f
+    exp_d = [cc * factor(t) for t, cc in zip(P["d"]["t"], P["d"]["c"])]
+    exp_w = [cc * factor(t) for t, cc in zip(P["w"]["t"], P["w"]["c"])]
+    np.testing.assert_allclose(r["d_c"], exp_d, rtol=1e-12)
+    np.testing.assert_allclose(r["w_c"], exp_w, rtol=1e-12)
+    assert r["d_c"][-1] == P["d"]["c"][-1] and r["d_c"][0] < P["d"]["c"][0]   # latest price unchanged, older lowered
