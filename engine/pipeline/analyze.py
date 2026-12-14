@@ -199,6 +199,14 @@ def drop_outlier_models(vals: dict) -> tuple[dict, list]:
     return {k: v for k, v in vals.items() if k not in out}, out
 
 
+def warranted_pb(fit: dict, roe: float) -> float:
+    """Eq 88 applied to one company: the price-to-book the fitted line gives for its ROE, used only inside the range of
+    ROEs and price-to-books the line was fitted on (5th-95th percentile), never extended past it."""
+    r_lo, r_hi = fit.get("roe_range") or (-0.1, 0.35)
+    b_lo, b_hi = fit.get("pb_range") or (0.05, 10.0)
+    return float(np.clip(math.exp(fit["a"] + fit["b"] * float(np.clip(roe, r_lo, r_hi))), b_lo, b_hi))
+
+
 def latest_fy(fund: pd.DataFrame) -> tuple[dict, dict, list[dict]]:
     fy = fund[fund["ptype"] == "FY"].sort_values("period_end").drop_duplicates("period_end", keep="last") if len(fund) else fund
     if len(fy) and {"revenue", "net_income"} <= set(fy.columns):
@@ -673,7 +681,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
                 # exists; otherwise the peer group's median price-to-book
                 fit = (ctx.get("pb_roe") or {}).get(group) or (ctx.get("pb_roe") or {}).get("_financial")
                 if fit and np.isfinite(roe) and eq > 0:
-                    w_pb = float(np.clip(math.exp(fit["a"] + fit["b"] * float(np.clip(roe, -0.1, 0.35))), 0.05, 10.0))
+                    w_pb = warranted_pb(fit, roe)
                     mult_vals["pb"] = eq * fx / shares * w_pb
                     mult_vals["warranted_pb"] = w_pb
                 else:

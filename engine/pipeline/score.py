@@ -191,8 +191,9 @@ def uncertainty(res: dict, fv_key: str = "fair_value") -> dict:
                usually knows of risks the accounts don't show (bad loans, debts, governance)
       price    half the stock's yearly volatility
     combined as sqrt(models^2 + market^2 + price^2) and banded Low < 0.30 <= Medium < 0.45 <= High < 0.65 <= Very high
-    < 1.00 <= Extreme (on December 2026 data: about 9%, 26%, 35%, 23% and 7% of stocks). ETFs have no fair value, so
-    only the price part counts."""
+    < 1.00 <= Extreme (on December 2026 data: about 9%, 26%, 35%, 23% and 7% of stocks). An ETF has no value estimate,
+    so its uncertainty is its whole yearly volatility (half of it made a 3x leveraged S&P 500 fund look "Low"):
+    broad index funds come out Low, leveraged and single-stock funds High to Extreme."""
     price = res.get("price")
     sig = ((res.get("forecast") or {}).get("volatility") or {}).get("sigma_1y")
     s_price = 0.5 * float(sig) if sig is not None and math.isfinite(sig) else 0.2
@@ -207,6 +208,7 @@ def uncertainty(res: dict, fv_key: str = "fair_value") -> dict:
         if fv.get("value") and fv["value"] > 0:
             s_market = 0.5 * abs(math.log(fv["value"] / price))
     if res.get("is_etf"):
+        s_price = 2.0 * s_price          # the whole yearly volatility
         total = s_price
     else:
         total = math.sqrt((s_models if s_models is not None else 0.45) ** 2 + (s_market if s_market is not None else 0.45) ** 2

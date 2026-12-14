@@ -4,6 +4,7 @@ import math
 import numpy as np
 import pandas as pd
 
+from engine.pipeline import analyze as A
 from engine.pipeline import score as S
 from engine.pipeline import shortterm as ST
 from engine.run import warranted_pb_fits
@@ -37,6 +38,14 @@ def test_warranted_pb_line_recovers_the_market_relation_despite_distressed_outli
     assert abs(fit["_financial"]["b"] - 11.0) < 1.5 and abs(fit["_financial"]["a"] + 1.6) < 0.2
     assert fit["Banks"]["n"] == 60
     assert warranted_pb_fits(df.head(10)) == {}                   # too few to fit
+    # the line is used only inside the ROE and price-to-book range it was fitted on, never extended past it
+    f = fit["_financial"]
+    assert f["roe_range"][0] < f["roe_range"][1] and f["pb_range"][0] < f["pb_range"][1]
+    hk = {"a": -1.68, "b": 11.77, "roe_range": [0.025, 0.265], "pb_range": [0.13, 1.80]}  # Hong Kong, December 2026
+    assert A.warranted_pb(hk, 0.349) == 1.80                      # an insurer's one-off year: 1.8, not 10
+    assert math.isclose(A.warranted_pb(hk, 0.097), math.exp(-1.68 + 11.77 * 0.097))
+    assert math.isclose(A.warranted_pb(hk, -0.05), math.exp(-1.68 + 11.77 * 0.025))
+    assert A.warranted_pb({"a": 0.0, "b": 5.0}, 0.9) == math.exp(5.0 * 0.35)   # fits saved before the ranges existed
 
 
 def test_uncertainty_rating_rises_with_disagreement():
@@ -47,8 +56,11 @@ def test_uncertainty_rating_rises_with_disagreement():
     assert u1["level"] == "Low" and u2["level"] == "Extreme"
     parts = u1["parts"]
     assert math.isclose(u1["value"], math.sqrt(parts["models"] ** 2 + parts["market"] ** 2 + parts["price"] ** 2), abs_tol=1e-3)
+    # an ETF has no value estimate: its uncertainty is its whole yearly volatility
     etf = {"price": 50.0, "is_etf": True, "forecast": {"volatility": {"sigma_1y": 0.16}}}
-    assert S.uncertainty(etf) == {"level": "Low", "value": 0.08, "parts": {"models": None, "market": None, "price": 0.08}}
+    assert S.uncertainty(etf) == {"level": "Low", "value": 0.16, "parts": {"models": None, "market": None, "price": 0.16}}
+    lev3 = dict(etf, forecast={"volatility": {"sigma_1y": 0.59}})              # a 3x leveraged S&P 500 fund
+    assert S.uncertainty(lev3)["level"] == "High"
 
 
 def test_value_points_ask_for_a_bigger_margin_of_safety_when_uncertainty_is_higher():

@@ -1,8 +1,9 @@
 /* Stock Price Prediction - static front end. Reads the JSON written nightly by engine/run.py. */
 (function () {
   "use strict";
-  function uncTitle(u) {   // Eq 89: what the uncertainty rating is made of
+  function uncTitle(u, etf) {   // Eq 89: what the uncertainty rating is made of
     const p = u.parts || {}, pc = (x) => (x == null ? "n/a" : "±" + Math.round(Math.expm1(x) * 100) + "%");
+    if (etf) return "How uncertain this fund's outcome is (Eq 89). An ETF has no value estimate, so this is its typical yearly price swing (volatility " + (p.price == null ? "n/a" : Math.round(p.price * 100) + "%") + "). Higher uncertainty lowers the confidence and the suggested position size.";
     return "How wide the range of sensible values is (Eq 89). Value models disagree by " + pc(p.models) + "; the price and the fair value differ by " + (p.market == null ? "n/a" : Math.round(Math.expm1(2 * p.market) * 100) + "% (the larger above the smaller)") + "; yearly price swings add " + pc(p.price) + ". Higher uncertainty lowers the confidence and the suggested position size.";
   }
   const app = document.getElementById("app");
@@ -279,7 +280,7 @@
           <div class="muted small">${esc(r.market === "HK" ? "Hong Kong · " + r.symbol + ".HK" : "United States · " + r.symbol)} · ${r.is_etf ? "ETF · " + esc((r.etf || {}).category || "") : esc(r.peer_group || "")}</div>
           <h1>${esc(r.name)} <span class="muted">(${esc(r.symbol)})</span></h1>
           <div style="font-size:22px;margin-top:4px"><b>${money(r.price, ccy)}</b> <span class="muted small">close ${esc(r.price_date)}${r.stale_days > 1 ? ` · <span class="flag">price ${r.stale_days} days old</span>` : ""}</span></div>
-          <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">${badge(sc.rating)}<span class="badge"><span>${T("confidence", "Confidence")}: ${esc(sc.confidence)}</span></span>${sc.uncertainty ? `<span class="badge" title="${esc(uncTitle(sc.uncertainty))}"><span>Uncertainty: ${esc(sc.uncertainty.level)}</span></span>` : ""}<span class="badge"><span>${T("coverage", "Data coverage")} ${pct(sc.coverage, 0)}</span></span></div>
+          <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">${badge(sc.rating)}<span class="badge"><span>${T("confidence", "Confidence")}: ${esc(sc.confidence)}</span></span>${sc.uncertainty ? `<span class="badge" title="${esc(uncTitle(sc.uncertainty, r.is_etf))}"><span>Uncertainty: ${esc(sc.uncertainty.level)}</span></span>` : ""}<span class="badge"><span>${T("coverage", "Data coverage")} ${pct(sc.coverage, 0)}</span></span></div>
           ${sc.red_flags.length ? `<div style="margin-top:8px">${sc.red_flags.map((f) => `<div class="flag">⚠ ${esc(f)}</div>`).join("")}</div>` : ""}
         </div>
         <div style="text-align:center">${scoreRing(sc.score)}<div class="muted small">${T("score", "Score")} out of 100</div></div>

@@ -113,7 +113,7 @@
     return `<div class="card verdict"><h2>The short answer</h2>
       <table class="small verdict-table"><tbody>${rows.map(([l, q, a, why]) => `<tr><td class="light">${LIGHT[l]}</td><td><b>${esc(q)}</b><div class="answer">${esc(a)}</div><div class="muted">${why}</div></td></tr>`).join("")}</tbody></table>
       <h3 style="margin-top:14px">Report card</h3>${reportCard(sc)}
-      ${s ? `<p class="small" style="margin-top:8px"><b>Price vs our value estimate:</b> <span class="stars">${s.text}</span> ${s.gap >= 0 ? `about ${pct(s.gap)} below` : `about ${pct(-s.gap)} above`} our estimate of what a share is worth (compared with the typical gap in this market). Because its ${T("uncertainty", "uncertainty")} is <b>${esc(s.unc)}</b>, 5 stars needs a ${pct(s.D)} discount: a ${T("margin_of_safety", "margin of safety")} in case the estimate is wrong.</p>` : ""}
+      ${s ? `<p class="small" style="margin-top:8px"><b>Price vs our value estimate:</b> <span class="stars">${s.text}</span> ${s.gap >= 0 ? `about ${pct(s.gap)} below` : `about ${pct(-s.gap)} above`} our estimate of what a share is worth (compared with the typical gap in this market). Because its ${T("uncertainty", "uncertainty")} is <b>${esc(s.unc)}</b>, 5 stars needs a ${pct(s.D)} discount: a ${T("margin_of_safety", "margin of safety")} in case the estimate is wrong.${s.unc === "Extreme" && s.gap > 0.5 ? ` <b>Careful:</b> a price this far below our estimate often means the market expects problems the accounts don't show yet (such as bad loans or debts), so treat these stars with great caution.` : ""}</p>` : ""}
       <p class="small muted">Based only on the models and public data described on this page. It doesn't know your situation, so it isn't personal advice.</p></div>`;
   }
 

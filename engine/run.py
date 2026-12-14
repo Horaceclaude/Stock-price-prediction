@@ -486,10 +486,12 @@ def main(argv=None):
             if r["market"] == m:
                 if (r.get("fair_value") or {}).get("value"):
                     r["scorecard"] = SC.scorecard(r, models[m])
-                    u = r["scorecard"].get("uncertainty") or {}
-                    if isinstance(r.get("equations"), dict) and u:
-                        r["equations"]["89"] = {"status": "used", "value": u.get("value"),
-                                                "note": f"uncertainty rating: {u.get('level')}", "detail": u.get("parts")}
+                u = (r.get("scorecard") or {}).get("uncertainty") or {}
+                if isinstance(r.get("equations"), dict) and u:
+                    what = (" (an ETF has no value estimate: its yearly volatility)" if r.get("is_etf") else
+                            " (no fair value: the two value parts counted as typical)" if u.get("parts", {}).get("market") is None else "")
+                    r["equations"]["89"] = {"status": "used", "value": u.get("value"),
+                                            "note": f"uncertainty rating: {u.get('level')}{what}", "detail": u.get("parts")}
                 if not r.get("is_etf") and (r.get("fair_value_growth") or {}).get("value"):
                     r["scorecard_growth"] = SC.scorecard(r, models[m], "fair_value_growth")
         # "what growth does the price already assume?" is judged against the typical stock in the same way
@@ -526,7 +528,9 @@ def warranted_pb_fits(df: pd.DataFrame, min_n: int = 15) -> dict:
     and insurers, how much more the market pays per unit of book value for each extra point of return on equity:
     log(P/B) = a + b x ROE, fitted with the Theil-Sen estimator (median of pairwise slopes), so a few banks priced for
     distress or a few unusual business models cannot tilt the line. One fit for all financials, plus one per peer group
-    with at least `min_n` members."""
+    with at least `min_n` members. Each fit also keeps the 5th-95th percentile range of the ROEs and price-to-books it was
+    fitted on: the line is only used inside that range, never extended past it (on December 2026 data, extending the
+    Hong Kong line to insurers with a one-off 26-35% ROE gave price-to-books of 4 to 10, against 0.5 to 0.9 paid)."""
     from scipy import stats as sst
     fin = df[df["financial"] & (df["pb"] > 0.02) & (df["pb"] < 20) & df["roe"].between(-0.2, 0.4)]
     out = {}
@@ -538,7 +542,10 @@ def warranted_pb_fits(df: pd.DataFrame, min_n: int = 15) -> dict:
         if not (np.isfinite(slope) and slope > 0):
             continue
         r2 = 1 - np.var(y - (inter + slope * x)) / np.var(y) if np.var(y) > 0 else 0.0
-        out[name] = {"a": float(inter), "b": float(slope), "n": int(len(g)), "r2": float(r2)}
+        roe_lo, roe_hi = np.percentile(x, [5, 95])
+        pb_lo, pb_hi = np.percentile(g["pb"].values, [5, 95])
+        out[name] = {"a": float(inter), "b": float(slope), "n": int(len(g)), "r2": float(r2),
+                     "roe_range": [float(roe_lo), float(roe_hi)], "pb_range": [float(pb_lo), float(pb_hi)]}
     return out
 
 
