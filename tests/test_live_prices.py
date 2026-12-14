@@ -82,7 +82,7 @@ def test_run_writes_quotes_and_bars_only_for_securities_with_prices(tmp_path):
     assert list(q["q"]) == ["HK:0700"] and q["q"]["HK:0700"] == [356.0, 347.2, t[-1], 356.0, "regular"]
     assert q["session"] == "regular" and q["day"] == "2026-12-14" == q["today"]
     b = json.loads((tmp_path / "HK" / "bars" / "HK_0700.json").read_text())
-    assert b["tz_offset"] == 8 * 3600 and len(b["bars"]) == 2 and b["bars"][-1][4] == 356.0
+    assert b["tz_offset"] == 8 * 3600 and len(b["bars"]) == 2 and b["bars"][-1][4] == 356.0 and b["t_last"] == t[-1]
     assert not (tmp_path / "HK" / "bars" / "HK_0005.json").exists()
 
 

@@ -100,12 +100,31 @@
              reg, change: q[1] > 0 ? q[0] / q[1] - 1 : null, regChange: reg && q[1] > 0 ? reg / q[1] - 1 : null,
              extChange: reg && sess === "post" ? q[0] / reg - 1 : null };
   }
+  // GitHub caches each file for up to 5 minutes on its own, so the quotes file and a bars file can come from two
+  // consecutive refreshes: the page uses whichever is newer in both places, so it shows one latest price
+  const barsPath = (r) => r.market + "/bars/" + r.id.replace(":", "_") + ".json";
+  function withBars(q, bf, market) {            // q: a quotes row; returns the row moved to the bars' last price if newer
+    if (!q || !bf || !(bf.t_last > q[2]) || !bf.bars || !bf.bars.length) return q;
+    const last = bf.bars[bf.bars.length - 1], sess = sessionOfBar(market, last[0]);
+    const reg = bf.bars.filter((b) => sessionOfBar(market, b[0]) === "regular");
+    return [last[4], q[1], bf.t_last, reg.length ? reg[reg.length - 1][4] : q[3], sess];
+  }
+  function patchBars(bf, q) {                   // extend the bars with a newer quote
+    if (!bf || !q || !bf.bars || !bf.bars.length || !(q[2] > (bf.t_last || Infinity))) return bf;
+    const off = bf.tz_offset || 0, last = bf.bars[bf.bars.length - 1], slot = Math.floor((q[2] + off) / 300) * 300;
+    if (slot < last[0]) return bf;
+    const out = Object.assign({}, bf, { bars: bf.bars.slice(), t_last: q[2] });
+    if (slot === last[0]) out.bars[out.bars.length - 1] = [last[0], last[1], Math.max(last[2], q[0]), Math.min(last[3], q[0]), q[0]];
+    else out.bars.push([slot, last[4], Math.max(last[4], q[0]), Math.min(last[4], q[0]), q[0]]);
+    return out;
+  }
   // the latest price of one security when it is newer than the full update's close (otherwise null): a later day,
   // or the same day's after-hours trading
   async function quote(r, fresh) {
     const doc = await get(r.market + "/quotes.json", fresh ? 0 : undefined);
-    const q = doc && doc.q && doc.q[r.id];
+    let q = doc && doc.q && doc.q[r.id];
     if (!q || !(q[0] > 0) || !(q[2] > 0)) return null;
+    if (store[barsPath(r)]) q = withBars(q, await store[barsPath(r)].p, r.market);   // only if the chart loaded it
     const out = Object.assign(shape(q, r.market), { made: doc.generated });
     const pd = String(r.price_date || "");
     if (out.date < pd || (out.date === pd && out.session !== "post")) return null;
@@ -125,7 +144,8 @@
   // only when the quotes file lists the security (it lists exactly those with bars), so no request ends in "not found"
   async function bars(r, fresh) {
     const doc = await get(r.market + "/quotes.json", fresh ? 0 : undefined);
-    return doc && doc.q && doc.q[r.id] ? get(r.market + "/bars/" + r.id.replace(":", "_") + ".json", fresh ? 0 : undefined) : null;
+    if (!doc || !doc.q || !doc.q[r.id]) return null;
+    return patchBars(await get(barsPath(r), fresh ? 0 : undefined), doc.q[r.id]);
   }
 
   // merge live bars into the nightly chart data (P: daily file, I: 5-minute file). The full update's bars are kept
@@ -195,5 +215,5 @@
   }
 
   W.LIVE = { quote, quotes, bars, status, merge, watch, day, clock, repo, session, nextOpen, marketLine, sessionOfBar, offsetMin, _poll: poll };
-  if (typeof module !== "undefined") module.exports = { merge, session, nextOpen, marketLine, sessionOfBar, offsetMin, parts };
+  if (typeof module !== "undefined") module.exports = { merge, session, nextOpen, marketLine, sessionOfBar, offsetMin, parts, withBars, patchBars };
 })();

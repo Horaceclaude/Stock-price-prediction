@@ -196,19 +196,23 @@
 
   // ---------------------------------------------------------------- live price line (stock page)
   function liveLine(q, r, ccy) {
-    if (!q) return "";
+    if (!q) return { big: "", line: "" };
     const L = window.LIVE, sess = L.session(r.market).name, delayed = `delayed${r.market === "HK" ? " at least 15 minutes" : ""}`;
-    const chg = (x, what) => `<span class="${cls(x)}">${pct(x, 2, true)}</span> ${what}`;
     // "today" only while it is still that day on the exchange's clock; otherwise the date (e.g. late at night)
     const isToday = q.date === L.session(r.market).date;
     const dayName = isToday ? "today" : "on " + new Date(q.date + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
-    let main;
-    if (q.session === "pre") main = `<b>Pre-market:</b> ${money(q.price, ccy)} ${chg(q.change, "vs the last close")}`;
-    else if (q.session === "post" && q.sameDay) main = `<b>After hours:</b> ${money(q.price, ccy)} ${chg(q.extChange, `vs the close ${dayName}`)}`;
-    else if (q.session === "post") main = `<b>Close ${dayName} (provisional):</b> ${money(q.reg, ccy)} ${chg(q.regChange, "")} · <b>After hours:</b> ${money(q.price, ccy)} ${chg(q.extChange, "")}`;
-    else if (["after", "weekend", "post", "before"].includes(sess) || !isToday) main = `<b>Close ${dayName} (provisional):</b> ${money(q.price, ccy)} ${chg(q.change, "")}`;
-    else main = `<b>Live:</b> ${money(q.price, ccy)} ${chg(q.change, "today")}`;
-    return `${main} <span class="muted">at ${esc(q.at)}, ${delayed}. Scores use closing prices: the full update after each close (16:40 HKT, 16:25 New York time) recalculates them.</span>`;
+    let label, ch, base, extra = "";
+    if (q.session === "pre") { label = "Pre-market"; ch = q.change; base = "since the last close"; }
+    else if (q.session === "post" && q.sameDay) { label = "After hours"; ch = q.extChange; base = `since the close ${dayName}`; }
+    else if (q.session === "post") {
+      label = "After hours"; ch = q.change; base = "since the last close";
+      extra = ` Close ${dayName} (provisional): ${money(q.reg, ccy)} <span class="${cls(q.regChange)}">${pct(q.regChange, 2, true)}</span>.`;
+    } else if (["after", "weekend", "post", "before"].includes(sess) || !isToday) { label = `Close ${dayName} (provisional)`; ch = q.change; base = "since the previous close"; }
+    else { label = "Live"; ch = q.change; base = "today"; }
+    const big = `<b>${money(q.price, ccy)}</b> <span class="${cls(ch)}" style="font-size:16px"><b>${pct(ch, 2, true)}</b></span> <span class="tag">${esc(label)}</span>`
+      + ` <span class="muted small">last full update: close ${esc(r.price_date)} ${money(r.price, ccy)}</span>`;
+    const line = `<span class="muted">${esc(label)} price at ${esc(q.at)}, ${delayed}; the change is ${esc(base)}.${extra} Scores use closing prices: the full update after each close (16:40 HKT, 16:25 New York time) recalculates them.</span>`;
+    return { big, line };
   }
 
   // ---------------------------------------------------------------- fan chart
@@ -319,7 +323,7 @@
         <div style="flex:1;min-width:260px">
           <div class="muted small">${esc(r.market === "HK" ? "Hong Kong · " + r.symbol + ".HK" : "United States · " + r.symbol)} · ${r.is_etf ? "ETF · " + esc((r.etf || {}).category || "") : esc(r.peer_group || "")}</div>
           <h1>${esc(r.name)} <span class="muted">(${esc(r.symbol)})</span></h1>
-          <div style="font-size:22px;margin-top:4px"><b>${money(r.price, ccy)}</b> <span class="muted small">close ${esc(r.price_date)}${r.stale_days > 1 ? ` · <span class="flag">price ${r.stale_days} days old</span>` : ""}</span></div>
+          <div id="hero-price" style="font-size:22px;margin-top:4px"><b>${money(r.price, ccy)}</b> <span class="muted small">close ${esc(r.price_date)}${r.stale_days > 1 ? ` · <span class="flag">price ${r.stale_days} days old</span>` : ""}</span></div>
           <div id="live-price" class="small"></div>
           <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">${badge(sc.rating)}<span class="badge"><span>${T("confidence", "Confidence")}: ${esc(sc.confidence)}</span></span>${sc.uncertainty ? `<span class="badge" title="${esc(uncTitle(sc.uncertainty, r.is_etf))}"><span>Uncertainty: ${esc(sc.uncertainty.level)}</span></span>` : ""}<span class="badge"><span>${T("coverage", "Data coverage")} ${pct(sc.coverage, 0)}</span></span></div>
           ${sc.red_flags.length ? `<div style="margin-top:8px">${sc.red_flags.map((f) => `<div class="flag">⚠ ${esc(f)}</div>`).join("")}</div>` : ""}
@@ -444,9 +448,12 @@
     if (window.QUICK && window.QUICK.stockCard) window.QUICK.stockCard(document.getElementById("quick-card"), r, mm);
     if (window.LIVE) {   // the latest delayed price, kept up to date while the page is open
       const liveEl = document.getElementById("live-price");
+      const heroEl = document.getElementById("hero-price"), closeHTML = heroEl ? heroEl.innerHTML : "";
       const showLive = async (fresh) => {
         if (!document.body.contains(liveEl)) { stopLive(); return; }
-        liveEl.innerHTML = liveLine(await window.LIVE.quote(r, fresh), r, ccy);
+        const q = await window.LIVE.quote(r, fresh), h = liveLine(q, r, ccy);
+        liveEl.innerHTML = h.line;
+        if (heroEl) heroEl.innerHTML = h.big || closeHTML;
       };
       const stopLive = window.LIVE.watch((ch) => { if (ch[r.market]) showLive(true); });
       showLive(false);

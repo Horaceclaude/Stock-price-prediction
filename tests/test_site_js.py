@@ -338,3 +338,23 @@ def test_live_extended_hours_and_market_clock(tmp_path):
     assert out["lines"][0].startswith("US pre-market trading") and "09:30 New York time" in out["lines"][0]
     assert out["lines"][1].startswith("Hong Kong market closed") and "on Tuesday at 09:30 HKT" in out["lines"][1]
     assert out["lines"][4] == "Hong Kong market: lunch break until 13:00 HKT."
+
+
+def test_one_latest_price_whichever_live_file_is_newer(tmp_path):
+    """GitHub caches the quotes file and each bars file separately, so they can come from consecutive refreshes: the
+    page moves the quote to the bars' last price when the bars are newer, and extends the bars with a newer quote."""
+    off = -5 * 3600
+    t = 1797267000                                                  # UTC seconds of a price at 12:10 New York
+    slot = (t + off) // 300 * 300
+    bf_newer = {"tz_offset": off, "t_last": t + 240, "bars": [[slot - 300, 234.8, 234.9, 234.6, 234.65], [slot, 234.65, 234.65, 234.09, 234.13]]}
+    q_old = [234.55, 238.93, t, 234.55, "regular"]
+    bf_older = {"tz_offset": off, "t_last": t - 400, "bars": [[slot - 300, 234.8, 234.9, 234.6, 234.65]]}
+    q_new = [234.40, 238.93, t + 200, 234.40, "regular"]
+    out = js("livemerge2", {"merges": [], "moments": [], "fixes": [
+        {"q": q_old, "bf": bf_newer, "market": "US"}, {"q": q_new, "bf": bf_older, "market": "US"},
+        {"q": q_new, "bf": {"tz_offset": off, "bars": bf_older["bars"]}, "market": "US"}]}, tmp_path)
+    assert out["withBars"][0] == [234.13, 238.93, t + 240, 234.13, "regular"]     # the bars are newer: their price
+    assert out["patchBars"][0]["bars"] == bf_newer["bars"]                          # ... and they are left alone
+    assert out["withBars"][1] == q_new                                              # the quote is newer: kept
+    assert out["patchBars"][1]["bars"][-1] == [slot, 234.65, 234.65, 234.4, 234.4]  # ... and it extends the bars
+    assert out["patchBars"][2]["bars"] == bf_older["bars"]                          # an old bars file: left alone

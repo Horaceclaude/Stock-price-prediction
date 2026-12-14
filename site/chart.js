@@ -175,7 +175,9 @@
       box.innerHTML = "";
       const LC = window.LightweightCharts, I2 = window.IND;
       const up = st.redUp ? "#D1352B" : "#0E9F6E", dn = st.redUp ? "#0E9F6E" : "#D1352B";
-      const panes = PANES.map((x) => x[0]).filter((p) => st.panes.includes(p));
+      // the volume pane only when the bars shown have volumes (today's live bars have none until the full update)
+      const volOK = (s.intraday ? s.bars : s.all.filter((b) => b.time >= s.from)).some((b) => b.v > 0);
+      const panes = PANES.map((x) => x[0]).filter((p) => st.panes.includes(p) && (p !== "vol" || volOK));
       const ph = { vol: 70, rsi: 90, macd: 100, stoch: 90, atr: 80, obv: 80 };
       const mainH = window.innerWidth < 640 ? 260 : 320;
       const height = mainH + panes.reduce((a, p) => a + (ph[p] || 0), 0);

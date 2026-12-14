@@ -259,8 +259,8 @@ def run(out: Path, market: str, index_rows: list[dict], http: Http, budget_s: fl
             reg = [b for b in bars if session_of(market, b[0]) == "regular"]
             quotes[row["id"]] = [last[4], prev, last_t, reg[-1][4] if reg else None, session_of(market, last[0])]
             newest = max(newest or "", day)
-            path.write_text(json.dumps({"id": row["id"], "day": day, "prev": prev, "tz_offset": off, "bars": bars},
-                                       separators=(",", ":")))
+            path.write_text(json.dumps({"id": row["id"], "day": day, "prev": prev, "tz_offset": off, "t_last": last_t,
+                                        "bars": bars}, separators=(",", ":")))
     doc = {"generated": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "market": market, "session": sess, "day": newest,
            "today": today, "source": "Yahoo Finance (delayed; Hong Kong at least 15 minutes)", "n": ok, "failed": failed,
            "fields": ["last price", "previous close", "time of last price (UTC seconds)",

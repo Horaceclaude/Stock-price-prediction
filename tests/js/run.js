@@ -51,7 +51,9 @@ if (mode === "indicators") {
   out = { merges: d.merges.map((x) => { const m = L.merge(x.P, x.I, x.L, x.market); return m ? { d: m.P.d, i: m.I, daily: m.daily, extended: m.extended } : null; }),
           sessions: d.moments.map(([mk, iso]) => L.session(mk, new Date(iso)).name),
           opens: d.moments.map(([mk, iso]) => { const o = L.nextOpen(mk, new Date(iso)); return o ? o.toISOString() : null; }),
-          lines: d.moments.map(([mk, iso]) => L.marketLine(mk, null, new Date(iso))) };
+          lines: d.moments.map(([mk, iso]) => L.marketLine(mk, null, new Date(iso))),
+          withBars: (d.fixes || []).map((f) => L.withBars(f.q, f.bf, f.market)),
+          patchBars: (d.fixes || []).map((f) => L.patchBars(f.bf, f.q)) };
 } else if (mode === "rng") {
   const R = SIM.makeRng(d.seed), u = [], z = [], t = [], p = [];
   for (let i = 0; i < d.n; i++) { u.push(R()); z.push(R.normal()); t.push(R.t(d.nu)); p.push(R.poisson(d.lam)); }
