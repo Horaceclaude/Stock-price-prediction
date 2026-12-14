@@ -1,6 +1,6 @@
 # Stock Price Prediction: US & Hong Kong
 
-A website that analyses every covered US and Hong Kong stock and the most traded **ETFs** with **89 equations
+A website that analyses every covered US and Hong Kong stock and the most traded **ETFs** with **90 equations
 from bank and regulatory standards, university quantitative-finance courses and published research**. For each stock
 or ETF it gives:
 
@@ -204,7 +204,7 @@ python -m http.server -d build 8000   # open http://localhost:8000
 ## Project layout
 
 ```
-engine/equations/   the 89 equations (pure functions, unit-tested in tests/)
+engine/equations/   the 90 equations (pure functions, unit-tested in tests/)
 engine/data/        downloaders: Yahoo, SEC, HKEX/HKEXnews, SFC, FINRA, Treasury, HKMA, Ken French, Damodaran
 engine/pipeline/    collect → panel → models → analyze → score (charts.py writes the chart and simulator data)
 engine/run.py       the nightly job

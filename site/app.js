@@ -55,7 +55,8 @@
       const y = window.scrollY; route().then(() => window.scrollTo(0, y));
     });
   }
-  window.SITE = { esc, isNum, pct, num, money, cls, badge, vmode, growthOn, viewStock, valueSwitch, bindValueSwitch };   // shared with the other page scripts
+  window.SITE = { esc, isNum, pct, num, money, cls, badge, vmode, growthOn, viewStock, valueSwitch, bindValueSwitch,
+                  meta: () => state.meta || {} };   // shared with the other page scripts
   const T = (k, label) => window.PLAIN.term(k, label);
 
   async function getJSON(path) {
@@ -280,10 +281,13 @@
           <div class="muted small">${esc(r.market === "HK" ? "Hong Kong · " + r.symbol + ".HK" : "United States · " + r.symbol)} · ${r.is_etf ? "ETF · " + esc((r.etf || {}).category || "") : esc(r.peer_group || "")}</div>
           <h1>${esc(r.name)} <span class="muted">(${esc(r.symbol)})</span></h1>
           <div style="font-size:22px;margin-top:4px"><b>${money(r.price, ccy)}</b> <span class="muted small">close ${esc(r.price_date)}${r.stale_days > 1 ? ` · <span class="flag">price ${r.stale_days} days old</span>` : ""}</span></div>
+          <div id="live-price" class="small"></div>
           <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">${badge(sc.rating)}<span class="badge"><span>${T("confidence", "Confidence")}: ${esc(sc.confidence)}</span></span>${sc.uncertainty ? `<span class="badge" title="${esc(uncTitle(sc.uncertainty, r.is_etf))}"><span>Uncertainty: ${esc(sc.uncertainty.level)}</span></span>` : ""}<span class="badge"><span>${T("coverage", "Data coverage")} ${pct(sc.coverage, 0)}</span></span></div>
           ${sc.red_flags.length ? `<div style="margin-top:8px">${sc.red_flags.map((f) => `<div class="flag">⚠ ${esc(f)}</div>`).join("")}</div>` : ""}
         </div>
         <div style="text-align:center">${scoreRing(sc.score)}<div class="muted small">${T("score", "Score")} out of 100</div></div>
+        ${(() => { const q = (r.short_term || {}).quick_score; if (!q || !isNum(q.score)) return "";
+          return `<div style="text-align:center" class="quick-ring"><a href="#quick-card" title="Quick score: how today's short-term signals rank this security against the rest of its market (50 = average). Recalculated every night.">${scoreRing(q.score)}</a><div class="muted small">Quick score today${isNum(q.change) && q.change !== 0 ? ` <span class="${q.change > 0 ? "pos" : "neg"}">${q.change > 0 ? "▲" : "▼"}${Math.abs(q.change)}</span>` : ""}</div></div>`; })()}
       </div>
       ${r.is_etf ? "" : `${valueSwitch(!!raw.scorecard_growth)}${raw.scorecard_growth ? (() => { const o = growthOn() ? raw.scorecard : raw.scorecard_growth;
         return `<div class="small muted">With the ${growthOn() ? "Cautious" : "Growth-friendly"} value method: <b>${esc(o.rating)}</b> (${num(o.score, 0)}/100)${o.rating === sc.rating ? ", the same rating" : ""}.</div>`; })() : ""}`}
@@ -296,6 +300,8 @@
       <div class="card plain"><h2>In plain words</h2>${window.PLAIN.summary(r)}</div>
       <div id="pro-card"></div>
       <div id="experts-card"></div>
+
+      <div id="quick-card"></div>
 
       ${window.INVEST.shortTermCard(r)}
 
@@ -396,6 +402,12 @@
     if (window.EXPERTS) window.EXPERTS.stockCard(document.getElementById("experts-card"), r);
     if (window.PRO) window.PRO.stockCard(document.getElementById("pro-card"), r, raw);
     if (window.PCHART) window.PCHART.render(document.getElementById("price-chart"), r);
+    if (window.QUICK && window.QUICK.stockCard) window.QUICK.stockCard(document.getElementById("quick-card"), r, mm);
+    if (window.LIVE) window.LIVE.quote(r).then((q) => {
+      const el = document.getElementById("live-price");
+      if (!q || !el) return;
+      el.innerHTML = `<b>Live:</b> ${money(q.price, ccy)} <span class="${cls(q.change)}">${pct(q.change, 2, true)} today</span> <span class="muted">at ${esc(q.at)}, delayed${r.market === "HK" ? " at least 15 minutes" : ""}. Scores use closing prices and are recalculated every night.</span>`;
+    });
     if (window.SIMUI) window.SIMUI.render(document.getElementById("sim-card"), r);
     window.INVEST.wireBudget(r);
     window.INVEST.wireLeverage(r);

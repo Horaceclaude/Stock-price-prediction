@@ -678,6 +678,7 @@ def export(results: list[dict], models: dict, rf: dict, http: Http, markets, pha
     jdump({"generated_utc": datetime.now(timezone.utc).isoformat(timespec="minutes"), "phase": phase,
            "n_stocks": len(results), "risk_free": rf, "runtime_seconds": round(time.time() - t0),
            "sec_configured": bool(config.SEC_CONTACT_EMAIL), "http": http.stats,
+           "repo": config.REPO_URL.split("github.com/")[-1],          # where the website finds the live-price branch
            "live_track_record": live_track_record(results)}, build / "data" / "meta.json")
 
 

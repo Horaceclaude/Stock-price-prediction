@@ -112,6 +112,7 @@ def five_minute_bars(t: list, c: list, offset: int) -> list[list]:
 
 def run(out: Path, market: str, index_rows: list[dict], http: Http, budget_s: float = 420) -> dict:
     rows = [r for r in index_rows if r.get("m") == market and yahoo_symbol(r)]
+    rows += [{"id": i, "m": market, "y": y} for i, y, m in (("_GSPC", "^GSPC", "US"), ("_HSI", "^HSI", "HK")) if m == market]
     by_sym = {yahoo_symbol(r): r for r in rows}
     syms = list(by_sym)
     t0 = time.time()

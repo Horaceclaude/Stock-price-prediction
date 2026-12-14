@@ -3,9 +3,12 @@
    is smaller than the trading cost, and how close to a coin flip short-term direction was in the site's own tests. */
 (function () {
   "use strict";
-  let DATA = null;
-  const state = { h: "1", m: "ALL", t: "ALL", li: false, pos: true, sort: "exp", n: 50 };
+  let DATA = null, LIVEQ = {};
+  const state = { h: "1", m: "ALL", t: "ALL", li: false, pos: false, sort: "quick", n: 50 };
+  const HLABEL = { "1": "next day", "3": "3 days", "5": "1 week" };
   const SORTS = {
+    quick: ["Quick score today (short-term signals)", (r) => (r.q == null ? -1 : r.q)],
+    rise: ["Quick score: biggest rise since yesterday", (r) => (r.dq == null ? -999 : r.dq)],
     exp: ["Best expected result after costs", (r, H) => r.h[H][0]],
     ratio: ["Best for the risk (expected ÷ typical move)", (r, H) => r.h[H][0] / r.h[H][2]],
     gain: ["Highest chance of a gain after costs", (r, H) => (r.h[H][1] == null ? -1 : r.h[H][1])],
@@ -17,6 +20,64 @@
     if (DATA) return DATA;
     try { const r = await fetch("data/quick.json", { cache: "no-cache" }); DATA = r.ok ? await r.json() : null; } catch (e) { DATA = null; }
     return DATA;
+  }
+
+  // ------------------------------------------------------------------ Quick score (Eq 90): how reliable, in words
+  function reliability(q, name) {
+    const S = window.SITE;
+    if (!q) return "";
+    if (q.status !== "ok") return `<li><b>${name}:</b> no short-term signal passed its test on years it had not seen, so there is no Quick score tonight (better none than a made-up one).</li>`;
+    const used = ["1", "3", "5"].filter((h) => (q.weights || {})[h] > 0);
+    const tests = used.map((h) => {
+      const t = ((q.tests || {})[h] || {}).top_decile;
+      return t ? `${HLABEL[h]}: the top 10% beat the average security by <b>${S.pct(t.gross_mean, 2, true)}</b> before costs and <b>${S.pct(t.net_mean, 2, true)}</b> after buying and selling, better in ${S.pct(t.gross_hit_rate, 0)} of ${t.periods} tests` : "";
+    }).filter(Boolean);
+    const lv = (q.live || {}).horizons || {};
+    const liveTxt = Object.keys(lv).length
+      ? "Its own live record since " + S.esc((q.live || {}).first_day) + ": " + Object.entries(lv).map(([h, v]) => `${HLABEL[h]} ${S.pct(v.gross_mean, 2, true)} before costs over ${v.days} days (better on ${S.pct(v.gross_hit_rate, 0)})`).join("; ") + "."
+      : `Its own live record starts with the first archived day${(q.live || {}).first_day ? " (" + S.esc(q.live.first_day) + ")" : ""}: every night's scores are kept and checked against what happened next.`;
+    return `<li><b>${name}:</b> built from the ${used.map((h) => HLABEL[h]).join(", ")} model${used.length > 1 ? "s" : ""}. Tested on ${S.esc((((q.tests || {})[used[0]] || {}).test_years) || "recent years")}, which it had not seen: ${tests.join("; ")}. ${liveTxt}</li>`;
+  }
+  function drivers(qd) {
+    return (qd || []).map(([t, up]) => `${up ? "▲" : "▼"} ${t}`).join("\n");
+  }
+  function qcell(r) {
+    const S = window.SITE;
+    if (r.q == null) return '<span class="muted">–</span>';
+    const ch = r.dq == null || r.dq === 0 ? "" : ` <span class="${r.dq > 0 ? "pos" : "neg"} small">${r.dq > 0 ? "▲" : "▼"}${Math.abs(r.dq)}</span>`;
+    return `<span class="qscore" title="${S.esc("Quick score " + r.q + "/100: how today's short-term signals rank it in its market (50 = average).\n" + drivers(r.qd))}"><b>${r.q}</b></span>${ch}`;
+  }
+  function livecell(r) {
+    const S = window.SITE, lq = LIVEQ[r.m], q = lq && lq.q[r.id], day = ((DATA.quick || {})[r.m] || {}).day;
+    if (!q || (day && q.date <= day)) return '<span class="muted">–</span>';
+    return `<span title="${S.esc("at " + q.at + ", delayed")}">${S.money(q.price, r.c)} <span class="${S.cls(q.change)}">${S.pct(q.change, 1, true)}</span></span>`;
+  }
+
+  // the Quick score card on a stock's own page
+  function stockCard(el, r, mm) {
+    if (!el) return;
+    const S = window.SITE, q = (r.short_term || {}).quick_score, qa = (mm || {}).quick_score;
+    if (!q || !S.isNum(q.score)) {
+      el.innerHTML = qa && qa.status && qa.status !== "ok" ? `<div class="card"><h2>⚡ Quick score</h2><p class="small muted">No Quick score tonight: ${S.esc(qa.status)}.</p></div>` : "";
+      return;
+    }
+    const hist = (q.history || []).filter((x) => S.isNum(x[1]));
+    const spark = hist.length >= 2 ? (() => {
+      const W = 220, H = 44, n = hist.length;
+      const pts = hist.map((x, k) => `${(k * W / (n - 1)).toFixed(1)},${(H - 4 - x[1] / 100 * (H - 8)).toFixed(1)}`).join(" ");
+      return `<svg class="qspark" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Quick score over the last ${n} trading days"><line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="var(--border)" stroke-dasharray="3 3"/><polyline fill="none" stroke="var(--bar)" stroke-width="2" points="${pts}"/></svg>
+        <div class="small muted">Last ${n} trading days: ${hist.map((x) => x[1]).join(" → ")}</div>`;
+    })() : `<div class="small muted">The score's history builds up from ${S.esc(q.day)}, one point a trading day.</div>`;
+    const ch = S.isNum(q.change) ? (q.change === 0 ? " (same as yesterday)" : ` <span class="${q.change > 0 ? "pos" : "neg"}">${q.change > 0 ? "▲" : "▼"} ${Math.abs(q.change)} since yesterday</span>`) : "";
+    const byh = Object.entries(q.by_h || {}).map(([h, v]) => `${HLABEL[h]} <b>${v}</b>`).join(" · ");
+    el.innerHTML = `<div class="card"><h2>⚡ Quick score today: ${q.score}/100${ch}</h2>
+      <p>How today's short-term signals rank <b>${S.esc(r.name)}</b> against the other securities in its market: 50 is average, 90 means the top 10% today.
+        It is recalculated every night from that day's closing prices, so it moves every trading day.</p>
+      ${(q.drivers || []).length ? `<p class="small"><b>What moved it most today:</b></p><ul class="small qdrivers">${q.drivers.map((d) => `<li><span class="${d.up ? "pos" : "neg"}">${d.up ? "▲ raises" : "▼ lowers"}</span> the score: ${S.esc(d.text)}</li>`).join("")}</ul>` : ""}
+      ${byh ? `<p class="small">By holding period: ${byh}</p>` : ""}
+      ${spark}
+      <ul class="small">${reliability(qa, r.market === "HK" ? "Hong Kong" : "United States")}</ul>
+      <p class="small muted">A high score tilts the odds a little; it is not a sure thing. Over a few days most of a price's move is random, and buying and selling costs are certain: check “Expected after costs” in the table below, especially in Hong Kong (stamp duty).</p></div>`;
   }
 
   function accuracyText(d, H) {
@@ -55,6 +116,10 @@
         <p>For every stock and ETF, the site works out what usually happens if you buy now and sell after the next trading day, 3 trading days or a week:
         the <b>expected result after trading costs</b>, the <b>chance of a gain</b> and how much the price <b>typically moves</b>. These are the same numbers as the
         “Short-term outlook” table on each stock's page.</p>
+        <div class="notice small" style="margin:10px 0 0"><b>⚡ Quick score (0-100), new every trading day.</b> Each night the short-term models are re-trained, tested on years they had not seen,
+          and every security is ranked by today's signals (last day's, week's and month's moves, unusual volume, overnight and daytime returns, recent results...).
+          50 = average, 90 = the top 10% today; ▲/▼ = change since yesterday; point at a score to see what moved it. How reliable it has been:
+          <ul style="margin:6px 0">${reliability((d.quick || {}).US, "United States")}${reliability((d.quick || {}).HK, "Hong Kong")}</ul></div>
         <div class="notice small" style="margin:10px 0 0"><b>Read this first.</b> Over a day or a week, prices move mostly at random. In tests on ${esc2(((d.accuracy.US || {})[H] || {}).years || "recent years")} the site's short-term model:
           <ul style="margin:6px 0">${accuracyText(d, H)}</ul>
           50% would be a coin flip. Trading costs, on the other hand, are certain. So treat this list as “where the odds are least bad”, not as tips, never borrow
@@ -71,23 +136,31 @@
         <p class="small"><b>${positive.toLocaleString()}</b> of ${total.toLocaleString()} securities have an expected gain after costs for “${esc2(label)}”.
           ${state.li ? ' <span class="neg">Leveraged and inverse ETFs move 2–3× as much and reset every day: built for single-day trades, and losses add up fast.</span>' : ""}</p>
         ${bumpy}
+        ${(() => { const mv = rows.filter((r) => r.dq != null && r.dq !== 0);
+          if (mv.length < 6) return "";
+          const up = mv.slice().sort((a, b) => b.dq - a.dq).slice(0, 4), dn = mv.slice().sort((a, b) => a.dq - b.dq).slice(0, 4);
+          const chip = (r) => `<a href="#/stock/${encodeURIComponent(r.id)}" class="chip">${S.esc(r.s)} <span class="${r.dq > 0 ? "pos" : "neg"}">${r.dq > 0 ? "▲" : "▼"}${Math.abs(r.dq)}</span> → ${r.q}</a>`;
+          return `<p class="small"><b>Biggest Quick score changes since yesterday:</b> ${up.map(chip).join(" ")} · ${dn.map(chip).join(" ")}</p>`; })()}
+        ${Object.values(LIVEQ).some(Boolean) ? `<p class="small muted"><b>Now</b> = the latest price from the live feed (refreshed about every 15 minutes in trading hours, delayed${state.m !== "US" ? "; Hong Kong at least 15 minutes" : ""}). The Quick score itself uses closing prices and changes once a night.</p>` : ""}
         <div style="overflow:auto"><table class="qtable">
-          <thead><tr><th class="num">#</th><th>Name</th><th class="opt">Market</th><th class="num opt">Price</th><th class="opt">Rating</th>
+          <thead><tr><th class="num">#</th><th>Name</th><th class="num" title="Quick score today (0-100) and change since yesterday">Quick score</th><th class="opt">Market</th><th class="num opt">Price</th><th class="num opt">Now</th><th class="opt">Rating</th>
             <th class="num">Expected after costs</th><th class="num opt">On 10,000</th><th class="num">Chance of a gain</th>
             <th class="num">Typical move (±)</th><th class="num opt">Edge vs noise</th><th class="num">1-in-20 loss</th><th class="num opt">Cost to buy and sell</th></tr></thead>
           <tbody>${rows.slice(0, state.n).map((r, i) => {
             const [e, g, s, v, res] = r.h[H];
             return `<tr class="click" data-id="${S.esc(r.id)}"><td class="num muted">${i + 1}</td>
               <td><b>${S.esc(r.s)}</b>${tag(r)} <span class="muted">${S.esc(r.n)}</span>${res ? ' <span title="A results announcement is expected in this period: extra risk">📅</span>' : ""}</td>
-              <td class="opt">${S.esc(r.m)}</td><td class="num opt">${S.money(r.p, r.c)}</td><td class="opt">${S.badge(S.growthOn() && r.rt2 ? r.rt2 : r.rt)}</td>
+              <td class="num">${qcell(r)}</td>
+              <td class="opt">${S.esc(r.m)}</td><td class="num opt">${S.money(r.p, r.c)}</td><td class="num opt">${livecell(r)}</td><td class="opt">${S.badge(S.growthOn() && r.rt2 ? r.rt2 : r.rt)}</td>
               <td class="num ${S.cls(e)}"><b>${S.pct(e, 2, true)}</b></td><td class="num opt ${S.cls(e)}" title="${S.esc(r.c)}">${e > 0 ? "+" : ""}${S.num(10000 * e, 2)}</td>
               <td class="num">${S.pct(g, 0)}</td><td class="num">±${S.pct(s, 1)}</td><td class="num opt">${edge(e, s)}</td>
               <td class="num neg">${S.pct(v, 1)}</td><td class="num opt">${S.pct(r.rc, 2)}</td></tr>`;
-          }).join("") || `<tr><td colspan="12" class="muted">Nothing matches these filters.</td></tr>`}</tbody>
+          }).join("") || `<tr><td colspan="14" class="muted">Nothing matches these filters.</td></tr>`}</tbody>
         </table></div>
         ${rows.length > state.n ? `<p><button id="qmore" class="more">Show ${Math.min(50, rows.length - state.n)} more (${(rows.length - state.n).toLocaleString()} left)</button></p>` : ""}
         <p class="small muted phone-only">On a phone some columns are hidden; turn the phone sideways or use a computer to see them all.</p>
         <details class="small"><summary><b>What the columns mean</b></summary><ul>
+          <li><b>Quick score:</b> today's rank of the security's short-term signals within its market, 0-100 (50 = average); ▲/▼ is the change since yesterday. Point at it to see the signals that moved it most. <b>Now</b> is the latest delayed price from the live feed, when there is one newer than the last close.</li>
           <li><b>Expected after costs:</b> the average result of buying now and selling at the end of the period, after the price gap and fees (and Hong Kong stamp duty on shares). <b>On 10,000</b> is the same in money, in the stock's own currency: USD for US, HKD for Hong Kong.</li>
           <li><b>Chance of a gain:</b> how often that trade ends with more money than it started, after costs. It can be under 50% even when the expected result is positive: slightly more than half of such trades end a little down, and a few bigger gains lift the average.</li>
           <li><b>Typical move:</b> how far the price usually swings up or down over the period.</li>
@@ -115,8 +188,14 @@
       app.innerHTML = `<div class="card"><h2>Quick trades</h2><p class="muted">The quick-trade ranking appears after the next nightly update.</p></div>`;
       return;
     }
+    if (!d.rows.some((r) => r.q != null) && state.sort === "quick") state.sort = "exp";   // data from before the Quick score
     render(app, d);
+    if (window.LIVE) {   // the latest delayed prices, when the live feed has them: shown without waiting
+      const got = await Promise.all(["US", "HK"].map((m) => window.LIVE.quotes(m)));
+      LIVEQ = { US: got[0], HK: got[1] };
+      if (got.some(Boolean) && document.querySelector(".qtable")) render(app, d);
+    }
   }
 
-  window.QUICK = { page };
+  window.QUICK = { page, stockCard };
 })();

@@ -1,5 +1,5 @@
 // Runs the website's chart and simulator maths on inputs prepared by tests/test_site_js.py and writes the results.
-//   node tests/js/run.js indicators|chartdata|short|year|stars|rng in.json out.json
+//   node tests/js/run.js indicators|chartdata|short|year|stars|livemerge|rng in.json out.json
 const fs = require("fs");
 const path = require("path");
 const IND = require(path.join(__dirname, "../../site/indicators.js"));
@@ -39,6 +39,11 @@ if (mode === "indicators") {
   global.window = global.window || {};
   require(path.join(__dirname, "../../site/simple.js"));
   out = d.cases.map((r) => { const s = global.window.SIMPLE.stars(r); return s ? { n: s.n, unc: s.unc, D: s.D } : null; });
+} else if (mode === "livemerge") {
+  global.window = global.window || {};
+  require(path.join(__dirname, "../../site/live.js"));
+  const m = global.window.LIVE.merge(d.P, d.I, d.L);
+  out = m ? { d: m.P.d, i: m.I, upTo: m.upTo, bars: m.bars } : null;
 } else if (mode === "rng") {
   const R = SIM.makeRng(d.seed), u = [], z = [], t = [], p = [];
   for (let i = 0; i < d.n; i++) { u.push(R()); z.push(R.normal()); t.push(R.t(d.nu)); p.push(R.poisson(d.lam)); }

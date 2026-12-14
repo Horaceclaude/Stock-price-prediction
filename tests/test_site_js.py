@@ -278,3 +278,27 @@ def test_value_stars_use_the_same_margin_of_safety_as_the_score(tmp_path):
     cases.append({"fair_value": {"value": None, "upside": 0.5}})
     want.append(None)
     assert js("stars", {"cases": cases}, tmp_path) == want
+
+
+def test_live_bars_replace_or_extend_the_latest_session(tmp_path):
+    """Live 5-minute bars (from the 15-minute feed) extend the nightly bars and add a provisional daily bar; data that
+    is not newer than the nightly files is ignored."""
+    day0 = 20433                                                           # a Friday, as a day number
+    P = {"d": {"t": [day0 - 1, day0], "o": [10, 11], "h": [11, 12], "l": [9, 10], "c": [10.5, 11.5], "v": [100, 200]}}
+    t_fri = day0 * 86400 + 34200                                           # 09:30 on the exchange clock
+    I = {"t": [t_fri, t_fri + 300], "o": [11, 11.2], "h": [11.3, 11.6], "l": [10.9, 11.1], "c": [11.2, 11.5], "v": [5, 6],
+         "interval": "5m"}
+    mon = (day0 + 3) * 86400 + 34200
+    L = {"prev": 11.5, "bars": [[mon, 11.6, 11.9, 11.5, 11.8], [mon + 300, 11.8, 12.4, 11.7, 12.2]]}
+    out = js("livemerge", {"P": P, "I": I, "L": L}, tmp_path)
+    assert out["d"]["t"] == [day0 - 1, day0, day0 + 3] and out["d"]["c"][-1] == 12.2
+    assert out["d"]["h"][-1] == 12.4 and out["d"]["l"][-1] == 11.5 and out["d"]["o"][-1] == 11.6
+    assert out["i"]["t"] == [t_fri, t_fri + 300, mon, mon + 300] and out["i"]["v"] == [5, 6, 0, 0]
+    # the nightly run already has a part of Monday: live bars from that session replace it
+    I2 = dict(I, t=I["t"] + [mon], o=I["o"] + [11.6], h=I["h"] + [11.7], l=I["l"] + [11.5], c=I["c"] + [11.6], v=I["v"] + [9])
+    P2 = {"d": {k: v + [x] for (k, v), x in zip(P["d"].items(), [day0 + 3, 11.6, 11.7, 11.5, 11.6, 9])}}
+    out2 = js("livemerge", {"P": P2, "I": I2, "L": L}, tmp_path)
+    assert out2["i"]["t"] == [t_fri, t_fri + 300, mon, mon + 300] and out2["i"]["c"][-2:] == [11.8, 12.2]
+    assert out2["d"]["t"][-1] == day0 + 3 and out2["d"]["c"][-1] == 12.2 and len(out2["d"]["t"]) == 3
+    # live data that is not newer than the nightly bars changes nothing
+    assert js("livemerge", {"P": P2, "I": I2, "L": {"bars": [[mon, 11.6, 11.7, 11.5, 11.6]]}}, tmp_path) is None

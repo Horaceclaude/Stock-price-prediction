@@ -121,7 +121,13 @@
     if (!window.LightweightCharts || !window.IND) { el.innerHTML = ""; return; }
     const fid = r.id.replace(":", "_");
     el.innerHTML = `<div class="card pchart"><h2>📈 Price chart</h2><p class="muted small">Loading…</p></div>`;
-    const [P, I] = await Promise.all([load("prices/" + fid + ".json"), load("intraday/" + fid + ".json")]);
+    let [P, I] = await Promise.all([load("prices/" + fid + ".json"), load("intraday/" + fid + ".json")]);
+    // live feed (every 15 minutes in trading hours, delayed): today's bars replace or extend the latest session
+    let live = null;
+    if (P && P.d && window.LIVE) {
+      live = window.LIVE.merge(P, I, await window.LIVE.bars(r));
+      if (live) { P = live.P; I = live.I; }
+    }
     if (!P || !P.d) { el.innerHTML = `<div class="card pchart"><h2>📈 Price chart</h2><p class="small muted">The chart appears after the next nightly update.</p></div>`; return; }
     const st = prefs();
     const idxName = r.market === "HK" ? "Hang Seng Index" : "S&P 500", idxFile = r.market === "HK" ? "_HSI" : "_GSPC";
@@ -150,9 +156,10 @@
     const box = el.querySelector(".pc-chart"), legend = el.querySelector(".pc-legend"), stats = el.querySelector(".pc-stats"), note = el.querySelector(".pc-note");
     const measureOut = el.querySelector(".pc-measure"), measureBtn = el.querySelector("[data-measure]");
     let measuring = false;
-    let chart = null;
+    let chart = null, drawGen = 0;
 
     async function draw() {
+      const gen = ++drawGen;   // a newer drawing (e.g. a quick second click) makes this one stop at its next wait
       if (chart) { chart.remove(); chart = null; }
       const s = series(st.range, st.totalReturn ? withDividends(P) : P, I);
       if (!s) {
@@ -237,7 +244,12 @@
       // comparison with the index: both drawn as % change from the first bar shown
       let cmpAt = null;
       if (st.compare) {
-        const IXd = await load("prices/" + idxFile + ".json"), IXi = s.intraday ? await load("intraday/" + idxFile + ".json") : null;
+        let IXd = await load("prices/" + idxFile + ".json"), IXi = s.intraday ? await load("intraday/" + idxFile + ".json") : null;
+        if (live && window.LIVE) {   // the index's own live bars, so both lines reach the same time
+          const lx = window.LIVE.merge(IXd, IXi, await window.LIVE.bars({ market: r.market, id: idxFile }));
+          if (lx) { IXd = lx.P; IXi = lx.I; }
+        }
+        if (gen !== drawGen) return;   // replaced while the index data loaded: its chart is gone
         let ib = [];
         if (s.intraday) ib = unpack(IXi).map((b) => ({ ...b, time: b.t }));
         else if (IXd) ib = (s.unit === "weekly" ? unpack(IXd.w).concat(weeklyFrom(unpack(IXd.d))) : unpack(IXd.d)).map((b) => ({ ...b, time: b.t * DAY }));
@@ -396,8 +408,10 @@
         <span><b>High</b> ${num(hi)} · <b>Low</b> ${num(lo)} ${esc(ccy)}</span>
         ${yearAgo && yearAgo.length && s.unit === "daily" ? `<span><b>52-week range</b> ${num(Math.min(...yearAgo.map((b) => b.l)))} – ${num(Math.max(...yearAgo.map((b) => b.h)))}</span>` : ""}
         <span><b>Bars:</b> ${esc(s.unit)}</span>`;
-      note.innerHTML = (s.intraday ? "5-minute bars of the last trading days, in the exchange's local time, as of the nightly update (not live)."
-        : s.unit === "weekly" ? "Weekly bars: each bar is one week (indicators count weeks, so SMA 50 means 50 weeks)." : "Daily bars as of the last close.")
+      const liveTxt = live ? ` Includes live prices up to ${esc(new Date(live.upTo * 1000).toISOString().slice(11, 16))} exchange time from the live feed (refreshed about every 15 minutes in trading hours, delayed${r.market === "HK" ? " at least 15 minutes" : ""}; their bars are built from 1-minute prices and have no volume until the nightly update).` : "";
+      note.innerHTML = (s.intraday ? "5-minute bars of the last trading days, in the exchange's local time." + (live ? "" : " As of the nightly update.")
+        : s.unit === "weekly" ? "Weekly bars: each bar is one week (indicators count weeks, so SMA 50 means 50 weeks)." : live ? "Daily bars; today's bar is provisional until the close." : "Daily bars as of the last close.")
+        + liveTxt
         + (st.type === "ha" ? " Heikin Ashi candles are averages that smooth the trend: they do not show the real open and close (the read-out above does)." : "")
         + (st.type === "baseline" ? " Baseline: green above, red below the starting price of the range." : "")
         + (st.totalReturn && !s.intraday ? " Total return: prices before each dividend are lowered by that dividend's share of the price, so changes include reinvested dividends (the index line, if shown, does not)." : "");
