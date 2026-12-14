@@ -255,3 +255,26 @@ def test_total_return_mode_matches_the_adjusted_close_method(tmp_path):
     np.testing.assert_allclose(r["d_c"], exp_d, rtol=1e-12)
     np.testing.assert_allclose(r["w_c"], exp_w, rtol=1e-12)
     assert r["d_c"][-1] == P["d"]["c"][-1] and r["d_c"][0] < P["d"]["c"][0]   # latest price unchanged, older lowered
+
+
+def test_value_stars_use_the_same_margin_of_safety_as_the_score(tmp_path):
+    """The stars in 'The short answer' and the score's value points must agree, and both must follow the security's
+    own uncertainty rating (Eq 89), the one shown in its Uncertainty badge."""
+    from engine.pipeline import score as S
+    ups = [-0.6, -0.4, -0.25, -0.1, 0.0, 0.1, 0.2, 0.35, 0.5, 0.9, 2.0, 5.0]
+    cases, want = [], []
+    for level, d in S.MARGIN_OF_SAFETY.items():
+        for up in ups:
+            cases.append({"fair_value": {"value": 10.0, "upside_vs_market": up}, "scorecard": {"uncertainty": {"level": level}},
+                          "forecast": {"volatility": {"sigma_1y": 0.1}}})
+            raw = ((1 + d) - 1 / (1 + up)) / (2 * d)          # the score's straight line, before clipping
+            assert min(abs(raw - b) for b in (0, 0.25, 0.75, 1)) > 1e-6
+            want.append({"n": 5 if raw >= 1 else 4 if raw >= 0.75 else 3 if raw >= 0.25 else 2 if raw >= 0 else 1,
+                         "unc": level, "D": d})
+            assert S.value_points(up, level) == min(1.0, max(0.0, raw))
+    # pages made before the uncertainty rating existed: the old rule from price swings alone
+    cases.append({"fair_value": {"value": 10.0, "upside": 0.5}, "forecast": {"volatility": {"sigma_1y": 0.25}}})
+    want.append({"n": 5, "unc": "Medium", "D": 0.3})                 # price = 1/1.5 = 0.67 x value <= 0.7
+    cases.append({"fair_value": {"value": None, "upside": 0.5}})
+    want.append(None)
+    assert js("stars", {"cases": cases}, tmp_path) == want

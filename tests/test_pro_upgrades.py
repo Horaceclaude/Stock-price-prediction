@@ -49,3 +49,14 @@ def test_uncertainty_rating_rises_with_disagreement():
     assert math.isclose(u1["value"], math.sqrt(parts["models"] ** 2 + parts["market"] ** 2 + parts["price"] ** 2), abs_tol=1e-3)
     etf = {"price": 50.0, "is_etf": True, "forecast": {"volatility": {"sigma_1y": 0.16}}}
     assert S.uncertainty(etf) == {"level": "Low", "value": 0.08, "parts": {"models": None, "market": None, "price": 0.08}}
+
+
+def test_value_points_ask_for_a_bigger_margin_of_safety_when_uncertainty_is_higher():
+    for level, d in S.MARGIN_OF_SAFETY.items():
+        assert math.isclose(S.value_points(0.0, level), 0.5)                  # price = value: half marks
+        assert math.isclose(S.value_points(1 / (1 - d) - 1, level), 1.0)      # price (1-D) x value: full marks
+        assert S.value_points(1 / (1 + d) - 1 - 1e-9, level) == 0.0           # price (1+D) x value: none
+    assert S.value_points(0.3, "Low") > S.value_points(0.3, "Medium") > S.value_points(0.3, "Extreme") > 0.5
+    assert S.value_points(-0.2, "Low") < S.value_points(-0.2, "Extreme") < 0.5
+    assert S.value_points(-1.0, "Low") == 0.0 and S.value_points(float("nan"), "Low") == 0.0
+    assert S.value_points(0.3, None) == S.value_points(0.3, "Medium")           # unknown level: the middle margin

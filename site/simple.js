@@ -36,12 +36,18 @@
     <div class="muted small">Grades: A = excellent, B = good, C = average, D = weak, F = poor. "Low risk: A" means it is one of the calmer ones. "Cheapness" compares the price with profits, cash and other shares; the stars below compare it with our own estimate of what a share is worth.</div>`;
   }
   // Morningstar-style: the discount needed for top marks grows with how uncertain the value estimate is
+  // margin of safety for each uncertainty level: the same table as the engine's score (MARGIN_OF_SAFETY in score.py)
+  const MOS = { "Low": 0.2, "Medium": 0.3, "High": 0.4, "Very high": 0.5, "Extreme": 0.75 };
   function stars(r) {
     const fv = r.fair_value || {};
     const up = isNum(fv.upside_vs_market) ? fv.upside_vs_market : fv.upside;
-    if (!isNum(up) || !fv.value) return null;
+    if (!isNum(up) || !fv.value || up <= -1) return null;
+    // the stock's own uncertainty rating (Eq 89), the one shown in its Uncertainty badge; pages made before it
+    // existed fall back to the old rule based on price swings alone
+    const u = (r.scorecard || {}).uncertainty;
     const vol = ((r.forecast || {}).volatility || {}).sigma_1y;
-    const [unc, D] = !isNum(vol) ? ["Medium", 0.3] : vol < 0.2 ? ["Low", 0.2] : vol < 0.35 ? ["Medium", 0.3] : vol < 0.5 ? ["High", 0.4] : ["Very high", 0.5];
+    const [unc, D] = u && MOS[u.level] != null ? [u.level, MOS[u.level]]
+      : !isNum(vol) ? ["Medium", 0.3] : vol < 0.2 ? ["Low", 0.2] : vol < 0.35 ? ["Medium", 0.3] : vol < 0.5 ? ["High", 0.4] : ["Very high", 0.5];
     const p = 1 / (1 + up);   // price as a share of value
     const n = p <= 1 - D ? 5 : p <= 1 - D / 2 ? 4 : p <= 1 + D / 2 ? 3 : p <= 1 + D ? 2 : 1;
     return { n, unc, D, gap: 1 - p, text: "★★★★★".slice(0, n) + "☆☆☆☆☆".slice(0, 5 - n) };
@@ -107,7 +113,7 @@
     return `<div class="card verdict"><h2>The short answer</h2>
       <table class="small verdict-table"><tbody>${rows.map(([l, q, a, why]) => `<tr><td class="light">${LIGHT[l]}</td><td><b>${esc(q)}</b><div class="answer">${esc(a)}</div><div class="muted">${why}</div></td></tr>`).join("")}</tbody></table>
       <h3 style="margin-top:14px">Report card</h3>${reportCard(sc)}
-      ${s ? `<p class="small" style="margin-top:8px"><b>Price vs our value estimate:</b> <span class="stars">${s.text}</span> ${s.gap >= 0 ? `about ${pct(s.gap)} below` : `about ${pct(-s.gap)} above`} our estimate of what a share is worth (compared with the typical gap in this market). Because the estimate's ${T("uncertainty", "uncertainty")} is <b>${esc(s.unc)}</b>, 5 stars needs a ${pct(s.D)} discount: a ${T("margin_of_safety", "margin of safety")} in case the estimate is wrong.</p>` : ""}
+      ${s ? `<p class="small" style="margin-top:8px"><b>Price vs our value estimate:</b> <span class="stars">${s.text}</span> ${s.gap >= 0 ? `about ${pct(s.gap)} below` : `about ${pct(-s.gap)} above`} our estimate of what a share is worth (compared with the typical gap in this market). Because its ${T("uncertainty", "uncertainty")} is <b>${esc(s.unc)}</b>, 5 stars needs a ${pct(s.D)} discount: a ${T("margin_of_safety", "margin of safety")} in case the estimate is wrong.</p>` : ""}
       <p class="small muted">Based only on the models and public data described on this page. It doesn't know your situation, so it isn't personal advice.</p></div>`;
   }
 

@@ -14,7 +14,9 @@ from ..equations import sizing
 RUBRIC = [
     # section, max points, [(criterion, points, description)]
     ("A. Valuation", 20, [
-        ("fair_value_upside", 10, "Fair value vs price, relative to this market's typical gap: -30% = 0, +30% = full (Eq 4-10)"),
+        ("fair_value_upside", 10, "Price vs fair value, relative to this market's typical gap: full marks when the price is below "
+                                  "the value by the margin of safety for its uncertainty (Low 20%, Medium 30%, High 40%, "
+                                  "Very high 50%, Extreme 75%), none when it is that far above (Eq 4-10, 89)"),
         ("icc_spread", 5, "Implied cost of capital minus required return: -3% = 0, +5% = full (Eq 39)"),
         ("earnings_yield", 5, "Earnings yield, percentile within the market"),
     ]),
@@ -75,6 +77,10 @@ ETF_RUBRIC = [
 
 
 RATING_FACTOR = {"Strong Buy": 1.0, "Buy": 1.0, "Hold": 0.5, "Reduce": 0.0, "Avoid": 0.0}
+# margin of safety asked for at each uncertainty level (Eq 89): the more uncertain the value, the further the price
+# must be below it before it counts as cheap (the idea behind Morningstar's star bands). The site's value stars use the
+# same table (site/simple.js), so the stars and the score's value points always agree.
+MARGIN_OF_SAFETY = {"Low": 0.20, "Medium": 0.30, "High": 0.40, "Very high": 0.50, "Extreme": 0.75}
 
 
 def _clip01(x):
@@ -88,16 +94,30 @@ def _eqv(res, n, key="value"):
     return (e.get("detail") or {}).get(key)
 
 
-def criterion_scores(res: dict, fv_key: str = "fair_value") -> dict:
+def value_points(upside: float, level: str | None) -> float:
+    """Share of the fair-value points: 1 when the price is at least D below the value, 0 when at least D above it,
+    straight line in price/value in between (D = the margin of safety for this uncertainty level). The value stars
+    use the same cut-offs: 5 stars at price <= (1-D) x value, 1 star above (1+D) x value."""
+    d = MARGIN_OF_SAFETY.get(level or "", 0.30)
+    if not math.isfinite(upside) or upside <= -1:
+        return 0.0
+    p = 1.0 / (1.0 + upside)   # price as a share of value
+    return _clip01(((1.0 + d) - p) / (2.0 * d))
+
+
+def criterion_scores(res: dict, fv_key: str = "fair_value", level: str | None = None) -> dict:
     """Return each criterion's fraction of full marks (0..1) or None when its data is missing.
-    fv_key picks the value method: "fair_value" (cautious) or "fair_value_growth" (growth-friendly)."""
+    fv_key picks the value method: "fair_value" (cautious) or "fair_value_growth" (growth-friendly).
+    level is the security's uncertainty level (Eq 89); it sets the margin of safety for the value points."""
     pct = (res.get("signals") or {}).get("percentiles", {}) or {}
     fc = res["forecast"]
     rf = fc["risk_free"]
     s: dict = {}
     fvd = res.get(fv_key) or res.get("fair_value") or {}
     fv = fvd.get("upside_vs_market", fvd.get("upside"))
-    s["fair_value_upside"] = _clip01((fv + 0.3) / 0.6) if fv is not None else None
+    if level is None:
+        level = uncertainty(res, fv_key)["level"]
+    s["fair_value_upside"] = value_points(fv, level) if fv is not None else None
     icc = _eqv(res, 39)
     re_ = _eqv(res, 16)
     s["icc_spread"] = _clip01((icc - re_ + 0.03) / 0.08) if icc is not None and re_ is not None else None
@@ -203,7 +223,9 @@ def np_std_log(vals) -> float:
 
 def scorecard(res: dict, market_model: dict, fv_key: str = "fair_value") -> dict:
     is_etf = bool(res.get("is_etf"))
-    s = etf_criterion_scores(res) if is_etf else criterion_scores(res, fv_key)
+    # Eq 89 first: it sets the margin of safety for the value points and, below, the confidence
+    unc = uncertainty(res, fv_key)
+    s = etf_criterion_scores(res) if is_etf else criterion_scores(res, fv_key, unc["level"])
     sections, total = [], 0.0
     for name, mx, items in (ETF_RUBRIC if is_etf else RUBRIC):
         rows, earned, avail = [], 0.0, 0.0
@@ -258,7 +280,6 @@ def scorecard(res: dict, market_model: dict, fv_key: str = "fair_value") -> dict
         rating = "Hold"  # the issuers themselves describe these as short-term trading tools
     # confidence comes from this security's own uncertainty (Eq 89) and data coverage; it used to depend only on
     # market-wide tests, which gave every security the same label
-    unc = uncertainty(res, fv_key)
     if coverage < 0.6 or unc["level"] in ("Very high", "Extreme"):
         confidence = "Low"
     elif unc["level"] == "Low" and coverage >= 0.8:
