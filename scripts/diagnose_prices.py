@@ -71,4 +71,12 @@ if SPARK_MODE:
         except Exception as exc:  # noqa: BLE001
             last = f"not parsed: {exc}"
         print(f"SPARK {name} {params} | HTTP {r.status_code} | {last} | {body[:220]!r}", flush=True)
+        if name == "v7 spark" and r.ok:
+            for x in (r.json().get("spark") or {}).get("result") or []:
+                rr = (x.get("response") or [{}])[0]
+                ts = rr.get("timestamp") or []
+                cl = (((rr.get("indicators") or {}).get("quote") or [{}])[0].get("close") or [])
+                print(f"SPARK v7 per symbol {x.get('symbol')}: {len(ts)} points, first {fmt(ts[0]) if ts else None},"
+                      f" last {fmt(ts[-1]) if ts else None}, last close {cl[-1] if cl else None},"
+                      f" prev {(rr.get('meta') or {}).get('chartPreviousClose')}, gmtoffset {(rr.get('meta') or {}).get('gmtoffset')}", flush=True)
         time.sleep(1.5)
