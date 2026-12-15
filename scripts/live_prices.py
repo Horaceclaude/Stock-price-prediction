@@ -43,7 +43,11 @@ WINDOWS = {
 # what each fetch asks for: 1-minute prices in the regular session (5-minute bars with a real high and low), 5-minute
 # prices in the thin extended hours (much smaller answers)
 FETCH = {"regular": {"interval": "1m", "includePrePost": "false"},
-         "pre": {"interval": "5m", "includePrePost": "true"}, "post": {"interval": "5m", "includePrePost": "true"}}
+         "pre": {"interval": "5m", "includePrePost": "true", "indicators": "close", "includeTimestamps": "true"},
+         "post": {"interval": "5m", "includePrePost": "true", "indicators": "close", "includeTimestamps": "true"}}
+# Yahoo's v8 spark answers HTTP 400 when asked for extended hours (a server error on its side, seen on 14 Dec 2026);
+# the older v7 spark answers them, for the whole day from 04:00 to 20:00 New York time
+SPARK_EXTENDED = "https://query1.finance.yahoo.com/v7/finance/spark"
 REGULAR = {"HK": (9 * 60 + 30, 16 * 60 + 10), "US": (9 * 60 + 30, 16 * 60)}   # regular session on the local clock
 
 
@@ -216,7 +220,8 @@ def run(out: Path, market: str, index_rows: list[dict], http: Http, budget_s: fl
             failed += len(syms) - i
             break
         chunk = syms[i:i + BATCH]
-        j = http.get_json(SPARK, dict(params, symbols=",".join(chunk)), max_age=0, cache=False, timeout=30, retries=1)
+        url = SPARK_EXTENDED if params.get("includePrePost") == "true" else SPARK
+        j = http.get_json(url, dict(params, symbols=",".join(chunk)), max_age=0, cache=False, timeout=30, retries=1)
         got = parse_spark(j)
         shapes.add("spark.result" if isinstance(j, dict) and "spark" in j else "by-symbol" if got else "none")
         for sym in chunk:
@@ -226,7 +231,13 @@ def run(out: Path, market: str, index_rows: list[dict], http: Http, budget_s: fl
             path = folder / "bars" / (fid + ".json")
             first_t = next((x for x in (d or {}).get("t") or [] if x is not None), None)
             off = int(((d or {}).get("meta") or {}).get("gmtoffset") or 0) or (tz_offset(market, first_t) if first_t else tz_offset(market, int(now.timestamp())))
-            new = five_minute_bars(d["t"], d["c"], off, defer_open=True) if d else []
+            t = d["t"] if d else []
+            if d and params.get("includePrePost") != "true":
+                # a regular-session answer: the closing auction's print (16:00:00 New York, 16:10 Hong Kong) is the
+                # day's close, so it ends the last regular bar instead of opening an after-hours one
+                end = REGULAR[market][1] * 60
+                t = [x if x is None or (int(x) + off) % 86400 < end else int(x) - (int(x) + off) % 86400 + end - 1 for x in t]
+            new = five_minute_bars(t, d["c"], off, defer_open=True) if d else []
             stored = {}
             try:
                 stored = json.loads(path.read_text())

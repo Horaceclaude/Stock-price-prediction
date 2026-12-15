@@ -62,7 +62,9 @@ for years beats most short-term traders, professional or not.
   on weekdays, mostly waiting between refreshes.
 - **What it fetches.** Every security's prices from Yahoo's spark endpoint, 20 securities per request (about 30
   requests per market, paced, with an honest User-Agent): 1-minute prices in the regular session, turned into
-  5-minute bars; 5-minute prices in the US pre-market (04:00-09:30 New York time) and after hours (16:00-20:00).
+  5-minute bars; 5-minute prices in the US pre-market (04:00-09:30 New York time) and after hours (16:00-20:00),
+  from the older v7 spark endpoint (the v8 one answers HTTP 400 when asked for extended hours, seen on 14 December).
+  The closing auction's print (16:00:00 New York time) ends the last regular bar, so it counts as the day's close.
   Every 5 minutes in regular trading, every 10 in the extended hours. Hong Kong: 09:30-12:00 and 13:00-16:10
   (closing auction included), fetched until 16:35 because of the 15-minute delay.
 - **Where it goes.** Small files on the branch `live` (`<market>/quotes.json`, `<market>/bars/<id>.json`,

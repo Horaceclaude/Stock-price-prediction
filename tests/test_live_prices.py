@@ -156,3 +156,37 @@ def test_keeper_refresh_times_and_hand_over():
     assert LK.first_work(sat, {}) - sat > LK.timedelta(hours=LK.SUCCESSOR_WITHIN_H)   # weekend: no successor
     sun = datetime(2026, 12, 20, 21, 13, tzinfo=timezone.utc)
     assert LK.first_work(sun, {}) == datetime(2026, 12, 21, 1, 35, tzinfo=timezone.utc)
+
+
+class UrlHttp(FakeHttp):
+    def __init__(self, answers):
+        super().__init__(answers)
+        self.urls = []
+
+    def get_json(self, url, params, **kw):
+        self.urls.append((url, params.get("includePrePost")))
+        return super().get_json(url, params, **kw)
+
+
+def test_extended_hours_use_the_endpoint_that_answers_them_and_the_close_stays_regular(tmp_path):
+    """Yahoo's v8 spark answers HTTP 400 for extended hours (14 Dec 2026), v7 answers them; the closing auction's
+    16:00:00 print in a regular-session answer is the day's close, not an after-hours price."""
+    rows = [{"id": "US:ACN", "m": "US", "s": "ACN"}]
+    day = 1797206400
+    et = lambda h, m, s=0: day + (h + 5) * 3600 + m * 60 + s   # noqa: E731
+    reg = {"timestamp": [et(15, 58), et(15, 59), et(16, 0)], "close": [233.9, 233.95, 233.84], "chartPreviousClose": 238.93}
+    http = UrlHttp({"ACN,^GSPC": {"ACN": reg}})
+    LP.run(tmp_path, "US", rows, http, now=datetime.fromtimestamp(et(16, 1), timezone.utc), sess="regular")
+    b = json.loads((tmp_path / "US" / "bars" / "US_ACN.json").read_text())
+    assert [x[0] + 5 * 3600 for x in b["bars"]] == [et(15, 55)] and b["bars"][-1][4] == 233.84
+    q = json.loads((tmp_path / "US" / "quotes.json").read_text())["q"]["US:ACN"]
+    assert q[0] == q[3] == 233.84 and q[4] == "regular"
+    post = {"spark": {"result": [{"symbol": "ACN", "response": [{"meta": {"chartPreviousClose": 238.93, "gmtoffset": -18000},
+            "timestamp": [et(15, 55), et(16, 0), et(16, 5)], "indicators": {"quote": [{"close": [233.9, 233.8, 233.7]}]}}]}]}}
+    http.answers = {"ACN,^GSPC": post}
+    LP.run(tmp_path, "US", rows, http, now=datetime.fromtimestamp(et(16, 6), timezone.utc), sess="post")
+    assert http.urls[0] == (LP.SPARK, "false") and http.urls[1] == (LP.SPARK_EXTENDED, "true")
+    b = json.loads((tmp_path / "US" / "bars" / "US_ACN.json").read_text())
+    assert [x[4] for x in b["bars"]] == [233.84, 233.8, 233.7]          # the 15:55 bar keeps the official close
+    q = json.loads((tmp_path / "US" / "quotes.json").read_text())["q"]["US:ACN"]
+    assert q[0] == 233.7 and q[3] == 233.84 and q[4] == "post"
