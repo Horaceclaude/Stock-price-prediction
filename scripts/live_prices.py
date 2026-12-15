@@ -191,6 +191,24 @@ def merge_bars(old: list[list], new: list[list]) -> list[list]:
     return [by_t[t] for t in sorted(by_t)]
 
 
+def previous_close(stored: dict, day: str, earlier: list, answer_prev, regular_answer: bool, market: str):
+    """The previous session's close for `day`. A regular-session answer's own previous close is right; an
+    extended-hours answer's can belong to an older day (on 15 Dec 2026 the US pre-market answer gave Friday's close
+    for Tuesday), so for a new day the previous session's last regular price is taken from the answer's earlier
+    points or from our own bars of that session, and the day keeps it."""
+    if regular_answer and answer_prev:
+        return answer_prev
+    if stored.get("day") == day and stored.get("prev"):
+        return stored["prev"]
+    if earlier:
+        return earlier[-1][4]
+    if stored.get("day") and stored["day"] < day:
+        reg = [b for b in stored.get("bars") or [] if session_of(market, b[0]) == "regular"]
+        if reg:
+            return reg[-1][4]
+    return answer_prev
+
+
 def bar_day(t_local: int) -> str:
     return datetime.fromtimestamp(int(t_local), timezone.utc).strftime("%Y-%m-%d")
 
@@ -245,6 +263,7 @@ def run(out: Path, market: str, index_rows: list[dict], http: Http, budget_s: fl
                 pass
             if new:
                 day = bar_day(new[-1][0])
+                earlier = [b for b in new if bar_day(b[0]) < day and session_of(market, b[0]) == "regular"]
                 new = [b for b in new if bar_day(b[0]) == day]          # the latest day of the answer only
                 base = stored.get("bars") if stored.get("day") == day else []
                 if params["interval"] == "5m":
@@ -256,7 +275,7 @@ def run(out: Path, market: str, index_rows: list[dict], http: Http, budget_s: fl
                 else:
                     bars = merge_bars(base, new)
                 bars = fill_opens(bars)
-                prev = stored.get("prev") if stored.get("day") == day and stored.get("prev") else d.get("prev")
+                prev = previous_close(stored, day, earlier, d.get("prev"), params.get("includePrePost") != "true", market)
                 last_t = max(int(x) for x, y in zip(d["t"], d["c"]) if _num(y) is not None and x is not None)
             elif stored.get("day") == today and stored.get("bars"):
                 bars, day, prev = stored["bars"], stored["day"], stored.get("prev")   # keep what we had

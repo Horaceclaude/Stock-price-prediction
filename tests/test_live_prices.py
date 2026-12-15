@@ -196,3 +196,27 @@ def test_extended_hours_use_the_endpoint_that_answers_them_and_the_close_stays_r
     assert [x[4] for x in b["bars"]] == [233.84, 233.8, 233.7]          # the 15:55 bar keeps the official close
     q = json.loads((tmp_path / "US" / "quotes.json").read_text())["q"]["US:ACN"]
     assert q[0] == 233.7 and q[3] == 233.84 and q[4] == "post"
+
+
+def test_a_new_days_previous_close_comes_from_the_last_session_not_an_old_one(tmp_path):
+    """15 Dec 2026: the US pre-market answer gave Friday's close (127.53) as Tuesday's previous close; Monday's was
+    123.62. A new day takes the previous session's last regular price from our own bars; a regular answer corrects it."""
+    rows = [{"id": "US:NVDA", "m": "US", "s": "NVDA"}]
+    mon, tue = 1797206400, 1797292800
+    et = lambda d, h, m: d + (h + 5) * 3600 + m * 60   # noqa: E731
+    reg_mon = {"timestamp": [et(mon, 15, 58), et(mon, 16, 0)], "close": [123.7, 123.62], "chartPreviousClose": 127.53}
+    http = FakeHttp({"NVDA,^GSPC": {"NVDA": reg_mon}})
+    LP.run(tmp_path, "US", rows, http, now=datetime.fromtimestamp(et(mon, 16, 1), timezone.utc), sess="regular")
+    pre_tue = {"spark": {"result": [{"symbol": "NVDA", "response": [{"meta": {"chartPreviousClose": 127.53, "gmtoffset": -18000},
+               "timestamp": [et(tue, 4, 0), et(tue, 4, 5)], "indicators": {"quote": [{"close": [122.0, 121.5]}]}}]}]}}
+    http.answers = {"NVDA,^GSPC": pre_tue}
+    LP.run(tmp_path, "US", rows, http, now=datetime.fromtimestamp(et(tue, 4, 10), timezone.utc), sess="pre")
+    q = json.loads((tmp_path / "US" / "quotes.json").read_text())["q"]["US:NVDA"]
+    assert q[1] == 123.62 and q[4] == "pre"                                   # Monday's close, not Friday's
+    b = json.loads((tmp_path / "US" / "bars" / "US_NVDA.json").read_text())
+    assert b["prev"] == 123.62 and b["day"] == "2026-12-15"
+    # a regular-session answer's own previous close is used as it is
+    reg_tue = {"timestamp": [et(tue, 9, 30)], "close": [121.0], "chartPreviousClose": 123.62}
+    http.answers = {"NVDA,^GSPC": {"NVDA": reg_tue}}
+    LP.run(tmp_path, "US", rows, http, now=datetime.fromtimestamp(et(tue, 9, 31), timezone.utc), sess="regular")
+    assert json.loads((tmp_path / "US" / "quotes.json").read_text())["q"]["US:NVDA"][1] == 123.62
