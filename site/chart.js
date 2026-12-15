@@ -182,8 +182,19 @@
       const mainH = window.innerWidth < 640 ? 260 : 320;
       const height = mainH + panes.reduce((a, p) => a + (ph[p] || 0), 0);
       box.style.height = height + "px";
+      // times on the chart are the exchange's clock: the crosshair's time label and the corner name the zone
+      const L = window.LIVE;
+      const zoneAt = (t) => (L ? L.zone(r.market, new Date(L.barUTC(r.market, t) * 1000)) : null);
+      const zNow = s.intraday && s.all.length ? zoneAt(s.all[s.all.length - 1].time) : null;
+      const axisTime = (t) => {
+        const d = new Date(t * 1000);
+        if (!s.intraday) return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+        const z = zoneAt(t);
+        return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) + " " + d.toISOString().slice(11, 16) + (z ? " " + z.abbr : "");
+      };
       chart = LC.createChart(box, {
         autoSize: true,
+        localization: { timeFormatter: axisTime },
         layout: { background: { type: "solid", color: "#FFFFFF" }, textColor: COL.text, fontFamily: "inherit", attributionLogo: true,
                   panes: { separatorColor: COL.border, enableResize: true } },
         grid: { vertLines: { color: COL.grid }, horzLines: { color: COL.grid } },
@@ -350,13 +361,22 @@
         for (const p of panes) { if (ps[k]) ps[k].setStretchFactor(ph[p]); k++; }
       }
       chart.timeScale().fitContent();
+      if (zNow) {   // TradingView-style: the time zone in the corner under the price scale
+        const tz = document.createElement("div");
+        tz.className = "pc-tz";
+        tz.textContent = zNow.abbr;
+        tz.title = `Times on this chart are ${zNow.label}, ${zNow.utc}: the exchange's own clock`;
+        box.appendChild(tz);
+        requestAnimationFrame(() => { try { tz.style.width = chart.priceScale("right").width() + "px"; tz.style.height = chart.timeScale().height() + "px"; } catch (e) { /* chart gone */ } });
+      }
       quietUntil = Date.now() + 600;
       chart.timeScale().subscribeVisibleLogicalRangeChange(() => { if (Date.now() > quietUntil) userMoved = true; });
 
       // read-out: the bar under the crosshair (or the last bar)
       const byTime = new Map(all.map((b, i) => [b.time, i]));
       const ccy = r.currency || "";
-      const fmtT = (t) => { const d = new Date(t * 1000); const ds = d.toISOString().slice(0, 10); return s.intraday ? ds + " " + d.toISOString().slice(11, 16) : ds; };
+      const fmtT = (t) => { const d = new Date(t * 1000); const ds = d.toISOString().slice(0, 10); const z = s.intraday ? zoneAt(t) : null;
+        return s.intraday ? ds + " " + d.toISOString().slice(11, 16) + (z ? " " + z.abbr : "") : ds; };
       const sessTag = (b) => (window.LIVE && window.LIVE.sessionOfBar(r.market, b.t) === "pre" ? "Pre-market" : "After hours");
       const num = (x, d = 2) => (isNum(x) ? x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : "–");
       const show = (i) => {
@@ -374,7 +394,8 @@
         const pc = (x) => `<span class="${x >= 0 ? "pos" : "neg"}">${x >= 0 ? "+" : ""}${x.toFixed(2)}%</span>`;
         const cmpV = st.compare ? ` · since start ${pc((b.c / ref - 1) * 100)}${cmpAt && cmpAt.has(b.time) ? `, ${esc(idxName)} ${pc(cmpAt.get(b.time))}` : ""}` : "";
         const tag = b.x ? ` <span class="tag">${sessTag(b)}</span>` : "";
-        legend.innerHTML = `<b>${esc(fmtT(b.time))}</b>${tag} O ${num(b.o)} H ${num(b.h)} L ${num(b.l)} C <b>${num(b.c)}</b> ${isNum(ch) ? pc(ch * 100) : ""} · Vol ${b.v ? b.v.toLocaleString() : "–"}${cmpV} ${ov}${rsiV}${macdV}${stoV}${atrV}${obvV}`;
+        const yt = s.intraday && L ? L.yourTimeOfBar(r.market, b.time) : "";
+        legend.innerHTML = `<b>${esc(fmtT(b.time))}</b>${yt ? ` <span class="muted">(${esc(yt)})</span>` : ""}${tag} O ${num(b.o)} H ${num(b.h)} L ${num(b.l)} C <b>${num(b.c)}</b> ${isNum(ch) ? pc(ch * 100) : ""} · Vol ${b.v ? b.v.toLocaleString() : "–"}${cmpV} ${ov}${rsiV}${macdV}${stoV}${atrV}${obvV}`;
       };
       show(all.indexOf(shown[shown.length - 1]));
       chart.subscribeCrosshairMove((param) => { if (param && param.time != null && byTime.has(param.time)) show(byTime.get(param.time)); else show(all.indexOf(shown[shown.length - 1])); });
@@ -423,9 +444,10 @@
         <span><b>High</b> ${num(hi)} · <b>Low</b> ${num(lo)} ${esc(ccy)}</span>
         ${yearAgo && yearAgo.length && s.unit === "daily" ? `<span><b>52-week range</b> ${num(Math.min(...yearAgo.map((b) => b.l)))} – ${num(Math.max(...yearAgo.map((b) => b.h)))}</span>` : ""}
         <span><b>Bars:</b> ${esc(s.unit)}</span>`;
-      const liveTxt = live ? ` Includes live prices up to ${esc(new Date(live.upTo * 1000).toISOString().slice(11, 16))} exchange time (refreshed every 5 minutes in trading hours${r.market === "US" ? ", 10 in the pre-market and after hours" : ""}, delayed${r.market === "HK" ? " at least 15 minutes" : ""}; these bars are built from 1-minute prices and have no volume until the full update after the close).`
+      const zl = zNow || (L ? L.zone(r.market) : null);
+      const liveTxt = live ? ` Includes live prices up to ${esc(new Date(live.upTo * 1000).toISOString().slice(11, 16))} ${esc(zl ? zl.label : "exchange time")} (refreshed every 5 minutes in trading hours${r.market === "US" ? ", 10 in the pre-market and after hours" : ""}, delayed${r.market === "HK" ? " at least 15 minutes" : ""}; these bars are built from 1-minute prices and have no volume until the full update after the close).`
         + (live.extended && s.intraday ? " Faded bars are pre-market (04:00-09:30) or after-hours (16:00-20:00) trading, which is thin; the daily bar uses the regular session only." : "") : "";
-      note.innerHTML = (s.intraday ? "5-minute bars of the last trading days, in the exchange's local time." + (live ? "" : " As of the full update after the last close.")
+      note.innerHTML = (s.intraday ? `5-minute bars of the last trading days. Times are ${esc(zl ? zl.label + ", " + zl.utc : "the exchange's local time")}: the exchange's own clock${L && L.yourTimeOfBar(r.market, s.all[s.all.length - 1].time) ? "; the read-out above also gives your own time" : ""}.` + (live ? "" : " As of the full update after the last close.")
         : s.unit === "weekly" ? "Weekly bars: each bar is one week (indicators count weeks, so SMA 50 means 50 weeks)." : live && live.daily ? "Daily bars; today's bar is provisional until the close." : "Daily bars as of the last close.")
         + liveTxt
         + (st.type === "ha" ? " Heikin Ashi candles are averages that smooth the trend: they do not show the real open and close (the read-out above does)." : "")
@@ -440,7 +462,7 @@
       const upd = mst && mst.updated ? new Date(mst.updated) : null;
       const ago = upd ? Math.max(0, Math.round((Date.now() - upd.getTime()) / 60000)) : null;
       statusEl.innerHTML = `<span class="live-dot ${window.LIVE.session(r.market).name === "regular" ? "on" : ""}"></span>${esc(window.LIVE.marketLine(r.market, mst))}`
-        + (upd ? ` <span class="muted">Live prices checked ${ago < 1 ? "just now" : ago + " min ago"}${live ? `, up to ${esc(new Date(live.upTo * 1000).toISOString().slice(11, 16))} exchange time` : ""}; the chart updates by itself.</span>` : "");
+        + (upd ? ` <span class="muted">Live prices checked ${ago < 1 ? "just now" : ago + " min ago"}${live ? `, up to ${esc(new Date(live.upTo * 1000).toISOString().slice(11, 16))} ${esc(window.LIVE.zone(r.market).label)}` : ""}; the chart updates by itself.</span>` : "");
     }
     async function refreshLive(changed) {
       if (!document.body.contains(el)) { stopWatch(); return; }

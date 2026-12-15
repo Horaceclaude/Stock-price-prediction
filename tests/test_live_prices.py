@@ -126,21 +126,27 @@ spec_k.loader.exec_module(LK)
 
 def test_keeper_starts_each_full_update_once_after_the_close():
     at = lambda h, m, d=14: datetime(2026, 12, d, h, m, tzinfo=timezone.utc)  # noqa: E731
+    both = lambda m: {f"update-{m}-2026-12-14": "x", f"data-{m}-2026-12-14": "x"}   # noqa: E731
     assert LK.due_updates(at(8, 39), {}, "phase1") == []
     due = LK.due_updates(at(8, 40), {}, "phase1")
-    assert [k for k, _ in due] == ["update-HK-2026-12-14"] and due[0][1]["reason"] == "after the Hong Kong close"
-    assert due[0][1]["collect"] == "HK" and due[0][1]["phase"] == "phase1"
-    assert LK.due_updates(at(9, 30), {"update-HK-2026-12-14": "x"}, "all") == []
-    assert [k for k, _ in LK.due_updates(at(10, 0), {}, "all")] == ["update-HK-2026-12-14"]   # catch-up
+    # two steps: prices, scores and charts first (no company data), then the market's company data
+    assert [k for k, _ in due] == ["update-HK-2026-12-14", "data-HK-2026-12-14"]
+    assert due[0][1]["collect"] == "none" and due[1][1]["collect"] == "HK" and due[0][1]["phase"] == "phase1"
+    assert due[0][1]["reason"] == "after the Hong Kong close: prices, scores and charts"
+    assert [k for k, _ in LK.due_updates(at(9, 30), {"update-HK-2026-12-14": "x"}, "all")] == ["data-HK-2026-12-14"]
+    assert LK.due_updates(at(9, 30), both("HK"), "all") == []
+    assert [k for k, _ in LK.due_updates(at(10, 0), {}, "all")] == ["update-HK-2026-12-14", "data-HK-2026-12-14"]   # catch-up
     assert LK.due_updates(at(11, 41), {}, "all") == []                                     # too late: the timer's job
-    assert [k for k, i in LK.due_updates(at(21, 25), {"update-HK-2026-12-14": "x"}, "all")] == ["update-US-2026-12-14"]
+    assert [k for k, i in LK.due_updates(at(21, 25), both("HK"), "all")] == ["update-US-2026-12-14", "data-US-2026-12-14"]
     assert LK.due_updates(at(21, 25, 19), {}, "all") == []                                 # Saturday
-    assert LK.next_update_time(at(10, 0), {"update-HK-2026-12-14": "x"}) == at(21, 25)
-    assert LK.next_update_time(at(22, 0), {"update-HK-2026-12-14": "x", "update-US-2026-12-14": "x"}) == at(8, 40, 15)
+    assert LK.next_update_time(at(10, 0), both("HK")) == at(21, 25)
+    assert LK.next_update_time(at(10, 0), {"update-HK-2026-12-14": "x"}) == at(10, 0)       # the second step is due
+    assert LK.next_update_time(at(22, 0), {**both("HK"), **both("US")}) == at(8, 40, 15)
     # a failed start is held back for 5 minutes, then tried again
-    held = LK.held({}, {"update-HK-2026-12-14": (1, at(8, 40).timestamp())}, at(8, 43))
-    assert LK.due_updates(at(8, 43), held, "phase1") == []
-    assert LK.due_updates(at(8, 46), LK.held({}, {"update-HK-2026-12-14": (1, at(8, 40).timestamp())}, at(8, 46)), "phase1")
+    held = LK.held(both("HK") | {"update-HK-2026-12-14": "x"}, {"data-HK-2026-12-14": (1, at(8, 40).timestamp())}, at(8, 43))
+    assert LK.due_updates(at(8, 43), {**held, "update-HK-2026-12-14": "x"}, "phase1") == []
+    held2 = LK.held({"update-HK-2026-12-14": "x"}, {"data-HK-2026-12-14": (1, at(8, 40).timestamp())}, at(8, 46))
+    assert [k for k, _ in LK.due_updates(at(8, 46), held2, "phase1")] == ["data-HK-2026-12-14"]
 
 
 def test_keeper_refresh_times_and_hand_over():

@@ -1,7 +1,8 @@
 name: Full update (after each market closes)
 
 # Started by the live-prices job right after each close (16:40 HKT and 16:25 New York time, see
-# scripts/live_keeper.py), so every score, table and chart includes that day's close within one to two hours. The timer
+# scripts/live_keeper.py) in two steps: prices, scores and charts first (collect = none, about an hour), then that
+# market's company data (collect = HK or US). The timer
 # below is only a backup: GitHub starts timed runs late (this one usually about 23:30 UTC), and a timed run is
 # skipped when an update was started in the last 5 hours.
 on:
@@ -18,7 +19,7 @@ on:
         default: "started by hand"
         required: false
       collect:
-        description: "Re-collect company data only for these markets (HK, US or both: leave empty)"
+        description: "Re-collect company data for: HK, US, none (prices, scores and charts only), or empty for both"
         default: ""
         required: false
 

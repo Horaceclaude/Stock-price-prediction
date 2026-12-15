@@ -31,7 +31,8 @@ or ETF it gives:
   `scripts/live_keeper.py`, `scripts/live_prices.py`): every security's latest price and today's 5-minute bars go to
   the branch `live`, which charts, stock pages, the rankings and Quick trades read straight from GitHub and refresh
   by themselves (delayed; Hong Kong by at least 15 minutes). The same job starts the full update right after each
-  market closes (16:40 HKT, 16:25 New York time), so scores and charts include each day's close within one to two hours;
+  market closes (16:40 HKT, 16:25 New York time): scores, tables and charts first (about an hour), then that market's
+  company data;
 - a **backtest of the Quick trades ranking** (research, not on the site): `docs/QUICK_TRADES_BACKTEST.md`, made by
   `scripts/backtest_quick.py` on GitHub ("Backtest quick trades" workflow) with the nightly run's saved prices;
 - a **"YouTube & news" page**: about four times a day, weekends included (with the nightly run and by itself at

@@ -53,7 +53,10 @@ if (mode === "indicators") {
           opens: d.moments.map(([mk, iso]) => { const o = L.nextOpen(mk, new Date(iso)); return o ? o.toISOString() : null; }),
           lines: d.moments.map(([mk, iso]) => L.marketLine(mk, null, new Date(iso))),
           withBars: (d.fixes || []).map((f) => L.withBars(f.q, f.bf, f.market)),
-          patchBars: (d.fixes || []).map((f) => L.patchBars(f.bf, f.q)) };
+          patchBars: (d.fixes || []).map((f) => L.patchBars(f.bf, f.q)),
+          zones: (d.zones || []).map(([mk, iso]) => { const z = L.zone(mk, new Date(iso)); return [z.abbr, z.utc, z.label]; }),
+          barTimes: (d.barTimes || []).map(([mk, t]) => [new Date(L.barUTC(mk, t) * 1000).toISOString(), L.yourTimeOfBar(mk, t)]),
+          updates: (d.updates || []).map(([mk, iso]) => { const u = L.nextUpdate(mk, new Date(iso)); return u ? u.toISOString() : null; }) };
 } else if (mode === "rng") {
   const R = SIM.makeRng(d.seed), u = [], z = [], t = [], p = [];
   for (let i = 0; i < d.n; i++) { u.push(R()); z.push(R.normal()); t.push(R.t(d.nu)); p.push(R.poisson(d.lam)); }

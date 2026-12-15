@@ -358,3 +358,22 @@ def test_one_latest_price_whichever_live_file_is_newer(tmp_path):
     assert out["withBars"][1] == q_new                                              # the quote is newer: kept
     assert out["patchBars"][1]["bars"][-1] == [slot, 234.65, 234.65, 234.4, 234.4]  # ... and it extends the bars
     assert out["patchBars"][2]["bars"] == bf_older["bars"]                          # an old bars file: left alone
+
+
+def test_chart_times_name_their_time_zone(tmp_path):
+    """Chart times are the exchange's clock: the zone is named (EST/EDT, HKT) and turned into the reader's own time;
+    the full update's next start is 16:40 HKT / 16:25 New York time on weekdays. (Node runs these tests in UTC.)"""
+    import os
+    assert os.environ.get("TZ", "UTC") in ("UTC", "Etc/UTC", "")
+    t1220 = 1797252000 + 12 * 3600 + 20 * 60 - 1797252000 % 86400      # 14 Dec 2026 12:20 on an exchange clock
+    out = js("livemerge2", {"merges": [], "moments": [],
+                            "zones": [["US", "2026-12-15T01:00:00Z"], ["US", "2026-07-14T15:00:00Z"], ["HK", "2026-12-15T01:00:00Z"]],
+                            "barTimes": [["US", t1220], ["HK", t1220]],
+                            "updates": [["HK", "2026-12-15T01:00:00Z"], ["US", "2026-12-15T01:00:00Z"], ["US", "2026-12-19T03:00:00Z"],
+                                        ["HK", "2026-12-15T09:00:00Z"]]}, tmp_path)
+    assert out["zones"] == [["EST", "UTC\u22125", "New York time (EST)"], ["EDT", "UTC\u22124", "New York time (EDT)"],
+                            ["HKT", "UTC+8", "Hong Kong time (HKT)"]]
+    assert out["barTimes"][0] == ["2026-12-14T17:20:00.000Z", "17:20 your time"]          # 12:20 New York = 17:20 UTC
+    assert out["barTimes"][1] == ["2026-12-14T04:20:00.000Z", "04:20 your time"]          # 12:20 HKT = 04:20 UTC
+    assert out["updates"] == ["2026-12-15T08:40:00.000Z", "2026-12-15T21:25:00.000Z", "2026-12-21T21:25:00.000Z",
+                              "2026-12-16T08:40:00.000Z"]

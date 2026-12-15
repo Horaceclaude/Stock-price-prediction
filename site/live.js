@@ -71,11 +71,61 @@
   const myZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return ""; } };
   const exClock = (date, market) => date.toLocaleTimeString("en-GB", { timeZone: ZONE[market], hour: "2-digit", minute: "2-digit" });
   const myClock = (date) => date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  // " (22:30 your time)", only when the reader is not in the exchange's time zone
-  const yours = (date, market) => (myZone() && myZone() !== ZONE[market] ? ` (${myClock(date)} your time)` : "");
+  // " (22:30 your time)", only when the reader is not in the exchange's time zone; with the weekday when the
+  // reader's date is not the exchange's (" (Wed 05:25 your time)")
+  const yours = (date, market) => {
+    if (!myZone() || myZone() === ZONE[market]) return "";
+    const other = date.toLocaleDateString("en-CA") !== date.toLocaleDateString("en-CA", { timeZone: ZONE[market] });
+    return ` (${other ? date.toLocaleDateString("en-GB", { weekday: "short" }) + " " : ""}${myClock(date)} your time)`;
+  };
   const day = (sec, market) => new Date(sec * 1000).toLocaleDateString("en-CA", { timeZone: ZONE[market] });   // YYYY-MM-DD
   const clock = (sec, market) => exClock(new Date(sec * 1000), market) + " " + CITY[market] + yours(new Date(sec * 1000), market);
   const sessionOfBar = (market, tLocal) => { const m = Math.floor((((tLocal % 86400) + 86400) % 86400) / 60); return m < REG[market][0] ? "pre" : m >= REG[market][1] ? "post" : "regular"; };
+
+  // the exchange's time zone at a moment: {abbr: "EST", utc: "UTC-5", label: "New York time (EST)"}
+  function zone(market, d) {
+    const when = d || new Date(), off = offsetMin(market, when);
+    const utc = "UTC" + (off >= 0 ? "+" : "\u2212") + Math.abs(off / 60);
+    let abbr = "HKT";
+    if (market === "US") {
+      try { abbr = (new Intl.DateTimeFormat("en-US", { timeZone: ZONE.US, timeZoneName: "short" }).formatToParts(when).find((x) => x.type === "timeZoneName") || {}).value || "ET"; }
+      catch (e) { abbr = "ET"; }
+    }
+    const city = market === "HK" ? "Hong Kong" : "New York";
+    return { abbr, utc, city, label: `${city} time (${abbr})` };
+  }
+  // a bar's exchange-clock seconds (as the charts keep them) -> the real moment, in UTC seconds
+  function barUTC(market, tLocal) {
+    const g = offsetMin(market, new Date(tLocal * 1000));
+    return tLocal - offsetMin(market, new Date((tLocal - g * 60) * 1000)) * 60;
+  }
+  // "Tue 01:20 your time" for a bar, when the reader is not in the exchange's time zone (else "")
+  function yourTimeOfBar(market, tLocal) {
+    const z = myZone();
+    if (!z || z === ZONE[market]) return "";
+    const d = new Date(barUTC(market, tLocal) * 1000);
+    const same = d.toLocaleDateString("en-CA") === new Date(tLocal * 1000).toISOString().slice(0, 10);
+    return `${same ? "" : d.toLocaleDateString("en-GB", { weekday: "short" }) + " "}${myClock(d)} your time`;
+  }
+  // when the full update for a market next starts (16:40 HKT, 16:25 New York time, weekdays), as a Date
+  function nextUpdate(market, d) {
+    const now = d || new Date(), off = offsetMin(market, now), loc = now.getTime() + off * 60000, base = new Date(loc);
+    const [h, m] = market === "HK" ? [16, 40] : [16, 25];
+    for (let k = 0; k < 8; k++) {
+      const t = Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate() + k, h, m);
+      const wd = new Date(t).getUTCDay();
+      if (wd === 0 || wd === 6 || t <= loc) continue;
+      return new Date(t - off * 60000);
+    }
+    return null;
+  }
+  // "today at 16:40 HKT" / "on Wednesday at 16:25 New York time (05:25 your time)"
+  function whenText(market, date, d) {
+    if (!date) return "";
+    const s = session(market, d), p = parts(market, date);
+    const dayTxt = p.date === s.date ? "today" : "on " + date.toLocaleDateString("en-GB", { timeZone: ZONE[market], weekday: "long" });
+    return `${dayTxt} at ${exClock(date, market)} ${CITY[market]}${yours(date, market)}`;
+  }
 
   // one line on the state of a market, e.g. "US pre-market trading (thin, from 04:00); the regular session opens
   // today at 09:30 New York time (22:30 your time)."
@@ -214,6 +264,8 @@
     ["HK", "US"].forEach((m) => get(m + "/quotes.json").then((d) => { if (d && lastSeen[m] === undefined) lastSeen[m] = d.generated; }));
   }
 
-  W.LIVE = { quote, quotes, bars, status, merge, watch, day, clock, repo, session, nextOpen, marketLine, sessionOfBar, offsetMin, _poll: poll };
-  if (typeof module !== "undefined") module.exports = { merge, session, nextOpen, marketLine, sessionOfBar, offsetMin, parts, withBars, patchBars };
+  W.LIVE = { quote, quotes, bars, status, merge, watch, day, clock, repo, session, nextOpen, marketLine, sessionOfBar, offsetMin,
+             zone, barUTC, yourTimeOfBar, nextUpdate, whenText, _poll: poll };
+  if (typeof module !== "undefined") module.exports = { merge, session, nextOpen, marketLine, sessionOfBar, offsetMin, parts, withBars, patchBars,
+                                                         zone, barUTC, yourTimeOfBar, nextUpdate, whenText };
 })();

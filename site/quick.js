@@ -131,6 +131,7 @@
           50% would be a coin flip. Trading costs, on the other hand, are certain. So treat this list as “where the odds are least bad”, not as tips, never borrow
           for it, and check each stock's page (its leverage check and its 1-in-20 loss) before you trade.</div></div>
       <div class="card">
+        <div id="q-updates" class="notice small" style="margin:0 0 12px"><b>When this page updates</b></div>
         <div class="tabs">${tab("h", "1", "Next trading day", H === "1")}${tab("h", "3", "3 trading days", H === "3")}${tab("h", "5", "1 week", H === "5")}</div>
         <div class="tabs">${tab("m", "ALL", "All markets", state.m === "ALL")}${tab("m", "US", "United States", state.m === "US")}${tab("m", "HK", "Hong Kong", state.m === "HK")}</div>
         <div class="tabs">${tab("t", "ALL", "Stocks and ETFs", state.t === "ALL")}${tab("t", "S", "Stocks", state.t === "S")}${tab("t", "ETF", "ETFs", state.t === "ETF")}</div>
@@ -186,8 +187,32 @@
     const more = document.getElementById("qmore");
     if (more) more.onclick = () => { state.n += 50; render(app, d); };
     app.querySelectorAll("tr[data-id]").forEach((tr) => tr.onclick = () => { location.hash = "#/stock/" + encodeURIComponent(tr.dataset.id); });
+    fillUpdates();
   }
   function esc2(s) { return window.SITE.esc(s); }
+
+  // how often each part of the page changes, with the latest and next times (the reader's own time added)
+  async function fillUpdates() {
+    const el = document.getElementById("q-updates"), L = window.LIVE;
+    if (!el || !L) return;
+    const st = await L.status(), ms = (st && st.markets) || {}, qd = (DATA && DATA.quick) || {};
+    const last = (m) => {
+      const u = ms[m] && ms[m].updated;
+      if (!u) return "–";
+      const t = new Date(u).getTime(), ago = Math.max(0, Math.round((Date.now() - t) / 60000));
+      return esc2(L.clock(t / 1000, m)) + (ago < 90 ? ` (${ago < 1 ? "just now" : ago + " min ago"})` : "");
+    };
+    const day = (m) => (qd[m] && qd[m].day ? new Date(qd[m].day + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : "–");
+    if (!document.body.contains(el)) return;
+    el.innerHTML = `<b>When this page updates</b><ul style="margin:6px 0 0">
+      <li><b>Prices in “Now”</b> (and the charts' bars for today on each stock's page): every <b>5 minutes</b> while a market trades, every <b>10</b> in the US
+        pre-market (04:00-09:30 New York time) and after hours (16:00-20:00); delayed, Hong Kong by at least 15 minutes. This page checks for new prices
+        about every 90 seconds by itself. Latest: Hong Kong ${last("HK")}; US ${last("US")}.</li>
+      <li><b>Quick score, expected result, chance of a gain and typical move</b>: <b>once a trading day</b> for each market, from that day's closing prices,
+        by the full update that starts after the close and is ready about an hour later (company data such as new results follow about an hour after
+        that). Next: Hong Kong ${esc2(L.whenText("HK", L.nextUpdate("HK")))}; US ${esc2(L.whenText("US", L.nextUpdate("US")))}.
+        Now from the close of ${esc2(day("HK"))} (Hong Kong) and ${esc2(day("US"))} (US).</li></ul>`;
+  }
 
   async function page(app) {
     const d = await load();

@@ -12,7 +12,8 @@ What it does, every few minutes on weekdays:
   * US pre-market 04:00-09:30 and after hours 16:00-20:15 New York time: every 10 minutes; regular session every 5;
   * pushes the files to the branch "live" (one commit, replaced each time), which the website reads;
   * at 16:40 HKT and 16:25 New York time starts the full update (nightly.yml) for the market that has just
-    closed, so every score, table and chart includes that day's close within one to two hours of it.
+    closed, in two steps: prices, scores and charts first (ready about an hour after the close), then that market's
+    company data (accounts, filings, results), queued behind it.
 
     python scripts/live_keeper.py --out live [--minutes 345] [--after RUN_ID]
 
@@ -85,17 +86,23 @@ def dispatch(repo: str, token: str, workflow: str, inputs: dict) -> None:
 
 # ------------------------------------------------------------------ schedule
 def due_updates(now: datetime, done: dict, phase_name: str) -> list[tuple[str, dict]]:
-    """Full updates to start now: one per market and trading day, from its AFTER_CLOSE time for CATCH_UP_HOURS."""
+    """Full updates to start now, per market and trading day, from its AFTER_CLOSE time for CATCH_UP_HOURS, in two
+    steps: first prices, scores and charts from the company data already saved (about an hour), then the market's
+    company data again (accounts, filings, results: about 1.5 hours more), queued behind the first."""
     out = []
     for m, (h, mi) in AFTER_CLOSE.items():
         lt = LP.local(m, now)
         if lt.weekday() >= 5:
             continue
         at = lt.replace(hour=h, minute=mi, second=0, microsecond=0)
-        key = f"update-{m}-{lt.date().isoformat()}"
-        if at <= lt < at + timedelta(hours=CATCH_UP_HOURS) and key not in done:
-            out.append((key, {"phase": phase_name, "reason": f"after the {'Hong Kong' if m == 'HK' else 'US'} close",
-                              "collect": m}))
+        if not at <= lt < at + timedelta(hours=CATCH_UP_HOURS):
+            continue
+        name, day = ("Hong Kong" if m == "HK" else "US"), lt.date().isoformat()
+        if f"update-{m}-{day}" not in done:
+            out.append((f"update-{m}-{day}", {"phase": phase_name, "reason": f"after the {name} close: prices, scores and charts",
+                                              "collect": "none"}))
+        if f"data-{m}-{day}" not in done:
+            out.append((f"data-{m}-{day}", {"phase": phase_name, "reason": f"after the {name} close: company data", "collect": m}))
     return out
 
 
@@ -108,8 +115,8 @@ def next_update_time(now: datetime, done: dict) -> datetime:
             if d.weekday() >= 5:
                 continue
             at = d.replace(hour=h, minute=mi, second=0, microsecond=0)
-            key = f"update-{m}-{at.date().isoformat()}"
-            if key in done or at + timedelta(hours=CATCH_UP_HOURS) <= lt:
+            day = at.date().isoformat()
+            if (f"update-{m}-{day}" in done and f"data-{m}-{day}" in done) or at + timedelta(hours=CATCH_UP_HOURS) <= lt:
                 continue
             best = min(best, max(at, lt).astimezone(timezone.utc))
             break

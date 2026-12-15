@@ -82,9 +82,11 @@ for years beats most short-term traders, professional or not.
   and asks only every 30 minutes.
 - **Scores and everything else after each close.** Scores are not recalculated from live prices (the models are
   tested on closing prices). Instead the live job starts the full update right after each market closes: 16:40 HKT
-  for Hong Kong and 16:25 New York time for the US, so every score, table and chart includes that day's close within
-  one to two hours (each update re-collects company data only for the market that has just closed). The full update
-  downloads prices again whenever its saved copy predates the market's latest close
+  for Hong Kong and 16:25 New York time for the US, in two steps. First prices, scores, tables and charts, from the
+  company data already saved: ready about an hour after the close. Then the market's company data again (accounts,
+  filings, results; on 15 December this took 99 minutes for Hong Kong's 941 securities, paced for Yahoo), queued
+  behind the first step, which refreshes everything once more. The full update downloads prices again whenever its
+  saved copy predates the market's latest close
   (before 14 December it reused copies up to 18 hours old, which is why the update of 14 December 08:51 UTC still
   showed Friday's Hong Kong closes). Yahoo fills a Hong Kong share's daily bar hours after the close: on 14 December
   at 18:30 UTC the day's row was still empty while the quote had the 16:08 HKT close. The update then builds the
