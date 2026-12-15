@@ -51,7 +51,7 @@
     const S = window.SITE, lq = LIVEQ[r.m], q = lq && lq.q[r.id], day = ((DATA.quick || {})[r.m] || {}).day;
     // newer than the closes the Quick score used: a later day, or the same day's after hours
     if (!q || (day && (q.date < day || (q.date === day && q.session !== "post")))) return '<span class="muted">–</span>';
-    const ch = q.session === "post" && q.date === day && q.extChange != null ? q.extChange : q.change;
+    const ch = q.session === "post" && q.date === day ? (r.p > 0 ? q.price / r.p - 1 : q.extChange) : q.change;   // after hours: since the official close
     const lab = q.session === "pre" ? "Pre-market" : q.session === "post" ? "After hours" : "Live";
     return `<span title="${S.esc(lab + " at " + q.at + ", delayed" + (q.session === "post" && q.date === day ? "; change since today's close" : "; change since the last close"))}">${S.money(q.price, r.c)} <span class="${S.cls(ch)}">${S.pct(ch, 1, true)}</span>${q.session !== "regular" ? ` <span class="tag">${q.session === "pre" ? "pre" : "AH"}</span>` : ""}</span>`;
   }

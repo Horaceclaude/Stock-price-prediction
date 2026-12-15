@@ -190,7 +190,9 @@
       const x = idx.get(td.dataset.lp), lq = x && by[x.m], q = lq && lq.q[x.id];
       const pd = x && x.pd ? String(x.pd) : (state.meta.price_dates || {})[x && x.m] || "";
       const newer = q && (q.date > pd || (q.date === pd && q.session === "post")) && pd;
-      td.innerHTML = newer ? `<span title="${esc((q.session === "pre" ? "Pre-market" : q.session === "post" ? "After hours" : "Live") + " at " + q.at + ", delayed; last close " + money(x.p, x.c))}">${money(q.price, x.c)} <span class="small ${cls(q.session === "post" && q.extChange != null && q.date === pd ? q.extChange : q.change)}">${pct(q.session === "post" && q.extChange != null && q.date === pd ? q.extChange : q.change, 1, true)}</span>${q.session !== "regular" ? ` <span class="tag">${q.session === "pre" ? "pre" : "AH"}</span>` : ""}</span>` : money(x.p, x.c);
+      // after hours of the day the full update has: the change since that day's official close
+      const ch = newer && q.session === "post" && q.date === pd && x.p > 0 ? q.price / x.p - 1 : q && q.change;
+      td.innerHTML = newer ? `<span title="${esc((q.session === "pre" ? "Pre-market" : q.session === "post" ? "After hours" : "Live") + " at " + q.at + ", delayed; last close " + money(x.p, x.c))}">${money(q.price, x.c)} <span class="small ${cls(ch)}">${pct(ch, 1, true)}</span>${q.session !== "regular" ? ` <span class="tag">${q.session === "pre" ? "pre" : "AH"}</span>` : ""}</span>` : money(x.p, x.c);
     });
   }
 
@@ -203,7 +205,7 @@
     const dayName = isToday ? "today" : "on " + new Date(q.date + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
     let label, ch, base, extra = "";
     if (q.session === "pre") { label = "Pre-market"; ch = q.change; base = "since the last close"; }
-    else if (q.session === "post" && q.sameDay) { label = "After hours"; ch = q.extChange; base = `since the close ${dayName}`; }
+    else if (q.session === "post" && q.sameDay) { label = "After hours"; ch = r.price > 0 ? q.price / r.price - 1 : q.extChange; base = `since the close ${dayName}`; }   // the official close
     else if (q.session === "post") {
       label = "After hours"; ch = q.change; base = "since the last close";
       extra = ` Close ${dayName} (provisional): ${money(q.reg, ccy)} <span class="${cls(q.regChange)}">${pct(q.regChange, 2, true)}</span>.`;
