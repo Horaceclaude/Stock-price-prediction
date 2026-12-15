@@ -12,7 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from engine import config  # noqa: E402
 from engine.data.prices import CHART, _parse_chart  # noqa: E402
 
-syms = sys.argv[1:] or ["0700.HK", "0005.HK", "AAPL"]
+args = sys.argv[1:]
+SPARK_MODE = bool(args) and args[0] == "spark"
+syms = (args[1:] if SPARK_MODE else args) or ["0700.HK", "0005.HK", "AAPL"]
 s = requests.Session()
 H = {"User-Agent": config.USER_AGENT, "Accept": "*/*"}
 now = int(time.time())
@@ -36,4 +38,37 @@ for sym in syms:
               f" | last bars (UTC) {last} | parser keeps up to {None if df is None else df.index[-1].date()}"
               f" | regular period {fmt(reg.get('start'))} - {fmt(reg.get('end'))} | regularMarketTime {fmt(meta.get('regularMarketTime'))}",
               flush=True)
+        time.sleep(1.5)
+
+
+if SPARK_MODE:
+    # which forms of the batch (spark) request return extended-hours prices
+    forms = [("v8 spark", "https://query1.finance.yahoo.com/v8/finance/spark", p) for p in (
+        {"range": "1d", "interval": "1m"}, {"range": "1d", "interval": "5m"},
+        {"range": "1d", "interval": "1m", "includePrePost": "true"}, {"range": "1d", "interval": "5m", "includePrePost": "true"},
+        {"range": "1d", "interval": "2m", "includePrePost": "true"})] + [
+        ("v7 spark", "https://query1.finance.yahoo.com/v7/finance/spark", {"range": "1d", "interval": "5m", "includePrePost": "true", "indicators": "close", "includeTimestamps": "true"}),
+        ("v8 chart", "https://query1.finance.yahoo.com/v8/finance/chart/" + syms[0], {"range": "1d", "interval": "5m", "includePrePost": "true"})]
+    for name, url, params in forms:
+        q = dict(params)
+        if "chart" not in name:
+            q["symbols"] = ",".join(syms)
+        r = s.get(url, params=q, headers=H, timeout=30)
+        body = r.text
+        last = ""
+        try:
+            j = r.json()
+            if "chart" in j:
+                res = j["chart"]["result"][0]
+                ts = res.get("timestamp") or []
+                last = f"{len(ts)} points, last {fmt(ts[-1]) if ts else None}"
+            else:
+                d = j.get(syms[0]) or ((j.get("spark") or {}).get("result") or [{}])[0]
+                if "response" in d:
+                    d = d["response"][0]
+                ts = d.get("timestamp") or []
+                last = f"{len(ts)} points, last {fmt(ts[-1]) if ts else None}"
+        except Exception as exc:  # noqa: BLE001
+            last = f"not parsed: {exc}"
+        print(f"SPARK {name} {params} | HTTP {r.status_code} | {last} | {body[:220]!r}", flush=True)
         time.sleep(1.5)
