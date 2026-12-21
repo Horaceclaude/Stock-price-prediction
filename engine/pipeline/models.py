@@ -294,6 +294,27 @@ def edge_stats(arr, dates=None, universe=None, per_year: float = 52.0) -> dict:
     return out
 
 
+def decile_tables(o: pd.DataFrame, tcol: str) -> dict:
+    """The out-of-sample test of a ranking, one period per test date (weekly): the top 10% minus the bottom 10%, and a
+    buyer of the top 10% against the average security (no short selling), before and after one round trip of each
+    security's trading costs. Needs more than 20 periods; each summarised by edge_stats (52 periods a year)."""
+    rows, buy, days_used, univ = [], [], [], []
+    for d, g in o.dropna(subset=["combo", tcol]).groupby("date"):
+        if len(g) < 30 or g["combo"].nunique() < 10:   # no view that day: nothing to rank
+            continue
+        days_used.append(d)
+        univ.append(len(g))
+        qq = g["combo"].rank(pct=True)
+        top, bot = g[qq >= 0.9], g[qq <= 0.1]
+        gross = top[tcol].mean() - bot[tcol].mean()
+        rows.append((gross, gross - top["cost"].mean() - bot["cost"].mean()))
+        edge = top[tcol].mean() - g[tcol].mean()
+        buy.append((edge, edge - top["cost"].mean()))
+    if len(rows) <= 20:
+        return {}
+    return {"long_short": edge_stats(rows, days_used, univ), "top_decile": edge_stats(buy, days_used, univ)}
+
+
 def run_short_market(sp: pd.DataFrame, market: str, costs: dict) -> dict:
     """Weekly cross-sectional models for the next 1, 3, 5 and 21 trading days, tested walk-forward.
 
@@ -350,24 +371,7 @@ def run_short_market(sp: pd.DataFrame, market: str, costs: dict) -> dict:
                         "calibration_slope": slope, "calibration": cal, "direction_hit_rate": hit,
                         "bates_granger_weights": w, "model_mse": mse})
             if hz <= 5:  # weekly rebalanced top-minus-bottom decile, before and after trading costs
-                rows, buy, days_used, univ = [], [], [], []
-                for d, g in o.dropna(subset=["combo", tcol]).groupby("date"):
-                    if len(g) < 30 or g["combo"].nunique() < 10:   # no view that day: nothing to rank
-                        continue
-                    days_used.append(d)
-                    univ.append(len(g))
-                    qq = g["combo"].rank(pct=True)
-                    top, bot = g[qq >= 0.9], g[qq <= 0.1]
-                    gross = top[tcol].mean() - bot[tcol].mean()
-                    rows.append((gross, gross - top["cost"].mean() - bot["cost"].mean()))
-                    # a buyer of the top 10% (no short selling): how much it beat the average security, before and
-                    # after one round trip of trading costs
-                    edge = top[tcol].mean() - g[tcol].mean()
-                    buy.append((edge, edge - top["cost"].mean()))
-                if len(rows) > 20:
-                    # one rebalance a week, so 52 periods a year for the Sharpe ratio
-                    res["long_short"] = edge_stats(rows, days_used, univ)
-                    res["top_decile"] = edge_stats(buy, days_used, univ)
+                res.update(decile_tables(o, tcol))
         else:
             res.update({"calibration_slope": 0.0, "bates_granger_weights": {}})
         # live model on all labelled weeks

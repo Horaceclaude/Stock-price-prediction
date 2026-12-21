@@ -18,7 +18,7 @@ from engine.data import hkex
 from engine.equations import events as EV
 from engine.pipeline import analyze as AN
 from engine.pipeline import financials as FIN
-from engine.pipeline.models import edge_stats
+from engine.pipeline.models import decile_tables, edge_stats
 from tests.test_site_js import NODE, js
 
 needs_node = pytest.mark.skipif(NODE is None, reason="Node.js not installed")
@@ -157,6 +157,27 @@ def test_interim_figures_that_do_not_fit_are_rejected():
     assert info["interims_rejected"] == 2
 
 
+def test_collect_reads_interim_announcements(monkeypatch):
+    """The collection step with HKEX stubbed: the interim announcement's figures reach the statements, with its
+    leasing words counted (before, interim announcements were only read for their tone)."""
+    from datetime import datetime
+    from engine.pipeline import collect as COL
+    lease_words = " Our ship leasing business: finance lease receivables. " * 6
+    anns = [{"released": datetime(2026, 8, 24, 19, 37), "title": "INTERIM RESULTS ANNOUNCEMENT FOR THE SIX MONTHS ENDED 30 JUNE 2026",
+             "url": "x", "kind": "interim", "news_id": "test-interim-2026", "period_end": pd.Timestamp("2026-06-30").date()}]
+    monkeypatch.setattr(hkex, "stock_id", lambda http, code: 1)
+    monkeypatch.setattr(hkex, "results_announcements", lambda http, sid: anns)
+    monkeypatch.setattr(hkex, "pdf_text", lambda http, url, nid=None: INTERIM + lease_words)
+    fund, texts, info = COL._hk_reports(None, 3877, _fund(YEARS), 4, {"name": "TEST SHIPPING"})
+    assert info["interims_parsed"] == 1 and info["interims_rejected"] == 0 and info["leasing_mentions"] == 13
+    assert len(texts) == 1 and texts[0]["kind"] == "interim"
+    lc = FIN.summary(fund, [], None, 1.0)["latest_change"]
+    assert lc["rev_growth"] == pytest.approx(1911234 / 2017965 - 1) and lc["earn_growth"] == pytest.approx((1222452 - 1105585) / 1105585)
+    # the half year is usable from the day after its release
+    row = fund[(fund["period_end"] == "2026-06-30") & (fund["ptype"] == "I")].iloc[0]
+    assert pd.Timestamp(row["available"]) == pd.Timestamp("2026-08-25")
+
+
 def test_leasing_businesses_are_recognised():
     assert hkex.leasing_mentions(INTERIM) == 1
     lessor_text = "Our ship leasing business grew. Finance lease receivables rose. " * 6
@@ -184,6 +205,34 @@ def test_edge_stats_range_drawdown_and_sharpe():
     assert s["net_sharpe_ann"] == pytest.approx(m / sd * math.sqrt(52))
     assert s["n_universe"] == pytest.approx(100) and s["first_date"] == "2024-01-05" and s["last_date"] == "2024-02-09"
     assert s["net_hit_rate"] == pytest.approx(0.5)
+
+
+def test_decile_tables_feed_the_backtest_statistics():
+    # 30 weekly test dates x 40 securities; the ranking knows a little of the next week's move
+    rng = np.random.default_rng(7)
+    rows = []
+    for k in range(30):
+        d = pd.Timestamp("2024-01-05") + pd.Timedelta(weeks=k)
+        y = rng.normal(0, 0.03, 40)
+        for i in range(40):
+            rows.append({"id": f"S{i}", "date": d, "y5": y[i], "combo": 0.3 * y[i] + rng.normal(0, 0.03), "cost": 0.004})
+    o = pd.DataFrame(rows)
+    t = decile_tables(o, "y5")
+    td, ls = t["top_decile"], t["long_short"]
+    assert td["periods"] == 30 and td["n_universe"] == pytest.approx(40)
+    assert td["first_date"] == "2024-01-05" and td["last_date"] == str((pd.Timestamp("2024-01-05") + pd.Timedelta(weeks=29)).date())
+    # by hand: each week the top 10% (4 securities) against all 40, averaged over the weeks
+    edges = []
+    for _, g in o.groupby("date"):
+        q = g["combo"].rank(pct=True)
+        edges.append(g[q >= 0.9]["y5"].mean() - g["y5"].mean())
+    assert td["gross_mean"] == pytest.approx(np.mean(edges))
+    assert td["net_ci95"][0] < td["net_mean"] < td["net_ci95"][1]
+    assert td["gross_mean"] - td["net_mean"] == pytest.approx(0.004)
+    assert ls["gross_mean"] - ls["net_mean"] == pytest.approx(0.008)
+    assert td["net_max_drawdown"] <= 0 and td["net_sharpe_ann"] is not None
+    # 20 periods or fewer: no table (too few to judge)
+    assert decile_tables(o[o["date"] < pd.Timestamp("2024-01-05") + pd.Timedelta(weeks=20)], "y5") == {}
 
 
 # ------------------------------------------------------------------ the browser parts (Node.js)
