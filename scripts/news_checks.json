@@ -4,7 +4,7 @@
  "rubric": [
   "past 7 days: rating downgrade -10, upgrade +10 (Womack 1996); price-target change of 10% or more, or one that crosses the share price, -5 / +5 (Brav and Lehavy 2003), smaller changes 0; confirmed guidance raise or major positive company event +10, profit warning, guidance cut or legal/regulatory blow -20; routine insider sales and unconfirmed reports 0",
   "past 30 days: a sharp fall that began with company-specific bad news -10, one driven by sector-wide news -5 (Chan 2003: after news, prices tend to keep drifting; the bounce this trade counts on is mainly a no-news effect)",
-  "next 7 days: results due -> score 10 and no Buy; results 6-10 trading days away -10; a checked ex-dividend date -5 (a date guessed from earlier years is shown but not scored)",
+  "next 7 days: results checked by hand -> score 10 and no Buy (6-10 trading days away -10); a results date only estimated from past report dates is shown and, inside the week, blocks a Buy, but is not scored; a checked ex-dividend date -5 (a date guessed from earlier years is shown but not scored)",
   "market-wide events (economic data, holiday hours, index changes) 0 for single securities; index-inclusion effects have largely disappeared since 2010 (Greenwood and Sammon 2025)"
  ],
  "securities": {

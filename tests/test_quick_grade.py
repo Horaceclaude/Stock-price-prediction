@@ -162,8 +162,15 @@ def test_news_rules(tmp_path):
     web = {"checked": "web", "items": [{"date": "2026-12-16", "source": "X", "title": "downgrade", "effect": -10}]}
     due, soon, checked = call(tmp_path, ("news", [r_due, {"d": d}, d["t"][-1], None]), ("news", [r_soon, {"d": d}, d["t"][-1], None]),
                               ("news", [stock(d), {"d": d}, d["t"][-1], web]))
-    assert due["resultsInWindow"] and due["score"] == 10
-    assert not soon["resultsInWindow"] and soon["score"] == 40
+    # an estimated results date inside the week blocks a Buy but isn't scored; one just after the week is only shown
+    assert due["resultsInWindow"] and due["score"] == 50
+    assert not soon["resultsInWindow"] and soon["score"] == 50
+    day0 = d["t"][-1]
+    iso = lambda t: __import__("datetime").date.fromordinal(__import__("datetime").date(1970, 1, 1).toordinal() + t).isoformat()
+    chk_in, chk_soon = call(tmp_path, ("news", [stock(d), {"d": d}, day0, {"checked": "web", "items": [], "results": iso(day0 + 2)}]),
+                            ("news", [stock(d), {"d": d}, day0, {"checked": "web", "items": [], "results": iso(day0 + 10)}]))
+    assert chk_in["resultsInWindow"] and chk_in["score"] == 10      # a checked date is scored
+    assert not chk_soon["resultsInWindow"] and chk_soon["score"] == 40
     assert checked["score"] == 40 and checked["checked"] == "web"
     # a quarterly dividend paid in this same week last year: flagged, unless this quarter's dividend already went ex,
     # or a checked ex-date says otherwise

@@ -226,20 +226,26 @@
 
   // ------------------------------------------------------------------ news and events
   const dayISO = (t) => new Date(t * 86400000).toISOString().slice(0, 10);
-  // starts neutral at 50. Results within the week: 10 (a jump can skip the stop). Results 6-10 trading days away:
-  // -10. A checked ex-dividend date in the coming week: -5 (one guessed from earlier years is shown, not scored).
+  // starts neutral at 50. Checked results within the week: 10 and no Buy (a jump can skip the stop); checked results
+  // 6-10 days away: -10; an estimated results date is shown (inside the week it blocks a Buy) but not scored. A checked
+  // ex-dividend date in the coming week: -5 (one guessed from earlier years is shown, not scored).
   // web: { checked: "web" | "site", items: [{ date, source, title, url, effect, why }] }, each effect added.
   function news(r, P, day, web) {
     const st = r.short_term || {}, items = [];
     let score = 50, resultsInWindow = false;
+    // results dates: one checked by hand (web.results) is scored; one the site estimates from past report dates is shown,
+    // and inside the week it still blocks a Buy as a precaution, but it doesn't lower the score (estimates can be wrong)
     const n = st.results_in_trading_days;
-    if (st.next_results_date && isNum(n) && n >= 0) {
+    if (web && web.results) {
+      const rd = Math.round(Date.parse(web.results + "T00:00:00Z") / 86400000);
+      if (isFinite(rd) && rd >= day && rd <= day + 7) { resultsInWindow = true; items.push({ kind: "results", date: web.results, effect: null, why: `results due on ${web.results} (checked): the price can jump past the stop` }); }
+      else if (isFinite(rd) && rd > day + 7 && rd <= day + 14) { score -= 10; items.push({ kind: "results", date: web.results, effect: -10, why: `results due on ${web.results} (checked), just after the week` }); }
+    } else if (st.next_results_date && isNum(n) && n >= 0) {
       if (n <= H) {
         resultsInWindow = true;
-        items.push({ kind: "results", date: st.next_results_date, effect: null, why: `results expected around ${st.next_results_date} (about ${n} trading day${n === 1 ? "" : "s"} away; estimated from past report dates): the price can jump past the stop` });
+        items.push({ kind: "results", date: st.next_results_date, effect: 0, why: `results possibly around ${st.next_results_date} (estimated from past report dates, not confirmed): no Buy until it is checked; not scored` });
       } else if (n <= 2 * H) {
-        score -= 10;
-        items.push({ kind: "results", date: st.next_results_date, effect: -10, why: `results expected around ${st.next_results_date}, just after the week (estimated from past report dates)` });
+        items.push({ kind: "results", date: st.next_results_date, effect: 0, why: `results possibly around ${st.next_results_date}, just after the week (estimated from past report dates, not confirmed; not scored)` });
       }
     }
     const divs = ((P && P.div) || []).filter((d) => d && d[1] > 0);
@@ -260,7 +266,7 @@
       if (past !== null) items.push({ kind: "dividend", date: dayISO(past), effect: 0, why: `possible ex-dividend this week: one went ex on ${dayISO(past)}, the same week of an earlier year (a guess, not a confirmed date, so not scored); the price drops by the dividend that day` });
     }
     for (const it of (web && web.items) || []) { if (isNum(it.effect)) score += it.effect; items.push(Object.assign({ kind: "news" }, it)); }
-    if (resultsInWindow) score = Math.min(score, 10);
+    if (resultsInWindow && web && web.results) score = Math.min(score, 10);
     return { score: clamp(score, 0, 100), items, resultsInWindow, checked: (web && web.checked) || null };
   }
 
@@ -346,7 +352,7 @@
       if (!(out.probEdge >= P_EDGE)) gates.push(`not clearly better than the average stock: ${pc(out.probEdge)} confidence that the average edge after costs is above zero, needs ${need}`);
     }
     if (!(rrNet >= RR_MIN)) gates.push(`reward-to-risk after costs ${isNum(rrNet) ? rrNet.toFixed(2) : "–"} : 1, below ${RR_MIN} : 1`);
-    if (nw.resultsInWindow) gates.push("results are due within the week");
+    if (nw.resultsInWindow) gates.push("results are (or may be) due within the week");
     if (nw.checked !== "web") gates.push("news not checked by a person yet: read the latest headlines first");
     if (nw.score < 40) gates.push("news is negative");
     let score = raw, cap = null;
