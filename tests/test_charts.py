@@ -8,7 +8,7 @@ from engine.pipeline import charts as CH
 from engine.pipeline import shortterm as ST
 
 
-def _px(n=1000, start="2022-01-03"):
+def _px(n=1600, start="2020-09-01"):
     idx = pd.bdate_range(start, periods=n)
     c = np.linspace(100, 200, n)
     return pd.DataFrame({"open": c - 1, "high": c + 2, "low": c - 2, "close": c, "volume": np.arange(n) * 10.0,
@@ -21,7 +21,7 @@ def test_daily_and_weekly_bars():
     px.loc[px.index[7], "high"] = px.loc[px.index[7], "close"] - 5  # a high below the close (bad data)
     p = CH.daily_payload(px, {"results_dates": ["2023-02-01", None, "2024-02-01"]}, "USD")
     d, w = p["d"], p["w"]
-    first_week = (px.index.max() - pd.DateOffset(years=3)).to_period("W-FRI")
+    first_week = (px.index.max() - pd.DateOffset(years=CH.DAILY_YEARS)).to_period("W-FRI")
     assert len(d["t"]) == int((px.index.to_period("W-FRI") > first_week).sum())
     assert d["t"][-1] == (px.index[-1] - pd.Timestamp("1970-01-01")).days
     # the daily part starts a new week: the last weekly bar and the first daily bar are in different weeks
@@ -37,7 +37,7 @@ def test_daily_and_weekly_bars():
     assert w["h"][0] == CH._sig(first["high"].max()) and w["v"][0] == int(first["volume"].sum())
     assert w["t"][0] == (first.index.max() - pd.Timestamp("1970-01-01")).days and len(w["t"]) == len(wk)
     assert CH.clean_ohlc(px).loc[px.index[5], "open"] == px.loc[px.index[5], "close"]
-    assert len(p["div"]) == 3 and p["div"][0][1] == 0.5
+    assert len(p["div"]) == len(px) // 250 - (len(px) % 250 == 0) and p["div"][0][1] == 0.5
     assert p["results"] == sorted({(pd.Timestamp(x) - pd.Timestamp("1970-01-01")).days for x in ("2023-02-01", "2024-02-01")})
     assert CH._sig(123.456789123) == 123.457 and CH._sig(0.0012345678) == 0.00123457
 

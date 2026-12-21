@@ -1,7 +1,9 @@
 """Price data for the website's charts (written nightly, read by site/chart.js; no AI involved).
 
 For every security, data/prices/<id>.json holds:
-  d  daily bars for the last 3 years       t = days since 1970-01-01, o/h/l/c prices, v volume
+  d  daily bars for the last 5 years       t = days since 1970-01-01, o/h/l/c prices, v volume
+                                           (5 years so the stock page's "When to sell" tool can replay real days,
+                                           including 2022's fall; the chart itself shows 5Y and MAX as weekly bars)
   w  weekly bars for all earlier history    (each week dated by its last trading day)
   div   dividends: [day, amount]            results: past results-announcement days
 and data/intraday/<id>.json the last five trading days of 5-minute bars (t = exchange-local seconds), fetched from
@@ -25,7 +27,7 @@ from ..data.http import Http
 from ..data.prices import CHART, cache_max_age
 
 log = logging.getLogger(__name__)
-DAILY_YEARS = 3
+DAILY_YEARS = 5
 EPOCH = pd.Timestamp("1970-01-01")
 
 
