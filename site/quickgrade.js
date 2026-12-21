@@ -5,7 +5,8 @@
    - volatility 15%: the typical day's range (ATR 14) as a share of the price: enough to beat costs, not reckless;
    - trend and momentum 20%: price against its 20- and 50-day averages, their direction, the last month, overbought;
    - news and events 15%: results due within the week, a likely ex-dividend, news checked for the past 7 days;
-   - reward for the risk 35%: the reward-to-risk ratio after costs, and the expected result per unit of risk.
+   - reward for the risk 35%: the lower of two scores, the reward-to-risk ratio after costs and the expected result per
+     unit of risk (the lower of the two expected values).
    The label comes only from the score: Buy 70-100, Watch 50-69, Avoid 0-49. Two caps are part of the score:
    at most 69 (so never a Buy) unless the expected value after costs is positive both ways it is measured, the
    reward-to-risk ratio after costs is at least 1.5, no results are due within the week, the news was checked and
@@ -226,7 +227,7 @@
   // ------------------------------------------------------------------ news and events
   const dayISO = (t) => new Date(t * 86400000).toISOString().slice(0, 10);
   // starts neutral at 50. Results within the week: 10 (a jump can skip the stop). Results 6-10 trading days away:
-  // -10. A dividend that went ex in this same week of an earlier year: -5 (a pattern, not a confirmed date).
+  // -10. A checked ex-dividend date in the coming week: -5 (one guessed from earlier years is shown, not scored).
   // web: { checked: "web" | "site", items: [{ date, source, title, url, effect, why }] }, each effect added.
   function news(r, P, day, web) {
     const st = r.short_term || {}, items = [];
@@ -255,7 +256,8 @@
       const already = gap >= 60 && last <= day && last >= day - 0.6 * gap;
       let past = null;
       if (!already) for (const [t] of divs) for (let y = 1; y <= 3; y++) { const s = t + Math.round(365.25 * y); if (s >= day - 2 && s <= day + 9) past = t; }
-      if (past !== null) { score -= 5; items.push({ kind: "dividend", date: dayISO(past), effect: -5, why: `possible ex-dividend this week: one went ex on ${dayISO(past)}, the same week of an earlier year (not a confirmed date); the price drops by the dividend that day` }); }
+      // a guess from earlier years is shown but not scored (around year-end many funds go ex a few days early or late)
+      if (past !== null) items.push({ kind: "dividend", date: dayISO(past), effect: 0, why: `possible ex-dividend this week: one went ex on ${dayISO(past)}, the same week of an earlier year (a guess, not a confirmed date, so not scored); the price drops by the dividend that day` });
     }
     for (const it of (web && web.items) || []) { if (isNum(it.effect)) score += it.effect; items.push(Object.assign({ kind: "news" }, it)); }
     if (resultsInWindow) score = Math.min(score, 10);
@@ -330,7 +332,9 @@
     // the lower of the two expected values (both must hold for a Buy): -0.25 x risk = 0, 0 = 50, +0.25 x risk = 100
     const evLow = est ? Math.min(out.evR, isNum(out.evUserR) ? out.evUserR : out.evR) : null;
     const rwEV = est ? clamp(50 + 200 * evLow, 0, 100) : 0;
-    const Rw = 0.5 * rwRR + 0.5 * rwEV;
+    // the weaker of the two counts: a far target is worth nothing if the trade loses on average, and a positive average
+    // is worth little if the target is barely above the entry
+    const Rw = Math.min(rwRR, rwEV);
     const subs = { liquidity: c.L, volatility: V, trend: c.Tr, news: nw.score, reward: Rw };
     const raw = Math.round(Object.entries(W).reduce((t, [key, w]) => t + w * subs[key], 0));
     const gates = [];

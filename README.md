@@ -105,9 +105,9 @@ or ETF it gives:
   week, from five weighted parts (liquidity 15%, volatility 15%, trend and momentum 20%, news and events 15%, reward
   for the risk 35%). The chances come from what really happened in about 5 years of past weeks that started in the same
   short-term state, for the security and for its whole market (blended by empirical Bayes). The label comes only from
-  the score: Buy 70-100, Watch 50-69, Avoid 0-49; the score is held at 69 unless the expected value after costs is
-  positive, the trade is clearly better than the average stock, the reward is at least 1.5 times the risk and no results
-  are due, and at 49 for red flags. With the levels, a position size from your account and risk, and what would need
+  the score: Buy 70-100, Watch 50-69, Avoid 0-49; the score is held at 69 unless there is 80% confidence that both
+  expected values after costs and the edge over the average stock are positive, the reward is at least 1.5 times the
+  risk, no results are due and a person has checked the news, and at 49 for red flags. With the levels, a position size from your account and risk, and what would need
   to change. It never forces a pick (docs/QUICK_TRADE_GRADE.md).
 - **Your own trading costs**: position size, minimum commission per order, brokerage rate, and exchange fees with
   stamp duty, in the Short-term outlook and the Price simulator. The expected result after costs, the chance of a gain,

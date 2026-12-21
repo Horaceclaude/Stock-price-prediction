@@ -78,7 +78,7 @@ def test_part_scores_follow_their_formulas(tmp_path):
     ev_user_r = (pp0 * reward - (1 - pp0) * risk - p["entry"] * rt) / risk
     assert g["rrNet"] == pytest.approx(rr_net) and g["evR"] == pytest.approx(ev_r) and g["evUserR"] == pytest.approx(ev_user_r)
     # the reward score uses the lower of the two expected values (both must hold for a Buy)
-    assert sub["reward"] == pytest.approx(0.5 * min(100, max(0, (rr_net - 0.5) * 50)) + 0.5 * min(100, max(0, 50 + 200 * min(ev_r, ev_user_r))))
+    assert sub["reward"] == pytest.approx(min(min(100, max(0, (rr_net - 0.5) * 50)), min(100, max(0, 50 + 200 * min(ev_r, ev_user_r)))))
     assert g["raw"] == round(0.15 * sub["liquidity"] + 0.15 * sub["volatility"] + 0.20 * sub["trend"] + 0.15 * sub["news"] + 0.35 * sub["reward"])
     # the expected values
     pp = 0.3 / 0.75
@@ -173,7 +173,11 @@ def test_news_rules(tmp_path):
     flag, gone, xdin, xdout = call(tmp_path, ("news", [stock(d), pattern, day, None]), ("news", [stock(d), already, day, None]),
                                    ("news", [stock(d), pattern, day, {"checked": "web", "items": [], "exdiv": "1970-01-01"}]),
                                    ("news", [stock(d), {"d": d, "div": []}, day, {"checked": "web", "items": [], "exdiv": "2024-10-%02d" % 1}]))
-    assert flag["score"] == 45 and gone["score"] == 50
+    # a guess from earlier years is shown but not scored; this quarter's dividend already gone ex: not shown at all
+    assert flag["score"] == 50 and any(it["kind"] == "dividend" and it["effect"] == 0 for it in flag["items"])
+    assert gone["score"] == 50 and not any(it["kind"] == "dividend" for it in gone["items"])
+    xd_in = call(tmp_path, ("news", [stock(d), {"d": d, "div": []}, day, {"checked": "web", "items": [], "exdiv": "1970-01-%02d" % 1}]))[0]
+    assert xd_in["score"] == 50
     assert xdin["score"] == 50 and xdout["score"] == 50          # checked ex-dates outside the coming week don't count
 
 

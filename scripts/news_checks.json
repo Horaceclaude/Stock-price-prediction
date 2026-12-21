@@ -1,76 +1,262 @@
 {
-  "checked_on": "2026-12-21",
-  "window": "company news from 14 to 21 December 2026 (and what started a fall within 30 days), events due 22 to 29 December 2026; found by web search on 21 December 2026",
-  "rubric": [
-    "past 7 days: rating downgrade -10, upgrade +10 (Womack 1996); price-target change of 10% or more, or one that crosses the share price, -5 / +5 (Brav and Lehavy 2003), smaller changes 0; confirmed guidance raise or major positive company event +10, profit warning, guidance cut or legal/regulatory blow -20; routine insider sales and unconfirmed reports 0",
-    "past 30 days: a sharp fall that began with company-specific bad news -10, one driven by sector-wide news -5 (Chan 2003: after news, prices tend to keep drifting; the bounce this trade counts on is mainly a no-news effect)",
-    "next 7 days: results due -> score 10 and no Buy; results 6-10 trading days away -10; ex-dividend -5",
-    "market-wide events (economic data, holiday hours, index changes) 0 for single securities; index-inclusion effects have largely disappeared since 2010 (Greenwood and Sammon 2025)"
-  ],
-  "securities": {
-    "US:CRM": { "items": [
-      { "date": "2026-12-16", "source": "247 Wall St.", "url": "https://247wallst.com/investing/2026/12/17/salesforce-stock-is-down-57-and-just-got-a-sell-rating/",
-        "title": "KeyBanc downgraded Salesforce to Underweight (a sell rating) with a $145 target, the lowest on the Street; the shares fell 2.69% that Wednesday", "effect": -10, "why": "rating downgrade" },
-      { "date": "2026-12-14", "source": "TIKR", "url": "https://www.tikr.com/blog/canaccord-has-cut-its-salesforce-target-twice-this-month-at-225-it-still-says-the-selloff-went-too-far",
-        "title": "Canaccord Genuity cut its Salesforce price target to $225 from $260 (13.5%, its second cut this month) and kept a Buy rating", "effect": -5, "why": "price-target cut of 10% or more" },
-      { "date": "2026-12-03", "source": "Zacks", "url": "https://www.zacks.com/commentary/3039790/salesforce-crm-stock-slides-after-q3-earnings-buy-the-dip",
-        "title": "Shares slid after the quarterly results (2 Dec): a soft fourth-quarter outlook overshadowed the earnings beat; this news started the fall", "effect": -10, "why": "fall that began with company news" }
-    ] },
-    "US:OTIS": { "items": [
-      { "date": "2026-12-15", "source": "MarketBeat (via search)", "url": "https://www.marketbeat.com/instant-alerts/analyst-otis-worldwide-nyse-otis-stock-gets-price-target-cut-from-wells-fargo-company-2026-12-15/",
-        "title": "Wells Fargo cut its Otis price target to $74 from $75 (1.3%, still above the price) and kept Underweight", "effect": 0, "why": "small target change" },
-      { "date": "2026-12-08", "source": "GuruFocus", "url": "https://www.gurufocus.com/news/9245998/otis-worldwide-otis-shares-slide-54-as-service-margin-pressure-persists",
-        "title": "Shares fell 5.4% after the CEO warned that productivity and customer-retention problems will keep pressuring service margins in the fourth quarter; this news started the fall", "effect": -10, "why": "fall that began with company news" }
-    ] },
-    "US:ADM": { "items": [
-      { "date": "2026-12-17", "source": "Trefis (via search)", "url": "https://www.trefis.com/stock/adm/articles/635702/archer-daniels-midland-stock-11-straight-red-days-down-10/2026-12-17",
-        "title": "Eleven straight down days, about −10%; no company news found that started it (searches on 21 Dec)", "effect": 0, "why": "price move, no news" }
-    ] },
-    "US:HLT": { "items": [
-      { "date": "2026-12-21", "source": "Nasdaq (via Morningstar)", "url": "https://www.morningstar.com/news/globe-newswire/9894784/nasdaq-announces-annual-reconstitution-of-the-nasdaq-100-index",
-        "title": "Hilton joined the Nasdaq-100 before the open on 21 Dec (announced 11 Dec); the inclusion effect has largely disappeared since 2010", "effect": 0, "why": "index change" },
-      { "date": "2026-12-15", "source": "MarketBeat / alphai (via search)", "url": "https://www.marketbeat.com/stocks/NASDAQ/HLT/",
-        "title": "An executive vice president sold 5,500 shares at $362.94 under a pre-set 10b5-1 plan", "effect": 0, "why": "routine insider sale" },
-      { "date": "2026-12-15", "source": "FinExus (low-profile, not confirmed elsewhere)", "url": "https://api.finexus.net/api/news/earnings/138508/html",
-        "title": "Report of a $3.5 billion buyback expansion and raised targets; Hilton's own releases show $3.5 billion increases in Jan 2026 and Nov 2024, not December 2026", "effect": 0, "why": "unconfirmed report, not scored" }
-    ] },
-    "US:BAP": { "items": [
-      { "date": "—", "source": "web search, 21 Dec 2026", "url": "https://finviz.com/news/404233/credicorp-ltd-credicorps-3q26-quiet-period",
-        "title": "No Credicorp news dated December 2026 found (latest: October quiet-period notice)", "effect": 0, "why": "no news found" }
-    ] },
-    "US:ADSK": { "items": [
-      { "date": "2026-12-08", "source": "Trefis / aktiencheck (via search)", "url": "https://www.trefis.com/data/companies/ADSK?from=home_trending",
-        "title": "Strong quarter and a raised annual forecast, but a software-sector sell-off weighs on the shares (−7.1% since 31 Aug, from a lower P/E)", "effect": -5, "why": "fall driven by sector-wide news" }
-    ] },
-    "US:KRE": { "items": [
-      { "date": "2026-12-15", "source": "Stock Analysis (CNBC report)", "url": "https://stockanalysis.com/news/bank-stocks-bear-market-record-losing-streak/",
-        "title": "US bank stocks fell 12 sessions in a row (a record) into a bear market; KRE closed 22.7% below its 52-week high on 15 Dec", "effect": -5, "why": "fall driven by sector-wide news" }
-    ] },
-    "US:BMO": { "items": [
-      { "date": "2026-12-15", "source": "Stock Analysis (CNBC report)", "url": "https://stockanalysis.com/news/bank-stocks-bear-market-record-losing-streak/",
-        "title": "Part of the bank-stock bear market (record 12-day losing streak to 15 Dec)", "effect": -5, "why": "fall driven by sector-wide news" }
-    ] },
-    "US:MTB": { "items": [
-      { "date": "2026-12-15", "source": "Stock Analysis (CNBC report)", "url": "https://stockanalysis.com/news/bank-stocks-bear-market-record-losing-streak/",
-        "title": "Part of the bank-stock bear market (record 12-day losing streak to 15 Dec)", "effect": -5, "why": "fall driven by sector-wide news" }
-    ] },
-    "US:SPY": { "exdiv": "2026-12-18", "items": [
-      { "date": "2026-12-18", "source": "site data (dividend of $2.337 recorded)", "url": "",
-        "title": "Went ex-dividend on 18 Dec, before this week", "effect": 0, "why": "no ex-dividend in the coming week" } ] },
-    "US:VOO": { "exdiv": "2026-12-21", "items": [
-      { "date": "2026-12-21", "source": "site live quotes (previous close adjusted from 670.70 to 668.656 on 21 Dec)", "url": "",
-        "title": "Went ex-dividend on 21 Dec (about $2.04), already in today's close", "effect": 0, "why": "no ex-dividend in the coming week" } ] },
-    "US:QQQ": { "exdiv": "2026-12-21", "items": [
-      { "date": "2026-12-21", "source": "site live quotes (previous close adjusted from 677.90 to 676.72 on 21 Dec)", "url": "",
-        "title": "Went ex-dividend on 21 Dec (about $1.18), already in today's close; Nasdaq-100 reconstitution took effect the same morning", "effect": 0, "why": "no ex-dividend in the coming week" } ] },
-    "US:TQQQ": { "exdiv": "2026-12-23", "items": [
-      { "date": "2026-12-23", "source": "ProShares 2026 ETF announcements", "url": "https://www.proshares.com/etf-announcements/2026-etf-announcements",
-        "title": "Distribution ex-date 23 Dec", "effect": 0, "why": "ex-dividend in the window (scored by the ex-dividend rule)" } ] },
-    "US:SQQQ": { "exdiv": "2026-12-23", "items": [
-      { "date": "2026-12-23", "source": "ProShares 2026 ETF announcements", "url": "https://www.proshares.com/etf-announcements/2026-etf-announcements",
-        "title": "Distribution ex-date 23 Dec", "effect": 0, "why": "ex-dividend in the window (scored by the ex-dividend rule)" } ] },
-    "HK:7226": { "items": [
-      { "date": "—", "source": "site data", "url": "",
-        "title": "A 2x daily-leveraged fund: held at 49 by the leveraged-fund rule whatever the news", "effect": 0, "why": "rule" } ] }
+ "checked_on": "2026-12-21",
+ "window": "company news from 14 to 21 December 2026 (and what started a fall within 30 days), events due 22 to 29 December 2026; found by web search on 21 December 2026",
+ "rubric": [
+  "past 7 days: rating downgrade -10, upgrade +10 (Womack 1996); price-target change of 10% or more, or one that crosses the share price, -5 / +5 (Brav and Lehavy 2003), smaller changes 0; confirmed guidance raise or major positive company event +10, profit warning, guidance cut or legal/regulatory blow -20; routine insider sales and unconfirmed reports 0",
+  "past 30 days: a sharp fall that began with company-specific bad news -10, one driven by sector-wide news -5 (Chan 2003: after news, prices tend to keep drifting; the bounce this trade counts on is mainly a no-news effect)",
+  "next 7 days: results due -> score 10 and no Buy; results 6-10 trading days away -10; a checked ex-dividend date -5 (a date guessed from earlier years is shown but not scored)",
+  "market-wide events (economic data, holiday hours, index changes) 0 for single securities; index-inclusion effects have largely disappeared since 2010 (Greenwood and Sammon 2025)"
+ ],
+ "securities": {
+  "US:CRM": {
+   "items": [
+    {
+     "date": "2026-12-16",
+     "source": "247 Wall St.",
+     "url": "https://247wallst.com/investing/2026/12/17/salesforce-stock-is-down-57-and-just-got-a-sell-rating/",
+     "title": "KeyBanc downgraded Salesforce to Underweight (a sell rating) with a $145 target, the lowest on the Street; the shares fell 2.69% that Wednesday",
+     "effect": -10,
+     "why": "rating downgrade"
+    },
+    {
+     "date": "2026-12-14",
+     "source": "TIKR",
+     "url": "https://www.tikr.com/blog/canaccord-has-cut-its-salesforce-target-twice-this-month-at-225-it-still-says-the-selloff-went-too-far",
+     "title": "Canaccord Genuity cut its Salesforce price target to $225 from $260 (13.5%, its second cut this month) and kept a Buy rating",
+     "effect": -5,
+     "why": "price-target cut of 10% or more"
+    },
+    {
+     "date": "2026-12-03",
+     "source": "Zacks",
+     "url": "https://www.zacks.com/commentary/3039790/salesforce-crm-stock-slides-after-q3-earnings-buy-the-dip",
+     "title": "† (older than 7 days: counted by the 30-day rule for what started the fall) Shares slid after the quarterly results (2 Dec): a soft fourth-quarter outlook overshadowed the earnings beat; this news started the fall",
+     "effect": -10,
+     "why": "fall that began with company news"
+    }
+   ]
+  },
+  "US:OTIS": {
+   "items": [
+    {
+     "date": "2026-12-15",
+     "source": "MarketBeat (via search)",
+     "url": "https://www.marketbeat.com/instant-alerts/analyst-otis-worldwide-nyse-otis-stock-gets-price-target-cut-from-wells-fargo-company-2026-12-15/",
+     "title": "Wells Fargo cut its Otis price target to $74 from $75 (1.3%, still above the price) and kept Underweight",
+     "effect": 0,
+     "why": "small target change"
+    },
+    {
+     "date": "2026-12-08",
+     "source": "GuruFocus",
+     "url": "https://www.gurufocus.com/news/9245998/otis-worldwide-otis-shares-slide-54-as-service-margin-pressure-persists",
+     "title": "† (older than 7 days: counted by the 30-day rule for what started the fall) Shares fell 5.4% after the CEO warned that productivity and customer-retention problems will keep pressuring service margins in the fourth quarter; this news started the fall",
+     "effect": -10,
+     "why": "fall that began with company news"
+    }
+   ]
+  },
+  "US:ADM": {
+   "items": [
+    {
+     "date": "2026-12-17",
+     "source": "Trefis (via search)",
+     "url": "https://www.trefis.com/stock/adm/articles/635702/archer-daniels-midland-stock-11-straight-red-days-down-10/2026-12-17",
+     "title": "Eleven straight down days, about −10%; no company news found that started it (searches on 21 Dec)",
+     "effect": 0,
+     "why": "price move, no news"
+    }
+   ]
+  },
+  "US:HLT": {
+   "items": [
+    {
+     "date": "2026-12-21",
+     "source": "Nasdaq (via Morningstar)",
+     "url": "https://www.morningstar.com/news/globe-newswire/9894784/nasdaq-announces-annual-reconstitution-of-the-nasdaq-100-index",
+     "title": "Hilton joined the Nasdaq-100 before the open on 21 Dec (announced 11 Dec); the inclusion effect has largely disappeared since 2010",
+     "effect": 0,
+     "why": "index change"
+    },
+    {
+     "date": "2026-12-15",
+     "source": "MarketBeat / alphai (via search)",
+     "url": "https://www.marketbeat.com/stocks/NASDAQ/HLT/",
+     "title": "An executive vice president sold 5,500 shares at $362.94 under a pre-set 10b5-1 plan",
+     "effect": 0,
+     "why": "routine insider sale"
+    },
+    {
+     "date": "2026-12-15",
+     "source": "FinExus (low-profile, not confirmed elsewhere)",
+     "url": "https://api.finexus.net/api/news/earnings/138508/html",
+     "title": "Report of a $3.5 billion buyback expansion and raised targets; Hilton's own releases show $3.5 billion increases in Jan 2026 and Nov 2024, not December 2026",
+     "effect": 0,
+     "why": "unconfirmed report, not scored"
+    }
+   ]
+  },
+  "US:BAP": {
+   "items": [
+    {
+     "date": "2026-12-17",
+     "source": "Credicorp Form 6-K, as reported by TickerSpark (filing itself not opened)",
+     "url": "https://tickerspark.ai/market/credicorp-ltd-bap-climbs-10-5-on-prima-afp-shift-1797631282655",
+     "title": "Prima AFP (pension fund manager) moves to the Investment Management segment from 1 Jan 2027 (a reporting change); the report's '+10.5% after hours' is not in the price data (18 Dec close +1.42%)",
+     "effect": 0,
+     "why": "administrative"
+    },
+    {
+     "date": "December 2026 (exact date not confirmed)",
+     "source": "Finviz",
+     "url": "https://finviz.com/news/433909/credicorp-ltd-credicorps-2027-quarterly-earnings-releases",
+     "title": "Credicorp published its 2027 quarterly results dates (none in the coming week)",
+     "effect": 0,
+     "why": "calendar notice"
+    }
+   ]
+  },
+  "US:ADSK": {
+   "items": [
+    {
+     "date": "2026-12-08",
+     "source": "Trefis / aktiencheck (via search)",
+     "url": "https://www.trefis.com/data/companies/ADSK?from=home_trending",
+     "title": "† (older than 7 days: counted by the 30-day rule for what started the fall) Strong quarter and a raised annual forecast, but a software-sector sell-off weighs on the shares (−7.1% since 31 Aug, from a lower P/E)",
+     "effect": -5,
+     "why": "fall driven by sector-wide news"
+    }
+   ]
+  },
+  "US:KRE": {
+   "items": [
+    {
+     "date": "2026-12-15",
+     "source": "Stock Analysis (CNBC report)",
+     "url": "https://stockanalysis.com/news/bank-stocks-bear-market-record-losing-streak/",
+     "title": "US bank stocks fell 12 sessions in a row (a record) into a bear market; KRE closed 22.7% below its 52-week high on 15 Dec",
+     "effect": -5,
+     "why": "fall driven by sector-wide news"
+    },
+    {
+     "date": "2026-12-21",
+     "source": "Market Chameleon (21 Dec) and Benzinga (22 Dec) differ; site prices: 18 Dec close 61.19, 21 Dec open 60.80",
+     "url": "https://marketchameleon.com/Overview/KRE/Dividends/",
+     "title": "Ex-dividend about US$0.41, taken as 21 Dec (the opening gap matches the dividend), so not in the coming week",
+     "effect": 0,
+     "why": "ex-dividend already passed"
+    },
+    {
+     "date": "2026-12-16",
+     "source": "FinanceFeeds",
+     "url": "https://financefeeds.com/bank-stocks-end-a-record-12-day-losing-streak-but-the-bear-market-is-still-on/",
+     "title": "Bank stocks ended the record losing streak about 16 Dec, but remain in a bear market",
+     "effect": 0,
+     "why": "context"
+    }
+   ],
+   "exdiv": "2026-12-21"
+  },
+  "US:BMO": {
+   "items": [
+    {
+     "date": "2026-12-15",
+     "source": "Stock Analysis (CNBC report)",
+     "url": "https://stockanalysis.com/news/bank-stocks-bear-market-record-losing-streak/",
+     "title": "Part of the bank-stock bear market (record 12-day losing streak to 15 Dec)",
+     "effect": -5,
+     "why": "fall driven by sector-wide news"
+    }
+   ]
+  },
+  "US:MTB": {
+   "items": [
+    {
+     "date": "2026-12-15",
+     "source": "Stock Analysis (CNBC report)",
+     "url": "https://stockanalysis.com/news/bank-stocks-bear-market-record-losing-streak/",
+     "title": "Part of the bank-stock bear market (record 12-day losing streak to 15 Dec)",
+     "effect": -5,
+     "why": "fall driven by sector-wide news"
+    }
+   ]
+  },
+  "US:SPY": {
+   "exdiv": "2026-12-18",
+   "items": [
+    {
+     "date": "2026-12-18",
+     "source": "site data (dividend of $2.337 recorded)",
+     "url": "",
+     "title": "Went ex-dividend on 18 Dec, before this week",
+     "effect": 0,
+     "why": "no ex-dividend in the coming week"
+    }
+   ]
+  },
+  "US:VOO": {
+   "exdiv": "2026-12-21",
+   "items": [
+    {
+     "date": "2026-12-21",
+     "source": "site live quotes (previous close adjusted from 670.70 to 668.656 on 21 Dec)",
+     "url": "",
+     "title": "Went ex-dividend on 21 Dec (about $2.04), already in today's close",
+     "effect": 0,
+     "why": "no ex-dividend in the coming week"
+    }
+   ]
+  },
+  "US:QQQ": {
+   "exdiv": "2026-12-21",
+   "items": [
+    {
+     "date": "2026-12-21",
+     "source": "site live quotes (previous close adjusted from 677.90 to 676.72 on 21 Dec)",
+     "url": "",
+     "title": "Went ex-dividend on 21 Dec (about $1.18), already in today's close; Nasdaq-100 reconstitution took effect the same morning",
+     "effect": 0,
+     "why": "no ex-dividend in the coming week"
+    }
+   ]
+  },
+  "US:TQQQ": {
+   "exdiv": "2026-12-23",
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "ProShares 2026 ETF announcements",
+     "url": "https://www.proshares.com/etf-announcements/2026-etf-announcements",
+     "title": "Distribution ex-date 23 Dec",
+     "effect": 0,
+     "why": "ex-dividend in the window (scored by the ex-dividend rule)"
+    }
+   ]
+  },
+  "US:SQQQ": {
+   "exdiv": "2026-12-23",
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "ProShares 2026 ETF announcements",
+     "url": "https://www.proshares.com/etf-announcements/2026-etf-announcements",
+     "title": "Distribution ex-date 23 Dec",
+     "effect": 0,
+     "why": "ex-dividend in the window (scored by the ex-dividend rule)"
+    }
+   ]
+  },
+  "HK:7226": {
+   "items": [
+    {
+     "date": "—",
+     "source": "site data",
+     "url": "",
+     "title": "A 2x daily-leveraged fund: held at 49 by the leveraged-fund rule whatever the news",
+     "effect": 0,
+     "why": "rule"
+    }
+   ]
   }
+ }
 }

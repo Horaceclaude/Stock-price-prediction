@@ -47,7 +47,7 @@
       trend: `now in a ${QG.stateText(row.tr.st)}. In past weeks in this state, this same trade did ${sgn(ed.pm, 3)} × the risk against the average ${r.market} stock in the same weeks (over a week, short-term moves tend to reverse more than continue)`,
       news: (g.news.items.length ? g.news.items.map((it) => `${it.date ? it.date + ": " : ""}${it.title || it.why}${isNum(it.effect) ? ` (${sgn(it.effect, 0)})` : ""}`).join("; ") : "no results due and no ex-dividend pattern this week") +
             (g.news.checked === "web" ? "" : ". Only the site's own data was checked (results dates estimated from past reports, past ex-dividend weeks): read today's headlines before trading"),
-      reward: `${isNum(g.rrNet) ? g.rrNet.toFixed(2) : "–"} : 1 after costs (half the score: 0.5 : 1 = 0, 1.5 : 1 = 50, 2.5 : 1 = 100); expected result ${sgn(g.evR, 3)} × the risk after costs (the other half: −0.25 = 0, 0 = 50, +0.25 = 100)`,
+      reward: `the lower of two scores: ${isNum(g.rrNet) ? g.rrNet.toFixed(2) : "–"} : 1 after costs → ${Math.round(g.rwRR)} (0.5 : 1 = 0, 1.5 : 1 = 50, 2.5 : 1 = 100), and the lower expected value, ${sgn(g.evLow, 3)} × the risk after costs → ${Math.round(g.rwEV)} (−0.25 = 0, 0 = 50, +0.25 = 100)`,
     };
   }
 
@@ -104,7 +104,7 @@
       <h3>Position size${g.label === "Buy" ? "" : " (if it qualifies)"}</h3>
       <div class="qt-size">${sizeHTML(g, r)}</div>
       <details class="small"><summary>How this score works</summary>
-        <p>Five scores out of 100, weighted into the total: liquidity 15%, volatility 15%, trend and momentum 20%, news and events 15%, reward for the risk 35%.
+        <p>Five scores out of 100, weighted into the total: liquidity 15%, volatility 15%, trend and momentum 20%, news and events 15%, reward for the risk 35% (the lower of the reward-to-risk score and the expected-value score).
           The chances come from history, not from a model: the same trade (stop and target the same number of typical day's ranges from the entry) is played out on every past week, about 5 years, that started in the same short-term state (kind of trend and RSI zone), for this security and for every other security in its market, with gaps through a level filled at the open and a day touching both levels counted as the stop.
           The two are blended; the weight on its own history is set by how much securities really differ, measured from the data.
           The score is held at 69 unless there is at least ${pct(QG.P_EDGE, 0)} confidence that both expected values after costs and the average edge over the average stock are above zero, the reward is at least ${QG.RR_MIN} times the risk after costs, no results are due within the week, and a person has checked the news (not negative); it is held at 49 for a stale price, no trading, too thin (liquidity score under 30 or under US$200,000 a day), too jumpy (ATR above 10%) or a leveraged or inverse fund.
