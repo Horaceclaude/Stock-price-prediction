@@ -1,10 +1,14 @@
-"""The quick-trade grade (site/quickgrade.js), on hand-made securities:
-- each score follows its stated formula (liquidity, volatility, trend);
-- the plan's entry, stop and target follow their rules and sit on prices the market trades at;
-- the verdict needs every condition, and says why not;
-- with no drift, the trade's expected result is minus its costs (the simulation is fair);
-- the position size risks no more than the set share of the account, in whole board lots.
+"""The quick-trade score (site/quickgrade.js and scripts/quick_grades.js), on hand-made securities:
+- each part score follows its stated formula (liquidity, volatility, trend and momentum, news, reward for the risk);
+- the label comes only from the score (Buy 70-100, Watch 50-69, Avoid 0-49), so a higher score never has a worse label;
+- the caps: 69 when a Buy condition fails, 49 for a hard flag;
+- a past week is played out as stated: gaps fill at the open, a day touching both levels counts as the stop;
+- the expected values follow p x reward - (1 - p) x risk and the whole-plan average, after costs;
+- the blend of own and market history uses w = n / (n + sd^2 / tau^2), and no weight at all when tau^2 = 0;
+- the nightly build pools other securities' weeks only (never a security's own), and its labels are in order;
+- the plan's levels sit on prices the market trades at, and the position size risks no more than the set share.
 Needs Node.js (present on GitHub's runners); skipped where it is missing."""
+import json
 import math
 
 import numpy as np
@@ -15,14 +19,14 @@ from tests.test_site_js import NODE, js
 pytestmark = pytest.mark.skipif(NODE is None, reason="Node.js not installed")
 
 
-def bars(n=120, start=100.0, drift=0.002, swing=0.006, rng_pct=0.01, vol=1_000_000, step=None, seed=1):
-    """Daily bars: a gentle trend with alternating up and down days (so RSI stays moderate)."""
+def bars(n=320, start=100.0, drift=0.0005, swing=0.006, rng_pct=0.01, vol=1_000_000, step=None, seed=1):
+    """Daily bars: a gentle trend with alternating up and down days and a little noise."""
     rng = np.random.default_rng(seed)
     c, o, h, lo = [], [], [], []
     p = start
     for t in range(n):
         prev = p
-        p = start * (1 + drift) ** t * (1 + swing * (-1) ** t) * (1 + rng.normal(0, 0.001))
+        p = start * (1 + drift) ** t * (1 + swing * (-1) ** t) * (1 + rng.normal(0, 0.004))
         if step:
             p = round(p / step) * step
         hi, lw = max(p, prev) * (1 + rng_pct / 2), min(p, prev) * (1 - rng_pct / 2)
@@ -32,112 +36,187 @@ def bars(n=120, start=100.0, drift=0.002, swing=0.006, rng_pct=0.01, vol=1_000_0
     return {"t": list(range(20000, 20000 + n)), "o": o, "h": h, "l": lo, "c": c, "v": [vol] * n}
 
 
-def breakout(d, jump=0.012):
-    """The same bars with a last day closing at a new 20-day high (no recent level above: a 2 : 1 target)."""
-    d = {k: list(v) for k, v in d.items()}
-    prev, top = d["c"][-1], max(d["h"][-20:])
-    c = top * (1 + jump)
-    d["t"].append(d["t"][-1] + 1); d["o"].append(prev); d["c"].append(c); d["h"].append(c * 1.001); d["l"].append(min(prev, c) * 0.995); d["v"].append(d["v"][-1])
-    return d
-
-
-def stock(d, market="US", mu5=0.001, var1=1.6e-4, spread=0.0005, fees=0.000014, **kw):
-    r = {"id": f"{market}:TEST", "symbol": "TEST", "market": market, "currency": "USD" if market == "US" else "HKD",
+def stock(d, market="US", spread=0.0005, fees=0.000014, sid="TEST", **kw):
+    r = {"id": f"{market}:{sid}", "symbol": sid, "market": market, "currency": "USD" if market == "US" else "HKD",
          "price": d["c"][-1], "price_date": "2026-12-18", "board_lot": 1, "stale_days": 0, "is_etf": False,
-         "short_term": {"spread": spread, "fees_per_side": fees, "round_trip_cost": spread + 2 * fees, "gaps": {"share_of_variance": 0.3},
-                        "sim": {"method": "Student-t shocks", "garch": {"omega": 2e-6, "alpha": 0.05, "gamma": 0.02, "beta": 0.92, "nu": 8, "var0": var1},
-                                "h": {"1": {"mu": mu5 / 5, "var": var1}, "5": {"mu": mu5, "var": 5 * var1}}},
-                        "horizons": {"1": {"sigma": math.sqrt(var1), "expected_gross": mu5 / 5}}},
-         "scorecard": {"confidence": "Medium", "uncertainty": {"level": "Medium"}}}
+         "short_term": {"spread": spread, "fees_per_side": fees, "round_trip_cost": spread + 2 * fees,
+                        "horizons": {"5": {"sigma": 0.03}}}}
     r.update(kw)
     return r
 
 
-def grade(cases, tmp_path):
-    return js("quickgrade", {"cases": cases}, tmp_path)
+def call(tmp_path, *calls):
+    return [x["result"] for x in js("qgcall", {"calls": [{"fn": f, "args": a} for f, a in calls]}, tmp_path)]
 
 
-def test_scores_follow_their_formulas(tmp_path):
+def f64(xs):
+    return {"__f64": list(xs)}
+
+
+def test_part_scores_follow_their_formulas(tmp_path):
     d = bars()
-    out = grade([{"r": stock(d), "P": {"d": d}}], tmp_path)[0]["g"]
-    f, sub = out["facts"], out["subs"]
+    r = stock(d)
+    est = {"mean": 0.05, "sd": 0.03, "pt": 0.3, "ps": 0.45, "pn": 0.25, "Rt": 2.0, "Rs": -1.05, "Rn": 0.2, "n": 50, "nPool": 5000, "w": 0,
+           "edge": {"mean": 0.04, "sd": 0.02, "poolMean": 0.03}}
+    (g,) = call(tmp_path, ("grade", [r, {"d": d}, None, {"est": est}]))
+    x, sub, p, cost = g["core"]["x"], g["subs"], g["plan"], g["cost"]
     turnover = float(np.median([c * v for c, v in zip(d["c"][-20:], d["v"][-20:])]))
-    T = min(10, max(0, (math.log10(turnover) - 5) * 10 / 3))
-    S = 10 * (1 - 0.0005 / 0.01)
-    assert f["turnover"] == pytest.approx(turnover) and sub["liquidity"] == pytest.approx(0.5 * T + 0.5 * S)
-    a, cost = f["atrPct"], 0.0005 + 2 * 0.000014
-    sweet = 0 if a <= 0.005 else (a - 0.005) / 0.01 * 10 if a < 0.015 else 10 if a <= 0.04 else (0.10 - a) / 0.06 * 10 if a < 0.10 else 0
-    assert sub["volatility"] == pytest.approx(min(sweet, min(10, max(0, (a / cost - 1) * 2.5))))
-    close = d["c"][-1]
-    # the 20- and 50-day averages, by hand
-    assert f["sma20"] == pytest.approx(np.mean(d["c"][-20:])) and f["sma50"] == pytest.approx(np.mean(d["c"][-50:]))
-    assert f["sma20prev"] == pytest.approx(np.mean(d["c"][-25:-5]))
-    pts = 2.5 * sum([close > f["sma50"], f["sma20"] > f["sma50"], f["sma20"] > f["sma20prev"], f["ret20"] > 0]) - (3 if f["rsi"] > 75 else 0)
-    assert sub["trend"] == pytest.approx(max(0, min(10, pts)))
-    assert out["score"] == round(10 * (0.15 * sub["liquidity"] + 0.15 * sub["volatility"] + 0.15 * sub["trend"] + 0.15 * sub["levels"]
-                                       + 0.10 * sub["events"] + 0.30 * sub["reward"]))
-    s = out["sim"]
-    ev_part = min(10, max(0, 5 + 20 * s["evR"]))
-    rr_part = min(10, max(0, (s["rrNet"] - 0.5) * 5))
-    assert sub["reward"] == pytest.approx(0.5 * ev_part + 0.5 * rr_part)
+    T = min(100, max(0, (math.log10(turnover) - 5) * 100 / 3))
+    S = 100 * (1 - 0.0005 / 0.01)
+    assert x["turnover"] == pytest.approx(turnover) and sub["liquidity"] == pytest.approx(0.5 * T + 0.5 * S)
+    a, rt = x["atrPct"], 0.0005 + 2 * 0.000014
+    sweet = 0 if a <= 0.005 else (a - 0.005) / 0.01 * 100 if a < 0.015 else 100 if a <= 0.04 else (0.10 - a) / 0.06 * 100 if a < 0.10 else 0
+    assert cost["roundTrip"] == pytest.approx(rt)
+    assert sub["volatility"] == pytest.approx(min(sweet, min(100, max(0, (a / rt - 1) * 25))))
+    # trend and momentum: how the state did against the average stock (50 + 250 x the pool's edge)
+    assert sub["trend"] == pytest.approx(50 + 250 * 0.03)
+    assert sub["news"] == 50                                         # nothing due, no ex-dividend pattern
+    risk, reward = p["entry"] - p["stop"], p["target"] - p["entry"]
+    rr_net = (p["target"] * (1 - cost["sell"]) - p["entry"] * (1 + cost["buy"])) / (p["entry"] * (1 + cost["buy"]) - p["stop"] * (1 - cost["sell"]))
+    ev_r = 0.05 - p["entry"] * rt / risk
+    pp0 = 0.3 / 0.75
+    ev_user_r = (pp0 * reward - (1 - pp0) * risk - p["entry"] * rt) / risk
+    assert g["rrNet"] == pytest.approx(rr_net) and g["evR"] == pytest.approx(ev_r) and g["evUserR"] == pytest.approx(ev_user_r)
+    # the reward score uses the lower of the two expected values (both must hold for a Buy)
+    assert sub["reward"] == pytest.approx(0.5 * min(100, max(0, (rr_net - 0.5) * 50)) + 0.5 * min(100, max(0, 50 + 200 * min(ev_r, ev_user_r))))
+    assert g["raw"] == round(0.15 * sub["liquidity"] + 0.15 * sub["volatility"] + 0.20 * sub["trend"] + 0.15 * sub["news"] + 0.35 * sub["reward"])
+    # the expected values
+    pp = 0.3 / 0.75
+    assert g["p"] == pytest.approx(pp)
+    assert g["evUser"] == pytest.approx(pp * reward - (1 - pp) * risk - p["entry"] * rt)
+    assert g["evPS"] == pytest.approx(0.05 * risk - p["entry"] * rt)
+    assert g["p0"] == pytest.approx(risk / (risk + reward)) and g["pBreak"] == pytest.approx((risk + p["entry"] * rt) / (risk + reward))
 
 
-def test_plan_levels_follow_the_rules_on_price_steps(tmp_path):
+def test_labels_come_only_from_the_score_and_caps_hold(tmp_path):
+    rng = np.random.default_rng(7)
+    calls, cases = [], []
+    for _ in range(300):
+        hard = ["stale"] if rng.random() < 0.15 else []
+        c = {"E": 100.0, "S": float(100 - rng.uniform(1, 4)), "T": float(100 + rng.uniform(0.5, 9)), "atrPct": float(rng.uniform(0.004, 0.12)),
+             "L": float(rng.uniform(0, 100)), "Tr": float(rng.uniform(20, 90)), "lev": False, "hard": hard}
+        est = {"mean": float(rng.normal(0.02, 0.1)), "sd": float(rng.uniform(0.01, 0.08)), "pt": 0.3, "ps": 0.4, "pn": 0.3, "Rt": 2, "Rs": -1, "Rn": 0.1,
+               "edge": {"mean": float(rng.normal(0.02, 0.05)), "sd": float(rng.uniform(0.005, 0.05)), "poolMean": 0.0}}
+        nw = {"score": float(rng.uniform(0, 100)), "items": [], "resultsInWindow": bool(rng.random() < 0.1), "checked": "web" if rng.random() < 0.8 else None}
+        cost = {"buy": 0.0003, "sell": 0.0003, "roundTrip": 0.0006}
+        calls.append(("finish", [c, est, nw, cost])); cases.append((c, nw))
+    calls.append(("monotonic", [[{"score": 75, "label": "Buy"}, {"score": 72, "label": "Watch"}]]))
+    out = call(tmp_path, *calls)
+    rows = []
+    for (c, nw), g in zip(cases, out[:-1]):
+        assert g["label"] == ("Buy" if g["score"] >= 70 else "Watch" if g["score"] >= 50 else "Avoid")
+        if c["hard"]:
+            assert g["score"] <= 49
+        elif g["gates"]:
+            assert g["score"] <= 69
+        else:
+            assert g["score"] == g["raw"]
+        if g["label"] == "Buy":                                       # a Buy has every condition, each with 80% confidence
+            assert g["probPos"] >= 0.8 and g["probUser"] >= 0.8 and g["probEdge"] >= 0.8 and g["rrNet"] >= 1.5
+            assert g["evPS"] > 0 and g["evUser"] > 0
+            assert not nw["resultsInWindow"] and nw["checked"] == "web" and nw["score"] >= 40 and not c["hard"]
+        rows.append({"score": g["score"], "label": g["label"]})
+    # no row has a worse label than a lower-scored one
+    order = {"Buy": 2, "Watch": 1, "Avoid": 0}
+    rows.sort(key=lambda z: -z["score"])
+    assert all(order[rows[i]["label"]] <= order[rows[i - 1]["label"]] for i in range(1, len(rows)))
+    assert len(out[-1]) >= 1                                            # the checker catches a wrong label
+
+
+def test_a_past_week_is_played_as_stated(tmp_path):
+    def path(days):                     # days: [(open, high, low, close)] in ATR units from the entry
+        return f64([v for day in days for v in day])
+    ks, kt = 1.0, 2.0
+    weeks = {
+        "gap_down": [(-1.4, -1.2, -1.6, -1.3)] + [(0, 0, 0, 0)] * 4,                       # opens under the stop: sold at the open
+        "both_same_day": [(0.1, 2.5, -1.2, 0.5)] + [(0, 0, 0, 0)] * 4,                    # touches both: counted as the stop
+        "target": [(0.2, 0.9, -0.3, 0.8), (0.8, 2.1, 0.6, 1.9)] + [(0, 0, 0, 0)] * 3,     # target on day 2
+        "gap_up": [(2.4, 2.6, 2.3, 2.5)] + [(0, 0, 0, 0)] * 4,                            # opens above the target: sold at the open
+        "neither": [(0.1, 0.5, -0.5, 0.2)] * 4 + [(0.2, 0.6, -0.4, 0.4)],                 # sold at the 5th close
+    }
+    tally = {"n": 0, "nt": 0, "ns": 0, "nn": 0, "rt": 0, "rs": 0, "rn": 0, "r2": 0}
+    out = call(tmp_path, *[("play", [dict(tally), path(w), ks, kt]) for w in weeks.values()])
+    R = dict(zip(weeks, out))
+    assert R["gap_down"] == pytest.approx(-1.4) and R["both_same_day"] == pytest.approx(-1)
+    assert R["target"] == pytest.approx(2.0) and R["gap_up"] == pytest.approx(2.4) and R["neither"] == pytest.approx(0.4)
+
+
+def test_blend_weights_and_uncertainty(tmp_path):
+    own = {"n": 100, "pt": 0.4, "ps": 0.3, "pn": 0.3, "Rt": 2, "Rs": -1, "Rn": 0.2, "mean": 0.56, "sd": 1.2}
+    pool = {"n": 20000, "pt": 0.3, "ps": 0.4, "pn": 0.3, "Rt": 2, "Rs": -1, "Rn": 0.1, "mean": 0.23, "sd": 1.1}
+    zero, some = call(tmp_path, ("blend", [own, pool, 0, 0.02]), ("blend", [own, pool, 0.01, 0.02]))
+    assert zero["w"] == 0 and zero["mean"] == pytest.approx(0.23) and zero["sd"] == pytest.approx(0.02)
+    w = 100 / (100 + 1.2 ** 2 / 0.01)
+    assert some["w"] == pytest.approx(w)
+    assert some["mean"] == pytest.approx(w * 0.56 + (1 - w) * 0.23)
+    assert some["pt"] == pytest.approx(w * 0.4 + (1 - w) * 0.3)
+    assert some["sd"] == pytest.approx(math.sqrt(1 / (1 / 0.01 + 100 / 1.44) + (1 - w) ** 2 * 0.02 ** 2))
+    # the whole-plan average equals the sum of chance x average result of each outcome
+    assert some["pt"] * some["Rt"] + some["ps"] * some["Rs"] + some["pn"] * some["Rn"] == pytest.approx(some["mean"], abs=1e-9)
+
+
+def test_news_rules(tmp_path):
+    d = bars()
+    r_due = stock(d); r_due["short_term"].update({"next_results_date": "2026-12-23", "results_in_trading_days": 2})
+    r_soon = stock(d); r_soon["short_term"].update({"next_results_date": "2027-01-02", "results_in_trading_days": 8})
+    web = {"checked": "web", "items": [{"date": "2026-12-16", "source": "X", "title": "downgrade", "effect": -10}]}
+    due, soon, checked = call(tmp_path, ("news", [r_due, {"d": d}, d["t"][-1], None]), ("news", [r_soon, {"d": d}, d["t"][-1], None]),
+                              ("news", [stock(d), {"d": d}, d["t"][-1], web]))
+    assert due["resultsInWindow"] and due["score"] == 10
+    assert not soon["resultsInWindow"] and soon["score"] == 40
+    assert checked["score"] == 40 and checked["checked"] == "web"
+    # a quarterly dividend paid in this same week last year: flagged, unless this quarter's dividend already went ex,
+    # or a checked ex-date says otherwise
+    day = d["t"][-1]
+    pattern = {"d": d, "div": [[day - 365 - 2 * 91, 0.5], [day - 365 - 91, 0.5], [day - 365 + 2, 0.5], [day - 91 + 2, 0.5]]}
+    already = {"d": d, "div": pattern["div"] + [[day - 3, 0.5]]}
+    flag, gone, xdin, xdout = call(tmp_path, ("news", [stock(d), pattern, day, None]), ("news", [stock(d), already, day, None]),
+                                   ("news", [stock(d), pattern, day, {"checked": "web", "items": [], "exdiv": "1970-01-01"}]),
+                                   ("news", [stock(d), {"d": d, "div": []}, day, {"checked": "web", "items": [], "exdiv": "2024-10-%02d" % 1}]))
+    assert flag["score"] == 45 and gone["score"] == 50
+    assert xdin["score"] == 50 and xdout["score"] == 50          # checked ex-dates outside the coming week don't count
+
+
+def test_build_pools_only_other_securities(tmp_path):
+    root = tmp_path / "data"
+    for sub in ("stocks", "prices", "intraday"):
+        (root / sub).mkdir(parents=True)
+    index = []
+    for k in range(6):
+        d = bars(seed=k + 1, drift=0.0004 * (k - 2))
+        r = stock(d, sid=f"S{k}")
+        index.append({"id": r["id"]})
+        (root / "stocks" / f"US_S{k}.json").write_text(json.dumps(r))
+        (root / "prices" / f"US_S{k}.json").write_text(json.dumps({"d": d, "div": [], "results": []}))
+    (root / "index.json").write_text(json.dumps(index))
+    out = js("qgbuild", {"dir": str(root)}, tmp_path)
+    rows = [x for x in out["rows"] if x]
+    assert len(rows) == 6 and out["monotonic"] == 0
+    for x in rows:
+        row = x["row"]
+        assert row["v"] == ("Buy" if row["g"] >= 70 else "Watch" if row["g"] >= 50 else "Avoid")
+        if x["own"] and x["pool"]:
+            # own weeks are never in the pool: the pool holds only the other securities' weeks in the same state
+            assert x["own"]["n"] == row["est"]["n"] and x["pool"]["n"] == row["est"]["np"]
+        assert row["plan"]["s"] < row["plan"]["e"] < row["plan"]["t"]
+
+
+def test_plan_levels_on_price_steps_and_position_size(tmp_path):
     d = bars(start=2.2, drift=0.001, swing=0.004, step=0.005, vol=20_000_000)
     r = stock(d, market="HK", spread=0.0023, fees=0.001405, board_lot=2000)
-    g = grade([{"r": r, "P": {"d": d}}], tmp_path)[0]["g"]
-    p, f = g["plan"], g["facts"]
-    on = lambda x: abs(x / 0.005 - round(x / 0.005)) < 1e-6
+    (g,) = call(tmp_path, ("grade", [r, {"d": d}, None, {}]))
+    p, x = g["plan"], g["core"]["x"]
+    on = lambda v: abs(v / 0.005 - round(v / 0.005)) < 1e-6
     assert on(p["entry"]) and on(p["stop"]) and on(p["target"]) and on(p["entryLo"])
-    A = f["atr"]
-    E = p["entry"]
-    S0 = f["low10"] - 0.25 * A
+    A, E = x["atr"], p["entry"]
+    S0 = x["low10"] - 0.25 * A
     if 0.75 * A <= E - S0 <= 2.5 * A:
         assert p["stop"] == pytest.approx(math.floor(S0 / 0.005 + 1e-9) * 0.005)
-    assert p["stop"] < E < p["target"]
-    assert p["target"] - E <= 2 * (E - p["stop"]) + 0.005 + 1e-9                 # never more than 2x the risk (a week's reach)
-    assert p["entryLo"] <= E
-
-
-def test_verdict_needs_every_condition(tmp_path):
-    d = breakout(bars())
-    strong = stock(d, mu5=0.03)                     # a strong expected gain: an edge well above the costs
-    flat = stock(d, mu5=0.0)                        # no drift: no edge
-    lev = stock(d, mu5=0.03, is_etf=True, etf={"leveraged_inverse": True})
-    results = stock(d, mu5=0.03)
-    results["short_term"].update({"next_results_date": "2026-12-23", "results_in_trading_days": 2})
-    stale = stock(d, mu5=0.03, stale_days=4)
-    low = stock(d, mu5=0.03, scorecard={"confidence": "Low", "uncertainty": {"level": "High"}})
-    out = grade([{"r": x, "P": {"d": d}} for x in (strong, flat, lev, results, stale, low)], tmp_path)
-    g = [o["g"] for o in out]
-    assert g[0]["verdict"] == "Reasonable trade" and not g[0]["need"] and g[0]["sim"]["evR"] >= 0.10
-    assert g[1]["verdict"] in ("Watch", "Avoid") and any("model's expected 1-week result" in n for n in g[1]["need"])
-    assert g[2]["verdict"] == "Avoid" and "leveraged" in g[2]["main"]
-    assert g[3]["verdict"] == "Watch" and any(n.startswith("events: results expected around 2026-12-23") for n in g[3]["need"])
-    assert g[3]["subs"]["events"] == 2
-    assert g[4]["verdict"] == "Avoid" and "stale" in g[4]["main"]
-    assert g[5]["verdict"] == "Watch" and any("confidence" in n for n in g[5]["need"])
-
-
-def test_no_drift_means_minus_the_costs(tmp_path):
-    d = bars()
-    out = grade([{"r": stock(d, mu5=0.0, spread=0.002, fees=0.001), "P": {"d": d}}], tmp_path)[0]["g"]
-    s, cost = out["sim"], out["cost"]
-    assert s["pTarget"] + s["pStop"] + s["pNeither"] == pytest.approx(1)
-    # a fair game: the expected result is about minus the round trip (within the simulation's noise)
-    assert s["ev"] == pytest.approx(-cost["roundTrip"], abs=0.0025)
-
-
-def test_position_size_risks_at_most_the_set_share(tmp_path):
-    d = bars(start=2.2, drift=0.001, swing=0.004, step=0.005, vol=20_000_000)
-    r = stock(d, market="HK", spread=0.0023, fees=0.001405, board_lot=2000)
+    assert p["stop"] < E < p["target"] and p["target"] - E <= 2 * (E - p["stop"]) + 0.005 + 1e-9
     acc = {"amount": 10000, "currency": "USD", "riskPct": 0.01, "fx": 7.831}
-    out = grade([{"r": r, "P": {"d": d}, "account": acc}], tmp_path)[0]
-    g, z = out["g"], out["size"]
-    p, c = g["plan"], g["cost"]
+    (z,) = call(tmp_path, ("size", [g, r, acc]))
+    c = g["cost"]
     per = p["entry"] * (1 + c["buy"]) - p["stop"] * (1 - c["sell"])
     budget = 10000 * 7.831 * 0.01
     want = min(math.floor(budget / per / 2000 + 1e-9) * 2000, math.floor(78310 / (p["entry"] * (1 + c["buy"])) / 2000 + 1e-9) * 2000)
-    assert z["shares"] == want and z["shares"] % 2000 == 0
-    assert z["risk"] <= budget + 1e-9 and z["budget"] == pytest.approx(783.1)
-    assert z["perShare"] == pytest.approx(per)
+    assert z["shares"] == want and z["shares"] % 2000 == 0 and z["risk"] <= budget + 1e-9

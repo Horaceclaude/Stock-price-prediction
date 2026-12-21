@@ -1,77 +1,109 @@
-# Quick-trade grade (1 day to 1 week)
+# Quick-trade score (1 day to 1 week)
 
-Every stock and ETF gets a score out of 100 and a verdict, **Reasonable trade**, **Watch** or **Avoid**, for one kind of
-trade:
-- buy now (long only);
+Every stock and ETF gets a score out of 100, where **higher is always better**, and a label that comes **only from the
+score**:
+
+| Label | Score |
+|---|---|
+| **Buy** | 70–100 |
+| **Watch** | 50–69 |
+| **Avoid** | 0–49 |
+
+Because the label is read off the score, a higher score can never carry a worse label. The nightly build checks this for
+every row and stops if it ever fails.
+
+The trade scored is always the same kind:
+- buy at the last close (long only);
 - then sell at a stop-loss, at a target, or after 5 trading days, whichever comes first;
-- every trading cost is paid.
+- every trading cost is paid (half the estimated spread and the fees each way, plus stamp duty in Hong Kong).
 
-The same code (`site/quickgrade.js`) produces:
-- the Quick-trade check card on each stock page;
-- the "Quick-trade grade" column, sort and filter on the Quick trades page;
-- `data/quick_grades.json`, which `scripts/quick_grades.js` builds at every deploy (nightly update, design update,
-  YouTube & news update).
+The same code (`site/quickgrade.js`) is used by `scripts/quick_grades.js`, which writes `data/quick_grades.json` at
+every deploy (nightly update, design update, YouTube & news update). The Quick trades page and each stock page's
+Quick-trade check show that file; a stock page prices it again with the reader's own trading costs.
 
-## Six scores (0–10) and their weights
+## Five part scores (0–100) and their weights
 
-| Score | Weight | How |
+| Part | Weight | How |
 |---|---|---|
-| Liquidity | 15% | Half the median daily value traded over 20 days, on a log scale (US$100K = 0, US$1M = 3.3, US$10M = 6.7, US$100M = 10; HK dollars at the 7.8 peg). Half the estimated spread (0 = 10, 1% = 0). Minus 2 when 20% or more of the last session's 5-minute slots had no trade. At most 2 when the price is stale. |
-| Volatility | 15% | The typical day's range (ATR 14) must be in a sweet spot: 0 at 0.5% or below, 10 from 1.5% to 4%, 0 at 10%. It must also be at least 5 times the round-trip cost (10 at 5×, 0 at 1×). The lower of the two counts. Capped at 5 for leveraged or inverse funds. |
-| Trend | 15% | 2.5 each for: close above the 50-day average; 20-day average above the 50-day; 20-day average rising over 5 days; positive month. Minus 3 if RSI 14 is above 75. |
-| Clear levels | 15% | Stop: a quarter-ATR under the lowest low of 10 days. If that is less than 0.75 ATR away, 1 ATR instead (−2). If it is more than 2.5 ATR away, 1.5 ATR instead (−3). Target: twice the risk when the 20-day high is further than that; else just under the 20-day high. When the price is at its 20-day high, twice the risk (−2). When the 20-day high is less than 1.5× the risk away (the price is pressing against it), −5. All levels are on prices the market trades at. |
-| Events this week | 10% | Results expected within 5 trading days: 2; within 10: 7; none: 10. Minus 2 for a dividend that went ex in the same week of an earlier year (a pattern, not a confirmed date). Economic news is not covered. |
-| Reward for the risk | 30% | The trade is played on 4,000 possible next weeks from the site's short-term model, with the When-to-sell tool's tested volatility correction. Stops and targets fill as real orders do, gaps included (`site/sellcore.js`). Half: the expected result after costs in units of the money at risk (0 at −0.25, 5 at 0, 10 at +0.25). Half: reward-to-risk after costs (0 at 0.5 : 1, 5 at 1.5 : 1, 10 at 2.5 : 1). |
+| Liquidity | 15% | Half: the median daily value traded over 20 days on a log scale (US$100K = 0, US$100M = 100; HK dollars at the 7.8 peg). Half: the estimated spread (Corwin–Schultz from daily highs and lows, at least one price step): 0% = 100, 1% = 0. Minus 20 when 20% or more of the last session's 5-minute slots had no trade. At most 20 for a stale price. |
+| Volatility | 15% | The typical day's range (ATR 14, Wilder) as a share of the price, in a sweet spot: 0 at 0.5% or less, 100 from 1.5% to 4%, 0 at 10%. It must also be at least 5 times the round-trip cost (100 at 5×, 0 at 1×). The lower of the two counts. |
+| Trend and momentum (this chart state's record) | 20% | The security's short-term state today: kind of trend (four signs: close above the 50-day average, 20-day above 50-day, 20-day rising over 5 days, a positive month; up = 3–4 signs and not overbought, mixed = 2 or overbought, down = 0–1) and RSI zone (below 30, 30–70, above 70). Score = 50 + 250 × how this same trade did in past weeks that started in that state, against the average stock of the market in the same weeks (+0.1 × the risk = 75, −0.1 = 25). Over a week, short-term moves have tended to reverse more than continue (Lehmann 1990), so a fall can score well; the opposite evidence (reversal smaller than costs, Avramov, Chordia and Goyal 2006; momentum in the most liquid large caps, Medhat and Schmeling) is why the score rests on measured history, not on a fixed view. |
+| News and events | 15% | Starts at 50. Results expected within the 5 trading days: set to 10 (a jump can skip the stop). Results 6–10 trading days away: −10. Ex-dividend in the coming week: −5 (a date checked by hand, or else the same week of an earlier year, skipped when this period's dividend already went ex). News checked by hand (`scripts/news_checks.json`, kept for 7 days): rating downgrade −10, upgrade +10 (Womack 1996); a price-target change of 10% or more, or one that crosses the price, −5 / +5 (Brav and Lehavy 2003), smaller changes 0; a confirmed guidance raise or major positive event +10, a profit warning, guidance cut or legal blow −20; a fall that began with company news within 30 days −10, with sector news −5 (Chan 2003: prices keep drifting after news, while no-news moves tend to reverse); routine insider sales and unconfirmed reports 0. Market-wide events (economic data, holiday hours, index changes) change no single security's score. |
+| Reward for the risk | 35% | Half: reward-to-risk after costs (0.5 : 1 = 0, 1.5 : 1 = 50, 2.5 : 1 = 100). Half: the lower of the two expected values after costs, in units of the risk (−0.25 = 0, 0 = 50, +0.25 = 100). |
 
-Total = 10 × the weighted sum.
+Total = 0.15 × liquidity + 0.15 × volatility + 0.20 × trend + 0.15 × news + 0.35 × reward, rounded.
 
-## Verdict
+## Two caps (part of the score, so the label still comes only from the score)
 
-**Reasonable trade** needs every condition:
-- an expected gain after costs of at least **0.10 × the money at risk**;
-- at least 1.5 : 1 after costs;
-- liquidity score ≥ 6 and volatility score ≥ 5;
-- trend score ≥ 5;
-- no results due within the week;
-- the site's confidence is not Low, and uncertainty is not Extreme;
-- not a leveraged or inverse fund, and not stale;
-- a total score of at least 60.
+**At most 69** (never a Buy) unless every Buy condition holds:
+1. at least **80% confidence** that the expected value per share after costs is above zero, **both** ways it is measured:
+   - p × (target − entry) − (1 − p) × (entry − stop) − costs, with p = chance the target comes before the stop
+     (confidence from p's standard error, clustered by calendar week);
+   - the whole plan, also counting the weeks that hit neither level (sold after 5 days at the close);
+2. at least 80% confidence that the trade's **average** edge over the average stock of its market is above zero after
+   costs (so a Buy is more than the market's own drift; a single trade still beats the average only about half the time);
+3. reward-to-risk after costs of at least **1.5 : 1**;
+4. no results expected within the week;
+5. a person checked the news within the last 7 days (`scripts/news_checks.json`) and it is not negative (news score 40+).
+   Elsewhere the page says the news has not been checked yet.
 
-**Watch:** liquid, in an up-trend and about break-even after costs (expected result above −0.05 × the risk), with each
-missing condition listed.
+**At most 49** (Avoid) for: a stale price; no trading in 20 days; too thin (less than US$200,000 traded on a typical
+day, or a liquidity score under 30); a typical day's range above 10%; a leveraged or inverse fund (they reset every day,
+so over a week they drift from their index; FINRA Regulatory Notice 09-31 calls them typically unsuitable for retail
+investors holding longer than one session); a price that hardly moves.
 
-**Avoid:** anything else, with the main reason. It is always Avoid for:
-- no trading;
-- liquidity score under 3;
-- a typical day's range over 10%;
-- a leveraged fund;
-- a stale price.
+## The plan
 
-Why 0.10 × the risk: the market's normal upward drift alone gives most liquid, cheap-to-trade stocks a tiny positive
-expected result over a week (+0.01 to +0.06 × the risk). That is not a trading edge, and it is smaller than the error in
-the model's own expected return. Without this bar, about 30 US large caps passed on 21 Dec 2026 purely on drift; with
-it, none did.
+- Entry: the last close (entry zone: down to a quarter of a typical day's range below it).
+- Stop: a quarter-ATR under the lowest low of the last 10 days; if that is less than 0.75 ATR away, 1 ATR under the
+  entry; if more than 2.5 ATR away, 1.5 ATR under the entry.
+- Target: twice the risk when the 20-day high is further away than that; otherwise just under the 20-day high; when the
+  price is at its 20-day high, twice the risk.
+- All levels are on prices the market trades at.
 
-The verdict never forces a pick. On 21 Dec 2026 (HK close 21 Dec, US close 18 Dec), none of the 1,144 securities
-passed: 336 were Watch and 808 Avoid. The best real edge among those that move enough was 0.085 × the risk.
+## The chances: real history, not a model
+
+For each security, the same trade (stop and target the same number of ATRs from the entry as today) is played out on
+past weeks: about 5 years of daily prices, one test trade every 5 trading days so test weeks never overlap. A gap through
+a level fills at the open; a day that touched both levels counts as the stop (the worse case, since daily bars don't
+say which came first). Only weeks that started in the same short-term state as today count.
+
+- Its own weeks are blended with every other security's weeks from the same market in the same state (the pool).
+- The weight on its own history is w = n ÷ (n + sd² ÷ τ²): n its own weeks, sd the spread of its own results, τ² how
+  much securities' true average results really differ. τ² counts only the part of a security's difference from the pool
+  that **repeated** a year later (the average of earlier gap × last-year gap; noise in two separate periods doesn't
+  repeat). On 21 Dec 2026 that was about zero in both markets (US: −0.0008 ± 0.0020 for the result), so w ≈ 0 and the
+  pool decides. This is the empirical-Bayes cure for the "winner's curse" of picking the best of many noisy estimates
+  (Efron 2011).
+- The uncertainty of the pool's average comes from its weekly averages (securities move together within a week).
+- "Better than the average stock": each past week's result minus the average result of every security in the market
+  that week with the same trade.
 
 ## Position size (stock page)
 
-The card sizes the position by how much of the account you'd lose if the stop is hit:
-
-shares = round down (account × risk % ÷ loss per share at the stop, costs included), in whole board lots, and never
-more than the account's cash.
-
-Account size, currency and risk % are entered on the page and kept in this browser. The defaults are US$10,000 and 1%.
-US and HK dollars are converted at the peg's 7.8.
+shares = round down (account × risk % ÷ (loss per share at the stop, costs included × the average gap factor)), in
+whole board lots, and never more than the account's cash. The gap factor is how much worse than the stop an average
+past stop-out was (about 1.09–1.10, from opening gaps). The defaults are US$10,000 and 1%; US and HK dollars are
+converted at 7.8.
 
 ## Limits
 
-- Long trades only.
-- Prices are the last close.
-- Ex-dividend dates are guessed from past years.
-- No economic calendar.
-- The expected result comes from the site's short-term models, whose tested edge is small: see the Track record page
-  and docs/QUICK_SCORE_AND_LIVE_PRICES.md.
+- Long trades only; prices are the last close.
+- The universe is today's list of securities, so past weeks miss companies that dropped out (survivorship bias): past
+  results, especially after sharp falls, look better than they really were.
+- News is checked by hand only for some securities; elsewhere only the site's own data (results dates estimated from
+  past report dates, past ex-dividend weeks) is used.
+- Short-term edges are small and change over time: see "Tested on real data" for how the rule did out of sample.
+
+## Tested on real data (21 Dec 2026)
+
+- Labels: 0 Buy, 842 Watch, 302 Avoid out of 1,144; no row has a worse label than a lower score.
+- The "target first" chances, built on 2022–2025 and checked on 2026, were well calibrated (US: predicted 4%, 9%, 18%,
+  30%, 65% → real 4%, 10%, 19%, 34%, 65%). Average results were not: ranking securities by them had almost no skill
+  (rank correlation 0.06 in the US).
+- Walk-forward on every 2026 start day, using only 2022–2025 data: trades meeting every Buy condition, 89, averaged
+  −0.106 × the risk after costs (−0.077 ± 0.114 averaged by start day), 42% wins; every planned US trade +0.017 ± 0.020;
+  every HK trade −0.182 ± 0.025. A Buy from this rule is an experiment, not a proven edge.
+- Weights: five different weight sets all give 0 Buys that day; the top 10 overlap 7–10 of 10.
 
 Not investment advice.

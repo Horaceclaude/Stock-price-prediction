@@ -160,6 +160,21 @@ if (mode === "indicators") {
     const g = QG.grade(c.r, c.P, c.I || null, c.opt || {});
     return { g, size: g && c.account ? QG.size(g, c.r, c.account) : null };
   });
+} else if (mode === "qgcall") {
+  // one call of a site/quickgrade.js function: { calls: [{ fn, args }] }; typed arrays are passed as plain lists
+  const QG = require(path.join(__dirname, "../../site/quickgrade.js"));
+  out = d.calls.map((c) => {
+    const args = (c.args || []).map((a) => (a && a.__f64 ? Float64Array.from(a.__f64) : a));
+    const result = QG[c.fn](...args);
+    return { result, args: args.map((a) => (a instanceof Float64Array ? Array.from(a) : a)) };
+  });
+} else if (mode === "qgbuild") {
+  // the nightly build (scripts/quick_grades.js) on a folder of hand-made securities
+  const B = require(path.join(__dirname, "../../scripts/quick_grades.js"));
+  const QG = require(path.join(__dirname, "../../site/quickgrade.js"));
+  const items = B.load(d.dir), res = B.build(items, d.opts || {});
+  out = { tau2: res.tau2, rows: res.rows.map((x) => (x ? { id: x.id, row: B.row(x), own: x.own, pool: x.pool, ownEdge: x.ownEdge, poolEdge: x.poolEdge } : null)) };
+  out.monotonic = QG.monotonic(out.rows.filter(Boolean).map((x) => ({ score: x.row.g, label: x.row.v }))).length;
 } else if (mode === "rng") {
   const R = SIM.makeRng(d.seed), u = [], z = [], t = [], p = [];
   for (let i = 0; i < d.n; i++) { u.push(R()); z.push(R.normal()); t.push(R.t(d.nu)); p.push(R.poisson(d.lam)); }

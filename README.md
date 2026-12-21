@@ -101,11 +101,14 @@ or ETF it gives:
   stop, of touching either along the way, which comes first, the "expected move", the worst drop along the way and
   the result on an amount after costs, with a volatility box for what-ifs. Which features were taken from 120 charting
   and 118 simulation platforms, one by one, is in `docs/CHARTS_AND_SIMULATION_RESEARCH.md`;
-- **Quick-trade grade** for every stock and ETF: a score out of 100 for buying and selling within a week, from six
-  checks (liquidity, volatility, trend, clear entry/stop/target levels, events this week, and the reward for the risk
-  after costs, played out on 4,000 simulated weeks). The verdicts are Reasonable trade, Watch or Avoid, with the levels,
-  a position size from your account and risk, and what would need to change. It never forces a pick
-  (docs/QUICK_TRADE_GRADE.md).
+- **Quick-trade score** for every stock and ETF: out of 100 (higher is always better) for buying and selling within a
+  week, from five weighted parts (liquidity 15%, volatility 15%, trend and momentum 20%, news and events 15%, reward
+  for the risk 35%). The chances come from what really happened in about 5 years of past weeks that started in the same
+  short-term state, for the security and for its whole market (blended by empirical Bayes). The label comes only from
+  the score: Buy 70-100, Watch 50-69, Avoid 0-49; the score is held at 69 unless the expected value after costs is
+  positive, the trade is clearly better than the average stock, the reward is at least 1.5 times the risk and no results
+  are due, and at 49 for red flags. With the levels, a position size from your account and risk, and what would need
+  to change. It never forces a pick (docs/QUICK_TRADE_GRADE.md).
 - **Your own trading costs**: position size, minimum commission per order, brokerage rate, and exchange fees with
   stamp duty, in the Short-term outlook and the Price simulator. The expected result after costs, the chance of a gain,
   the exact break-even sell price and the minimum gain needed are worked out again in whole board lots. The defaults are the
@@ -257,7 +260,7 @@ engine/pipeline/    collect → panel → models → analyze → score (charts.p
 engine/run.py       the nightly job
 site/               the static website (reads build/data/*.json); chart.js, indicators.js, sim.js and simcore.js
                     draw the price chart and run the simulator in the browser; sell.js and sellcore.js are the
-                    "When to sell" tool; quickgrade.js and quicktrade.js the quick-trade grade; metrics.js (price steps, volatility, liquidity) and fees.js (trading
+                    "When to sell" tool; quickgrade.js and quicktrade.js the quick-trade score; metrics.js (price steps, volatility, liquidity) and fees.js (trading
                     costs, break-even) are shared by every card; vendor/ holds Lightweight Charts
 .github/workflows/  full update (after each close), live prices (every 5 minutes, keeps itself running), news, tests
 ```

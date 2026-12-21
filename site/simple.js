@@ -82,7 +82,7 @@
       // the answer comes from the Quick-trade check card (site/quicktrade.js), which grades it once the price data is in
       const ratio = w.expected_gross > 0 ? Math.round(w.sigma / w.expected_gross) : null;
       rows.push(["warn", "Is it good for a quick trade (a day to a week)?", "Checking…",
-        `Graded out of 100 on six points in the <a href="#qt-card">Quick-trade check</a> below, with what would need to change. Over a week the price typically moves about ±${pct(w.sigma, 1)}, while the expected gain after costs is ${pct(w.expected_net, 2, true)}${ratio ? `, about 1/${ratio} of the typical move` : ""}.`, "qt-row"]);
+        `Scored out of 100 (higher is better) on five points in the <a href="#qt-card">Quick-trade check</a> below; the label comes only from the score: Buy 70–100, Watch 50–69, Avoid 0–49. Over a week the price typically moves about ±${pct(w.sigma, 1)}, while the model's expected gain after costs is ${pct(w.expected_net, 2, true)}${ratio ? `, about 1/${ratio} of the typical move` : ""}.`, "qt-row"]);
     }
     // 3. borrowing
     const m21 = H["21"];
