@@ -131,9 +131,12 @@
     const mBtn = el.querySelector('[data-m="real"]');
     if (mBtn) mBtn.textContent = realName;
     // the latest delayed price, when it is newer than the close and the market is trading
-    try {
-      if (window.LIVE) { const lq = await window.LIVE.quote(r); if (lq && lq.session === "regular" && lq.price > 0) { S0 = lq.price; S0note = `latest delayed price, ${esc(lq.at)}`; } }
-    } catch (e) { /* keep the close */ }
+    async function latestPrice(fresh) {
+      try {
+        if (window.LIVE) { const lq = await window.LIVE.quote(r, fresh); if (lq && lq.session === "regular" && lq.price > 0) { S0 = lq.price; S0note = `latest delayed price, ${esc(lq.at)}`; } }
+      } catch (e) { /* keep the price we have */ }
+    }
+    await latestPrice(false);
     const cache = new Map();
 
     const longN = () => (s.n >= 20000 ? 10000 : Math.min(s.n, 5000));
@@ -338,7 +341,7 @@
       s.mode = mode; set("hz", b.dataset.hz); onTab(); draw();
     });
     el.querySelectorAll("[data-m]").forEach((b) => b.onclick = () => { s.method = b.dataset.m; onTab(); draw(); });
-    el.querySelector("[data-run]").onclick = () => { runCounter++; cache.clear(); draw(); };
+    el.querySelector("[data-run]").onclick = async () => { await latestPrice(true); showAmount(); runCounter++; cache.clear(); draw(); };
     el.querySelector("[data-reset]").onclick = () => { try { localStorage.removeItem(KEY(r)); } catch (e) { /* ignore */ } render(el, r); };
     onTab();
     draw();
