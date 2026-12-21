@@ -101,6 +101,17 @@ or ETF it gives:
   stop, of touching either along the way, which comes first, the "expected move", the worst drop along the way and
   the result on an amount after costs, with a volatility box for what-ifs. Which features were taken from 120 charting
   and 118 simulation platforms, one by one, is in `docs/CHARTS_AND_SIMULATION_RESEARCH.md`;
+- **When to sell** on every stock page, made for quick trades (next day, 3 days, 1 week, 2 weeks, 1 month; also 3, 6
+  and 12 months): type how many shares you hold (or the amount), what you paid and, if you like, when you bought. It
+  tries seven plans on the same thousands of futures: sell now, keep until the end, stop-loss, take-profit, both,
+  trailing stop, and half at the take-profit then trailing. It shows how often each plan sells, the average, middle
+  and 1-in-20 bad result after selling costs, and how often it sells too early. It also shows the bad case in the
+  stock's worst month (or year) of the last 5 years, the average on every start day of the real history, and what each
+  plan would already have done since your buy date. Orders fill as they really do: a stop or take-profit fills when
+  the price touches it during the day, and at the open when the price gaps past it (Brownian-bridge highs and lows
+  around the site's own short-term model, with the overnight share of each stock's variance). An accuracy check rebuilds
+  the chances for every past day and compares them with what really happened. It never names a best day to sell;
+  your numbers stay in your browser. Details and test results: `docs/WHEN_TO_SELL.md`;
 - every equation's result for that stock, plus the model's own out-of-sample track record.
 
 It runs **without API keys and without Claude/AI after it is built**. A scheduled GitHub Actions job
@@ -226,6 +237,7 @@ engine/data/        downloaders: Yahoo, SEC, HKEX/HKEXnews, SFC, FINRA, Treasury
 engine/pipeline/    collect → panel → models → analyze → score (charts.py writes the chart and simulator data)
 engine/run.py       the nightly job
 site/               the static website (reads build/data/*.json); chart.js, indicators.js, sim.js and simcore.js
-                    draw the price chart and run the simulator in the browser; vendor/ holds Lightweight Charts
+                    draw the price chart and run the simulator in the browser; sell.js and sellcore.js are the
+                    "When to sell" tool; vendor/ holds Lightweight Charts
 .github/workflows/  full update (after each close), live prices (every 5 minutes, keeps itself running), news, tests
 ```

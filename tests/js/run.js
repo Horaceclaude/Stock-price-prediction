@@ -1,5 +1,5 @@
 // Runs the website's chart and simulator maths on inputs prepared by tests/test_site_js.py and writes the results.
-//   node tests/js/run.js indicators|chartdata|short|year|stars|livemerge|livemerge2|rng in.json out.json
+//   node tests/js/run.js indicators|chartdata|short|year|stars|livemerge|livemerge2|rng|sell in.json out.json
 const fs = require("fs");
 const path = require("path");
 const IND = require(path.join(__dirname, "../../site/indicators.js"));
@@ -57,6 +57,52 @@ if (mode === "indicators") {
           zones: (d.zones || []).map(([mk, iso]) => { const z = L.zone(mk, new Date(iso)); return [z.abbr, z.utc, z.label]; }),
           barTimes: (d.barTimes || []).map(([mk, t]) => [new Date(L.barUTC(mk, t) * 1000).toISOString(), L.yourTimeOfBar(mk, t)]),
           updates: (d.updates || []).map(([mk, iso]) => { const u = L.nextUpdate(mk, new Date(iso)); return u ? u.toISOString() : null; }) };
+} else if (mode === "sell") {
+  // the When-to-sell maths (site/sellcore.js): a list of tasks, each answered in order
+  const S = require(path.join(__dirname, "../../site/sellcore.js"));
+  const arr = (a) => Array.from(a);
+  out = d.tasks.map((k) => {
+    if (k.kind === "history") {
+      const rel = S.realBars(k.d), B = S.barsFromHistory(rel, k.H);
+      const r = S.runPlans(B, k.H, Object.assign({}, k.opt, { raw: true }));
+      return { starts: B.starts, raw: r.raw, plans: r.plans, p_up: r.p_up, dip_median: r.dip_median, rel: { t: rel.t, g: rel.g, h: rel.h, l: rel.l, c: rel.c } };
+    }
+    if (k.kind === "bridge") {     // one day: closes N(0, v), then the gap, high and low drawn by barsFromModel
+      const R = SIM.makeRng(k.seed), levels = new Float64Array(k.n), vars = new Float64Array(k.n).fill(k.v);
+      for (let i = 0; i < k.n; i++) levels[i] = Math.sqrt(k.v) * R.normal();
+      const B = S.barsFromModel({ h: 1, n: k.n, levels, vars, scale: 1 }, k.s, k.seed);
+      let o = 0, l = 0, h = 0, bad = 0, same = 0;
+      for (let i = 0; i < k.n; i++) {
+        if (B.o[i] <= k.b) o++;
+        if (B.l[i] <= k.b) l++;
+        if (B.h[i] >= k.b2) h++;
+        if (B.h[i] < Math.max(B.o[i], B.c[i]) - 1e-12 || B.l[i] > Math.min(B.o[i], B.c[i]) + 1e-12) bad++;
+        if (B.c[i] === levels[i]) same++;
+      }
+      return { p_open: o / k.n, p_low: l / k.n, p_high: h / k.n, bad, same };
+    }
+    if (k.kind === "model") {      // the site's simulator plus bars: closes unchanged, highs and lows around them
+      const res = SIM.simulateShort(k.sim, k.H, k.n, k.seed), B = S.barsFromModel(res, k.s, k.seed);
+      let bad = 0, diff = 0;
+      for (let j = 0; j < B.c.length; j++) {
+        if (B.h[j] < Math.max(B.o[j], B.c[j]) - 1e-12 || B.l[j] > Math.min(B.o[j], B.c[j]) + 1e-12) bad++;
+        diff = Math.max(diff, Math.abs(B.c[j] - res.levels[j]));
+      }
+      const r = S.runPlans(B, k.H, k.opt);
+      return { bad, diff, p_up: r.p_up, plans: r.plans };
+    }
+    if (k.kind === "real") {       // bootstrap of real days: every step is one whole real day
+      const rel = S.realBars(k.d), B = S.barsFromReal(rel, k.n, k.T, k.seed, k.from, k.to);
+      return { o: arr(B.o), h: arr(B.h), l: arr(B.l), c: arr(B.c), n: B.n, T: B.T, rel: { g: rel.g, h: rel.h, l: rel.l, c: rel.c } };
+    }
+    if (k.kind === "worst") { const rel = S.realBars(k.d); return { w: S.worstStretch(rel, k.len), c: rel.c, t: rel.t }; }
+    if (k.kind === "replay") return S.replay(k.bars, k.buyDay, k.opt);
+    if (k.kind === "absbars") return S.absBars(k.P);
+    if (k.kind === "accuracy") return S.accuracy(S.realBars(k.d), k.opt);
+    if (k.kind === "helpers") return { cost: k.st.map((x) => S.sellCost(x)), weekdays: k.days.map(([a, b]) => S.weekdaysBetween(a, b)),
+                                       levels: S.levels(k.lv) };
+    throw new Error("unknown task " + k.kind);
+  });
 } else if (mode === "rng") {
   const R = SIM.makeRng(d.seed), u = [], z = [], t = [], p = [];
   for (let i = 0; i < d.n; i++) { u.push(R()); z.push(R.normal()); t.push(R.t(d.nu)); p.push(R.poisson(d.lam)); }

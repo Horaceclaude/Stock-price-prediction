@@ -352,6 +352,8 @@
 
       <div id="sim-card"></div>
 
+      <div id="sell-card"></div>
+
       ${window.INVEST.leverageCard(r)}
 
       <div class="grid g2">
@@ -461,6 +463,7 @@
       showLive(false);
     }
     if (window.SIMUI) window.SIMUI.render(document.getElementById("sim-card"), r);
+    if (window.SELLUI) window.SELLUI.render(document.getElementById("sell-card"), r);
     window.INVEST.wireBudget(r);
     window.INVEST.wireLeverage(r);
     const upd = () => {
@@ -564,6 +567,7 @@
         <li><b>Short term (1 day to 1 month):</b> GJR-GARCH-t, GARCH-t, HAR and EWMA volatility forecasts are each tested on the last two years of days they had not seen (QLIKE loss) and combined with the weights they earned; Hong Kong stocks with listed options also use the near-month implied volatility. Paths are simulated from each stock's own past daily shocks (filtered historical simulation) and keep their lowest point, which gives the chance of a margin call for the leverage check. For US stocks and ETFs a fifth, forward-looking model uses the VIX (the options market's 30-day forecast for the market) times the stock's beta plus its own volatility; it earns weight only if it forecast better in the honest test.</li>
         <li><b>Gaps:</b> when data for a method is missing, backups are tried first: SEC tags chosen year by year, revenue from alternative fields or the company's own announcement, shorter fitting windows, EWMA-filtered shocks, annual instead of half-yearly surprises. A method that can't apply (for example a bankruptcy score for a bank) is marked "not applicable" with the reason, never guessed.</li>
         <li><b>ETFs:</b> no company accounts, so they are analysed from prices, risk and costs with their own beta and scorecard; leveraged and inverse funds get the daily-reset decay (Eq 80) and are never suggested for portfolios.</li>
+        <li><b>When to sell</b> (every stock page, in your browser): seven sell plans tried on the same simulated futures (the short-term model above for 1 day to 1 month, the 1-year model for longer), on randomly drawn real days, on the stock's worst stretch and on every start day of its real history. Orders fill the way they really do: a stop or a take-profit when the day's high or low touches it, at the opening price after a gap. The simulated day's gap uses the stock's measured overnight share of variance, and its high and low come from the Brownian bridge between the open and the close. Sales pay the market's selling cost (with stamp duty in Hong Kong). An accuracy check rebuilds the chances for every past day and compares them with what happened.</li>
       </ol>
       <p class="small"><b>Valuation safeguards:</b> cost of equity ≥ risk-free + 3%; discount rate ≥ risk-free + 2% (heavily indebted companies with cheap loans otherwise get a rate below government bonds); DCF terminal growth ≥ 3 points below the discount rate; residual income skipped when book value is too small to anchor a value (e.g. heavy buybacks); dividend model only when dividends are 40–100% of earnings; fair value scored relative to the market's median gap.</p>
       <p class="small"><b>Two value methods, your choice:</b> Both use the value-driver form of the cash-flow model (McKinsey, <i>Valuation</i>; Damodaran): free cash flow = operating profit after tax × (1 − growth ÷ return on new capital), so a company reinvests only what its growth needs. <i>Cautious</i> (the default) starts halfway between the latest year's and the 3-year middle operating profit, fades growth every year towards the long-run rate, and lets today's return on capital fade until half of its edge over the discount rate is left (at most 30%). <i>Growth-friendly</i> starts from the latest year, keeps the last 3 years' sales growth (capped at 25%) for 5 years before fading by year 10, keeps three quarters of the edge (at most 40%), discounts with a beta that counts half of its excess above 1, and values peers' multiples on next year's profits. When operating profit is missing, both fall back to the free-cash-flow form. With three or more value models, one more than 3 times away from the others is left out. Growth-friendly values above 10 times the price are left out of its average as implausible. Both are scored against the market's typical gap under the same method, and only the fair-value criterion (10 of 100 points) differs. Pick one with the switch on the Rankings, stock, YouTube &amp; news and Invest my money pages.</p>
