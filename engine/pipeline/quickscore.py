@@ -229,13 +229,13 @@ def live_record(folder: Path, market: str, closes: dict, costs: dict | None = No
             row = {"days": len(xs), "gross_mean": float(g.mean()), "net_mean": float(nt.mean()),
                    "gross_hit_rate": float((g > 0).mean()), "net_hit_rate": float((nt > 0).mean()),
                    "last_day": xs[-1][0], "n_universe": float(np.mean([x[3] for x in xs]))}
-            # drawdown and Sharpe from periods that don't overlap (every h-th day), h-day periods: 252/h a year.
+            # drawdown and information ratio from periods that don't overlap (every h-th day), h-day periods: 252/h a year.
             # The website shows them (and win rates) only from 20 results on.
             k = int(h)
             sub = [(x[1], x[2]) for x in xs[::k]]
             st = _edges(sub, 252.0 / k)
             row.update({"n_independent": len(sub), "net_max_drawdown": st.get("net_max_drawdown"),
-                        "net_sharpe_ann": st.get("net_sharpe_ann"), "net_ci95": st.get("net_ci95")})
+                        "net_info_ratio_ann": st.get("net_info_ratio_ann"), "net_ci95": st.get("net_ci95")})
             out["horizons"][h] = row
     return out
 

@@ -264,10 +264,11 @@ def short_features(p: pd.DataFrame, costs: dict) -> pd.DataFrame:
 
 def edge_stats(arr, dates=None, universe=None, per_year: float = 52.0) -> dict:
     """Summary of a strategy's per-period results against the average security: arr rows = (before costs, after
-    costs). The mean with its standard error and 95% range (mean +- 1.96 standard errors), how often it was ahead, the
-    largest fall of the running total after costs from its previous high (max drawdown, a negative number), the
-    after-cost Sharpe ratio scaled to a year (mean / standard deviation x sqrt(periods a year)), and how many
-    securities were ranked per period. Periods are assumed not to overlap."""
+    costs). The mean with its standard error and 95% range (mean +- 1.96 standard errors, a normal approximation), how
+    often it was ahead, the max drawdown after costs (the largest fall of the compounded value prod(1 + r) from its
+    previous high, a negative number: the textbook definition), the information ratio after costs scaled to a year
+    (mean / standard deviation x sqrt(periods a year): the Sharpe ratio of a return measured against the average
+    security instead of cash), and how many securities were ranked per period. Periods are assumed not to overlap."""
     a = np.asarray(arr, float).reshape(-1, 2)
     k = len(a)
     out: dict = {"periods": int(k)}
@@ -282,10 +283,10 @@ def edge_stats(arr, dates=None, universe=None, per_year: float = 52.0) -> dict:
         out[f"{name}_se"] = se if np.isfinite(se) else None
         out[f"{name}_ci95"] = [m - 1.96 * se, m + 1.96 * se] if np.isfinite(se) else None
     net = a[:, 1]
-    path = np.concatenate([[0.0], np.cumsum(net)])
-    out["net_max_drawdown"] = float(np.min(path - np.maximum.accumulate(path)))
+    wealth = np.concatenate([[1.0], np.cumprod(1.0 + net)])
+    out["net_max_drawdown"] = float(np.min(wealth / np.maximum.accumulate(wealth) - 1.0))
     sd = float(net.std(ddof=1)) if k > 1 else 0.0
-    out["net_sharpe_ann"] = float(net.mean() / sd * np.sqrt(per_year)) if sd > 0 else None
+    out["net_info_ratio_ann"] = float(net.mean() / sd * np.sqrt(per_year)) if sd > 0 else None
     if universe is not None and len(universe):
         out["n_universe"] = float(np.mean(universe))
     if dates is not None and len(dates):

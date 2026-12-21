@@ -199,10 +199,11 @@ def test_edge_stats_range_drawdown_and_sharpe():
     m, sd = net.mean(), net.std(ddof=1)
     assert s["periods"] == 6 and s["net_mean"] == pytest.approx(m)
     assert s["net_ci95"] == pytest.approx([m - 1.96 * sd / math.sqrt(6), m + 1.96 * sd / math.sqrt(6)])
-    path = np.concatenate([[0], np.cumsum(net)])
-    assert s["net_max_drawdown"] == pytest.approx(np.min(path - np.maximum.accumulate(path)))   # -0.025
-    assert s["net_max_drawdown"] == pytest.approx(-0.025)
-    assert s["net_sharpe_ann"] == pytest.approx(m / sd * math.sqrt(52))
+    # max drawdown on the compounded value (textbook): 1.01 -> 0.9898 -> 0.99475 -> 0.98480 -> ...
+    wealth = np.concatenate([[1.0], np.cumprod(1 + net)])
+    assert s["net_max_drawdown"] == pytest.approx(np.min(wealth / np.maximum.accumulate(wealth) - 1))
+    assert s["net_max_drawdown"] == pytest.approx(0.98480 / 1.01 - 1, abs=2e-5)          # peak 1.01, trough after week 4
+    assert s["net_info_ratio_ann"] == pytest.approx(m / sd * math.sqrt(52))
     assert s["n_universe"] == pytest.approx(100) and s["first_date"] == "2024-01-05" and s["last_date"] == "2024-02-09"
     assert s["net_hit_rate"] == pytest.approx(0.5)
 
@@ -230,7 +231,7 @@ def test_decile_tables_feed_the_backtest_statistics():
     assert td["net_ci95"][0] < td["net_mean"] < td["net_ci95"][1]
     assert td["gross_mean"] - td["net_mean"] == pytest.approx(0.004)
     assert ls["gross_mean"] - ls["net_mean"] == pytest.approx(0.008)
-    assert td["net_max_drawdown"] <= 0 and td["net_sharpe_ann"] is not None
+    assert td["net_max_drawdown"] <= 0 and td["net_info_ratio_ann"] is not None
     # 20 periods or fewer: no table (too few to judge)
     assert decile_tables(o[o["date"] < pd.Timestamp("2024-01-05") + pd.Timedelta(weeks=20)], "y5") == {}
 
@@ -376,11 +377,11 @@ def test_win_rates_need_twenty_results(tmp_path):
     q = {"status": "ok", "weights": {"1": 1.0, "5": 1.0},
          "tests": {"1": {"test_years": "2024-2026", "top_decile": {"periods": 155, "gross_mean": 0.0007, "net_mean": -0.0033, "gross_hit_rate": 0.54,
                                                                    "net_hit_rate": 0.31, "net_ci95": [-0.006, -0.0006], "net_max_drawdown": -0.4,
-                                                                   "net_sharpe_ann": -1.2, "n_universe": 480, "first_date": "2024-01-05", "last_date": "2026-11-27"}},
+                                                                   "net_info_ratio_ann": -1.2, "n_universe": 480, "first_date": "2024-01-05", "last_date": "2026-11-27"}},
                    "5": {"top_decile": {"periods": 154, "gross_mean": 0.001, "net_mean": -0.003, "gross_hit_rate": 0.5, "net_hit_rate": 0.4}}},
          "live": {"first_day": "2026-12-11", "horizons": {"1": {"days": 1, "gross_mean": 0.005, "net_mean": 0.005, "gross_hit_rate": 1.0, "net_hit_rate": 1.0},
                                                          "5": {"days": 25, "gross_mean": 0.001, "net_mean": -0.002, "gross_hit_rate": 0.6, "net_hit_rate": 0.4,
-                                                               "net_max_drawdown": -0.05, "net_sharpe_ann": -0.3}}}}
+                                                               "net_max_drawdown": -0.05, "net_info_ratio_ann": -0.3}}}}
     out = js("audit", {"rates": [[1.0, 1], [0.4, 5], [0.5, 19], [0.45, 20], [0.31, 155], [None, None]], "quick": [q]}, tmp_path)
     assert out["rates"][:3] == ["n = 1 (insufficient sample)", "n = 5 (insufficient sample)", "n = 19 (insufficient sample)"]
     assert out["rates"][3:5] == ["45%", "31%"] and out["rates"][5] == "n = 0 (insufficient sample)"
@@ -413,10 +414,15 @@ def test_low_liquidity_is_flagged(tmp_path):
     thin = {"market": "HK", "short_term": {"spread": 0.0078}}
     busy = {"market": "HK", "short_term": {"spread": 0.0023}}
     days = {"c": [0.64] * 20, "v": [700_000] * 20}
-    t0 = 20_000 * 86400
-    sparse = {"t": [t0 + 34200 + 300 * k for k in range(40)], "v": [1000] * 40}        # 40 of 66 five-minute slots traded
-    full = {"t": [t0 + 34200 + 300 * k for k in range(66)], "v": [1000] * 66}
-    out = js("audit", {"liq": [[thin, days, sparse], [busy, {"c": [2.2] * 20, "v": [13_000_000] * 20}, full]]}, tmp_path)["liq"]
+    t0 = 20_000 * 86400                                          # bar times: the exchange's clock, in seconds
+    morning = [t0 + 34200 + 300 * k for k in range(30)]          # 09:30 ... 11:55
+    afternoon = [t0 + 46800 + 300 * k for k in range(36)]        # 13:00 ... 15:55
+    sparse = {"t": morning[:20] + afternoon[:20], "v": [1000] * 40}           # 40 of 66 five-minute slots traded
+    full = {"t": morning + afternoon + [t0 + 57600], "v": [1000] * 67}          # plus the closing auction at 16:00
+    vols = [300_000, 900_000] * 10                                # an even count: the median is between the two middles
+    out = js("audit", {"liq": [[thin, days, sparse], [busy, {"c": [2.2] * 20, "v": [13_000_000] * 20}, full],
+                               [thin, {"c": [1.0] * 20, "v": vols}, None]]}, tmp_path)["liq"]
     assert out[0]["low"] and set(out[0]["why"]) == {"turnover", "empty", "spread"}
     assert out[0]["turnover"] == pytest.approx(0.64 * 700_000) and out[0]["empty"] == pytest.approx(26 / 66)
-    assert not out[1]["low"] and out[1]["empty"] == pytest.approx(0.0)
+    assert not out[1]["low"] and out[1]["empty"] == pytest.approx(0.0)                  # the auction bar isn't a slot
+    assert out[2]["turnover"] == pytest.approx(600_000) and out[2]["turnover"] == pytest.approx(float(np.median(vols)))

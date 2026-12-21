@@ -19,6 +19,8 @@
   const pct = (x, d = 1, sign = false) => isNum(x) ? (sign && x > 0 ? "+" : "") + (x * 100).toFixed(d) + "%" : "–";
   const num = (x, d = 2) => isNum(x) ? x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : "–";
   const money = (x, c, d = 2) => isNum(x) ? (c ? c + " " : "") + num(x, d) : "–";
+  // a list row's price (or a quote for it) with the decimals of the stock's price step (site/metrics.js)
+  const lp = (x, v) => (isNum(v === undefined ? x.p : v) ? (x.c ? x.c + " " : "") + (window.METRICS ? window.METRICS.listPrice(x, v) : num(v === undefined ? x.p : v, 2)) : "–");
   const compact = (x, c) => {
     if (!isNum(x)) return "–";
     const a = Math.abs(x), u = a >= 1e12 ? [1e12, "T"] : a >= 1e9 ? [1e9, "B"] : a >= 1e6 ? [1e6, "M"] : a >= 1e3 ? [1e3, "K"] : [1, ""];
@@ -158,7 +160,7 @@
           <thead><tr><th>Name</th><th>Market</th><th class="num">Price</th><th class="num">Score</th><th>Rating</th><th class="num">Typical 1-day move</th><th class="num">1-week expected (after costs)</th><th class="num">Expected 1-y return</th><th class="num">P(price up, 1 y)</th></tr></thead>
           <tbody>${rows.slice(0, 300).map((x) => `<tr class="click" data-id="${esc(x.id)}">
             <td><b>${esc(x.s)}</b>${tag(x)} <span class="muted">${esc(x.n)}</span></td><td>${esc(x.m)}</td>
-            <td class="num livep" data-lp="${esc(x.id)}">${money(x.p, x.c)}</td><td class="num"><b>${num(x.sc, 0)}</b></td><td>${badge(x.rt)}</td>
+            <td class="num livep" data-lp="${esc(x.id)}">${lp(x)}</td><td class="num"><b>${num(x.sc, 0)}</b></td><td>${badge(x.rt)}</td>
             <td class="num">${isNum(x.s1) ? "±" + pct(x.s1, 1) : "–"}</td><td class="num ${cls(x.w1)}">${pct(x.w1, 2, true)}</td>
             <td class="num ${cls(x.er)}">${pct(x.er, 1, true)}</td><td class="num">${pct(x.pu, 0)}</td></tr>`).join("")}</tbody>
         </table></div>
@@ -192,7 +194,7 @@
       const newer = q && (q.date > pd || (q.date === pd && q.session === "post")) && pd;
       // after hours of the day the full update has: the change since that day's official close
       const ch = newer && q.session === "post" && q.date === pd && x.p > 0 ? q.price / x.p - 1 : q && q.change;
-      td.innerHTML = newer ? `<span title="${esc((q.session === "pre" ? "Pre-market" : q.session === "post" ? "After hours" : "Live") + " at " + q.at + ", delayed; last close " + money(x.p, x.c))}">${money(q.price, x.c)} <span class="small ${cls(ch)}">${pct(ch, 1, true)}</span>${q.session !== "regular" ? ` <span class="tag">${q.session === "pre" ? "pre" : "AH"}</span>` : ""}</span>` : money(x.p, x.c);
+      td.innerHTML = newer ? `<span title="${esc((q.session === "pre" ? "Pre-market" : q.session === "post" ? "After hours" : "Live") + " at " + q.at + ", delayed; last close " + lp(x))}">${lp(x, q.price)} <span class="small ${cls(ch)}">${pct(ch, 1, true)}</span>${q.session !== "regular" ? ` <span class="tag">${q.session === "pre" ? "pre" : "AH"}</span>` : ""}</span>` : lp(x);
     });
   }
 
@@ -219,7 +221,8 @@
   }
 
   // ---------------------------------------------------------------- fan chart
-  function fanChart(el, fan, price, ccy) {
+  function fanChart(el, fan, price, ccy, fmtP) {
+    fmtP = fmtP || ((v) => num(v, 2));     // a price with the stock's own decimals
     const W = 720, H = 320, ml = 70, mr = 18, mt = 14, mb = 38;
     const pts = [{ day: 0, q25: price, q50: price, q100: price, q250: price, q500: price, q750: price, q900: price, q950: price, q975: price }].concat(fan);
     const lo = Math.min(...pts.map((p) => p.q25), price) * 0.97, hi = Math.max(...pts.map((p) => p.q975), price) * 1.03;
@@ -238,7 +241,7 @@
       <polygon points="${area("q250", "q750")}" fill="var(--band-50)" stroke="var(--surface-1)" stroke-width="1"/>
       <line x1="${ml}" x2="${W - mr}" y1="${y(price)}" y2="${y(price)}" stroke="var(--ref-line)" stroke-width="1.5" stroke-dasharray="5 4"/>
       <polyline points="${pts.map((p) => `${x(p.day)},${y(p.q500)}`).join(" ")}" fill="none" stroke="var(--median)" stroke-width="2" stroke-linejoin="round"/>
-      <text x="${W - mr}" y="${y(pts[pts.length - 1].q500) - 8}" text-anchor="end" font-size="12" fill="var(--text-primary)">Median ${num(pts[pts.length - 1].q500, 2)}</text>
+      <text x="${W - mr}" y="${y(pts[pts.length - 1].q500) - 8}" text-anchor="end" font-size="12" fill="var(--text-primary)">Median ${fmtP(pts[pts.length - 1].q500)}</text>
       <line class="xh" x1="0" x2="0" y1="${mt}" y2="${H - mb}" stroke="var(--text-secondary)" stroke-width="1" style="display:none"/>
       <rect x="${ml}" y="${mt}" width="${W - ml - mr}" height="${H - mt - mb}" fill="transparent" class="hit"/>
     </svg><div class="tooltip"></div></div>
@@ -447,7 +450,7 @@
 
       <div class="card"><details><summary class="expand">For experts: the model's track record in the ${esc(r.market)} market</summary>${trackTable(mm)}</details></div>
       ${r.errors && r.errors.length ? `<div class="card"><details><summary>Technical notes (${r.errors.length})</summary>${r.errors.map((e) => `<div class="small mono">${esc(e)}</div>`).join("")}</details></div>` : ""}`;
-    fanChart(document.getElementById("fan"), fc.fan, r.price, ccy);
+    fanChart(document.getElementById("fan"), fc.fan, r.price, ccy, (v) => window.METRICS.price(r, v));
     bindValueSwitch(app);
     if (window.EXPERTS) window.EXPERTS.stockCard(document.getElementById("experts-card"), r);
     if (window.PRO) window.PRO.stockCard(document.getElementById("pro-card"), r, raw);

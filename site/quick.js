@@ -34,7 +34,7 @@
       const ci = Array.isArray(t.net_ci95) ? `${pp(t.net_ci95[0])} to ${pp(t.net_ci95[1])}` : "after the next nightly update";
       return `<tr><td>${HLABEL[h]}</td><td class="num">${t.periods}</td><td class="num">${pp(t.gross_mean)}</td><td class="num"><b>${pp(t.net_mean)}</b></td>
         <td class="num">${ci}</td><td class="num">${M.rate(t.net_hit_rate, t.periods)}</td>
-        <td class="num">${S.isNum(t.net_max_drawdown) ? pp(t.net_max_drawdown, 1) : "–"}</td><td class="num">${S.isNum(t.net_sharpe_ann) ? t.net_sharpe_ann.toFixed(2) : "–"}</td></tr>`;
+        <td class="num">${S.isNum(t.net_max_drawdown) ? pp(t.net_max_drawdown, 1) : "–"}</td><td class="num">${S.isNum(t.net_info_ratio_ann) ? t.net_info_ratio_ann.toFixed(2) : "–"}</td></tr>`;
     }).join("");
     if (!rows) return "";
     const t0 = ((q.tests || {})[used[0]] || {}), td = t0.top_decile || {};
@@ -42,7 +42,7 @@
     return `<p class="small"><b>Backtest, out of sample</b> (years the models had not seen: ${span}${S.isNum(td.n_universe) ? `; about ${Math.round(td.n_universe).toLocaleString()} securities ranked each week` : ""}).
         Buying the top 10% each week, compared with the average security:</p>
       <div style="overflow:auto"><table class="small qtrack"><thead><tr><th>Holding</th><th class="num">Tests (n)</th><th class="num">Avg vs universe, before costs</th><th class="num">After costs</th>
-        <th class="num">After costs, 95% range</th><th class="num">Beat the average, after costs</th><th class="num">Max drawdown, after costs</th><th class="num">Sharpe a year, after costs</th></tr></thead>
+        <th class="num">After costs, 95% range</th><th class="num">Beat the average, after costs</th><th class="num">Max drawdown, after costs</th><th class="num" title="The Sharpe ratio of the return over the average security: average extra return divided by how much it varies, scaled to a year">Information ratio a year, after costs</th></tr></thead>
         <tbody>${rows}</tbody></table></div>`;
   }
   function liveTable(q) {
@@ -52,12 +52,12 @@
     const rows = Object.entries(lv).map(([h, v]) => {
       const n = v.days, few = !(n >= M.MIN_N);
       return `<tr><td>${HLABEL[h] || S.esc(h)}</td><td class="num">${n}</td><td class="num">${pp(v.gross_mean)}${few ? "*" : ""}</td><td class="num">${pp(v.net_mean)}${few ? "*" : ""}</td>
-        <td class="num">${M.rate(v.net_hit_rate, n)}</td><td class="num">${few || !S.isNum(v.net_max_drawdown) ? "–" : pp(v.net_max_drawdown, 1)}</td><td class="num">${few || !S.isNum(v.net_sharpe_ann) ? "–" : v.net_sharpe_ann.toFixed(2)}</td></tr>`;
+        <td class="num">${M.rate(v.net_hit_rate, n)}</td><td class="num">${few || !S.isNum(v.net_max_drawdown) ? "–" : pp(v.net_max_drawdown, 1)}</td><td class="num">${few || !S.isNum(v.net_info_ratio_ann) ? "–" : v.net_info_ratio_ann.toFixed(2)}</td></tr>`;
     }).join("");
     const anyFew = Object.values(lv).some((v) => !(v.days >= M.MIN_N));
     return `<p class="small"><b>Live record</b> (forward, real time, since ${S.esc(first || "–")}): the top 10% of each night's scores against the average security over the next days.</p>
       <div style="overflow:auto"><table class="small qtrack"><thead><tr><th>Holding</th><th class="num">Days (n)</th><th class="num">Avg vs universe, before costs</th><th class="num">After costs</th>
-        <th class="num">Beat the average, after costs</th><th class="num">Max drawdown, after costs</th><th class="num">Sharpe a year, after costs</th></tr></thead>
+        <th class="num">Beat the average, after costs</th><th class="num">Max drawdown, after costs</th><th class="num" title="The Sharpe ratio of the return over the average security, scaled to a year">Information ratio a year, after costs</th></tr></thead>
         <tbody>${rows}</tbody></table></div>
       ${anyFew ? `<p class="small muted">* Fewer than ${M.MIN_N} results: too few to judge, so no win rates are shown and averages can swing a lot from day to day.</p>` : ""}`;
   }
@@ -77,13 +77,15 @@
     const ch = r.dq == null || r.dq === 0 ? "" : ` <span class="${r.dq > 0 ? "pos" : "neg"} small">${r.dq > 0 ? "▲" : "▼"}${Math.abs(r.dq)}</span>`;
     return `<span class="qscore" title="${S.esc("Short-term rank " + r.q + "/100: how today's short-term signals rank it in its market (50 = average). Not a buy rating.\n" + drivers(r.qd))}"><b>${r.q}</b></span>${ch}`;
   }
+  // a price with the decimals of the stock's price step (site/metrics.js)
+  const qp = (r, v) => (window.METRICS && window.SITE.isNum(v) ? (r.c ? r.c + " " : "") + window.METRICS.listPrice(r, v) : window.SITE.money(v, r.c));
   function livecell(r) {
     const S = window.SITE, lq = LIVEQ[r.m], q = lq && lq.q[r.id], day = ((DATA.quick || {})[r.m] || {}).day;
     // newer than the closes the Quick score used: a later day, or the same day's after hours
     if (!q || (day && (q.date < day || (q.date === day && q.session !== "post")))) return '<span class="muted">–</span>';
     const ch = q.session === "post" && q.date === day ? (r.p > 0 ? q.price / r.p - 1 : q.extChange) : q.change;   // after hours: since the official close
     const lab = q.session === "pre" ? "Pre-market" : q.session === "post" ? "After hours" : "Live";
-    return `<span title="${S.esc(lab + " at " + q.at + ", delayed" + (q.session === "post" && q.date === day ? "; change since today's close" : "; change since the last close"))}">${S.money(q.price, r.c)} <span class="${S.cls(ch)}">${S.pct(ch, 1, true)}</span>${q.session !== "regular" ? ` <span class="tag">${q.session === "pre" ? "pre" : "AH"}</span>` : ""}</span>`;
+    return `<span title="${S.esc(lab + " at " + q.at + ", delayed" + (q.session === "post" && q.date === day ? "; change since today's close" : "; change since the last close"))}">${qp(r, q.price)} <span class="${S.cls(ch)}">${S.pct(ch, 1, true)}</span>${q.session !== "regular" ? ` <span class="tag">${q.session === "pre" ? "pre" : "AH"}</span>` : ""}</span>`;
   }
 
   // the Quick score card on a stock's own page
@@ -203,7 +205,7 @@
             return `<tr class="click" data-id="${S.esc(r.id)}"><td class="num muted">${i + 1}</td>
               <td><b>${S.esc(r.s)}</b>${tag(r)} <span class="muted">${S.esc(r.n)}</span>${res ? ' <span title="A results announcement is expected in this period: extra risk">📅</span>' : ""}</td>
               <td class="num">${qcell(r)}</td>
-              <td class="opt">${S.esc(r.m)}</td><td class="num opt">${S.money(r.p, r.c)}</td><td class="num opt">${livecell(r)}</td><td class="opt">${S.badge(S.growthOn() && r.rt2 ? r.rt2 : r.rt)}</td>
+              <td class="opt">${S.esc(r.m)}</td><td class="num opt">${qp(r, r.p)}</td><td class="num opt">${livecell(r)}</td><td class="opt">${S.badge(S.growthOn() && r.rt2 ? r.rt2 : r.rt)}</td>
               <td class="num ${S.cls(e)}"><b>${S.pct(e, 2, true)}</b></td><td class="num opt ${S.cls(e)}" title="${S.esc(r.c)}">${e > 0 ? "+" : ""}${S.num(10000 * e, 2)}</td>
               <td class="num">${S.pct(g, 0)}</td><td class="num">±${S.pct(s, 1)}</td><td class="num opt">${edge(e, s)}</td>
               <td class="num neg">${S.pct(v, 1)}</td><td class="num opt">${S.pct(r.rc, 2)}</td></tr>`;

@@ -145,7 +145,7 @@
     if (!be.shares) return `<b>${money(x.position, 0)} is less than one board lot</b> (${be.lot.toLocaleString()} shares ≈ ${money(be.lotValue, 0)}), so it can't buy any shares.`;
     return `Buys <b>${be.shares.toLocaleString()} shares</b>${be.lot > 1 ? ` (${be.shares / be.lot} board lot${be.shares / be.lot === 1 ? "" : "s"})` : ""} for about ${money(be.buy, 0)}.`
       + ` Round-trip cost <b>${(100 * be.cost.pct).toFixed(2)}%</b> (${money(be.cost.money)}: spread ${money(be.cost.spread)}, brokerage ${money(be.cost.brokerage)}${be.cost.minBinds ? " — the minimum commission applies" : ""}, fees${r.market === "HK" && stamped(r) ? " and duty" : ""} ${money(be.cost.exchange)}).`
-      + ` <b>Break-even sell price ${M.price(r, be.price)}</b>: the price must rise at least <b>${(100 * be.gain).toFixed(2)}%</b> from ${M.price(r, S0 == null ? r.price : S0, { snap: true })} before you make anything.`;
+      + ` <b>Break-even sell price ${M.price(r, be.price)}</b>: you need to sell at this price or higher (the price a buyer pays you) to make anything, <b>${(100 * be.gain).toFixed(2)}%</b> above today's ${M.price(r, S0 == null ? r.price : S0, { snap: true })}.`;
   }
   // wire a block made by controls(); every block on the page follows the same settings
   function bind(el, r, onChange) {

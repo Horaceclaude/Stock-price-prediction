@@ -173,7 +173,7 @@ def is_financial(meta: dict, cur: dict) -> bool:
 
 
 # US industry codes of rental and leasing businesses (6xxx lenders already count as financial)
-LESSOR_SIC = {7359, 7377, 7352, 6172}
+LESSOR_SIC = {7359, 7377, 7352}   # equipment, computer and medical-equipment rental and leasing
 
 
 def is_lessor(meta: dict, cur: dict, report_info: dict | None = None) -> bool:

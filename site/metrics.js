@@ -45,6 +45,8 @@
     const st = step(r), d = decimals(st);
     return fmt((opt || {}).snap ? snap(x, st) : x, d);
   }
+  // a price on a list page (home, Quick trades): rows carry m (market), p (price), t ("ETF" for funds)
+  const listPrice = (x, v) => price({ market: x.m, price: x.p, is_etf: x.t === "ETF" }, isNum(v) ? v : x.p);
   // a level such as a target or a stop, put on a price the market can actually trade at
   const roundToStep = (r, x, dir) => {
     const st = step(r);
@@ -86,6 +88,12 @@
   const volPeriod = (key) => PERIOD[key] || "this period";
 
   // ------------------------------------------------------------------ liquidity
+  // the middle value; with an even count, the average of the two middle values (the textbook definition)
+  function median(xs) {
+    const s = xs.filter(isNum).slice().sort((a, b) => a - b), n = s.length;
+    if (!n) return null;
+    return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2;
+  }
   const SESSION_BARS = { HK: 66, US: 78 };              // 5-minute slots in a regular session
   const LOW_TURNOVER = { HK: 5e6, US: 1e6 };            // median daily value traded (local currency)
   // d: daily bars {c, v}; I: intraday bars {t, v, x}; returns the measures and whether trading is thin
@@ -94,13 +102,14 @@
     if (d && d.c && d.v) {
       const n = d.c.length, tv = [];
       for (let i = Math.max(0, n - 20); i < n; i++) if (isNum(d.c[i]) && isNum(d.v[i])) tv.push(d.c[i] * d.v[i]);
-      if (tv.length >= 5) { tv.sort((a, b) => a - b); out.turnover = tv[Math.floor(tv.length / 2)]; }
+      if (tv.length >= 5) out.turnover = median(tv);
     }
     if (I && I.t && I.t.length) {
       // the last complete session: regular-session bars of the last day with bars (pre/after-hours left out)
       const day = (t) => Math.floor(t / 86400), last = day(I.t[I.t.length - 1]);
+      const inSession = (t) => { const m = (t % 86400) / 60; return (r || {}).market === "HK" ? (m >= 570 && m < 720) || (m >= 780 && m < 960) : m >= 570 && m < 960; };
       let bars = 0;
-      for (let i = 0; i < I.t.length; i++) if (day(I.t[i]) === last && !(I.x && I.x[i]) && (I.v[i] || 0) > 0) bars++;
+      for (let i = 0; i < I.t.length; i++) if (day(I.t[i]) === last && !(I.x && I.x[i]) && inSession(I.t[i]) && (I.v[i] || 0) > 0) bars++;
       const slots = SESSION_BARS[(r || {}).market] || 78;
       if (bars > 0) out.empty = Math.max(0, Math.min(1, 1 - bars / slots));
     }
@@ -148,8 +157,8 @@
     return isNum(p) ? (p * 100).toFixed(d == null ? 0 : d) + "%" : "–";
   }
 
-  const API = { tableTick, step, decimals, decimalsOf, snap, fmt, price, roundToStep, apart, volYear, volFor, volOwn, volPeriod,
-                liquidity, rankText, quickGate, signalToNoise, rate, MIN_N, DAYS };
+  const API = { tableTick, step, decimals, decimalsOf, snap, fmt, price, listPrice, roundToStep, apart, volYear, volFor, volOwn, volPeriod,
+                liquidity, median, rankText, quickGate, signalToNoise, rate, MIN_N, DAYS };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   if (root) root.METRICS = API;
 })(typeof window !== "undefined" ? window : null);
