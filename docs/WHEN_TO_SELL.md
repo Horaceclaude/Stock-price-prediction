@@ -98,13 +98,62 @@ No tool can know the next price, so none can be 100% accurate about it. What can
    | 1 month | 50.9% / 53.1% | 40.3% / 37.1% | 51.9% / 49.4% |
 
    Fed a forecast with twice the true volatility, it says 50.1% for a 1-week stop when 20.6% happened, so a wrong model shows up at once.
-4. **On each stock's own past (the "Check now" button).**
+4. **On each stock's own past (the "Check now" button), and on all stocks (below).**
    - **What it rebuilds:** for each of about the last 250 trading days, it rebuilds the chances that your stop and take-profit are touched within the period, and that the price ends higher. It uses the site's own volatility forecast for that day, which the engine made the day before by models fitted only on earlier days (exported nightly as `short_term.sim.oos`, from 21 December 2026). Then it compares them with what really happened.
-   - **Simplifications:** the forecast is spread evenly over the period. The small calibration factor the tool also applies is left out, because it was learned from these same days.
+   - **Simplifications:** the site's forecast for a whole period is not stored for past days, so it is rebuilt from the next-day forecast, returning to the stock's usual level at its own GARCH persistence, then corrected the same way as today's numbers. The small calibration factor the tool also applies is left out, because it was learned from these same days.
    - **What the page shows:** the average chance it gave, how often it really happened, and a skill score: how much better its chances did than always quoting the overall rate.
    - **The model's own record:** the page also shows the engine's nightly out-of-sample check of the model's ranges for that stock. That is how often the price ended inside its 80% range (about 80% expected) and below its 1-in-20 low (about 5% expected).
 
-Results across many stocks are added below once the nightly data includes the stored forecasts.
+### The volatility correction (found by the check)
+
+Running the check on every stock showed that the site's volatility forecast **overreacts**. On 250 out-of-sample days of 1,058 stocks, the real next-day squared move, divided by the forecast, averaged:
+
+| Forecast compared with the stock's usual level | US stocks | HK stocks |
+|---|---|---|
+| below 0.7 times | 1.50 | 3.95 (mostly quiet HK ETFs) |
+| 0.7 to 1.3 times | 1.09 | 0.92 |
+| 1.3 to 2 times | 0.83 | 0.82 |
+| 2 to 4 times | 0.71 | 0.72 |
+| above 4 times | 0.57 | 0.54 |
+
+A calibrated forecast scores 1 in every row: here real moves were smaller than forecast after volatile days and bigger in calm spells. This is a Mincer-Zarnowitz slope below 1. For 1 day to 1 month, the tool therefore uses the corrected next-day variance:
+
+> v' = v^0.6 × usual^0.4
+
+- **Usual level:** the stock's mean squared daily move over the last 250 days, leaving out its wildest 1% and data errors.
+- **Cap:** v' stays within 1/16 and 16 times the usual level. Forecasts far outside that came from data errors.
+- **Longer periods:** the correction is passed on through a volatility that returns to the usual level at the stock's own GARCH persistence. It is applied as a factor to the site's own forecast for the period, so results-day effects and the range calibration stay in.
+
+The exponent 0.6 was fitted on the first half of the test days (December 2025 to June 2026) and judged on the second half (June to December 2026). There, for the next day:
+
+| | Stop touched: said / happened, without the correction | With it |
+|---|---|---|
+| US | 3.8% / 2.9% | 2.8% / 2.9% |
+| Hong Kong | 5.2% / 3.9% | 3.9% / 3.9% |
+
+The Brier score improved for every event tested (stop or take-profit touched; ending beyond either), in both markets, for the next day and 1 week. Also tried and rejected: scaling each stock's intraday range to its own past highs and lows. Real ranges are about 1.2 times the smooth-path ones, but using that made the chances slightly worse.
+
+### Results on all stocks
+
+The check was run on all 1,058 stocks that have stored forecasts, each with its own default quick-trade levels. These are the second-half days, which the correction was not fitted on:
+
+| Period | Stop touched: said / happened | Take-profit touched | Price ended higher | Skill against each stock's earlier rate (stop, take-profit, higher) |
+|---|---|---|---|---|
+| Next day | 3.3% / 3.4% | 1.0% / 0.9% | 50.0% / 47.9% | −2.6%, −16.6%, −0.7% |
+| 1 week | 25.4% / 27.4% | 12.6% / 12.9% | 50.7% / 48.4% | +2.1%, +2.6%, +2.4% |
+| 1 month | 54.2% / 60.9% | 41.1% / 41.1% | 51.3% / 46.1% | +5.1%, +8.7%, +7.6% |
+
+How to read this:
+
+- **Skill** is the Brier score compared with a fair alternative known in advance: always quoting each stock's own rate of that event from the first half.
+  - For US stocks it is positive for every event and period: +0.5% to +1.1% next day, +2.7% to +3.8% for 1 week, +7.6% to +11.0% for 1 month.
+  - The weak spot is next-day chances for Hong Kong stocks: −6.0% for the stop and −30.2% for a take-profit, a rare event there.
+- **Against the hindsight rate** (each stock's own rate in the test half itself, which nobody can know in advance), skill is negative for every period.
+- **The 1-month gaps** (stop said 54.2% but 60.9% happened; up 51.3% said and 46.1% happened) come mostly from the market falling in late 2026. The model doesn't predict trends.
+
+### The data-error guard
+
+In the 5 years of daily bars, 103 one-day moves are beyond ±40%. Most are real moves of small Hong Kong companies, but some are not: 0300's +3,647% on 2 October 2024 is a stock code reused by another company. One-day moves beyond ×4 or −75% are never drawn as "real days" and count as no move when the worst stretch is chosen.
 
 ## What it cannot do
 

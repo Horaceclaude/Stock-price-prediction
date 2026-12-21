@@ -22,6 +22,12 @@
   const PERIOD = { 1: "the next day", 3: "3 days", 5: "1 week", 10: "2 weeks", 21: "1 month", 63: "3 months", 126: "6 months", 252: "1 year" };
   const METHOD = { model: "This site's model", real: "Real days", bad: "Bad-stretch test" };
   let runCounter = 0;
+  // The same check on every covered stock with stored forecasts (1,058; each with its own default levels; test days
+  // June to December 2026, after the correction was fitted on the earlier half): average chance said, how often it
+  // happened, and the Brier skill against each stock's own rate from the earlier half (docs/WHEN_TO_SELL.md).
+  const SITEWIDE = { 1: { stop: [3.3, 3.4], take: [1.0, 0.9], up: [50.0, 47.9], skill: [-2.6, -16.6, -0.7] },
+                     5: { stop: [25.4, 27.4], take: [12.6, 12.9], up: [50.7, 48.4], skill: [2.1, 2.6, 2.4] },
+                     21: { stop: [54.2, 60.9], take: [41.1, 41.1], up: [51.3, 46.1], skill: [5.1, 8.7, 7.6] } };
 
   async function loadPrices(r) {
     try {
@@ -138,6 +144,17 @@
     }
     await latestPrice(false);
     const cache = new Map();
+    // the volatility correction for 1 day to 1 month (site/sellcore.js, BETA): the site's forecast pulled part of the
+    // way towards this stock's usual level, which made past chances match what happened more closely
+    const usual = SC.usualVar(rel, rel.c.length - 1), rho = SC.persistence(sim.garch);
+    const v1Site = sim.h["1"] ? sim.h["1"].var : null;
+    const fix = (H) => (usual && v1Site && sim.h[String(H)] ? SC.corrected(sim.h[String(H)].var, v1Site, usual, H, rho) : null);
+    function simFor(H) {
+      const c = fix(H);
+      if (!c) return sim;
+      return Object.assign({}, sim, { garch: sim.garch ? Object.assign({}, sim.garch, { var0: c.v1 }) : sim.garch,
+                                      h: Object.assign({}, sim.h, { [String(H)]: Object.assign({}, sim.h[String(H)], { var: c.vH }) }) });
+    }
 
     const longN = () => (s.n >= 20000 ? 10000 : Math.min(s.n, 5000));
     function bars(method, H) {
@@ -145,7 +162,7 @@
       if (cache.has(key)) return cache.get(key);
       const seed = SIM.hashSeed(`${r.id}:sell:${key}`), T = long ? 252 : H;
       let B = null;
-      if (method === "model") B = SC.barsFromModel(long ? SIM.simulateYear(sim.year, longN(), seed) : SIM.simulateShort(sim, H, s.n, seed), share, seed);
+      if (method === "model") B = SC.barsFromModel(long ? SIM.simulateYear(sim.year, longN(), seed) : SIM.simulateShort(simFor(H), H, s.n, seed), share, seed);
       else if (method === "real" && rel.c.length >= 120) B = SC.barsFromReal(rel, long ? longN() : s.n, T, seed);
       else if (method === "bad") {
         const w = SC.worstStretch(rel, long ? Math.min(252, Math.floor(rel.c.length / 2)) : 21);
@@ -195,7 +212,7 @@
         if (c.shares <= 0) notes.push("Type how many shares you hold (or the amount) to see results in money.");
         if (lv.stop && S0 <= lv.stop) notes.push(`Today's price is already at or below your stop-loss level (${num(lv.stop)}): the stop-loss plans sell now.`);
         if (lv.take && S0 >= lv.take) notes.push(`Today's price is already at or above your take-profit level (${num(lv.take)}): the take-profit plans sell now.`);
-        if (lv.trail && S0 <= lv.trail) notes.push(`Today's price is already ${pct(S0 / c.opt.peak0 - 1, 1)} below the highest price since you bought (${num(c.opt.peak0)}), past your trailing stop: that plan sells now.`);
+        if (lv.trail && S0 <= lv.trail) notes.push(`Today's price is already ${pct(1 - S0 / c.opt.peak0, 1)} below the highest price since you bought (${num(c.opt.peak0)}), past your trailing stop: that plan sells now.`);
         if (isNum(st.results_in_trading_days) && st.results_in_trading_days > 0 && st.results_in_trading_days <= c.H) notes.push(`Results are due on ${esc(st.next_results_date)}, inside this period: the price often jumps that day (the model already allows for a bigger move).`);
         if (r.stale_days > 1) notes.push(`The last full update is ${r.stale_days} days old: results may lag the market.`);
         const lines = [{ y: c.paid, label: "you paid", short: "paid", color: "#5C6B68" }, { y: lv.stop, label: "stop", color: "#D1352B" },
@@ -292,6 +309,9 @@
               <li><b>Half at take-profit, rest trailing</b>: sell half at the take-profit level, then keep the other half with the trailing stop.</li>
             </ul>
             <p><b>The futures.</b> ${esc(METHOD.model)}: the same short-term model as this page's forecasts (today's volatility, which rises after big moves, the shape of ${esc(r.symbol)}'s own past daily moves, centred on its forecast; for 3 months to a year the 1-year model). Each day gets an overnight gap with ${pct(share, 0)} of the day's variance, as measured for ${esc(r.symbol)}, and a high and a low drawn from the path between the open and the close. ${esc(realName)}: whole real trading days (gap, high, low and close) of ${esc(r.symbol)}, drawn at random. ${esc(METHOD.bad)}: only the days of its worst ${c.H > 21 ? "year" : "month"} in the history on file.</p>
+            ${(() => { const c = fix(5); if (!c) return "";
+              const sd = (v) => pct(Math.sqrt(v), 1);
+              return `<p><b>Volatility correction (1 day to 1 month).</b> The site's volatility forecast reacts too strongly to recent moves: tested on 250 past days of 1,058 stocks, real moves were smaller than forecast after volatile days and bigger in calm spells. So this tool pulls the forecast part of the way towards ${esc(r.symbol)}'s usual level (fitted on the first half of those days, which made the chances closer to what happened on the second half). Here: a typical move over 1 week of ±${sd(c.vH)} instead of ±${sd(sim.h["5"].var)} in the short-term table above; ${esc(r.symbol)}'s usual daily move over the past year is ±${sd(usual)}.</p>`; })()}
             <p><b>Assumed:</b> selling costs of ${pct(cost, 3)} per sale; dividends of ${pct(q, 1)} a year while you hold (for 1 day to 1 month the site's model already includes them in its expected return); money from a sale earns nothing afterwards; you do not buy back. A simulation assumes the future moves like the past and cannot see news.</p>
             ${tax}
           </details>
@@ -312,7 +332,9 @@
         const bins = (e) => (e ? e.bins.filter((b) => b.n >= 20).map((b) => `${pct(b.lo, 0)}–${pct(b.hi, 0)}: said ${pct(b.said, 0)}, happened ${pct(b.happened, 0)} (${b.n} days)`).join("; ") : "");
         box.innerHTML = `<div style="overflow:auto"><table class="small"><thead><tr><th>Within ${esc(PERIOD[c.H])}…</th><th>It said (average)</th><th>Really happened</th><th title="How much better than always saying the overall rate (0 = no better; higher is better)">Skill</th></tr></thead><tbody>
             ${row(`the stop (−${esc(s.stop)}%) was touched`, a.stop)}${row(`the take-profit (+${esc(s.take)}%) was touched`, a.take)}${row("the price ended higher", a.up)}</tbody></table></div>
-          <p class="small muted">${a.days.toLocaleString()} past days, ${dayISO(a.from)} to ${dayISO(a.to)}, buying at each day's close. For each day the chances are made the way this tool makes them now, from the volatility forecast the site's models made that day before the outcome was known (models fitted only on earlier days), and with ${esc(r.symbol)}'s own daily shocks and overnight gaps. The forecast is spread evenly over the period, and the small calibration factor the tool also applies is left out, because it was learned from these same days. The periods overlap, so the days are not independent tests. In detail: stop — ${esc(bins(a.stop))}. Take-profit — ${esc(bins(a.take))}. Skill: how much better the chances did than always saying the overall rate (0 = no better); for direction it is near 0, as it is for everyone.</p>`;
+          ${(() => { const w = SITEWIDE[c.H]; if (!w) return "";
+            return `<p class="small"><b>For comparison, all 1,058 stocks</b> (each with its own usual levels, June to December 2026): within ${esc(PERIOD[c.H])} the stop was touched ${w.stop[1]}% of the time when the tool said ${w.stop[0]}% on average, the take-profit ${w.take[1]}% (said ${w.take[0]}%), and the price ended higher ${w.up[1]}% (said ${w.up[0]}%). Against each stock's own earlier rate, the Brier skill was ${w.skill.map((x) => (x > 0 ? "+" : "") + x + "%").join(", ")} for these three: ${w.skill.every((x) => x > 0) ? "a small but real edge in timing" : "no reliable edge in timing at this period, so read the average, not the day-to-day change"}. ${c.H > 1 ? ` One stock's year holds only about ${Math.round(250 / c.H)} separate ${c.H === 5 ? "weeks" : c.H === 21 ? "months" : "periods of " + esc(PERIOD[c.H])}, so a single trend can move its own numbers a lot.` : ""}</p>`; })()}
+          <p class="small muted">${a.days.toLocaleString()} past days, ${dayISO(a.from)} to ${dayISO(a.to)}, buying at each day's close. For each day the chances are made the way this tool makes them now, from the volatility forecast the site's models made that day before the outcome was known (models fitted only on earlier days), and with ${esc(r.symbol)}'s own daily shocks and overnight gaps. The site's forecast for a whole period is not stored for past days, so it is rebuilt from the next-day forecast, returning to the stock's usual level at its own pace, and corrected the same way as today's numbers (see "how it is worked out"); the small calibration factor the tool also applies is left out, because it was learned from these same days. The periods overlap, so the days are not independent tests. In detail: stop — ${esc(bins(a.stop))}. Take-profit — ${esc(bins(a.take))}. Skill: how much better the chances did than always saying the overall rate (0 = no better); for direction it is near 0, as it is for everyone.</p>`;
       }, 20);
     }
 

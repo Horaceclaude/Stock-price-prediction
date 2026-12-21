@@ -24,6 +24,17 @@
   const SC = typeof module !== "undefined" && module.exports ? require("./simcore.js") : root.SIMCORE;
   const LN = Math.log;
   const PLANS = ["now", "keep", "stop", "take", "bracket", "trail", "half"];
+  // A one-day move beyond x4 or -75% is treated as a data error (for example a stock code reused by another company)
+  // and never drawn as a "real day".
+  const JUMP = LN(4);
+  // Volatility correction. The site's volatility forecast reacts too strongly: on 250 out-of-sample days of 1,058
+  // stocks, when it was 2 to 4 times a stock's usual level the real squared moves were about 0.7 of it, and in calm
+  // spells they were bigger than forecast (a Mincer-Zarnowitz slope below 1). Pulling the next-day forecast towards
+  // the stock's usual level, v' = v^BETA * usual^(1 - BETA), with BETA fitted on the first half of those days, made the
+  // chances of touching a stop or a take-profit closer to what happened on the second half (lower Brier score for every
+  // event tested, in both markets, next day and 1 week). For longer periods the correction is passed on through a
+  // volatility that returns to the usual level at the stock's own GARCH persistence.
+  const BETA = 0.6;
 
   // ---------------------------------------------------------------- real bars
   // daily bars of a prices file ({t, o, h, l, c}) relative to the previous close, as logs; close: the day's close
@@ -59,10 +70,11 @@
   function worstStretch(rel, len) {
     const n = rel.c.length;
     if (!(len >= 1) || n < len) return null;
+    const c = (k) => (Math.abs(rel.c[k]) > JUMP ? 0 : rel.c[k]);     // data errors count as no move
     let s = 0;
-    for (let k = 0; k < len; k++) s += rel.c[k];
+    for (let k = 0; k < len; k++) s += c(k);
     let best = s, at = 0;
-    for (let k = len; k < n; k++) { s += rel.c[k] - rel.c[k - len]; if (s < best) { best = s; at = k - len + 1; } }
+    for (let k = len; k < n; k++) { s += c(k) - c(k - len); if (s < best) { best = s; at = k - len + 1; } }
     return { from: at, to: at + len, ret: Math.expm1(best), t0: rel.t[at], t1: rel.t[at + len - 1] };
   }
 
@@ -93,13 +105,15 @@
     }
     return B;
   }
-  // whole real days drawn at random (from the rel days from..to-1)
+  // whole real days drawn at random (from the rel days from..to-1, data errors left out)
   function barsFromReal(rel, n, T, seed, from, to) {
-    const a = from || 0, b = to == null ? rel.c.length : to, span = b - a;
+    const a = from || 0, b = to == null ? rel.c.length : to, ok = [];
+    for (let k = a; k < b; k++) if (Math.abs(rel.c[k]) <= JUMP && Math.abs(rel.g[k]) <= JUMP) ok.push(k);
+    const span = ok.length;
     const R = SC.makeRng(((seed >>> 0) + 7) >>> 0), B = newBars(n, T), x = new Float64Array(n);
     for (let t = 0; t < T; t++) {
       for (let i = 0; i < n; i++) {
-        const k = a + Math.floor(R() * span), j = t * n + i, x0 = x[i];
+        const k = ok[Math.floor(R() * span)], j = t * n + i, x0 = x[i];
         B.o[j] = x0 + rel.g[k]; B.h[j] = x0 + rel.h[k]; B.l[j] = x0 + rel.l[k]; B.c[j] = x[i] = x0 + rel.c[k];
       }
     }
@@ -285,6 +299,33 @@
     return out;
   }
 
+  // ---------------------------------------------------------------- volatility correction
+  // the stock's usual daily variance on day `end` (rel index): mean squared daily move of the 250 days up to and
+  // including it, its wildest 1% and data errors left out; null with fewer than 120 days
+  function usualVar(rel, end) {
+    const a = [];
+    for (let k = Math.max(0, end - 249); k <= end; k++) { const c = rel.c[k]; if (Math.abs(c) <= JUMP) a.push(c * c); }
+    if (a.length < 120) return null;
+    a.sort((x, y) => x - y);
+    const n = Math.floor(a.length * 0.99);
+    let s = 0;
+    for (let i = 0; i < n; i++) s += a[i];
+    return s / n;
+  }
+  // H days of variance that start at v1 a day and return to the usual level a at persistence rho
+  function pathVar(v1, a, H, rho) { return H * a + (v1 - a) * (rho >= 1 ? H : (1 - Math.pow(rho, H)) / (1 - rho)); }
+  function persistence(g) { return g ? Math.min(Math.max((g.alpha || 0) + (g.gamma || 0) / 2 + (g.beta || 0), 0.8), 0.995) : 0.97; }
+  // the corrected H-day variance: vH (the site's forecast for H days) times the change the correction makes to a
+  // path that starts at the next-day forecast v1; also the corrected next-day variance (for the paths' shape)
+  // (the corrected next-day variance stays within 1/16 and 16 times the usual level, i.e. a typical move within a
+  // quarter and 4 times the usual one: forecasts far outside that came from data errors in the tests)
+  function corrected(vH, v1, a, H, rho, beta) {
+    const b = beta == null ? BETA : beta;
+    if (!(a > 0) || !(v1 > 0) || !(vH > 0) || b === 1) return { vH, v1 };
+    const v1c = Math.min(Math.max(Math.pow(v1, b) * Math.pow(a, 1 - b), a / 16), 16 * a);
+    return { vH: vH * pathVar(v1c, a, H, rho) / pathVar(v1, a, H, rho), v1: v1c };
+  }
+
   // ---------------------------------------------------------------- accuracy check on the real past
   // For every past day with the site's out-of-sample volatility forecast (the combined forecast made the day before by
   // models fitted only on earlier days; exported nightly as short_term.sim.oos): rebuild the chances the way the tool
@@ -300,12 +341,17 @@
     const s = Math.min(Math.max(isFinite(opt.share) ? opt.share : 0.35, 0), 0.95);
     const bS = opt.stop > 0 && opt.stop < 1 ? LN(1 - opt.stop) : -Infinity, bT = opt.take > 0 ? LN(1 + opt.take) : Infinity;
     const rows = [], when = [];
+    const rho = persistence(sim.garch), beta = opt.beta == null ? BETA : opt.beta;
     for (let st = 0; st + H < N; st++) {
       const v = vAt.get(rel.t[st + 1]);                  // the forecast for the day after the entry, made at its close
       if (!(v > 0)) continue;
+      // the site's H-day forecast is not stored for past days: a path from the next-day forecast that returns to the
+      // usual level at the stock's persistence stands in for it; then the same correction as the tool
+      const a = usualVar(rel, st);
+      const c = a ? corrected(pathVar(v, a, H, rho), v, a, H, rho, beta) : { vH: v * H, v1: v };
       const seed = ((opt.seed || 1) + Math.imul(st + 1, 7919)) >>> 0;
-      const day = { garch: sim.garch ? Object.assign({}, sim.garch, { var0: v }) : null, shocks: sim.shocks, jumps: sim.jumps || {},
-                    h: { [String(H)]: { mu: opt.mu || 0, var: v * H } } };
+      const day = { garch: sim.garch ? Object.assign({}, sim.garch, { var0: c.v1 }) : null, shocks: sim.shocks, jumps: sim.jumps || {},
+                    h: { [String(H)]: { mu: opt.mu || 0, var: c.vH } } };
       const B = barsFromModel(SC.simulateShort(day, H, m, seed), s, seed);
       let cS = 0, cT = 0, cU = 0;
       for (let i = 0; i < m; i++) {
@@ -337,7 +383,7 @@
       return { said: sp / n, happened: base, brier: brier / n, brier_base: brier0 / n,
                bins: bins.map((q, k) => ({ lo: k / 10, hi: (k + 1) / 10, n: q.n, said: q.n ? q.said / q.n : null, happened: q.n ? q.happened / q.n : null })) };
     };
-    return { days: rows.length, from: when[0], to: when[when.length - 1], H, m,
+    return { days: rows.length, from: when[0], to: when[when.length - 1], H, m, beta,
              stop: isFinite(bS) ? event(0, 1) : null, take: isFinite(bT) ? event(2, 3) : null, up: event(4, 5) };
   }
 
@@ -362,8 +408,8 @@
     return k;
   }
 
-  const api = { PLANS, realBars, absBars, worstStretch, newBars, barsFromModel, barsFromReal, barsFromHistory, runPlans,
-                replay, accuracy, levels, sellCost, weekdaysBetween };
+  const api = { PLANS, BETA, JUMP, realBars, absBars, worstStretch, newBars, barsFromModel, barsFromReal, barsFromHistory, runPlans,
+                replay, accuracy, usualVar, pathVar, persistence, corrected, levels, sellCost, weekdaysBetween };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.SELLCORE = api;
 })(typeof window !== "undefined" ? window : globalThis);

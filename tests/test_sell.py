@@ -321,7 +321,7 @@ def test_sell_accuracy_check_is_calibrated_when_the_model_is_true_and_flags_a_wr
     q = stats.norm.ppf(np.linspace(0.0005, 0.9995, 512))
     pool = list((q - q.mean()) / q.std())
     sim = {"garch": dict(g, nu=1e6, var0=oos["v"][0]), "shocks": pool, "jumps": {}}
-    base = {"H": 5, "stop": 0.03, "take": 0.04, "sim": sim, "share": s, "mu": 0.0, "m": 200, "seed": 2}
+    base = {"H": 5, "stop": 0.03, "take": 0.04, "sim": sim, "share": s, "mu": 0.0, "m": 200, "seed": 2, "beta": 1}
     last = dict(oos, t=oos["t"][-1000:], v=oos["v"][-1000:])        # forecasts only for the last 1,000 days
     wrong = dict(last, v=[4 * v for v in last["v"]])                 # a forecast with twice the true volatility
     good, bad = js("sell", {"tasks": [{"kind": "accuracy", "d": d, "opt": dict(base, oos=oos)},
@@ -335,3 +335,36 @@ def test_sell_accuracy_check_is_calibrated_when_the_model_is_true_and_flags_a_wr
     assert good["stop"]["brier"] < good["stop"]["brier_base"] and good["take"]["brier"] < good["take"]["brier_base"]
     # a model with too much volatility promises far more touches than really happen
     assert bad["stop"]["said"] - bad["stop"]["happened"] > 0.08 and bad["take"]["said"] - bad["take"]["happened"] > 0.08
+
+
+def test_sell_volatility_correction_and_data_errors(tmp_path):
+    """The correction pulls the forecast towards the usual level (and leaves it alone at that level); real-day draws
+    and the worst stretch ignore one-day moves beyond x4 or -75% (data errors)."""
+    rho = 0.97
+    def path_var(v1, a, H):
+        return H * a + (v1 - a) * (1 - rho ** H) / (1 - rho)
+    d = synth_daily(400, seed=5)
+    d["c"][200] = d["c"][199] * 20                                 # a jump of x20 for one day (a reused code)
+    d["o"][200], d["h"][200], d["l"][200] = d["c"][200], d["c"][200], d["c"][200]
+    out = js("sell", {"tasks": [
+        {"kind": "corr", "cases": [[5 * 4e-4, 4e-4, 1e-4, 5, rho, 0.6], [5e-4, 1e-4, 1e-4, 5, rho, 0.6], [5 * 2.5e-5, 2.5e-5, 1e-4, 5, rho, 0.6],
+                                   [3e-4, 4e-4, 1e-4, 1, rho, 1.0]], "d": d},
+        {"kind": "real", "d": d, "n": 400, "T": 25, "seed": 3, "from": 0, "to": None},
+        {"kind": "worst", "d": d, "len": 21}]}, tmp_path)
+    corr, real, worst = out
+    v1c = 4e-4 ** 0.6 * 1e-4 ** 0.4
+    assert corr["cases"][0]["v1"] == pytest.approx(v1c) and corr["cases"][0]["vH"] == pytest.approx(5 * 4e-4 * path_var(v1c, 1e-4, 5) / path_var(4e-4, 1e-4, 5))
+    assert corr["cases"][0]["vH"] < 5 * 4e-4                     # a high forecast is lowered
+    assert corr["cases"][1] == pytest.approx({"vH": 5e-4, "v1": 1e-4})   # at the usual level: unchanged
+    assert corr["cases"][2]["vH"] > 5 * 2.5e-5                   # a low forecast is raised
+    assert corr["cases"][3] == pytest.approx({"vH": 3e-4, "v1": 4e-4})   # beta 1: the raw forecast
+    # usual level: mean squared move of the last 250 days, its wildest 1% and the data error left out
+    rt, rg, rh, rl, rc = ref_rel(d)
+    last = len(rc) - 1
+    sq = sorted(c * c for c in rc[last - 249:last + 1] if abs(c) <= math.log(4))
+    sq = sq[:int(len(sq) * 0.99)]
+    assert corr["usual"] == pytest.approx(sum(sq) / len(sq), rel=1e-12)
+    # the x20 day is never drawn, and the worst stretch does not use it
+    big = max(abs(real["c"][j] - (real["c"][j - real["n"]] if j >= real["n"] else 0.0)) for j in range(len(real["c"])))
+    assert big < math.log(4)
+    assert not (worst["w"]["from"] <= 199 < worst["w"]["to"]) or worst["w"]["ret"] > -0.99

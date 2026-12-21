@@ -96,6 +96,10 @@ if (mode === "indicators") {
       return { o: arr(B.o), h: arr(B.h), l: arr(B.l), c: arr(B.c), n: B.n, T: B.T, rel: { g: rel.g, h: rel.h, l: rel.l, c: rel.c } };
     }
     if (k.kind === "worst") { const rel = S.realBars(k.d); return { w: S.worstStretch(rel, k.len), c: rel.c, t: rel.t }; }
+    if (k.kind === "corr") {
+      const rel = S.realBars(k.d);
+      return { cases: k.cases.map(([vH, v1, a, H, rho, beta]) => S.corrected(vH, v1, a, H, rho, beta)), usual: S.usualVar(rel, rel.c.length - 1) };
+    }
     if (k.kind === "replay") return S.replay(k.bars, k.buyDay, k.opt);
     if (k.kind === "absbars") return S.absBars(k.P);
     if (k.kind === "accuracy") return S.accuracy(S.realBars(k.d), k.opt);
