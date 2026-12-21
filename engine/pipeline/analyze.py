@@ -172,6 +172,27 @@ def is_financial(meta: dict, cur: dict) -> bool:
     return bool(np.isfinite(lev) and lev > 0.85 and not np.isfinite(cur.get("current_assets", np.nan)))
 
 
+# US industry codes of rental and leasing businesses (6xxx lenders already count as financial)
+LESSOR_SIC = {7359, 7377, 7352, 6172}
+
+
+def is_lessor(meta: dict, cur: dict, report_info: dict | None = None) -> bool:
+    """A leasing or financing business (ships, aircraft, equipment): most of its assets are leased-out assets or lease
+    receivables paid for with borrowed money. The Altman Z-score and the Beneish M-score were built on manufacturers
+    and misread such balance sheets, so they are not used for these companies. US: the industry code. Hong Kong: the
+    latest results announcement talks about lease receivables or its leasing business at least 10 times
+    (hkex.leasing_mentions; lessees, such as airlines, don't), and liabilities are at least half of assets."""
+    try:
+        if meta.get("sic") and int(meta["sic"]) in LESSOR_SIC:
+            return True
+    except (TypeError, ValueError):
+        pass
+    n = (report_info or {}).get("leasing_mentions")
+    ta, tl = cur.get("total_assets", np.nan), cur.get("total_liabilities", np.nan)
+    lev = tl / ta if np.isfinite(ta) and np.isfinite(tl) and ta > 0 else np.nan
+    return bool(n is not None and n >= 10 and np.isfinite(lev) and lev >= 0.5)
+
+
 def peer_group(meta: dict, financial: bool) -> str:
     if meta.get("is_reit"):
         return "REIT"
@@ -467,8 +488,10 @@ def analyze(bundle: dict, ctx: dict) -> dict:
             shares = float(sh.sort_values("available")["shares_outstanding"].iloc[-1])
     mcap = price * shares if np.isfinite(shares) else np.nan
     financial = is_financial(meta, cur) if not is_etf else False
+    lessor = (not financial and not is_etf) and is_lessor(meta, cur, bundle.get("report_info"))
     group = peer_group(meta, financial) if not is_etf else "ETF"
     out.update({"financial": financial, "peer_group": group, "market_cap": _f(mcap),
+                "business_model": "leasing/financing" if lessor else ("financial" if financial else None),
                 "reporting_currency": cur.get("currency"), "fx_reporting_to_trading": _f(fx),
                 "fundamentals_source": cur.get("source"), "fiscal_year_end": str(pd.Timestamp(cur["period_end"]).date()) if cur else None})
     fair = {}
@@ -756,12 +779,16 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         if financial:     # never: insurers and banks always look "distressed" to this formula (AIA did)
             L.put(12, status="not applicable", note="designed for non-financial companies: banks and insurers borrow and "
                   "lend as their business, so the bankruptcy formula does not fit them")
+        elif lessor:      # nor for lessors: leased-out ships and lease receivables bought with debt are their business
+            L.put(12, status="not applicable", note="designed for manufacturers: a leasing or financing business owns "
+                  "ships, aircraft or loans paid for with borrowed money, which this formula misreads, so it is not used")
         else:
             L.put(12, az["z"], note=f"{az['variant']}: {az['zone']} zone" if az["zone"] else "not computable: key balance-sheet lines missing",
                   zone=az["zone"], status="used" if az["zone"] else "not available")
-        if financial:
+        if financial or lessor:
             L.put(13, status="not applicable", note="designed for non-financial companies (banks and insurers have no "
-                  "sales, stock or factories in the usual sense)")
+                  "sales, stock or factories in the usual sense)" if financial else "designed for manufacturers and "
+                  "retailers: a leasing business's income is mostly lease and interest income, which its ratios misread")
         else:
             L.put(13, bm_["m"], status="used" if np.isfinite(bm_["m"]) else "not available",
                   note=("possible manipulation (M > -1.78)" if bm_.get("flag") else "no manipulation flag") if np.isfinite(bm_["m"])

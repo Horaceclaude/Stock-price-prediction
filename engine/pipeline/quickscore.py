@@ -77,7 +77,7 @@ DESCRIBE = {
     "high_52w": lambda v: "at its 52-week high" if v >= 0.995 else f"{_pct(1 - v, False)} below its 52-week high",
     "max_1m": lambda v: f"biggest one-day jump last month {_log_pct(v)}",
     "vol_1m": lambda v: f"price swings of {_pct(v, False)} a year last month",
-    "ivol_1m": lambda v: f"own price swings (beyond the market's) of {_pct(v, False)} a year",
+    "ivol_1m": lambda v: f"own price swings beyond the market's (idiosyncratic) last month: {_pct(v, False)} a year",
     "amihud_1m": lambda v: "how thinly it trades",
     "abn_volume": lambda v: f"trading volume {math.exp(v):.1f}x its usual level this week",
     "sue_recent": lambda v: "latest results beat the trend" if v > 0 else "latest results fell short of the trend",
@@ -220,13 +220,26 @@ def live_record(folder: Path, market: str, closes: dict, costs: dict | None = No
             tops = [x for x in fw if x[0] >= cut]
             gross = float(np.mean([x[2] for x in tops])) - allm
             net = gross - float(np.mean([costs.get(x[1], 0.0) for x in tops]))
-            rec[h].append((d, gross, net))
+            rec[h].append((d, gross, net, len(fw)))
     out = {"first_day": days[0] if days else None, "days_archived": len(days), "horizons": {}}
     for h, xs in rec.items():
         if xs:
             g = np.array([x[1] for x in xs])
             nt = np.array([x[2] for x in xs])
-            out["horizons"][h] = {"days": len(xs), "gross_mean": float(g.mean()), "net_mean": float(nt.mean()),
-                                  "gross_hit_rate": float((g > 0).mean()), "net_hit_rate": float((nt > 0).mean()),
-                                  "last_day": xs[-1][0]}
+            row = {"days": len(xs), "gross_mean": float(g.mean()), "net_mean": float(nt.mean()),
+                   "gross_hit_rate": float((g > 0).mean()), "net_hit_rate": float((nt > 0).mean()),
+                   "last_day": xs[-1][0], "n_universe": float(np.mean([x[3] for x in xs]))}
+            # drawdown and Sharpe from periods that don't overlap (every h-th day), h-day periods: 252/h a year.
+            # The website shows them (and win rates) only from 20 results on.
+            k = int(h)
+            sub = [(x[1], x[2]) for x in xs[::k]]
+            st = _edges(sub, 252.0 / k)
+            row.update({"n_independent": len(sub), "net_max_drawdown": st.get("net_max_drawdown"),
+                        "net_sharpe_ann": st.get("net_sharpe_ann"), "net_ci95": st.get("net_ci95")})
+            out["horizons"][h] = row
     return out
+
+
+def _edges(arr, per_year: float) -> dict:
+    from .models import edge_stats     # (models imports this module's neighbours; imported here to keep it light)
+    return edge_stats(arr, per_year=per_year)

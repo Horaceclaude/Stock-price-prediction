@@ -23,20 +23,50 @@
   }
 
   // ------------------------------------------------------------------ Quick score (Eq 90): how reliable, in words
+  // Two records, kept apart: the backtest (years the models had not seen, many weeks) and the live record (scores
+  // archived each night, checked against what happened next). Win rates from fewer than 20 results are not shown.
+  const pp = (x, d = 2) => (window.SITE.isNum(x) ? (x > 0 ? "+" : "") + (x * 100).toFixed(d) + "%" : "–");
+  function backtestTable(q) {
+    const S = window.SITE, M = window.METRICS, used = ["1", "3", "5"].filter((h) => (q.weights || {})[h] > 0);
+    const rows = used.map((h) => {
+      const t = ((q.tests || {})[h] || {}).top_decile;
+      if (!t) return "";
+      const ci = Array.isArray(t.net_ci95) ? `${pp(t.net_ci95[0])} to ${pp(t.net_ci95[1])}` : "after the next nightly update";
+      return `<tr><td>${HLABEL[h]}</td><td class="num">${t.periods}</td><td class="num">${pp(t.gross_mean)}</td><td class="num"><b>${pp(t.net_mean)}</b></td>
+        <td class="num">${ci}</td><td class="num">${M.rate(t.net_hit_rate, t.periods)}</td>
+        <td class="num">${S.isNum(t.net_max_drawdown) ? pp(t.net_max_drawdown, 1) : "–"}</td><td class="num">${S.isNum(t.net_sharpe_ann) ? t.net_sharpe_ann.toFixed(2) : "–"}</td></tr>`;
+    }).join("");
+    if (!rows) return "";
+    const t0 = ((q.tests || {})[used[0]] || {}), td = t0.top_decile || {};
+    const span = td.first_date && td.last_date ? `${S.esc(td.first_date)} to ${S.esc(td.last_date)}` : S.esc(t0.test_years || "recent years");
+    return `<p class="small"><b>Backtest, out of sample</b> (years the models had not seen: ${span}${S.isNum(td.n_universe) ? `; about ${Math.round(td.n_universe).toLocaleString()} securities ranked each week` : ""}).
+        Buying the top 10% each week, compared with the average security:</p>
+      <div style="overflow:auto"><table class="small qtrack"><thead><tr><th>Holding</th><th class="num">Tests (n)</th><th class="num">Avg vs universe, before costs</th><th class="num">After costs</th>
+        <th class="num">After costs, 95% range</th><th class="num">Beat the average, after costs</th><th class="num">Max drawdown, after costs</th><th class="num">Sharpe a year, after costs</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>`;
+  }
+  function liveTable(q) {
+    const S = window.SITE, M = window.METRICS, lv = (q.live || {}).horizons || {};
+    const first = (q.live || {}).first_day;
+    if (!Object.keys(lv).length) return `<p class="small"><b>Live record</b> (forward, real time): starts with the first archived day${first ? " (" + S.esc(first) + ")" : ""}; every night's scores are kept and checked against what happened next.</p>`;
+    const rows = Object.entries(lv).map(([h, v]) => {
+      const n = v.days, few = !(n >= M.MIN_N);
+      return `<tr><td>${HLABEL[h] || S.esc(h)}</td><td class="num">${n}</td><td class="num">${pp(v.gross_mean)}${few ? "*" : ""}</td><td class="num">${pp(v.net_mean)}${few ? "*" : ""}</td>
+        <td class="num">${M.rate(v.net_hit_rate, n)}</td><td class="num">${few || !S.isNum(v.net_max_drawdown) ? "–" : pp(v.net_max_drawdown, 1)}</td><td class="num">${few || !S.isNum(v.net_sharpe_ann) ? "–" : v.net_sharpe_ann.toFixed(2)}</td></tr>`;
+    }).join("");
+    const anyFew = Object.values(lv).some((v) => !(v.days >= M.MIN_N));
+    return `<p class="small"><b>Live record</b> (forward, real time, since ${S.esc(first || "–")}): the top 10% of each night's scores against the average security over the next days.</p>
+      <div style="overflow:auto"><table class="small qtrack"><thead><tr><th>Holding</th><th class="num">Days (n)</th><th class="num">Avg vs universe, before costs</th><th class="num">After costs</th>
+        <th class="num">Beat the average, after costs</th><th class="num">Max drawdown, after costs</th><th class="num">Sharpe a year, after costs</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+      ${anyFew ? `<p class="small muted">* Fewer than ${M.MIN_N} results: too few to judge, so no win rates are shown and averages can swing a lot from day to day.</p>` : ""}`;
+  }
   function reliability(q, name) {
-    const S = window.SITE;
     if (!q) return "";
     if (q.status !== "ok") return `<li><b>${name}:</b> no short-term signal passed its test on years it had not seen, so there is no Quick score tonight (better none than a made-up one).</li>`;
     const used = ["1", "3", "5"].filter((h) => (q.weights || {})[h] > 0);
-    const tests = used.map((h) => {
-      const t = ((q.tests || {})[h] || {}).top_decile;
-      return t ? `${HLABEL[h]}: the top 10% beat the average security by <b>${S.pct(t.gross_mean, 2, true)}</b> before costs and <b>${S.pct(t.net_mean, 2, true)}</b> after buying and selling, better in ${S.pct(t.gross_hit_rate, 0)} of ${t.periods} tests` : "";
-    }).filter(Boolean);
-    const lv = (q.live || {}).horizons || {};
-    const liveTxt = Object.keys(lv).length
-      ? "Its own live record since " + S.esc((q.live || {}).first_day) + ": " + Object.entries(lv).map(([h, v]) => `${HLABEL[h]} ${S.pct(v.gross_mean, 2, true)} before costs over ${v.days} days (better on ${S.pct(v.gross_hit_rate, 0)})`).join("; ") + "."
-      : `Its own live record starts with the first archived day${(q.live || {}).first_day ? " (" + S.esc(q.live.first_day) + ")" : ""}: every night's scores are kept and checked against what happened next.`;
-    return `<li><b>${name}:</b> built from the ${used.map((h) => HLABEL[h]).join(", ")} model${used.length > 1 ? "s" : ""}. Tested on ${S.esc((((q.tests || {})[used[0]] || {}).test_years) || "recent years")}, which it had not seen: ${tests.join("; ")}. ${liveTxt}</li>`;
+    return `<li><b>${name}:</b> built from the ${used.map((h) => HLABEL[h]).join(", ")} model${used.length > 1 ? "s" : ""}.
+      <div class="track-box">${backtestTable(q)}</div><div class="track-box live">${liveTable(q)}</div></li>`;
   }
   function drivers(qd) {
     return (qd || []).map(([t, up]) => `${up ? "▲" : "▼"} ${t}`).join("\n");
@@ -45,7 +75,7 @@
     const S = window.SITE;
     if (r.q == null) return '<span class="muted">–</span>';
     const ch = r.dq == null || r.dq === 0 ? "" : ` <span class="${r.dq > 0 ? "pos" : "neg"} small">${r.dq > 0 ? "▲" : "▼"}${Math.abs(r.dq)}</span>`;
-    return `<span class="qscore" title="${S.esc("Quick score " + r.q + "/100: how today's short-term signals rank it in its market (50 = average).\n" + drivers(r.qd))}"><b>${r.q}</b></span>${ch}`;
+    return `<span class="qscore" title="${S.esc("Short-term rank " + r.q + "/100: how today's short-term signals rank it in its market (50 = average). Not a buy rating.\n" + drivers(r.qd))}"><b>${r.q}</b></span>${ch}`;
   }
   function livecell(r) {
     const S = window.SITE, lq = LIVEQ[r.m], q = lq && lq.q[r.id], day = ((DATA.quick || {})[r.m] || {}).day;
@@ -74,14 +104,28 @@
     })() : `<div class="small muted">The score's history builds up from ${S.esc(q.day)}, one point a trading day.</div>`;
     const ch = S.isNum(q.change) ? (q.change === 0 ? " (same as yesterday)" : ` <span class="${q.change > 0 ? "pos" : "neg"}">${q.change > 0 ? "▲" : "▼"} ${Math.abs(q.change)} since yesterday</span>`) : "";
     const byh = Object.entries(q.by_h || {}).map(([h, v]) => `${HLABEL[h]} <b>${v}</b>`).join(" · ");
-    el.innerHTML = `<div class="card"><h2>⚡ Quick score today: ${q.score}/100${ch}</h2>
-      <p>How today's short-term signals rank <b>${S.esc(r.name)}</b> against the other securities in its market: 50 is average, 90 means the top 10% today.
-        It is recalculated every night from that day's closing prices, so it moves every trading day.</p>
-      ${(q.drivers || []).length ? `<p class="small"><b>What moved it most today:</b></p><ul class="small qdrivers">${q.drivers.map((d) => `<li><span class="${d.up ? "pos" : "neg"}">${d.up ? "▲ raises" : "▼ lowers"}</span> the score: ${S.esc(d.text)}</li>`).join("")}</ul>` : ""}
+    const M = window.METRICS, FE = window.FEES, net = {};
+    for (const h of ["1", "3", "5"]) if (((r.short_term || {}).horizons || {})[h]) net[h] = FE ? FE.afterCosts(r, h).net : r.short_term.horizons[h].expected_net;
+    const gate = M.quickGate(r, net), sn = M.signalToNoise(r);
+    const volCtx = (f) => (f === "ivol_1m" || f === "vol_1m")
+      ? ` (${f === "ivol_1m" ? "the stock's own moves only, last month" : "last month"}; total volatility forecast: ${S.pct(M.volFor(r, "5"), 0)} a year for the next week, ${S.pct(M.volYear(r), 0)} for the next year)` : "";
+    el.innerHTML = `<div class="card"><h2>⚡ Short-term rank today: ${q.score}/100${ch}</h2>
+      <p><b>${S.esc(M.rankText(q.score))}</b> — a cross-sectional rank, not a buy rating. It says how today's short-term signals rank <b>${S.esc(r.name)}</b> against the other securities in its market (50 is average, 90 the top 10% today),
+        not whether it is likely to make money. It is recalculated every night from that day's closing prices.</p>
+      ${gate.reasons.map((k, i) => `<p><span class="pill ${k === "negative" ? "pill-na" : "pill-warn"}">${S.esc(gate.texts[i])}</span>
+        ${k === "negative" ? `<span class="small">Expected result after costs: ${["1", "3", "5"].filter((h) => S.isNum(net[h])).map((h) => `${HLABEL[h]} ${pp(net[h])}`).join(", ")} (with the trading costs set in the Short-term outlook).</span>`
+          : `<span class="small">Confidence ${S.esc((r.scorecard || {}).confidence || "–")}, uncertainty ${S.esc((((r.scorecard || {}).uncertainty) || {}).level || "–")}: the edge is too small to tell from luck.</span>`}</p>`).join("")}
+      ${sn ? `<p class="small"><b>Signal vs noise:</b> ${S.esc(sn.text)}.</p>` : ""}
+      ${(q.drivers || []).length ? `<p class="small"><b>What moved it most today:</b></p><ul class="small qdrivers">${q.drivers.map((d) => `<li><span class="${d.up ? "pos" : "neg"}">${d.up ? "▲ raises" : "▼ lowers"}</span> the rank: ${S.esc(d.text)}${S.esc(volCtx(d.f))}</li>`).join("")}</ul>` : ""}
       ${byh ? `<p class="small">By holding period: ${byh}</p>` : ""}
       ${spark}
       <ul class="small">${reliability(qa, r.market === "HK" ? "Hong Kong" : "United States")}</ul>
-      <p class="small muted">A high score tilts the odds a little; it is not a sure thing. Over a few days most of a price's move is random, and buying and selling costs are certain: check “Expected after costs” in the table below, especially in Hong Kong (stamp duty).</p></div>`;
+      <p class="small muted">A high rank tilts the odds a little; it is not a sure thing. Over a few days most of a price's move is random, and buying and selling costs are certain: check “Expected return after costs” in the Short-term outlook below, especially in Hong Kong (stamp duty).</p></div>`;
+    if (!el._feesBound) {      // the gate follows the trading costs the reader sets
+      el._feesBound = true;
+      const h = (e) => { if (!document.body.contains(el)) { document.removeEventListener("fees:change", h); return; } if (e.detail && e.detail.market === r.market) stockCard(el, r, mm); };
+      document.addEventListener("fees:change", h);
+    }
   }
 
   function accuracyText(d, H) {
@@ -122,7 +166,7 @@
         <p>For every stock and ETF, the site works out what usually happens if you buy now and sell after the next trading day, 3 trading days or a week:
         the <b>expected result after trading costs</b>, the <b>chance of a gain</b> and how much the price <b>typically moves</b>. These are the same numbers as the
         “Short-term outlook” table on each stock's page.</p>
-        <div class="notice small" style="margin:10px 0 0"><b>⚡ Quick score (0-100), new every trading day.</b> Each night the short-term models are re-trained, tested on years they had not seen,
+        <div class="notice small" style="margin:10px 0 0"><b>⚡ Quick score: a short-term rank (0-100), new every trading day — not a buy rating.</b> Each night the short-term models are re-trained, tested on years they had not seen,
           and every security is ranked by today's signals (last day's, week's and month's moves, unusual volume, overnight and daytime returns, recent results...).
           50 = average, 90 = the top 10% today; ▲/▼ = change since yesterday; point at a score to see what moved it. Company shares only (no score for ETFs). How reliable it has been:
           <ul style="margin:6px 0">${reliability((d.quick || {}).US, "United States")}${reliability((d.quick || {}).HK, "Hong Kong")}</ul></div>
@@ -151,7 +195,7 @@
           return `<p class="small"><b>Biggest Quick score changes since yesterday:</b> ${up.map(chip).join(" ")} · ${dn.map(chip).join(" ")}</p>`; })()}
         ${Object.values(LIVEQ).some(Boolean) ? `<p class="small muted"><b>Now</b> = the latest price from the live feed (refreshed every 5 minutes in trading hours and every 10 in the US pre-market and after hours, delayed${state.m !== "US" ? "; Hong Kong at least 15 minutes" : ""}; this page updates by itself). The Quick score itself uses closing prices: the full update after each close (16:40 HKT, 16:25 New York time) recalculates it.</p>` : ""}
         <div style="overflow:auto"><table class="qtable">
-          <thead><tr><th class="num">#</th><th>Name</th><th class="num" title="Quick score today (0-100) and change since yesterday">Quick score</th><th class="opt">Market</th><th class="num opt">Price</th><th class="num opt">Now</th><th class="opt">Rating</th>
+          <thead><tr><th class="num">#</th><th>Name</th><th class="num" title="Short-term rank today (0-100, 50 = average) against the rest of its market, and the change since yesterday. A rank, not a buy rating: check the expected result after costs.">Quick score (rank)</th><th class="opt">Market</th><th class="num opt">Price</th><th class="num opt">Now</th><th class="opt">Rating</th>
             <th class="num">Expected after costs</th><th class="num opt">On 10,000</th><th class="num">Chance of a gain</th>
             <th class="num">Typical move (±)</th><th class="num opt">Edge vs noise</th><th class="num">1-in-20 loss</th><th class="num opt">Cost to buy and sell</th></tr></thead>
           <tbody>${rows.slice(0, state.n).map((r, i) => {
@@ -238,5 +282,5 @@
     }
   }
 
-  window.QUICK = { page, stockCard };
+  window.QUICK = { page, stockCard, backtestTable, liveTable };
 })();

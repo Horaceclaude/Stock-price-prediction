@@ -211,10 +211,11 @@
       extra = ` Close ${dayName} (provisional): ${money(q.reg, ccy)} <span class="${cls(q.regChange)}">${pct(q.regChange, 2, true)}</span>.`;
     } else if (["after", "weekend", "post", "before"].includes(sess) || !isToday) { label = `Close ${dayName} (provisional)`; ch = q.change; base = "since the previous close"; }
     else { label = "Live"; ch = q.change; base = "since the last close"; }
-    const big = `<b>${money(q.price, ccy)}</b> <span class="${cls(ch)}" style="font-size:16px"><b>${pct(ch, 2, true)}</b></span> <span class="tag">${esc(label)}</span>`
-      + ` <span class="muted small">last full update: close ${esc(r.price_date)} ${money(r.price, ccy)}</span>`;
-    const line = `<span class="muted">${esc(label)} price at ${esc(q.at)}, ${delayed}; the change is ${esc(base)}.${extra} Scores use closing prices: the full update after each close (16:40 HKT, 16:25 New York time) recalculates them.</span>`;
-    return { big, line };
+    const P = (x) => pxf(r, window.METRICS.snap(x, window.METRICS.step(r)));
+    const big = `<b>${P(q.price)}</b> <span class="${cls(ch)}" style="font-size:16px"><b>${pct(ch, 2, true)}</b></span> <span class="tag" title="A delayed quote from the live feed, not the exchange's official close">${esc(label)} · delayed quote</span>`
+      + ` <span class="muted small">official close ${esc(r.price_date)}: ${P(r.price)}</span>`;
+    const line = `<span class="muted">${esc(label)} price at ${esc(q.at)}, ${delayed}; the change is ${esc(base)}.${extra} Scores use official closing prices: the full update after each close (16:40 HKT, 16:25 New York time) recalculates them.</span>`;
+    return { big, line, price: q.price, what: `${label.toLowerCase()} quote at ${q.at}` };
   }
 
   // ---------------------------------------------------------------- fan chart
@@ -325,14 +326,15 @@
         <div style="flex:1;min-width:260px">
           <div class="muted small">${esc(r.market === "HK" ? "Hong Kong · " + r.symbol + ".HK" : "United States · " + r.symbol)} · ${r.is_etf ? "ETF · " + esc((r.etf || {}).category || "") : esc(r.peer_group || "")}</div>
           <h1>${esc(r.name)} <span class="muted">(${esc(r.symbol)})</span></h1>
-          <div id="hero-price" style="font-size:22px;margin-top:4px"><b>${money(r.price, ccy)}</b> <span class="muted small">close ${esc(r.price_date)}${r.stale_days > 1 ? ` · <span class="flag">price ${r.stale_days} days old</span>` : ""}</span></div>
+          <div id="hero-price" style="font-size:22px;margin-top:4px">${closeHero(r)}</div>
           <div id="live-price" class="small"></div>
+          <div id="price-check" class="small"></div>
+          <div id="liq-badge" class="small"></div>
           <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">${badge(sc.rating)}<span class="badge"><span>${T("confidence", "Confidence")}: ${esc(sc.confidence)}</span></span>${sc.uncertainty ? `<span class="badge" title="${esc(uncTitle(sc.uncertainty, r.is_etf))}"><span>Uncertainty: ${esc(sc.uncertainty.level)}</span></span>` : ""}<span class="badge"><span>${T("coverage", "Data coverage")} ${pct(sc.coverage, 0)}</span></span></div>
           ${sc.red_flags.length ? `<div style="margin-top:8px">${sc.red_flags.map((f) => `<div class="flag">⚠ ${esc(f)}</div>`).join("")}</div>` : ""}
         </div>
         <div style="text-align:center">${scoreRing(sc.score)}<div class="muted small">${T("score", "Score")} out of 100</div></div>
-        ${(() => { const q = (r.short_term || {}).quick_score; if (!q || !isNum(q.score)) return "";
-          return `<div style="text-align:center" class="quick-ring"><a href="#quick-card" title="Quick score: how today's short-term signals rank this security against the rest of its market (50 = average). Recalculated every night.">${scoreRing(q.score)}</a><div class="muted small">Quick score today${isNum(q.change) && q.change !== 0 ? ` <span class="${q.change > 0 ? "pos" : "neg"}">${q.change > 0 ? "▲" : "▼"}${Math.abs(q.change)}</span>` : ""}</div></div>`; })()}
+        <div id="quick-ring" class="quick-ring">${quickRing(r)}</div>
       </div>
       ${r.is_etf ? "" : `${valueSwitch(!!raw.scorecard_growth)}${raw.scorecard_growth ? (() => { const o = growthOn() ? raw.scorecard : raw.scorecard_growth;
         return `<div class="small muted">With the ${growthOn() ? "Cautious" : "Growth-friendly"} value method: <b>${esc(o.rating)}</b> (${num(o.score, 0)}/100)${o.rating === sc.rating ? ", the same rating" : ""}.</div>`; })() : ""}`}
@@ -359,17 +361,18 @@
       <div class="grid g2">
         <div class="card"><h2>1-year forecast</h2>
           <div class="grid g4" style="grid-template-columns:repeat(2,1fr)">
-            <div class="stat"><div class="label">${T("expected_return", "Expected total return")}</div><div class="value ${cls(fc.expected_total_return)}">${pct(fc.expected_total_return, 1, true)}</div><div class="muted small">incl. ${T("dividend", "dividends")} (${pct(fc.dividend_yield, 1)})</div></div>
-            <div class="stat"><div class="label">${T("median_price", "Median target price")}</div><div class="value">${money(qn["0.5"], ccy)}</div><div class="muted small">${pct(qn["0.5"] / r.price - 1, 1, true)} vs today</div></div>
-            <div class="stat"><div class="label">Probability price is higher</div><div class="value">${pct(fc.prob_price_up, 0)}</div></div>
-            <div class="stat"><div class="label">Probability of beating ${T("cash", "cash")} (${pct(fc.risk_free, 1)})</div><div class="value">${pct(fc.prob_beat_cash, 0)}</div></div>
+            <div class="stat"><div class="label">${T("expected_return", "Expected total return")} ${TOTAL_BADGE}</div><div class="value ${cls(fc.expected_total_return)}">${pct(fc.expected_total_return, 1, true)}</div><div class="muted small">price ${pct(fc.expected_price_return, 1, true)} + ${T("dividend", "dividends")} (${pct(fc.dividend_yield, 1)})</div></div>
+            <div class="stat"><div class="label">${T("median_price", "Median target price")} ${PRICE_BADGE}</div><div class="value">${pxf(r, qn["0.5"])}</div><div class="muted small">${pct(qn["0.5"] / r.price - 1, 1, true)} vs today</div></div>
+            <div class="stat"><div class="label">Probability price is higher ${PRICE_BADGE}</div><div class="value">${pct(fc.prob_price_up, 0)}</div></div>
+            <div class="stat"><div class="label">Probability of beating ${T("cash", "cash")} (${pct(fc.risk_free, 1)}) ${TOTAL_BADGE}</div><div class="value">${pct(fc.prob_beat_cash, 0)}</div></div>
           </div>
-          <table style="margin-top:12px"><thead><tr><th>${T("range", "Likely range in 1 year")}</th><th class="num">Low</th><th class="num">High</th></tr></thead><tbody>
-            <tr><td>50% likely</td><td class="num">${money(qn["0.25"], ccy)}</td><td class="num">${money(qn["0.75"], ccy)}</td></tr>
-            <tr><td>80% likely</td><td class="num">${money(qn["0.1"], ccy)}</td><td class="num">${money(qn["0.9"], ccy)}</td></tr>
-            <tr><td>95% likely</td><td class="num">${money(qn["0.025"], ccy)}</td><td class="num">${money(qn["0.975"], ccy)}</td></tr>
+          <table style="margin-top:12px"><thead><tr><th>${T("range", "Likely range in 1 year")} ${PRICE_BADGE}</th><th class="num">Low</th><th class="num">High</th></tr></thead><tbody>
+            <tr><td>50% likely</td><td class="num">${pxf(r, qn["0.25"])}</td><td class="num">${pxf(r, qn["0.75"])}</td></tr>
+            <tr><td>80% likely</td><td class="num">${pxf(r, qn["0.1"])}</td><td class="num">${pxf(r, qn["0.9"])}</td></tr>
+            <tr><td>95% likely</td><td class="num">${pxf(r, qn["0.025"])}</td><td class="num">${pxf(r, qn["0.975"])}</td></tr>
           </tbody></table>
-          <p class="small muted">Bad year: ${T("var", "1-in-20 loss")} ${pct(fc.var_95, 0)}, ${T("es", "1-in-100 average loss")} ${pct(fc.es_99, 0)}. ${T("volatility", "Volatility")} ${pct(fc.volatility.sigma_1y, 0)} a year.</p>
+          <p class="small muted">Bad year ${TOTAL_BADGE}: ${T("var", "1-in-20 loss")} ${pct(fc.var_95, 0)}, ${T("es", "1-in-100 average loss")} ${pct(fc.es_99, 0)}. ${T("volatility", "Volatility")} (total, all price moves) ${pct(fc.volatility.sigma_1y, 0)} a year.</p>
+          <p class="small muted"><b>Price only</b>: the share price alone. <b>Total return</b>: the price change plus the dividends paid on the way${isNum(fc.dividend_yield) && fc.dividend_yield > 0 ? ` (about ${pct(fc.dividend_yield, 1)} a year here)` : ""}. These are 12-month ranges; the fair value below is a many-year estimate, so the two can be far apart.</p>
         </div>
         <div class="card"><h2>How much to buy?</h2>
           <div class="controls">
@@ -400,7 +403,7 @@
 
       <div class="grid g2">
         ${r.is_etf ? etfCard(r) : `<div class="card"><h2>${T("fair_value", "Fair value")}</h2>
-          <p class="small">What one share seems to be worth based on the company's cash, profits, dividends and similar companies. Different methods disagree, so they are averaged. The market can stay away from "fair value" for years.</p>
+          <p class="small">What one share seems to be worth based on the company's cash, profits, dividends and similar companies. Different methods disagree, so they are averaged. It is a many-year estimate, not a 12-month price target: the market can stay away from "fair value" for years (the 1-year forecast shows where the price may be in 12 months).</p>
           ${(() => { const st = window.SIMPLE.stars(r); return st ? `<p class="small"><span class="stars">${st.text}</span> price vs value (${esc(st.unc)} uncertainty: 5 stars needs a ${pct(st.D, 0)} discount)</p>` : ""; })()}
           ${(() => { if (!raw.fair_value_growth) return ""; const other = growthOn() ? raw.fair_value : raw.fair_value_growth, d = ((r.fair_value || {}).details || {}).dcf || {};
             return `<p class="small"><b>Value method: ${growthOn() ? "Growth-friendly" : "Cautious"}</b>${other && other.value ? ` · with the ${growthOn() ? "Cautious" : "Growth-friendly"} method: ${money(other.value, ccy)} (${pct(other.upside, 0, true)} vs price)` : ""}.${growthOn() && isNum(d.cash_flow_start) ? ` Its cash-flow value starts from ${compact(d.cash_flow_start, ccy)} a year, growing ${pct(d.growth_start, 0)} a year for ${d.years_held} years and then slowing to ${pct(d.growth_terminal, 1)}, discounted at ${pct(d.discount_rate, 1)} a year (Cautious method: ${pct(d.discount_rate_cautious, 1)}).` : ""} Change it at the top of the page.</p>`; })()}
@@ -450,6 +453,20 @@
     if (window.PRO) window.PRO.stockCard(document.getElementById("pro-card"), r, raw);
     if (window.PCHART) window.PCHART.render(document.getElementById("price-chart"), r);
     if (window.QUICK && window.QUICK.stockCard) window.QUICK.stockCard(document.getElementById("quick-card"), r, mm);
+    // the header's price against the chart's latest bar: more than one price step apart is pointed out, with why
+    const pxCheck = { hero: { price: r.price, what: "official close " + r.price_date }, chart: null };
+    function checkPrices() {
+      const el = document.getElementById("price-check"), c = pxCheck.chart, h = pxCheck.hero;
+      if (!el) return;
+      if (!c || !window.METRICS.apart(r, h.price, c.close)) { el.innerHTML = ""; return; }
+      el.innerHTML = `<span class="flag">⚠ The chart's latest bar (${esc(c.what)}) closed at ${pxf(r, c.close)}, more than one price step (${window.METRICS.price(r, window.METRICS.step(r))}) away from the ${esc(h.what)} shown above: they come from different moments or feeds (the official close is set by the closing auction; the 5-minute bars end with the last trade).</span>`;
+    }
+    const onChartLast = (e) => {
+      if (!document.body.contains(app) || !document.getElementById("price-check")) { document.removeEventListener("pchart:last", onChartLast); return; }
+      if (!e.detail || e.detail.id !== r.id) return;
+      pxCheck.chart = e.detail; checkPrices();
+    };
+    document.addEventListener("pchart:last", onChartLast);
     if (window.LIVE) {   // the latest delayed price, kept up to date while the page is open
       const liveEl = document.getElementById("live-price");
       const heroEl = document.getElementById("hero-price"), closeHTML = heroEl ? heroEl.innerHTML : "";
@@ -458,10 +475,31 @@
         const q = await window.LIVE.quote(r, fresh), h = liveLine(q, r, ccy);
         liveEl.innerHTML = h.line;
         if (heroEl) heroEl.innerHTML = h.big || closeHTML;
+        pxCheck.hero = h.big ? { price: h.price, what: h.what } : { price: r.price, what: "official close " + r.price_date };
+        checkPrices();
       };
       const stopLive = window.LIVE.watch((ch) => { if (ch[r.market]) showLive(true); });
       showLive(false);
     }
+    // thin trading: daily value traded, 5-minute slots without a trade, estimated spread
+    const onChartData = (e) => {
+      if (!e.detail || e.detail.id !== r.id) return;
+      document.removeEventListener("pchart:data", onChartData);
+      const el = document.getElementById("liq-badge"), L = window.METRICS.liquidity(r, (e.detail.P || {}).d, e.detail.I);
+      if (!el || !L.low) return;
+      const parts = [];
+      if (L.why.includes("turnover")) parts.push(`typical day's trading only ${compact(L.turnover, ccy)}`);
+      if (L.why.includes("empty")) parts.push(`no trades in ${pct(L.empty, 0)} of the last session's 5-minute slots`);
+      if (L.why.includes("spread")) parts.push(`estimated gap between buy and sell prices ${pct(L.spread, 2)}`);
+      el.innerHTML = `<span class="pill pill-warn">Low liquidity</span> ${esc(parts.join("; "))}. Orders may fill at worse prices than shown (slippage), and bigger orders can move the price.`;
+    };
+    document.addEventListener("pchart:data", onChartData);
+    const onFees = (e) => {
+      const el = document.getElementById("quick-ring");
+      if (!el) { document.removeEventListener("fees:change", onFees); return; }
+      if (e.detail && e.detail.market === r.market) el.innerHTML = quickRing(r);
+    };
+    document.addEventListener("fees:change", onFees);
     if (window.SIMUI) window.SIMUI.render(document.getElementById("sim-card"), r);
     if (window.SELLUI) window.SELLUI.render(document.getElementById("sell-card"), r);
     window.INVEST.wireBudget(r);
@@ -472,7 +510,9 @@
       const si = Object.assign({}, r.sizing_inputs, (r.sizing_by_horizon || {})[hz] || {});
       const s = positionSize(si, sc, prof, pv);
       const stH = hz === "252" ? null : ((r.short_term || {}).horizons || {})[hz];
-      const expRet = stH ? stH.expected_net : fc.expected_total_return - (fc.round_trip_cost || 0);
+      // after the reader's trading costs, on this position's size (site/fees.js; defaults = the nightly run's)
+      const fx = window.FEES ? window.FEES.afterCosts(r, hz, Object.assign({}, window.FEES.get(r), { position: Math.max(1, s.amount) })) : null;
+      const expRet = fx && isNum(fx.net) ? fx.net : stH ? stH.expected_net : fc.expected_total_return - (fc.round_trip_cost || 0);
       const badLoss = stH ? stH.es_99 : fc.es_99;
       document.getElementById("sizeout").innerHTML = s.shares > 0 ? `
         <div class="grid g4" style="grid-template-columns:repeat(3,1fr)">
@@ -487,6 +527,8 @@
     };
     document.getElementById("pv").oninput = upd; document.getElementById("prof").onchange = upd;
     if (document.getElementById("hz")) document.getElementById("hz").onchange = upd;
+    const updFees = (e) => { if (!document.getElementById("sizeout")) { document.removeEventListener("fees:change", updFees); return; } if (!e.detail || e.detail.market === r.market) upd(); };
+    document.addEventListener("fees:change", updFees);
     upd();
   }
   function etfCard(r) {
@@ -503,11 +545,39 @@
       <p class="small">An ETF has no company accounts, so fair-value and report checks don't apply. Its expected return starts from what investors require for its market risk (its beta), and the stock-ranking model is not applied to it.</p>
       <p class="small muted">Not included: the fund's yearly management fee (usually 0.03-1%, higher for leveraged funds), which the price already reflects day by day, and tracking differences against its index.</p></div>`;
   }
-  function scoreRing(s) {
+  // ---------------------------------------------------------------- stock page helpers
+  const PRICE_BADGE = '<span class="pill pill-price" title="The share price alone, without dividends">Price only</span>';
+  const TOTAL_BADGE = '<span class="pill pill-total" title="Price change plus dividends paid">Total return (incl. dividends)</span>';
+  // a price of this stock with the decimals its price step needs (HK$0.005 steps -> 2.205)
+  const pxf = (r, x) => (isNum(x) ? esc(r.currency || "") + " " + window.METRICS.price(r, x) : "–");
+  // the last official close: what kind of price it is and when it was set
+  function closeHero(r) {
+    const d = r.price_date ? new Date(r.price_date + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "";
+    const when = r.market === "HK" ? "closing auction, ends 16:08–16:10 HKT" : "closing auction, 16:00 New York time";
+    return `<b>${pxf(r, window.METRICS.snap(r.price, window.METRICS.step(r)))}</b> <span class="tag" title="The exchange's official closing price for the day">Official close</span>`
+      + ` <span class="muted small">${esc(d)} (${when})${r.stale_days > 1 ? ` · <span class="flag">price ${r.stale_days} days old</span>` : ""}</span>`;
+  }
+  // the Quick score as what it is: a rank against the other securities today. Muted, with a warning, when no
+  // holding period of 1 to 5 days has a positive expected return after the reader's costs, or confidence is low.
+  function quickRing(r) {
+    const q = (r.short_term || {}).quick_score, M = window.METRICS, F = window.FEES;
+    if (!q || !isNum(q.score)) return "";
+    const net = {};
+    for (const h of ["1", "3", "5"]) if ((r.short_term.horizons || {})[h]) net[h] = F ? F.afterCosts(r, h).net : r.short_term.horizons[h].expected_net;
+    const g = M.quickGate(r, net), sn = M.signalToNoise(r);
+    const col = !g.muted ? "var(--bar)" : g.reason === "negative" ? "#9AA5A3" : "#E3A72F";
+    const ch = isNum(q.change) && q.change !== 0 ? ` <span class="${q.change > 0 ? "pos" : "neg"}">${q.change > 0 ? "▲" : "▼"}${Math.abs(q.change)}</span>` : "";
+    return `<a href="#quick-card" title="Short-term rank: how today's short-term signals rank this security against the rest of its market (50 = average). Not a buy rating. Recalculated every night.">${scoreRing(q.score, col)}</a>
+      <div class="muted small">Short-term rank today${ch}</div>
+      <div class="small"><b>${esc(M.rankText(q.score))}</b> — not a buy rating</div>
+      ${g.reasons.map((k, i) => `<div class="pill ${k === "negative" ? "pill-na" : "pill-warn"} quick-gate">${esc(g.texts[i])}</div>`).join("")}
+      ${sn ? `<div class="small muted">${esc(sn.text)}</div>` : ""}`;
+  }
+  function scoreRing(s, color) {
     const r = 50, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, s / 100));
     return `<svg class="score-ring" viewBox="0 0 120 120" role="img" aria-label="Score ${num(s, 0)} of 100">
       <circle cx="60" cy="60" r="${r}" fill="none" stroke="var(--border)" stroke-width="10"/>
-      <circle cx="60" cy="60" r="${r}" fill="none" stroke="var(--bar)" stroke-width="10" stroke-linecap="round"
+      <circle cx="60" cy="60" r="${r}" fill="none" stroke="${color || "var(--bar)"}" stroke-width="10" stroke-linecap="round"
         stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 60 60)"/>
       <text x="60" y="68" text-anchor="middle" font-size="28" font-weight="700" fill="var(--text-primary)">${num(s, 0)}</text></svg>`;
   }

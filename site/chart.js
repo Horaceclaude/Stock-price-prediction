@@ -14,6 +14,11 @@
                   ["1Y", "1 year"], ["3Y", "3 years"], ["5Y", "5 years"], ["MAX", "All history"]];
   const TYPES = [["candles", "Candles"], ["bars", "Bars"], ["line", "Line"], ["area", "Area"], ["baseline", "Baseline"], ["ha", "Heikin Ashi"]];
   const OVERLAYS = [["sma20", "SMA 20"], ["sma50", "SMA 50"], ["sma200", "SMA 200"], ["ema20", "EMA 20"], ["boll", "Bollinger 20, 2"], ["vwap", "VWAP"]];
+  // a moving average counts bars of whatever is shown: 5-minute, daily or weekly. The label says which, so an
+  // intraday "SMA 50" isn't read as the 50-day average.
+  const BAR = { "5-minute": "5m", daily: "1D", weekly: "1W" };
+  const COUNTS = ["sma20", "sma50", "sma200", "ema20", "boll"];
+  const overlayLabel = (k, unit) => { const l = (OVERLAYS.find((x) => x[0] === k) || [k, k])[1]; return COUNTS.includes(k) && BAR[unit] ? `${l} (${BAR[unit]})` : l; };
   const PANES = [["vol", "Volume"], ["rsi", "RSI 14"], ["macd", "MACD 12, 26, 9"], ["stoch", "Stochastic 14, 3, 3"], ["atr", "ATR 14 (average range per bar)"], ["obv", "On-balance volume"]];
   const COL = { sma20: "#2F6690", sma50: "#E3A72F", sma200: "#8E44AD", ema20: "#0E7C6B", boll: "#6B7F7C", vwap: "#C2453A", cmp: "#E3A72F",
                 grid: "#EEF1F5", text: "#33403D", border: "#DDE3E1" };
@@ -132,6 +137,7 @@
       if (live) { P = live.P; I = live.I; }
     }
     if (!P || !P.d) { el.innerHTML = `<div class="card pchart"><h2>📈 Price chart</h2><p class="small muted">The chart appears after the next nightly update.</p></div>`; return; }
+    if (typeof document !== "undefined") document.dispatchEvent(new CustomEvent("pchart:data", { detail: { id: r.id, P: P0, I: I0 } }));
     const st = prefs();
     const idxName = r.market === "HK" ? "Hang Seng Index" : "S&P 500", idxFile = r.market === "HK" ? "_HSI" : "_GSPC";
     const btn = (k, label, on, attr) => `<button data-${attr}="${k}" class="${on ? "on" : ""}" title="${esc(label)}">${esc(k.length <= 3 ? k : label)}</button>`;
@@ -142,7 +148,7 @@
         <span class="seg">${TYPES.map(([k, l]) => `<button data-ty="${k}" class="${st.type === k ? "on" : ""}">${l}</button>`).join("")}</span>
         <button class="pc-measure-btn" data-measure title="Click two points on the chart to see the change between them">📏 Measure</button>
         <details class="pc-more"><summary>Indicators</summary><div class="pc-menu">
-          <b>On the price</b>${OVERLAYS.map(([k, l]) => `<label><input type="checkbox" data-ov="${k}" ${st.overlays.includes(k) ? "checked" : ""}> <span class="sw" style="background:${COL[k]}"></span>${l}</label>`).join("")}
+          <b>On the price</b> <span class="muted">(averages count bars: 5-minute, daily or weekly, as shown)</span>${OVERLAYS.map(([k, l]) => `<label><input type="checkbox" data-ov="${k}" ${st.overlays.includes(k) ? "checked" : ""}> <span class="sw" style="background:${COL[k]}"></span>${l}</label>`).join("")}
           <b>Below the price</b>${PANES.map(([k, l]) => `<label><input type="checkbox" data-pn="${k}" ${st.panes.includes(k) ? "checked" : ""}> ${l}</label>`).join("")}
           <b>Display</b><label><input type="checkbox" data-op="compare" ${st.compare ? "checked" : ""}> Compare with the ${idxName}</label>
           <label><input type="checkbox" data-op="log" ${st.log ? "checked" : ""}> Log scale</label>
@@ -203,10 +209,11 @@
         crosshair: { mode: 0 },
       });
       // price format of the price pane (the volume pane keeps its own K / M format)
-      const lastC = s.all.length ? s.all[s.all.length - 1].c : 1;
-      const prec = lastC >= 1000 ? 0 : lastC >= 10 ? 2 : 3;
+      // the stock's own price step (HK$0.005 between HK$0.50 and 10, one cent in the US...): the scale, the read-out
+      // and the summary above all show the same decimals
+      const M = window.METRICS, pstep = M ? M.step(r) : 0.01, prec = M ? M.decimals(pstep) : 2;
       const pf = st.compare ? { priceFormat: { type: "custom", minMove: 0.01, formatter: (x) => (x > 0 ? "+" : "") + x.toFixed(2) + "%" } }
-        : { priceFormat: { type: "price", precision: prec, minMove: Math.pow(10, -prec) } };
+        : { priceFormat: { type: "price", precision: prec, minMove: pstep } };
       // the bars to show; indicators are computed on the whole series so the first values are already warmed up
       const all = s.all, from = s.from, inSet = s.intraday ? new Set(s.bars) : null;
       const inRange = s.intraday ? (b) => inSet.has(b) : (b) => b.time >= from;
@@ -378,14 +385,14 @@
       const fmtT = (t) => { const d = new Date(t * 1000); const ds = d.toISOString().slice(0, 10); const z = s.intraday ? zoneAt(t) : null;
         return s.intraday ? ds + " " + d.toISOString().slice(11, 16) + (z ? " " + z.abbr : "") : ds; };
       const sessTag = (b) => (window.LIVE && window.LIVE.sessionOfBar(r.market, b.t) === "pre" ? "Pre-market" : "After hours");
-      const num = (x, d = 2) => (isNum(x) ? x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : "–");
+      const num = (x, d = prec) => (isNum(x) ? x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : "–");
       const show = (i) => {
         const b = all[i];
         if (!b) return;
         const prev = i > 0 ? all[i - 1].c : null, ch = isNum(prev) ? b.c / prev - 1 : null;
         const ov = Object.entries(overlaySeries).filter(([kk]) => kk !== "bollLo").map(([kk, o]) => !isNum(o.vals[i]) ? ""
-          : kk === "boll" ? `<span style="color:${COL.boll}">Bollinger ${num(overlaySeries.bollLo.vals[i])} – ${num(o.vals[i])}</span>`
-          : `<span style="color:${COL[kk] || COL.boll}">${esc((OVERLAYS.find((x) => x[0] === kk) || [kk, kk])[1])} ${num(o.vals[i])}</span>`).join(" ");
+          : kk === "boll" ? `<span style="color:${COL.boll}">${esc(overlayLabel("boll", s.unit))} ${num(overlaySeries.bollLo.vals[i])} – ${num(o.vals[i])}</span>`
+          : `<span style="color:${COL[kk] || COL.boll}">${esc(overlayLabel(kk, s.unit))} ${num(o.vals[i])}</span>`).join(" ");
         const rsiV = paneSeries.rsi && isNum(paneSeries.rsi.vals[i]) ? ` · RSI ${num(paneSeries.rsi.vals[i], 1)}` : "";
         const macdV = paneSeries.macd && isNum(paneSeries.macd.line[i]) ? ` · MACD ${num(paneSeries.macd.line[i], 3)} / ${num(paneSeries.macd.signal[i], 3)}` : "";
         const stoV = paneSeries.stoch && isNum(paneSeries.stoch.k[i]) ? ` · Stoch ${num(paneSeries.stoch.k[i], 1)} / ${num(paneSeries.stoch.d[i], 1)}` : "";
@@ -398,6 +405,11 @@
         legend.innerHTML = `<b>${esc(fmtT(b.time))}</b>${yt ? ` <span class="muted">(${esc(yt)})</span>` : ""}${tag} O ${num(b.o)} H ${num(b.h)} L ${num(b.l)} C <b>${num(b.c)}</b> ${isNum(ch) ? pc(ch * 100) : ""} · Vol ${b.v ? b.v.toLocaleString() : "–"}${cmpV} ${ov}${rsiV}${macdV}${stoV}${atrV}${obvV}`;
       };
       show(all.indexOf(shown[shown.length - 1]));
+      {
+        const lb = shown[shown.length - 1];
+        const what = s.intraday ? `5-minute bar to ${fmtT(lb.time + 300)}` : s.unit === "weekly" ? `week to ${fmtT(lb.time)}` : `daily bar ${fmtT(lb.time)}${live && live.daily ? ", provisional" : ""}`;
+        if (typeof document !== "undefined") document.dispatchEvent(new CustomEvent("pchart:last", { detail: { id: r.id, close: lb.c, time: lb.time, unit: s.unit, what } }));
+      }
       chart.subscribeCrosshairMove((param) => { if (param && param.time != null && byTime.has(param.time)) show(byTime.get(param.time)); else show(all.indexOf(shown[shown.length - 1])); });
 
       // measure: two clicks give the change between two bars (closes), the time between them and the range in between
@@ -447,8 +459,8 @@
       const zl = zNow || (L ? L.zone(r.market) : null);
       const liveTxt = live ? ` Includes live prices up to ${esc(new Date(live.upTo * 1000).toISOString().slice(11, 16))} ${esc(zl ? zl.label : "exchange time")} (refreshed every 5 minutes in trading hours${r.market === "US" ? ", 10 in the pre-market and after hours" : ""}, delayed${r.market === "HK" ? " at least 15 minutes" : ""}; these bars are built from 1-minute prices and have no volume until the full update after the close).`
         + (live.extended && s.intraday ? " Faded bars are pre-market (04:00-09:30) or after-hours (16:00-20:00) trading, which is thin; the daily bar uses the regular session only." : "") : "";
-      note.innerHTML = (s.intraday ? `5-minute bars of the last trading days. Times are ${esc(zl ? zl.label + ", " + zl.utc : "the exchange's local time")}: the exchange's own clock${L && L.yourTimeOfBar(r.market, s.all[s.all.length - 1].time) ? "; the read-out above also gives your own time" : ""}.` + (live ? "" : " As of the full update after the last close.")
-        : s.unit === "weekly" ? "Weekly bars: each bar is one week (indicators count weeks, so SMA 50 means 50 weeks)." : live && live.daily ? "Daily bars; today's bar is provisional until the close." : "Daily bars as of the last close.")
+      note.innerHTML = (s.intraday ? `5-minute bars of the last trading days; moving averages here count 5-minute bars (SMA 50 (5m) is about the last 4 hours of trading, not 50 days). Times are ${esc(zl ? zl.label + ", " + zl.utc : "the exchange's local time")}: the exchange's own clock${L && L.yourTimeOfBar(r.market, s.all[s.all.length - 1].time) ? "; the read-out above also gives your own time" : ""}.` + (live ? "" : " As of the full update after the last close.")
+        : s.unit === "weekly" ? "Weekly bars: each bar is one week (indicators count weeks, so SMA 50 (1W) means 50 weeks)." : live && live.daily ? "Daily bars; today's bar is provisional until the close." : "Daily bars as of the last close.")
         + liveTxt
         + (st.type === "ha" ? " Heikin Ashi candles are averages that smooth the trend: they do not show the real open and close (the read-out above does)." : "")
         + (st.type === "baseline" ? " Baseline: green above, red below the starting price of the range." : "")

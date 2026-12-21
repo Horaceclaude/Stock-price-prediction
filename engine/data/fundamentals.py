@@ -350,6 +350,91 @@ def _num(x):
     return x if np.isfinite(x) else None
 
 
+# ------------------------------------------------------------------ HK interim results
+# What a half year adds: its sales and profit lines. Balance-sheet lines are left out on purpose: an interim report's
+# comparison column for them is the last year end, not the same half year a year earlier.
+INTERIM_FIELDS = ["revenue", "cogs", "gross_profit", "operating_income", "interest_expense", "pretax_income",
+                  "income_tax", "net_income", "eps_basic", "eps_diluted"]
+INTERIM_SOURCE = "HKEX interim results announcement (parsed)"
+
+
+def _half_year_plausible(r: dict, fy: pd.DataFrame) -> bool | None:
+    """True if the half year's revenue (or, without revenue, its profit) is a believable share of the full year
+    nearest to it: 10-150% for revenue (a half year is about half; growth or decline moves it), 5-200% for a profit
+    of the same sign. Catches figures read in the wrong unit (thousands vs millions) or from the wrong line.
+    None when there is no full year to compare with."""
+    if fy is None or not len(fy):
+        return None
+    pe = pd.Timestamp(r["period_end"])
+    near = fy.iloc[(fy["period_end"] - pe).abs().argsort()]
+    near = near[(near["period_end"] - pe).abs() <= timedelta(days=400)]
+    for _, y in near.iterrows():
+        a, b = _num(r.get("revenue")), _num(y.get("revenue"))
+        if a is not None and b is not None and b > 0:
+            return 0.10 <= a / b <= 1.50
+        a, b = _num(r.get("net_income")), _num(y.get("net_income"))
+        if a is not None and b is not None and b != 0 and (a > 0) == (b > 0):
+            return 0.05 <= a / b <= 2.0
+    return None
+
+
+def merge_hk_interims(fund: pd.DataFrame, rows: list[dict]) -> tuple[pd.DataFrame, dict]:
+    """Half-year sales and profit from HKEX interim results announcements, which print the half year and the same
+    half year a year earlier. Yahoo's interim series for half-year reporters often holds balance sheets only, so
+    year-on-year sales and profit growth were missing. A parsed half year is used only if its currency is the one the
+    company reports in, it agrees within 3% with any figure Yahoo already has for that half year, and it is a
+    believable share of a full year (_half_year_plausible). Each half year is taken from its own announcement first
+    (`which` = "current"); the comparison column of the next year's announcement only fills what is still missing.
+    Empty fields of Yahoo's row for that period are filled; a half year Yahoo doesn't have is added."""
+    info = {"interims_parsed": 0, "interim_periods_filled": 0, "interim_periods_added": 0, "interims_rejected": 0}
+    if not rows:
+        return fund, info
+    fund = fund.copy() if fund is not None and len(fund) else pd.DataFrame(
+        columns=["period_end", "ptype", "months", "available", "currency", "source"] + FIELDS)
+    fund["period_end"] = pd.to_datetime(fund["period_end"])
+    fy = fund[fund["ptype"] == "FY"]
+    fy_ccy = fy["currency"].dropna() if "currency" in fy else pd.Series(dtype=object)
+    ccy = fy_ccy.iloc[-1] if len(fy_ccy) else None
+    order = sorted(rows, key=lambda x: (x.get("which") != "current", pd.Timestamp(x["period_end"])))
+    for r in order:
+        info["interims_parsed"] += r.get("which") == "current"
+        vals = {k: _num(r.get(k)) for k in INTERIM_FIELDS}
+        vals = {k: v for k, v in vals.items() if v is not None}
+        if "revenue" not in vals and "net_income" not in vals:
+            continue
+        pe = pd.Timestamp(r["period_end"])
+        if ccy and r.get("currency") and r["currency"] != ccy:
+            info["interims_rejected"] += 1
+            continue
+        at = fund.index[(fund["ptype"] == "I") & ((fund["period_end"] - pe).abs() <= timedelta(days=10))]
+        # agreement with what Yahoo already has for this half year (any income line in common)
+        common = [(vals[k], _num(fund.at[i, k])) for i in at for k in vals if k in fund and _num(fund.at[i, k]) not in (None, 0)]
+        if common and not all(abs(a / b - 1) <= 0.03 for a, b in common):
+            info["interims_rejected"] += 1
+            continue
+        plaus = _half_year_plausible({**vals, "period_end": pe}, fy)
+        if plaus is False or (plaus is None and not common):
+            info["interims_rejected"] += 1
+            continue
+        if len(at):
+            i = at[0]
+            had_income = any(_num(fund.at[i, k]) is not None for k in ("revenue", "net_income") if k in fund)
+            filled = 0
+            for k, v in vals.items():
+                if _num(fund.at[i, k]) is None:
+                    fund.at[i, k] = v
+                    filled += 1
+            if filled and not had_income:
+                fund.at[i, "months"] = "6M"      # these are now six months' figures, like the rows they're compared with
+            info["interim_periods_filled"] += bool(filled)
+        else:
+            new = {"period_end": pe, "ptype": "I", "months": "6M", "available": pd.Timestamp(r["available"]),
+                   "currency": r.get("currency") or ccy, "source": INTERIM_SOURCE, **{f: np.nan for f in FIELDS}, **vals}
+            fund = pd.concat([fund, pd.DataFrame([new])], ignore_index=True)
+            info["interim_periods_added"] += 1
+    return fund.sort_values("period_end").reset_index(drop=True), info
+
+
 # ------------------------------------------------------------------ HK PDF history
 def merge_hk_pdf_history(yahoo: pd.DataFrame, pdf_rows: list[dict]) -> tuple[pd.DataFrame, dict]:
     """Use fiscal years parsed from results announcements. A year that overlaps Yahoo fills the fields Yahoo is

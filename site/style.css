@@ -261,3 +261,26 @@ ul.why li { margin: 3px 0; }
 button.linkish { background: none; border: 0; color: var(--accent); cursor: pointer; text-decoration: underline; font: inherit; padding: 0 4px; }
 .sell button.primary { background: #0E7C6B; color: #fff; border: none; border-radius: 6px; padding: 4px 12px; cursor: pointer; font: inherit; }
 .sell-table td:nth-child(2) { white-space: nowrap; }
+
+/* badges: what a figure is (price only / total return / value), missing data, warnings */
+.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 650; line-height: 1.6; white-space: normal; vertical-align: middle; max-width: 100%; }
+.stat { min-width: 0; }
+.pill-na { background: #EEF1F2; color: #4F5D5A; border: 1px solid #D5DCDA; }
+.pill-warn { background: #FFF4DB; color: #7A5200; border: 1px solid #F0D48A; }
+.pill-price { background: #EAF1F8; color: #2F5675; border: 1px solid #CADBEA; }
+.pill-total { background: #E7F5EF; color: #0B6B4F; border: 1px solid #BFE3D3; }
+.pill-value { background: #F3EEF8; color: #5B3F7A; border: 1px solid #DCCDEA; }
+.pro-table td:first-child { white-space: nowrap; }
+/* the short-term rank in the page header: a rank, muted when there is no edge */
+.quick-ring { text-align: center; max-width: 210px; }
+.quick-ring .quick-gate { display: table; white-space: normal; margin: 4px auto 2px; }
+#price-check, #liq-badge { margin-top: 4px; }
+/* trading-cost inputs (Short-term outlook, Price simulator) */
+.fees .controls.fee-in { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: flex-end; margin: 6px 0; }
+.fees .controls.fee-in label { display: flex; flex-direction: column; font-size: 12.5px; }
+.fees .controls.fee-in input { width: 120px; padding: 3px 6px; }
+.fee-sum { margin: 2px 0 6px; }
+/* track record: backtest and live record kept apart */
+.track-box { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; margin: 6px 0; }
+.track-box.live { background: #FAFBFC; }
+.qtrack td, .qtrack th { white-space: nowrap; }

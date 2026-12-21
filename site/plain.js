@@ -162,6 +162,7 @@
 
   function summary(r) {
     const fc = r.forecast, sc = r.scorecard, c = r.currency, q = fc.price_quantiles;
+    const pm = (x) => (window.METRICS && isNum(x) ? (c ? c + " " : "") + window.METRICS.price(r, x) : money(x, c));   // the stock's own price decimals
     const invest = r.market === "HK" ? 10000 : 1000;
     const after = invest * (1 + fc.expected_total_return);
     const gain = fc.expected_total_return;
@@ -172,10 +173,10 @@
     return `${r.is_etf ? etfIntro(r) : ""}${shortSummary(r)}
       <p>Over a year: if you put <b>${money(invest, c)}</b> into ${esc(r.name)} today, the model's average expectation is that it would be worth about
         <b>${money(after, c)}</b> in a year, including dividends (${gain >= 0 ? "a gain" : "a loss"} of ${pct0(Math.abs(gain))}).
-        That is only an average: in 8 out of 10 simulated futures the share price ends between <b>${money(q["0.1"], c)}</b> and <b>${money(q["0.9"], c)}</b>
-        (today ${money(r.price, c)}), and there is a ${pct0(fc.prob_price_up)} chance the price ends higher than today.</p>
+        That is only an average: in 8 out of 10 simulated futures the share price alone (dividends not included) ends between <b>${pm(q["0.1"])}</b> and <b>${pm(q["0.9"])}</b>
+        (today ${pm(r.price)}), and there is a ${pct0(fc.prob_price_up)} chance the price ends higher than today.</p>
       <p>It scores <b>${Math.round(sc.score)} out of 100</b>, rated <b>${esc(sc.rating)}</b>: ${esc(RATING_PLAIN[sc.rating] || "")}</p>
-      <p>Its price swings about <b>${pct0(fc.volatility.sigma_1y)}</b> in a typical year${volWord}. In a very bad year (1 in 100), the average loss would be about <b>${pct0(fc.es_99)}</b>.</p>
+      <p>Its price swings about <b>${pct0(window.METRICS ? window.METRICS.volYear(r) : fc.volatility.sigma_1y)}</b> in a typical year${volWord} (total volatility: every price move counted, the 1-year forecast; shorter periods can be calmer or wilder). In a very bad year (1 in 100), the average loss would be about <b>${pct0(fc.es_99)}</b>.</p>
       <div class="grid g2" style="gap:10px"><div><b class="pos">What looks good</b>${list(sw.strong)}</div><div><b class="neg">What to watch out for</b>${list(sw.weak)}</div></div>
       <p class="small">Confidence: <b>${esc(sc.confidence)}</b>: ${esc(CONFIDENCE_PLAIN[sc.confidence] || "")}</p>
       <p class="small muted">This is a statistical estimate from public data, not a promise and not personal advice. Never put money into one ${r.is_etf ? "fund" : "stock"} that you can't afford to lose${r.is_etf ? "" : ", and never borrow to buy what you can't afford to lose twice over"}.</p>`;

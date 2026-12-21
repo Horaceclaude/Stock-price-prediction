@@ -16,19 +16,43 @@
   const HORIZON_NAME = { "1": "Next trading day", "3": "3 trading days", "5": "1 week", "21": "1 month", "252": "1 year" };
 
   // ------------------------------------------------------------------ stock page: short-term card
-  // money results for a budget fully spent on this one stock (whole shares / board lots), per horizon
-  function budgetRows(r, budget) {
-    const st = r.short_term, fc = r.forecast, lot = Math.max(r.board_lot || 1, 1), lotValue = r.price * lot;
-    const lots = Math.floor(budget / lotValue), inv = lots * lotValue, left = budget - inv;
-    return { lots, shares: lots * lot, invested: inv, lotValue, rows: HORIZON_ORDER.map((h) => {
-      let net, lo, hi, pg, bad, cash;
+  // Every "after costs" figure here uses the reader's trading costs (site/fees.js; the defaults are the nightly
+  // run's, so with them the numbers are the engine's own). Prices use the stock's own price step (site/metrics.js).
+  const FE = () => window.FEES, MX = () => window.METRICS;
+  const pxs = (r, x) => (isNum(x) ? esc(r.currency || "") + " " + MX().price(r, x) : "–");
+  function rowsAfterCosts(r) {
+    const st = r.short_term, fc = r.forecast, s = FE() ? FE().get(r) : null;
+    return HORIZON_ORDER.map((h) => {
+      const a = FE() ? FE().afterCosts(r, h, s) : null;
       if (h === "252") {
-        const cost = fc.round_trip_cost || st.round_trip_cost, q = fc.price_quantiles, dy = fc.dividend_yield || 0;
-        net = fc.expected_total_return - cost; lo = q["0.1"] / r.price - 1 + dy - cost; hi = q["0.9"] / r.price - 1 + dy - cost;
-        pg = fc.prob_net_gain; bad = fc.var_95 + cost; cash = fc.risk_free;
+        const q = fc.price_quantiles, c0 = fc.round_trip_cost || st.round_trip_cost, c = a ? a.cost : c0;
+        return { h, label: "1 year", net: a ? a.net : fc.expected_total_return - c0, pg: a ? a.pGain : fc.prob_net_gain,
+                 lo: q["0.1"], hi: q["0.9"], loss: fc.var_95 + c, vol: MX().volYear(r), sigma: fc.volatility.sigma_1y };
+      }
+      const x = st.horizons[h];
+      return { h, label: x.label, net: a ? a.net : x.expected_net, pg: a ? a.pGain : x.prob_net_gain, lo: x.price_quantiles["0.1"], hi: x.price_quantiles["0.9"],
+               loss: x.var_95, sigma: x.sigma, vol: MX().volFor(r, h), gross: x.expected_gross };
+    });
+  }
+  // money results for the position fully spent on this one stock (whole shares / board lots), per horizon
+  function budgetRows(r, budget) {
+    const st = r.short_term, fc = r.forecast, lot = Math.max(r.board_lot || 1, 1);
+    const s = FE() ? Object.assign({}, FE().get(r), { position: budget }) : null;
+    // the same purchase as the cost line above: whole lots, bought at the offer (site/fees.js)
+    const be = FE() ? FE().breakeven(r, s) : null, lotValue = be ? (be.shares ? be.ask * lot : be.lotValue) : r.price * lot;
+    const lots = be ? be.shares / lot : Math.floor(budget / lotValue), inv = be ? (be.buy || 0) : lots * lotValue, left = budget - inv;
+    const c = (FE() ? FE().roundTrip(r, s, inv > 0 ? inv : lotValue).pct : null);
+    return { lots, shares: lots * lot, invested: inv, lotValue, cost: c, rows: HORIZON_ORDER.map((h) => {
+      let net, lo, hi, pg, bad, cash;
+      const a = FE() ? FE().afterCosts(r, h, s) : null;
+      if (h === "252") {
+        const c0 = fc.round_trip_cost || st.round_trip_cost, cc = isNum(c) ? c : c0, q = fc.price_quantiles, dy = fc.dividend_yield || 0;
+        net = fc.expected_total_return - cc; lo = q["0.1"] / r.price - 1 + dy - cc; hi = q["0.9"] / r.price - 1 + dy - cc;
+        pg = a ? a.pGain : fc.prob_net_gain; bad = fc.var_95 + cc; cash = fc.risk_free;
       } else {
-        const x = st.horizons[h];
-        net = x.expected_net; lo = x.net_return_quantiles["0.1"]; hi = x.net_return_quantiles["0.9"]; pg = x.prob_net_gain; bad = x.var_95; cash = x.cash_return;
+        const x = st.horizons[h], c0 = st.round_trip_cost, d = isNum(c) ? c0 - c : 0;   // the engine's ranges are after its own costs
+        net = x.expected_gross - (isNum(c) ? c : c0); lo = x.net_return_quantiles["0.1"] + d; hi = x.net_return_quantiles["0.9"] + d;
+        pg = a ? a.pGain : x.prob_net_gain; bad = x.var_95; cash = x.cash_return;
       }
       return { h, label: HORIZON_NAME[h], exp: inv * net + left * cash, lo: inv * lo + left * cash, hi: inv * hi + left * cash, pg: inv > 0 ? pg : null, bad: inv * bad,
                results: h !== "252" && st.horizons[h] && st.horizons[h].includes_results };
@@ -40,41 +64,45 @@
     if (!st || !st.horizons) {
       return `<div class="card"><h2>Short-term outlook</h2><p class="muted">The 1-day, 3-day, 1-week and 1-month analysis appears after the next nightly update.</p></div>`;
     }
-    const c = r.currency, fc = r.forecast, amt = r.market === "HK" ? 10000 : 1000;
-    const rows = HORIZON_ORDER.map((h) => {
-      if (h === "252") {
-        const q = fc.price_quantiles, cost = fc.round_trip_cost || st.round_trip_cost;
-        return { h, label: "1 year", net: fc.expected_total_return - cost, pg: isNum(fc.prob_net_gain) ? fc.prob_net_gain : null,
-                 lo: q["0.1"], hi: q["0.9"], loss: fc.var_95 + cost, weight: null };
-      }
-      const x = st.horizons[h];
-      return { h, label: x.label, net: x.expected_net, pg: x.prob_net_gain, lo: x.price_quantiles["0.1"], hi: x.price_quantiles["0.9"], loss: x.var_95, weight: x.model_weight, sigma: x.sigma, gross: x.expected_gross };
-    });
     const VW = { gjr_t: "GJR-GARCH-t", garch_t: "GARCH-t", har: "HAR", ewma: "EWMA" };
     const vw = Object.entries(st.vol_weights || {}).filter(([, v]) => v > 0.005).sort((a, b) => b[1] - a[1]);
-    const d1 = st.horizons["1"];
-    const ratio = d1 && d1.expected_gross > 0 ? Math.round(d1.sigma / d1.expected_gross) : null;
-    return `<div class="card"><h2>Short-term outlook: next day to 1 month <span class="muted small">after ${T("trading_cost", "trading costs")}</span></h2>
-      <p class="small"><b>In plain words:</b> over the next trading day the price typically moves about <b>±${pct(d1.sigma, 1)}</b>.
-        The model's expected gain for that day is <b>${pct(d1.expected_gross, 3, true)}</b>${ratio ? `, about <b>1/${ratio}</b> of the typical move` : ""},
-        while buying and selling once costs about <b>${pct(st.round_trip_cost, 2)}</b>. So one-day moves are mostly luck. The longer you hold, the more the
-        expected return outweighs the random noise and the trading cost.</p>
-      <div style="overflow:auto"><table class="small">
-        <thead><tr><th>Holding period</th><th class="num">Typical move (±)</th><th class="num">Expected return after costs</th><th class="num">On ${money(amt, c, 0)}</th>
-          <th class="num">Chance of a gain after costs</th><th class="num">80% likely price range</th><th class="num">1-in-20 loss</th></tr></thead>
-        <tbody>${rows.map((x) => `<tr><td>${esc(x.label)}</td><td class="num">${x.h === "252" ? pct(fc.volatility.sigma_1y, 0) : pct(x.sigma, 1)}</td><td class="num ${cls(x.net)}">${pct(x.net, 2, true)}</td>
-          <td class="num ${cls(x.net)}">${money(amt * x.net, c)}</td><td class="num">${pct(x.pg, 0)}</td>
-          <td class="num">${money(x.lo, c)} – ${money(x.hi, c)}</td><td class="num">${pct(x.loss, 1)}</td></tr>`).join("")}</tbody>
-      </table></div>
+    return `<div class="card" id="st-card"><h2>Short-term outlook: next day to 1 month <span class="muted small">after ${T("trading_cost", "trading costs")}</span></h2>
+      <p class="small st-plain"></p>
+      <details class="small" open><summary><b>Your trading costs</b> (change them to match your broker; shared with the Price simulator)</summary>${FE() ? FE().controls(r) : ""}</details>
+      <div class="st-table"></div>
       ${st.next_results_date ? `<p class="small">📅 Next results expected around <b>${esc(st.next_results_date)}</b>${isNum(st.results_day_variance_ratio) ? `; on past results days this stock moved about <b>${Math.sqrt(st.results_day_variance_ratio).toFixed(1)}×</b> as much as on a normal 2-day stretch` : ""}. Holding periods that include it carry that extra risk.</p>` : ""}
       ${rangeCheck(st)}
-      <h3>If you spend your budget on this stock</h3>
-      <div class="controls"><label>Your budget (${esc(c)})<input id="st-budget" type="number" min="0" step="${r.market === "HK" ? 10000 : 1000}" value="${r.market === "HK" ? 100000 : 10000}"></label></div>
+      <h3>If you spend your position size on this stock</h3>
       <div id="st-budget-out"></div>
-      <p class="small muted">Trading cost assumed: ${pct(st.round_trip_cost, 2)} per round trip (estimated spread ${pct(st.spread, 2)} + fees ${pct(2 * st.fees_per_side, 3)}${r.market === "HK" ? (st.stamp_duty !== false ? ", including 0.1% stamp duty each way" : ", no stamp duty") : ""}).
+      <p class="small muted">Typical move: total volatility (every price move counted) for each period, also shown as a yearly rate: the Price simulator starts from the same figures.
         Short-term volatility: ${vw.length ? vw.map(([k, v]) => `${VW[k] || k} ${pct(v, 0)}`).join(", ") + " (weights earned in the out-of-sample test, Eq 78)" : "average of GJR-GARCH, GARCH, HAR and EWMA (Eq 20-22, 48)"}${st.implied_vol_near ? `, blended 50/50 with the options market's implied volatility (${pct(st.implied_vol_near.iv, 0)} a year) for 1 week and 1 month` : ""}.
-        The short-term expected return blends the required return with the weekly model, weighted by its tested accuracy (Eq 31).</p>
+        The short-term expected return blends the required return with the weekly model, weighted by its tested accuracy (Eq 31). Default costs: estimated spread ${pct(st.spread, 2)} plus fees ${pct(2 * st.fees_per_side, 3)} a round trip${r.market === "HK" ? (st.stamp_duty !== false ? ", including 0.1% stamp duty each way" : ", no stamp duty") : ""}.</p>
     </div>`;
+  }
+  // the parts of the card that follow the reader's costs
+  function fillShortTerm(r) {
+    const box = document.getElementById("st-card");
+    if (!box) return;
+    const st = r.short_term, fc = r.forecast, c = r.currency, rows = rowsAfterCosts(r);
+    const s = FE() ? FE().get(r) : null, rt = FE() ? FE().roundTrip(r, s, FE().tradeValue(r, s)) : { pct: st.round_trip_cost };
+    const d1 = st.horizons["1"], ratio = d1 && d1.expected_gross > 0 ? Math.round(d1.sigma / d1.expected_gross) : null;
+    box.querySelector(".st-plain").innerHTML = `<b>In plain words:</b> over the next trading day the price typically moves about <b>±${pct(d1.sigma, 1)}</b>.
+        The model's expected gain for that day is <b>${pct(d1.expected_gross, 3, true)}</b>${ratio ? `, about <b>1/${ratio}</b> of the typical move` : ""},
+        while buying and selling once costs about <b>${pct(rt.pct, 2)}</b> with your costs. So one-day moves are mostly luck. The longer you hold, the more the
+        expected return outweighs the random noise and the trading cost.`;
+    const A = FE() ? FE().tradeValue(r, s) : (r.market === "HK" ? 10000 : 1000);
+    const be = FE() ? FE().breakeven(r, s) : null;
+    box.querySelector(".st-table").innerHTML = `<div style="overflow:auto"><table class="small">
+        <thead><tr><th>Holding period</th><th class="num">Typical move (±)</th><th class="num">Expected return after costs</th><th class="num">On ${money(A, c, 0)}</th>
+          <th class="num">Chance of a gain after costs</th><th class="num">80% likely price range</th><th class="num">1-in-20 loss</th></tr></thead>
+        <tbody>${rows.map((x) => `<tr><td>${esc(x.label)}</td><td class="num">${x.h === "252" ? pct(x.sigma, 0) + ' <span class="muted">a year</span>' : `${pct(x.sigma, 1)} <span class="muted">(${pct(x.vol, 0)}/yr)</span>`}</td><td class="num ${cls(x.net)}">${pct(x.net, 2, true)}</td>
+          <td class="num ${cls(x.net)}">${money(A * x.net, c)}</td><td class="num">${pct(x.pg, 0)}</td>
+          <td class="num">${pxs(r, x.lo)} – ${pxs(r, x.hi)}</td><td class="num">${pct(x.loss, 1)}</td></tr>`).join("")}</tbody>
+      </table></div>
+      ${be ? `<p class="small">${FE().summary(r)}</p>` : ""}`;
+    const sum = box.querySelector(".fee-sum");
+    if (sum) sum.innerHTML = FE() && !FE().isDefault(r, s) ? `<span class="pill pill-warn">Your costs</span> The figures below use your settings, not the site's defaults.` : "";
+    drawBudget(r);
   }
 
   function rangeCheck(st) {
@@ -180,21 +208,22 @@
     draw();
   }
 
+  function drawBudget(r) {
+    const out = document.getElementById("st-budget-out");
+    if (!out) return;
+    const c = r.currency, b = FE() ? FE().get(r).position : (r.market === "HK" ? 100000 : 10000), x = budgetRows(r, b);
+    out.innerHTML = x.shares === 0 ? `<p class="small flag">${money(b, c, 0)} is not enough for one ${r.board_lot > 1 ? "board lot (" + r.board_lot + " shares)" : "share"}, which costs ${money(x.lotValue, c, 0)}.</p>` : `
+      <p class="small">With a position size of ${money(b, c, 0)} you would buy <b>${x.shares.toLocaleString()} shares</b>${r.board_lot > 1 ? ` (${x.lots} board lots)` : ""} for <b>${money(x.invested, c, 0)}</b>${b - x.invested > 0.5 ? `; ${money(b - x.invested, c, 0)} is left over (earning cash interest)` : ""}${isNum(x.cost) ? `; one round trip costs ${pct(x.cost, 2)}` : ""}.</p>
+      <div style="overflow:auto"><table class="small"><thead><tr><th>If you sell after</th><th class="num">Expected gain / loss</th><th class="num">8 in 10 chance between</th><th class="num">Chance of a gain</th><th class="num">Bad case (1 in 20)</th></tr></thead>
+      <tbody>${x.rows.map((y) => `<tr><td>${esc(y.label)}${y.results ? " 📅" : ""}</td><td class="num ${cls(y.exp)}"><b>${money(y.exp, c, 0)}</b></td>
+        <td class="num">${money(y.lo, c, 0)} to ${money(y.hi, c, 0)}</td><td class="num">${pct(y.pg, 0)}</td><td class="num neg">-${money(y.bad, c, 0).replace("-", "")}</td></tr>`).join("")}</tbody></table></div>
+      <p class="small muted">All amounts after your trading costs (buying now and selling at the end). 📅 = a results announcement is expected within that period.</p>`;
+  }
   function wireBudget(r) {
-    const inp = document.getElementById("st-budget"), out = document.getElementById("st-budget-out");
-    if (!inp || !out) return;
-    const c = r.currency;
-    const draw = () => {
-      const b = parseFloat(inp.value) || 0, x = budgetRows(r, b);
-      out.innerHTML = x.shares === 0 ? `<p class="small flag">${money(b, c, 0)} is not enough for one ${r.board_lot > 1 ? "board lot (" + r.board_lot + " shares)" : "share"}, which costs ${money(x.lotValue, c, 0)}.</p>` : `
-        <p class="small">You would buy <b>${x.shares.toLocaleString()} shares</b>${r.board_lot > 1 ? ` (${x.lots} board lots)` : ""} for <b>${money(x.invested, c, 0)}</b>${b - x.invested > 0.5 ? `; ${money(b - x.invested, c, 0)} is left over (earning cash interest)` : ""}.</p>
-        <div style="overflow:auto"><table class="small"><thead><tr><th>If you sell after</th><th class="num">Expected gain / loss</th><th class="num">8 in 10 chance between</th><th class="num">Chance of a gain</th><th class="num">Bad case (1 in 20)</th></tr></thead>
-        <tbody>${x.rows.map((y) => `<tr><td>${esc(y.label)}${y.results ? " 📅" : ""}</td><td class="num ${cls(y.exp)}"><b>${money(y.exp, c, 0)}</b></td>
-          <td class="num">${money(y.lo, c, 0)} to ${money(y.hi, c, 0)}</td><td class="num">${pct(y.pg, 0)}</td><td class="num neg">-${money(y.bad, c, 0).replace("-", "")}</td></tr>`).join("")}</tbody></table></div>
-        <p class="small muted">All amounts after trading costs (buying now and selling at the end). 📅 = a results announcement is expected within that period.</p>`;
-    };
-    inp.oninput = draw;
-    draw();
+    const box = document.getElementById("st-card");
+    if (!box) return;
+    if (FE()) FE().bind(box, r, () => fillShortTerm(r));
+    fillShortTerm(r);
   }
 
   // ------------------------------------------------------------------ invest page
@@ -454,5 +483,5 @@
       <p class="small muted">Securities move together on big market days, so these pooled periods are not all independent; the percentages are still the honest average.</p>`;
   }
 
-  window.INVEST = { shortTermCard, investPage, shortTrack, rangeTrack, leverageCard, wireLeverage, HORIZON_NAME, wireBudget };
+  window.INVEST = { shortTermCard, investPage, shortTrack, rangeTrack, leverageCard, wireLeverage, HORIZON_NAME, wireBudget, rowsAfterCosts, budgetRows };
 })();

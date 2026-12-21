@@ -107,6 +107,52 @@ if (mode === "indicators") {
                                        levels: S.levels(k.lv) };
     throw new Error("unknown task " + k.kind);
   });
+} else if (mode === "audit") {
+  // the fixes of the December 2026 audit: one volatility for every card, price steps, missing-data gating, costs,
+  // small samples (site/metrics.js, site/fees.js and the cards that use them)
+  global.window = global.window || {};
+  global.window.SITE = global.window.SITE || { isNum: (x) => typeof x === "number" && isFinite(x), esc: (x) => String(x == null ? "" : x),
+    pct: (x, d = 1) => (typeof x === "number" && isFinite(x) ? (x * 100).toFixed(d) + "%" : "–"), growthOn: () => false };
+  global.window.PLAIN = global.window.PLAIN || { term: (k, l) => l };
+  const M = require(path.join(__dirname, "../../site/metrics.js"));
+  global.window.METRICS = M;
+  const F = require(path.join(__dirname, "../../site/fees.js"));
+  global.window.FEES = F;
+  require(path.join(__dirname, "../../site/sim.js"));
+  require(path.join(__dirname, "../../site/invest.js"));
+  require(path.join(__dirname, "../../site/pro.js"));
+  require(path.join(__dirname, "../../site/quick.js"));
+  const W = global.window;
+  out = {};
+  if (d.vol) out.vol = d.vol.map((r) => {
+    const keys = ["1", "3", "5", "10", "21", "year"];
+    return { volFor: Object.fromEntries(keys.map((k) => [k, M.volFor(r, k)])), volYear: M.volYear(r), volOwn: M.volOwn(r),
+             sim: Object.fromEntries(keys.map((k) => [k, W.SIMUI.defaultVol(r, k, "period")])),
+             simYear: W.SIMUI.defaultVol(r, "5", "year"), simOwn: W.SIMUI.defaultVol(r, "5", "own"),
+             outlook: Object.fromEntries(W.INVEST.rowsAfterCosts(r).map((x) => [x.h, x.vol])) };
+  });
+  if (d.ticks) out.ticks = d.ticks.map((t) => {
+    const r = { market: t.market, price: t.price, is_etf: !!t.etf, price_step: t.price_step };
+    return { step: M.step(r), decimals: M.decimals(M.step(r)), shown: (t.values || []).map((x) => M.price(r, x)),
+             snapped: (t.values || []).map((x) => M.price(r, x, { snap: true })),
+             up: (t.values || []).map((x) => M.roundToStep(r, x, +1)), down: (t.values || []).map((x) => M.roundToStep(r, x, -1)),
+             apart: (t.pairs || []).map(([a, b]) => M.apart(r, a, b)) };
+  });
+  if (d.checks) out.checks = d.checks.map((r) => { const cs = W.PRO.checks(r, r); const t = W.PRO.tally(cs);
+    return { marks: Object.fromEntries(cs.map((x) => [x.q, x.m])), texts: Object.fromEntries(cs.map((x) => [x.q, x.v])), tally: t, line: W.PRO.tallyText(t) }; });
+  if (d.fees) out.fees = d.fees.map((c) => {
+    const mem = {}; F.useStorage({ getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); }, removeItem: (k) => { delete mem[k]; } });
+    const r = c.r, s0 = F.get(r);
+    if (c.set) F.set(r, c.set);
+    const s = F.get(r);
+    return { defaults: s0, settings: s, isDefault: F.isDefault(r, s), roundTrip: F.roundTrip(r, s, c.value), breakeven: F.breakeven(r, s, c.S0),
+             after: Object.fromEntries(["1", "5", "252"].map((h) => [h, F.afterCosts(r, h, s)])), tradeValue: F.tradeValue(r, s) };
+  });
+  if (d.rates) out.rates = d.rates.map(([p, n]) => M.rate(p, n));
+  if (d.quick) out.quick = d.quick.map((q) => ({ live: W.QUICK.liveTable(q), backtest: W.QUICK.backtestTable(q) }));
+  if (d.gate) out.gate = d.gate.map(([r, net]) => M.quickGate(r, net));
+  if (d.rank) out.rank = d.rank.map((s) => M.rankText(s));
+  if (d.liq) out.liq = d.liq.map(([r, dd, I]) => M.liquidity(r, dd, I));
 } else if (mode === "rng") {
   const R = SIM.makeRng(d.seed), u = [], z = [], t = [], p = [];
   for (let i = 0; i < d.n; i++) { u.push(R()); z.push(R.normal()); t.push(R.t(d.nu)); p.push(R.poisson(d.lam)); }

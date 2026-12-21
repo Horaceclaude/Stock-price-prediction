@@ -55,7 +55,7 @@ def summary(fund: pd.DataFrame, texts: list, events: dict | None, fx: float) -> 
     gt = EV.growth_table(fund)
     latest = {}
     if len(gt):
-        lr = gt.sort_values("available").iloc[-1]
+        lr = gt.sort_values(["available", "period_end"], kind="mergesort").iloc[-1]   # ties: the later period
         latest = {"period_end": str(pd.Timestamp(lr["period_end"]).date()), "type": "full year" if lr["ptype"] == "FY" else "interim",
                   "rev_growth": _f(lr["rev_growth"]), "earn_growth": _f(lr["earn_growth"]),
                   "margin_change": _f(lr["margin_chg"]), "net_issuance": _f(lr["net_issuance"])}

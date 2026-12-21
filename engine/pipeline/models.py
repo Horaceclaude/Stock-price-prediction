@@ -262,6 +262,38 @@ def short_features(p: pd.DataFrame, costs: dict) -> pd.DataFrame:
     return p
 
 
+def edge_stats(arr, dates=None, universe=None, per_year: float = 52.0) -> dict:
+    """Summary of a strategy's per-period results against the average security: arr rows = (before costs, after
+    costs). The mean with its standard error and 95% range (mean +- 1.96 standard errors), how often it was ahead, the
+    largest fall of the running total after costs from its previous high (max drawdown, a negative number), the
+    after-cost Sharpe ratio scaled to a year (mean / standard deviation x sqrt(periods a year)), and how many
+    securities were ranked per period. Periods are assumed not to overlap."""
+    a = np.asarray(arr, float).reshape(-1, 2)
+    k = len(a)
+    out: dict = {"periods": int(k)}
+    if not k:
+        return out
+    for j, name in ((0, "gross"), (1, "net")):
+        x = a[:, j]
+        m = float(x.mean())
+        se = float(x.std(ddof=1) / np.sqrt(k)) if k > 1 else float("nan")
+        out[f"{name}_mean"] = m
+        out[f"{name}_hit_rate"] = float((x > 0).mean())
+        out[f"{name}_se"] = se if np.isfinite(se) else None
+        out[f"{name}_ci95"] = [m - 1.96 * se, m + 1.96 * se] if np.isfinite(se) else None
+    net = a[:, 1]
+    path = np.concatenate([[0.0], np.cumsum(net)])
+    out["net_max_drawdown"] = float(np.min(path - np.maximum.accumulate(path)))
+    sd = float(net.std(ddof=1)) if k > 1 else 0.0
+    out["net_sharpe_ann"] = float(net.mean() / sd * np.sqrt(per_year)) if sd > 0 else None
+    if universe is not None and len(universe):
+        out["n_universe"] = float(np.mean(universe))
+    if dates is not None and len(dates):
+        ds = sorted(pd.Timestamp(d) for d in dates)
+        out["first_date"], out["last_date"] = str(ds[0].date()), str(ds[-1].date())
+    return out
+
+
 def run_short_market(sp: pd.DataFrame, market: str, costs: dict) -> dict:
     """Weekly cross-sectional models for the next 1, 3, 5 and 21 trading days, tested walk-forward.
 
@@ -318,10 +350,12 @@ def run_short_market(sp: pd.DataFrame, market: str, costs: dict) -> dict:
                         "calibration_slope": slope, "calibration": cal, "direction_hit_rate": hit,
                         "bates_granger_weights": w, "model_mse": mse})
             if hz <= 5:  # weekly rebalanced top-minus-bottom decile, before and after trading costs
-                rows, buy = [], []
+                rows, buy, days_used, univ = [], [], [], []
                 for d, g in o.dropna(subset=["combo", tcol]).groupby("date"):
                     if len(g) < 30 or g["combo"].nunique() < 10:   # no view that day: nothing to rank
                         continue
+                    days_used.append(d)
+                    univ.append(len(g))
                     qq = g["combo"].rank(pct=True)
                     top, bot = g[qq >= 0.9], g[qq <= 0.1]
                     gross = top[tcol].mean() - bot[tcol].mean()
@@ -331,16 +365,9 @@ def run_short_market(sp: pd.DataFrame, market: str, costs: dict) -> dict:
                     edge = top[tcol].mean() - g[tcol].mean()
                     buy.append((edge, edge - top["cost"].mean()))
                 if len(rows) > 20:
-                    arr = np.array(rows)
-                    res["long_short"] = {"periods": len(arr), "gross_mean": float(arr[:, 0].mean()),
-                                         "net_mean": float(arr[:, 1].mean()),
-                                         "gross_hit_rate": float((arr[:, 0] > 0).mean()),
-                                         "net_hit_rate": float((arr[:, 1] > 0).mean())}
-                    arr = np.array(buy)
-                    res["top_decile"] = {"periods": len(arr), "gross_mean": float(arr[:, 0].mean()),
-                                         "net_mean": float(arr[:, 1].mean()),
-                                         "gross_hit_rate": float((arr[:, 0] > 0).mean()),
-                                         "net_hit_rate": float((arr[:, 1] > 0).mean())}
+                    # one rebalance a week, so 52 periods a year for the Sharpe ratio
+                    res["long_short"] = edge_stats(rows, days_used, univ)
+                    res["top_decile"] = edge_stats(buy, days_used, univ)
         else:
             res.update({"calibration_slope": 0.0, "bates_granger_weights": {}})
         # live model on all labelled weeks

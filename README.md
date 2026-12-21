@@ -101,6 +101,20 @@ or ETF it gives:
   stop, of touching either along the way, which comes first, the "expected move", the worst drop along the way and
   the result on an amount after costs, with a volatility box for what-ifs. Which features were taken from 120 charting
   and 118 simulation platforms, one by one, is in `docs/CHARTS_AND_SIMULATION_RESEARCH.md`;
+- **Your own trading costs**: position size, minimum commission per order, brokerage rate, and exchange fees with
+  stamp duty, in the Short-term outlook and the Price simulator. The expected result after costs, the chance of a gain,
+  the exact break-even sell price and the minimum gain needed are worked out again in whole board lots. The defaults are the
+  site's published assumptions, and the When-to-sell tool and the Quick score's gate use the same settings (site/fees.js).
+- **Honest labels everywhere** (audit of December 2026, docs/AUDIT_2026-12.md):
+  - Prices are shown to each stock's price step (HK$0.005 steps: 2.205), with the official close or delayed quote named.
+  - Moving averages carry their bar ("SMA 50 (5m)").
+  - Volatility is called total and given a period.
+  - The Quick score is a short-term rank, greyed with a warning when there is no expected gain after costs or
+    confidence is low.
+  - Low-liquidity stocks get a badge.
+  - Checklist items with missing figures are never ticked.
+  - Hong Kong interim results are read from the HKEX announcements.
+  - Win rates from fewer than 20 results are not shown.
 - **When to sell** on every stock page, made for quick trades (next day, 3 days, 1 week, 2 weeks, 1 month; also 3, 6
   and 12 months): type how many shares you hold (or the amount), what you paid and, if you like, when you bought. It
   tries seven plans on the same thousands of futures: sell now, keep until the end, stop-loss, take-profit, both,
@@ -238,6 +252,7 @@ engine/pipeline/    collect → panel → models → analyze → score (charts.p
 engine/run.py       the nightly job
 site/               the static website (reads build/data/*.json); chart.js, indicators.js, sim.js and simcore.js
                     draw the price chart and run the simulator in the browser; sell.js and sellcore.js are the
-                    "When to sell" tool; vendor/ holds Lightweight Charts
+                    "When to sell" tool; metrics.js (price steps, volatility, liquidity) and fees.js (trading
+                    costs, break-even) are shared by every card; vendor/ holds Lightweight Charts
 .github/workflows/  full update (after each close), live prices (every 5 minutes, keeps itself running), news, tests
 ```

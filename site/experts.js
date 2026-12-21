@@ -98,7 +98,7 @@
       if (ins && ins.points === 0) bits.push("company insiders have been selling");
       out.push(`<b>Trend ${gradeOf(D)}:</b> ${bits.join("; ") || "weak price trend and market signals"}.`);
     }
-    if (weak(E)) out.push(`<b>Low risk ${gradeOf(E)}:</b> it swings about ±${pct((fc.volatility || {}).sigma_1y, 0)} in a typical year; in a very bad year (1 in 100) the average loss would be about ${pct(fc.es_99, 0)}.`);
+    if (weak(E)) out.push(`<b>Low risk ${gradeOf(E)}:</b> it swings about ±${pct((fc.volatility || {}).sigma_1y, 0)} in a typical year (total volatility, 1-year forecast); in a very bad year (1 in 100) the average loss would be about ${pct(fc.es_99, 0)}.`);
     if (weak(F)) out.push(`<b>1-year outlook ${gradeOf(F)}:</b> only a ${pct(fc.prob_beat_cash, 0)} chance of beating a bank deposit over a year (big swings pull most outcomes below the average).`);
     if (weak(C)) out.push(`<b>Profits ${gradeOf(C)}:</b> it earns less on shareholders' money than investors require.`);
     if (weak(B)) out.push(`<b>Financial health ${gradeOf(B)}:</b> several of the health checks fail.`);

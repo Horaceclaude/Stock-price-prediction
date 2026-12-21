@@ -12,6 +12,8 @@
   const pct = (x, d = 1, sign = false) => (isNum(x) ? (sign && x > 0 ? "+" : "") + (x * 100).toFixed(d) + "%" : "–");
   const num = (x, d = 2) => (isNum(x) ? x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : "–");
   const money = (x) => (isNum(x) ? num(x, Math.abs(x) >= 1000 ? 0 : 2) : "–");
+  let curR = null;   // the stock on show: its prices are written with its own price step's decimals (site/metrics.js)
+  const pxn = (x) => (window.METRICS && curR && isNum(x) ? window.METRICS.price(curR, x) : num(x));
   const dayISO = (t) => new Date(t * 86400000).toISOString().slice(0, 10);
   const isoDay = (s) => { const t = Date.parse(String(s) + "T00:00:00Z"); return isFinite(t) ? Math.floor(t / 86400000) : null; };
   const QUICK = [["1", "Next day", 1], ["3", "3 days", 3], ["5", "1 week", 5], ["10", "2 weeks", 10], ["21", "1 month", 21]];
@@ -77,7 +79,7 @@
       <path d="${area(band[1], band[3])}" fill="rgba(14,124,107,0.24)"/>
       <path d="${path(fut(Array.from(band[2])), histN - 1)}" fill="none" stroke="#0E7C6B" stroke-width="2"/>
       ${lines.filter((l) => isNum(l.y) && l.y > lo && l.y < hi).map((l) => `<line x1="${L}" x2="${W - Rr}" y1="${y(l.y)}" y2="${y(l.y)}" stroke="${l.color}" stroke-dasharray="${l.dash || "6,4"}" stroke-width="1.4"/>`).join("")}
-      ${lab.map((l) => `<text x="${W - Rr + 6}" y="${l.ty + 4}" font-size="11" fill="${l.color}">${esc(narrow && l.short ? l.short : l.label)} ${num(l.y)}</text>`).join("")}
+      ${lab.map((l) => `<text x="${W - Rr + 6}" y="${l.ty + 4}" font-size="11" fill="${l.color}">${esc(narrow && l.short ? l.short : l.label)} ${pxn(l.y)}</text>`).join("")}
     </svg>`;
   }
 
@@ -89,7 +91,17 @@
     const ccy = r.currency || "", lot = r.board_lot > 1 ? r.board_lot : 1;
     let S0 = r.price, S0note = `close of ${esc(r.price_date)}`;
     const share = st.gaps && isNum(st.gaps.share_of_variance) ? st.gaps.share_of_variance : 0.35;
-    const cost = SC.sellCost(st), q = (sim.year && isNum(sim.year.q)) ? sim.year.q : ((r.forecast || {}).dividend_yield || 0);
+    // selling costs from the reader's settings (site/fees.js, shared with the Short-term outlook and the simulator):
+    // half the spread, exchange fees and duty, and brokerage of at least the minimum per order, on this sale's size
+    const FE = window.FEES, M = window.METRICS;
+    const costFor = (value) => {
+      if (!FE) return SC.sellCost(st);
+      const x = FE.get(r), v = isNum(value) && value > 0 ? value : x.position;
+      return SC.sellCost({ spread: st.spread, fees_per_side: x.exchange + Math.max(x.minComm, x.brokerage * v) / v });
+    };
+    let cost = costFor(null);
+    const q = (sim.year && isNum(sim.year.q)) ? sim.year.q : ((r.forecast || {}).dividend_yield || 0);
+    curR = r;
     const quickKeys = QUICK.filter(([k]) => sim.h[k]);
     if (!quickKeys.length) { el.innerHTML = ""; return; }
     const hasYear = !!(sim.year && isNum(sim.year.var));
@@ -108,7 +120,7 @@
       <div class="controls sell-in">
         <label>Shares you hold<input data-k="shares" type="number" min="0" step="any" value="${esc(s.shares)}"></label>
         <label>or the amount (${esc(ccy)})<input data-k="amount" type="number" min="0" step="any"></label>
-        <label>Price you paid (${esc(ccy)})<input data-k="paid" type="number" min="0" step="any" placeholder="${esc(num(S0))}" value="${s.paid == null ? "" : esc(s.paid)}"></label>
+        <label>Price you paid (${esc(ccy)})<input data-k="paid" type="number" min="0" step="any" placeholder="${esc(pxn(S0))}" value="${s.paid == null ? "" : esc(s.paid)}"></label>
         <label>Date you bought (optional)<input data-k="date" type="date" value="${esc(s.date || "")}"></label>
       </div>
       <div class="controls sell-in">
@@ -179,6 +191,7 @@
 
     function compute() {
       const paid = s.paid > 0 ? s.paid : S0, shares = s.shares > 0 ? s.shares : 0;
+      cost = costFor(shares > 0 ? shares * S0 : null);
       const keys = s.mode === "long" ? LONG : quickKeys, cur = keys.find(([k]) => k === s.hz) || keys[0], H = cur[2];
       const buyDay = s.date ? isoDay(s.date) : null;
       const rp = buyDay !== null && abs.length ? SC.replay(abs, buyDay, { paid, ref: paid, stop: s.stop / 100, take: s.take / 100, trail: s.trail / 100, limit: s.limit / 100 }) : null;
@@ -210,9 +223,9 @@
         const valueNow = c.shares * S0, costNow = c.shares * c.paid, lv = R.levels, plans = R.plans;
         const notes = [];
         if (c.shares <= 0) notes.push("Type how many shares you hold (or the amount) to see results in money.");
-        if (lv.stop && S0 <= lv.stop) notes.push(`Today's price is already at or below your stop-loss level (${num(lv.stop)}): the stop-loss plans sell now.`);
-        if (lv.take && S0 >= lv.take) notes.push(`Today's price is already at or above your take-profit level (${num(lv.take)}): the take-profit plans sell now.`);
-        if (lv.trail && S0 <= lv.trail) notes.push(`Today's price is already ${pct(1 - S0 / c.opt.peak0, 1)} below the highest price since you bought (${num(c.opt.peak0)}), past your trailing stop: that plan sells now.`);
+        if (lv.stop && S0 <= lv.stop) notes.push(`Today's price is already at or below your stop-loss level (${pxn(lv.stop)}): the stop-loss plans sell now.`);
+        if (lv.take && S0 >= lv.take) notes.push(`Today's price is already at or above your take-profit level (${pxn(lv.take)}): the take-profit plans sell now.`);
+        if (lv.trail && S0 <= lv.trail) notes.push(`Today's price is already ${pct(1 - S0 / c.opt.peak0, 1)} below the highest price since you bought (${pxn(c.opt.peak0)}), past your trailing stop: that plan sells now.`);
         if (isNum(st.results_in_trading_days) && st.results_in_trading_days > 0 && st.results_in_trading_days <= c.H) notes.push(`Results are due on ${esc(st.next_results_date)}, inside this period: the price often jumps that day (the model already allows for a bigger move).`);
         if (r.stale_days > 1) notes.push(`The last full update is ${r.stale_days} days old: results may lag the market.`);
         const lines = [{ y: c.paid, label: "you paid", short: "paid", color: "#5C6B68" }, { y: lv.stop, label: "stop", color: "#D1352B" },
@@ -248,17 +261,17 @@
         // what already happened since the buy date
         let replayHTML = "";
         if (c.rp) {
-          const f = (x) => (x ? `sold on ${dayISO(x.t)} at ${num(x.price)}` : "not triggered yet");
-          const h = c.rp.half ? (c.rp.half.t2 ? `half on ${dayISO(c.rp.half.t)} at ${num(c.rp.half.price)}, the rest on ${dayISO(c.rp.half.t2)} at ${num(c.rp.half.price2)}` : `half on ${dayISO(c.rp.half.t)} at ${num(c.rp.half.price)}; the rest still held`) : "not triggered yet";
+          const f = (x) => (x ? `sold on ${dayISO(x.t)} at ${pxn(x.price)}` : "not triggered yet");
+          const h = c.rp.half ? (c.rp.half.t2 ? `half on ${dayISO(c.rp.half.t)} at ${pxn(c.rp.half.price)}, the rest on ${dayISO(c.rp.half.t2)} at ${pxn(c.rp.half.price2)}` : `half on ${dayISO(c.rp.half.t)} at ${pxn(c.rp.half.price)}; the rest still held`) : "not triggered yet";
           replayHTML = `<h3>What each plan would already have done since you bought</h3>
             <div style="overflow:auto"><table class="small"><tbody>
-              <tr><td>Stop-loss (${num(c.paid * (1 - s.stop / 100))})</td><td>${f(c.rp.stop)}</td></tr>
-              <tr><td>Take-profit (${num(c.paid * (1 + s.take / 100))})</td><td>${f(c.rp.take)}</td></tr>
+              <tr><td>Stop-loss (${pxn(c.paid * (1 - s.stop / 100))})</td><td>${f(c.rp.stop)}</td></tr>
+              <tr><td>Take-profit (${pxn(c.paid * (1 + s.take / 100))})</td><td>${f(c.rp.take)}</td></tr>
               <tr><td>Stop-loss + take-profit</td><td>${c.rp.bracket ? `${c.rp.bracket.which === "stop" ? "stop" : "take-profit"}: ` + f(c.rp.bracket) : "not triggered yet"}</td></tr>
               <tr><td>Trailing stop (${s.trail}% below the high)</td><td>${f(c.rp.trail)}</td></tr>
               <tr><td>Half at take-profit, rest trailing</td><td>${h}</td></tr>
-              <tr><td>Your ${s.limit}% loss limit (${num(c.paid * (1 - s.limit / 100))})</td><td>${c.rp.limit ? `broken: closed at ${num(c.rp.limit.close)} on ${dayISO(c.rp.limit.t)}` : "never broken at a close"}</td></tr>
-              <tr><td>Highest since you bought</td><td>${num(c.rp.peak)}${c.rp.peak_day ? " on " + dayISO(c.rp.peak_day) : ""} · lowest ${num(c.rp.low)}${c.rp.low_day ? " on " + dayISO(c.rp.low_day) : ""} (${pct(c.rp.low / c.paid - 1, 1, true)} vs what you paid)</td></tr>
+              <tr><td>Your ${s.limit}% loss limit (${pxn(c.paid * (1 - s.limit / 100))})</td><td>${c.rp.limit ? `broken: closed at ${pxn(c.rp.limit.close)} on ${dayISO(c.rp.limit.t)}` : "never broken at a close"}</td></tr>
+              <tr><td>Highest since you bought</td><td>${pxn(c.rp.peak)}${c.rp.peak_day ? " on " + dayISO(c.rp.peak_day) : ""} · lowest ${pxn(c.rp.low)}${c.rp.low_day ? " on " + dayISO(c.rp.low_day) : ""} (${pct(c.rp.low / c.paid - 1, 1, true)} vs what you paid)</td></tr>
             </tbody></table></div>
             <p class="small muted">Real prices from the day after ${esc(s.date)}${c.rp.weekly ? "; before the daily history starts, weekly bars are used, so dates are the week's last day" : ""}. A plan that already sold is shown for learning: today's table assumes you still hold the shares.</p>`;
         }
@@ -280,7 +293,7 @@
         }).join("");
 
         out.innerHTML = `
-          <p class="small"><b>Your ${num(c.shares, c.shares % 1 ? 2 : 0)} shares:</b> worth <b>${money(valueNow)} ${esc(ccy)}</b> now (${esc(S0note)}: ${num(S0)})${s.paid > 0 ? `; you paid ${money(costNow)}: <span class="${valueNow >= costNow ? "pos" : "neg"}">${pct(S0 / c.paid - 1, 1, true)}</span>` : "; no price paid entered, so it assumes you buy now"}. Selling costs about ${pct(cost, 3)} of the sale${r.market === "HK" ? " (spread, fees and stamp duty)" : " (spread and fees)"}.</p>
+          <p class="small"><b>Your ${num(c.shares, c.shares % 1 ? 2 : 0)} shares:</b> worth <b>${money(valueNow)} ${esc(ccy)}</b> now (${esc(S0note)}: ${pxn(S0)})${s.paid > 0 ? `; you paid ${money(costNow)}: <span class="${valueNow >= costNow ? "pos" : "neg"}">${pct(S0 / c.paid - 1, 1, true)}</span>` : "; no price paid entered, so it assumes you buy now"}. Selling costs about ${pct(cost, 3)} of the sale${r.market === "HK" ? " (spread, fees and stamp duty)" : " (spread and fees)"}.</p>
           ${notes.length ? `<ul class="small sell-notes">${notes.map((x) => `<li>${x}</li>`).join("")}</ul>` : ""}
           <div class="sim-chart">${fan}</div>
           <p class="small muted">${esc(s.method === "real" ? realName : METHOD[s.method])}${mStretch}: shaded, where the price was in the middle 50% (dark) and 90% (light) of ${R.n.toLocaleString()} futures each day; the line, the middle one. Dashed: your levels.</p>
@@ -368,6 +381,10 @@
     el.querySelectorAll("[data-m]").forEach((b) => b.onclick = () => { s.method = b.dataset.m; onTab(); draw(); });
     el.querySelector("[data-run]").onclick = async () => { await latestPrice(true); showAmount(); runCounter++; cache.clear(); draw(); };
     el.querySelector("[data-reset]").onclick = () => { try { localStorage.removeItem(KEY(r)); } catch (e) { /* ignore */ } render(el, r); };
+    // the reader's trading costs (Short-term outlook / simulator): results follow them
+    const onFees = (e) => { if (!document.body.contains(el)) { document.removeEventListener("fees:change", onFees); return; } if (!e.detail || e.detail.market === r.market) { cache.clear(); draw(); } };
+    if (el._onFees) document.removeEventListener("fees:change", el._onFees);   // a re-render replaces the old listener
+    el._onFees = onFees; document.addEventListener("fees:change", onFees);
     onTab();
     draw();
   }

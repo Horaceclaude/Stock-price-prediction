@@ -8,8 +8,12 @@
   const pct = (x, d = 1, sign = false) => isNum(x) ? (sign && x > 0 ? "+" : "") + (x * 100).toFixed(d) + "%" : "–";
   const num = (x, d = 2) => isNum(x) ? x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : "–";
   const money = (x, c, d = 2) => isNum(x) ? (c ? c + " " : "") + num(x, d) : "–";
-  const MARK = { pass: ["✅", "passes"], fail: ["❌", "fails"], mid: ["➖", "in between"], na: ["⬜", "no data"], info: ["ℹ️", "for information"] };
-  const mark = (m) => `<span title="${esc(MARK[m][1])}">${MARK[m][0]}</span>`;
+  const MARK = { pass: ["✅", "passes"], fail: ["❌", "fails"], mid: ["➖", "in between"], na: ["", "insufficient data"], nu: ["", "not applicable"], info: ["ℹ️", "for information"] };
+  // a missing figure is never a pass: it gets a neutral badge in words, and the check is left out of the count
+  const mark = (m) => m === "na" ? `<span class="pill pill-na" title="The main figure for this check is missing, so it is not counted">Insufficient data</span>`
+    : m === "nu" ? `<span class="pill pill-na" title="This formula does not fit this kind of company, so it is not counted">Not applicable</span>`
+    : `<span title="${esc(MARK[m][1])}">${MARK[m][0]}</span>`;
+  const LEASING = "leasing/financing";
   const growthOn = () => !!(window.SITE && window.SITE.growthOn());
   // published research, linked to the publisher's or an official page
   const REF = {
@@ -46,22 +50,26 @@
     const out = [];
     // 1. growth
     {
-      const g = lc.rev_growth, cagr = fin.revenue_cagr, use = isNum(g) ? g : cagr;
-      out.push({ q: "Is the business growing?", m: !isNum(use) ? "na" : use >= 0.05 ? "pass" : use < 0 ? "fail" : "mid",
-        v: isNum(use) ? `Sales ${pct(g, 0, true)} vs a year earlier (${esc(lc.type || "latest")} report to ${esc(lc.period_end || "–")})${isNum(cagr) ? `; ${pct(cagr, 0, true)} a year over the last ${yrs - 1} years` : ""}` : "No sales figures on file",
+      const g = lc.rev_growth, cagr = fin.revenue_cagr;
+      const rpt = lc.period_end ? `${esc(lc.type || "latest")} report to ${esc(lc.period_end)}` : "latest report";
+      const ctx = isNum(cagr) && yrs >= 3 ? `${pct(cagr, 0, true)} a year over the last ${yrs - 1} years` : "";
+      out.push({ q: "Is the business growing?", m: !isNum(g) ? "na" : g >= 0.05 ? "pass" : g < 0 ? "fail" : "mid",
+        v: isNum(g) ? `Sales ${pct(g, 1, true)} vs a year earlier (${rpt})${ctx ? `; ${ctx}` : ""}`
+          : `No year-on-year sales figure for the ${rpt}${ctx ? `. For reference only: ${ctx}` : ""}`,
         why: "Analysts' models start with a sales forecast: future profits, and so value, come from growth. ✅ at 5% a year or more, ❌ when sales are shrinking." });
     }
     // 2. profits follow
     {
       const eg = lc.earn_growth, mc = lc.margin_change;
       out.push({ q: "Are profits growing with it?", m: !isNum(eg) ? "na" : eg > 0 && !(mc < 0) ? "pass" : eg < 0 && mc < 0 ? "fail" : "mid",
-        v: isNum(eg) ? `Profit ${pct(eg, 0, true)} vs a year earlier; profit margin ${isNum(mc) ? (mc >= 0 ? "up " : "down ") + (Math.abs(mc) * 100).toFixed(1) + " percentage points" : "–"}` : "No profit figures on file",
+        v: isNum(eg) ? `Profit for shareholders ${pct(eg, 1, true)} vs a year earlier (${esc(lc.type || "latest")} report${lc.period_end ? " to " + esc(lc.period_end) : ""})${isNum(mc) ? `; profit margin ${mc >= 0 ? "up " : "down "}${(Math.abs(mc) * 100).toFixed(1)} percentage points` : ""}`
+          : `No year-on-year profit figure for the ${lc.period_end ? `${esc(lc.type || "latest")} report to ${esc(lc.period_end)}` : "latest report"}`,
         why: `Growth only helps if profit follows; shrinking margins often come before disappointments. More profitable companies have earned higher returns (${cite("nm")}).` });
     }
     // 3. return on capital vs its cost
     {
       const roic = det.roic, w = (r.dcf_steps || {}).wacc;
-      out.push({ q: "Does it earn more than its capital costs?", m: r.financial ? "na" : !(isNum(roic) && isNum(w)) ? "na" : roic >= w + 0.02 ? "pass" : roic < w ? "fail" : "mid",
+      out.push({ q: "Does it earn more than its capital costs?", m: r.financial ? "nu" : !(isNum(roic) && isNum(w)) ? "na" : roic >= w + 0.02 ? "pass" : roic < w ? "fail" : "mid",
         v: r.financial ? "Not used for banks and insurers (their capital is their raw material)" : isNum(roic) && isNum(w) ? `Return on invested capital ${pct(roic, 0)} vs cost of capital ${pct(w, 1)}`
           : det.model === "value driver" ? "Not meaningful here: the capital on its balance sheet is zero or negative (for example after large buybacks)"
           : (r.dcf_steps || {}).model ? "Not available (no operating profit on file)" : "Appears after the next nightly update",
@@ -89,30 +97,38 @@
           : `Today's price assumes operating profit grows about <b>${pct(ig, 0)}</b> ${held} to ${pct(src.growth_terminal, 0)} by year 10${isNum(ref) ? `; recent sales growth ${pct(ref, 0)} a year` : ""}.`
             + (isNum(gap) && isNum(med) ? ` For the typical stock the price assumes ${pts(med)} ${med >= 0 ? "more" : "less"} than its recent growth (today's interest rates make most prices look demanding); this one is ${pts(rel)} ${rel >= 0 ? "more" : "less"} demanding than that.` : "");
       }
-      out.push({ q: "What growth does the price already assume?", m, v,
+      out.push({ q: "What growth does the price already assume?", m: r.financial ? "nu" : m, v,
         why: "Pros ask “what's priced in?” before “is it a good company?” (Rappaport &amp; Mauboussin, <i>Expectations Investing</i>, 2001): the same valuation model is run backwards from the price. A great company is a poor buy if the price already assumes more than it can deliver. ✅ when the price asks for at least 2 points less extra growth than the typical stock's price does, ❌ when it asks for 5 points more." });
     }
     // 5. cheap or dear (relative to the market, as the score does)
     {
       const uv = fv.upside_vs_market;
-      out.push({ q: "Is it cheap or expensive?", m: !isNum(uv) ? "na" : uv > 0.10 ? "pass" : uv < -0.10 ? "fail" : "mid",
-        v: isNum(fv.value) ? `Fair value ${money(fv.value, r.currency)} (${pct(fv.upside, 0, true)} vs the price; the typical stock is ${pct(Math.expm1(fv.market_median_gap), 0, true)} by the same formulas, so ${pct(uv, 0, true)} relative)` : "No fair value (not enough figures)",
+      // a value more than 3 times the price is not a bargain signal: the formulas are probably missing what the
+      // market sees (for a bank, doubts about its loans and so its book value), so it is never counted as a pass
+      const wild = isNum(fv.upside) && fv.upside > 2;
+      out.push({ q: "Is it cheap or expensive?", m: !isNum(uv) ? "na" : wild ? "mid" : uv > 0.10 ? "pass" : uv < -0.10 ? "fail" : "mid",
+        wild,
+        v: isNum(fv.value) ? `Fair value ${r.currency ? r.currency + " " : ""}${window.METRICS ? window.METRICS.price(r, fv.value) : num(fv.value)} (${pct(fv.upside, 0, true)} vs the price; the typical stock is ${pct(Math.expm1(fv.market_median_gap), 0, true)} by the same formulas, so ${pct(uv, 0, true)} relative)${wild ? `. <b>Not counted as cheap:</b> a value more than 3 times the price usually means the formulas miss something the market sees${r.financial ? " (for a bank, doubts about its loans, so its book value)" : ""}` : ""}` : "No fair value (not enough figures)",
         why: `Buying below what the business is worth leaves a margin of safety (Graham). Cheap stocks have beaten expensive ones over long periods (${cite("ff")}), though not every year. Compared with the typical stock, because today's interest rates make every share look dear by the formulas.` });
     }
     // 6. balance sheet
     {
-      const az = (((eq["12"] || {}).detail) || {}).zone, dd = eq["83"] || {}, pd = ((dd.detail || {}).default_probability_1y);
+      const lease = r.business_model === LEASING;
+      // the Altman Z-score was built on manufacturers: never for banks, insurers or leasing businesses
+      const az = lease ? undefined : (((eq["12"] || {}).detail) || {}).zone, dd = eq["83"] || {}, pd = ((dd.detail || {}).default_probability_1y);
       const noDebt = dd.status === "not applicable" && /no debt/i.test(dd.note || "");
-      const m = r.financial ? "na" : az === "distress" || (isNum(pd) && pd > 0.01) ? "fail" : az === "safe" || noDebt || (isNum(dd.value) && dd.value >= 3 && dd.status === "used") ? (az === "grey" ? "mid" : "pass") : az === "grey" ? "mid" : "na";
+      const ddOk = isNum(dd.value) && dd.status === "used";
+      const m = r.financial ? "nu" : az === "distress" || (isNum(pd) && pd > 0.01) ? "fail" : az === "safe" || noDebt || (ddOk && dd.value >= 3) ? (az === "grey" ? "mid" : "pass") : az === "grey" || ddOk ? "mid" : "na";
       out.push({ q: "Could it survive a bad year?", m,
-        v: r.financial ? "Bank and insurer balance sheets need regulatory capital data (not used)" : `Altman Z: ${esc(az || "–")} zone; ${noDebt ? "almost no debt" : isNum(dd.value) && dd.status === "used" ? `distance to default ${num(dd.value, 1)} (chance of default within a year ${pct(pd, 2)})` : "distance to default –"}`,
+        v: r.financial ? "Bank and insurer balance sheets need regulatory capital data (not used)" : `${lease ? "Altman Z: not used (a leasing/financing business; the formula is built for manufacturers)" : `Altman Z: ${esc(az || "–")} zone`}; ${noDebt ? "almost no debt" : ddOk ? `distance to default ${num(dd.value, 1)} (chance of default within a year ${pct(pd, 2)})` : "distance to default –"}`,
         why: `Debt turns a setback into a disaster. The Altman Z-score (1968) and the Merton model (1974, used by Moody's KMV) measure how far a company is from trouble; distressed stocks have done badly (${cite("chs")}).` });
     }
     // 7. accounts
     {
-      const f = (eq["11"] || {}).value, flag = (((eq["13"] || {}).detail) || {}).flagged;
+      const f = (eq["11"] || {}).value, bNA = (eq["13"] || {}).status === "not applicable" || r.business_model === LEASING || r.financial;
+      const flag = bNA ? null : (((eq["13"] || {}).detail) || {}).flagged;
       out.push({ q: "Do the accounts look trustworthy?", m: !isNum(f) && flag == null ? "na" : flag === 1 || (isNum(f) && f <= 3) ? "fail" : isNum(f) && f >= 6 && flag !== 1 ? "pass" : "mid",
-        v: `Piotroski F-score ${isNum(f) ? num(f, 0) + " of 9" : "–"}; Beneish M-score ${flag === 1 ? "<b>flags possible earnings manipulation</b>" : flag === 0 ? "no flag" : "–"}`,
+        v: `Piotroski F-score ${isNum(f) ? num(f, 0) + " of 9" : "–"}; Beneish M-score ${bNA ? "not used (built for manufacturers and retailers)" : flag === 1 ? "<b>flags possible earnings manipulation</b>" : flag === 0 ? "no flag" : "–"}`,
         why: `Forensic checks: profits pushed up by accounting choices tend to disappoint later (${cite("ben")}); the F-score's 9 tests separate improving from weakening companies (${cite("pio")}).` });
     }
     // 8. shareholders
@@ -147,29 +163,48 @@
     return out;
   }
 
+  // how many checks could be answered, and how they came out (missing figures are not counted at all)
+  function tally(cs) {
+    const by = (m) => cs.filter((x) => x.m === m).length;
+    const t = { passed: by("pass"), failed: by("fail"), mid: by("mid"), na: by("na"), nu: by("nu") };
+    t.available = t.passed + t.failed + t.mid;
+    return t;
+  }
+  function tallyText(t) {
+    return `<b>${t.passed} of ${t.available} available check${t.available === 1 ? "" : "s"} pass</b>${t.failed ? `, ${t.failed} fail` : ""}`
+      + `${t.na ? `; ${t.na} with insufficient data (not counted)` : ""}${t.nu ? `; ${t.nu} not applicable to this kind of company` : ""}.`;
+  }
+
   function scenarioBox(r, raw) {
     const fc = r.forecast || {}, q = fc.price_quantiles || {}, c = r.currency, p = r.price;
     if (!isNum(q["0.5"])) return "";
-    const row = (name, x, note) => `<tr><td><b>${name}</b></td><td class="num">${money(x, c)}</td><td class="num">${pct(x / p - 1, 0, true)}</td><td class="small muted">${note}</td></tr>`;
+    const M = window.METRICS, P = (x) => (isNum(x) ? (c ? c + " " : "") + (M ? M.price(r, x) : num(x)) : "–");
+    const PRICE = '<span class="pill pill-price">Price only</span>', TOTAL = '<span class="pill pill-total">Total return (incl. dividends)</span>';
+    const VALUE = '<span class="pill pill-value">Value (many years)</span>';
+    const row = (name, x, badge, note) => `<tr><td><b>${name}</b></td><td>${badge}</td><td class="num">${P(x)}</td><td class="num">${pct(x / p - 1, 0, true)}</td><td class="small muted">${note}</td></tr>`;
     const f1 = ((raw || r).fair_value || {}).value, f2 = ((raw || r).fair_value_growth || {}).value;
+    const dy = fc.dividend_yield, etr = fc.expected_total_return;
     return `<h3>Bear, base and bull case in a year</h3>
-      <div style="overflow:auto"><table class="small"><thead><tr><th>Case</th><th>Price</th><th>vs today</th><th>What it means</th></tr></thead><tbody>
-      ${row("🐻 Bear", q["0.1"], "1 in 10 chance of ending lower than this")}
-      ${row("📍 Base", q["0.5"], "half the time higher, half the time lower")}
-      ${row("🐂 Bull", q["0.9"], "1 in 10 chance of ending higher than this")}
-      ${isNum(f1) ? row("Value (cautious)", f1, "what the business is worth on careful assumptions") : ""}
-      ${isNum(f2) && f2 !== f1 ? row("Value (growth-friendly)", f2, "what it is worth if recent growth lasts 5 years") : ""}
+      <div style="overflow:auto"><table class="small"><thead><tr><th>Case</th><th>Basis</th><th>Price</th><th>vs today</th><th>What it means</th></tr></thead><tbody>
+      ${row("🐻 Bear", q["0.1"], PRICE, "1 in 10 chance of ending lower than this")}
+      ${row("📍 Base", q["0.5"], PRICE, "half the time higher, half the time lower")}
+      ${row("🐂 Bull", q["0.9"], PRICE, "1 in 10 chance of ending higher than this")}
+      ${isNum(etr) ? `<tr><td><b>Expected result</b></td><td>${TOTAL}</td><td class="num">–</td><td class="num">${pct(etr, 0, true)}</td><td class="small muted">the average over all paths: price ${pct(fc.expected_price_return, 0, true)}${isNum(dy) && dy > 0 ? ` plus dividends of about ${pct(dy, 1)}` : ""}</td></tr>` : ""}
+      ${isNum(f1) ? row("Value (cautious)", f1, VALUE, "what the business is worth on careful assumptions") : ""}
+      ${isNum(f2) && f2 !== f1 ? row("Value (growth-friendly)", f2, VALUE, "what it is worth if recent growth lasts 5 years") : ""}
       </tbody></table></div>
-      <p class="small muted">Pros write down a bear, base and bull case before buying. Here they come from ${num(fc.n_paths || 20000, 0)} simulated paths of this stock's own price behaviour (prices only; dividends come on top), so the odds are measured, not guessed.</p>`;
+      <p class="small"><b>Why value and the 1-year cases can disagree:</b> the value rows estimate what the business is worth from its cash flows over many years; the bear, base and bull rows are where the price may stand in 12 months, from ${num(fc.n_paths || 20000, 0)} simulated paths of this stock's own price behaviour. A price can stay far below (or above) value for years, so a big gap to value says little about the next 12 months.${isNum(dy) && dy > 0.01 ? ` The 1-year cases are the price alone: dividends (about ${pct(dy, 1)} a year here) come on top, which is why the expected total return${isNum(etr) ? ` (${pct(etr, 0, true)})` : ""} can be positive while the base case is below today's price.` : ""}</p>
+      <p class="small muted">Pros write down a bear, base and bull case before buying; here the odds are measured, not guessed.</p>`;
   }
 
   function triggers(r, raw) {
     const st = r.short_term || {}, h21 = ((st.horizons || {})["21"] || {}).price_quantiles || {}, c = r.currency;
     const f1 = ((raw || r).fair_value || {}).value, f2 = ((raw || r).fair_value_growth || {}).value;
     const lc = (r.financials || {}).latest_change || {};
-    const t = [];
+    const t = [], M = window.METRICS;
+    const money = (x, cc) => (isNum(x) ? (cc ? cc + " " : "") + (M ? M.price(r, x) : num(x)) : "–");   // this stock's price decimals
     if (isNum(h21["0.05"])) t.push(`A close below <b>${money(h21["0.05"], c)}</b> within a month would be a 1-in-20 fall for ${esc(r.symbol)}: a sign that something new is happening. Re-check the story before buying more.`);
-    if (st.next_results_date) t.push(`Results around <b>${esc(st.next_results_date)}</b>: last time sales were ${pct(lc.rev_growth, 0, true)} vs a year earlier. A clear slowdown would weaken the growth case; a clear speed-up would strengthen it.`);
+    if (st.next_results_date) t.push(`Results around <b>${esc(st.next_results_date)}</b>: ${isNum(lc.rev_growth) ? `last time sales were ${pct(lc.rev_growth, 0, true)} vs a year earlier` : "the latest report had no year-on-year sales figure on file"}. A clear slowdown would weaken the growth case; a clear speed-up would strengthen it.`);
     const lo = [f1, f2].filter(isNum), hi = lo.length ? Math.max(...lo) : NaN, low = lo.length ? Math.min(...lo) : NaN;
     if (isNum(hi) && r.price > hi) t.push(`The price (${money(r.price, c)}) is above even the friendliest value (${money(hi, c)}): buying needs a reason the numbers don't show yet.`);
     if (isNum(low) && r.price < low) t.push(`The price (${money(r.price, c)}) is below even the cautious value (${money(low, c)}): if nothing is broken, that's a margin of safety.`);
@@ -181,16 +216,16 @@
   async function stockCard(el, r, raw) {
     if (!el || !r) return;
     if (r.is_etf) { el.innerHTML = `<div class="card"><h2>🧑‍💼 How a pro would check it</h2>${scenarioBox(r, raw)}${triggers(r, raw)}<p class="small muted">The company checks (growth, profits, debt, accounts) don't apply to a fund. <a href="#/pro">How professionals think →</a></p></div>`; return; }
-    const cs = checks(r, raw);
-    const scored = cs.filter((x) => ["pass", "fail", "mid"].includes(x.m)), passed = scored.filter((x) => x.m === "pass").length;
+    const cs = checks(r, raw), t = tally(cs);
     el.innerHTML = `<div class="card"><h2>🧑‍💼 How a pro would check ${esc(r.symbol)}</h2>
-      <p class="small">The questions professional analysts and fund managers ask, answered with this site's numbers. <b>${passed} of ${scored.length}</b> checks pass${scored.filter((x) => x.m === "fail").length ? `, ${scored.filter((x) => x.m === "fail").length} fail` : ""}.</p>
+      <p class="small">The questions professional analysts and fund managers ask, answered with this site's numbers. ${tallyText(t)}</p>
+      ${r.business_model === LEASING ? `<p class="small"><span class="pill pill-warn">Leasing/financing business</span> Its assets are mostly ships, aircraft or lease receivables bought with borrowed money. Formulas built for manufacturers (Altman Z, Beneish M) misread that, so they are not used here.</p>` : ""}
       <div style="overflow:auto"><table class="small pro-table"><thead><tr><th></th><th>Question</th><th>${esc(r.symbol)}</th></tr></thead><tbody>
       ${cs.map((x) => `<tr><td>${mark(x.m)}</td><td><b>${x.q}</b><details><summary class="muted">why pros ask</summary><div class="muted">${x.why}</div></details></td><td>${x.v}</td></tr>`).join("")}
       <tr id="pro-experts-row"><td>${mark("info")}</td><td><b>What do the experts say, weighted by their record?</b></td><td class="muted">Loading…</td></tr>
       </tbody></table></div>
       ${scenarioBox(r, raw)}${triggers(r, raw)}
-      <p class="small muted">The checklist uses the same numbers as the score; it does not change the rating. ✅ passes, ❌ fails, ➖ in between, ⬜ no data yet, ℹ️ for information. <a href="#/pro">Why these questions, and should you follow the experts? →</a></p></div>`;
+      <p class="small muted">The checklist uses the same numbers as the score; it does not change the rating. ✅ passes, ❌ fails, ➖ in between, ℹ️ for information. “Insufficient data” and “Not applicable” are never counted as passes. <a href="#/pro">Why these questions, and should you follow the experts? →</a></p></div>`;
     const d = window.EXPERTS && window.EXPERTS.load ? await window.EXPERTS.load() : null;
     const s = ((d || {}).securities || {})[r.id], c = (s || {}).consensus || {}, rowEl = document.getElementById("pro-experts-row");
     if (!rowEl) return;
@@ -308,5 +343,5 @@
         <p class="small muted">Open any stock page to see the checklist with that company's numbers. This is an educational model, not investment advice.</p></div>`;
   }
 
-  window.PRO = { page, stockCard, checks };
+  window.PRO = { page, stockCard, checks, tally, tallyText };
 })();

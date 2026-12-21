@@ -190,10 +190,13 @@ _CCY = {"RMB": "CNY", "HK$": "HKD", "HKD": "HKD", "US$": "USD", "USD": "USD", "S
         "MOP": "MOP", "JPY": "JPY", "EUR": "EUR", "€": "EUR", "GBP": "GBP", "£": "GBP"}
 _MULT = {"million": 1e6, "mn": 1e6, "m": 1e6, "000": 1e3, "thousand": 1e3, "billion": 1e9}
 
+# statement titles, also with the words interim reports put in front ("Unaudited Consolidated Statement of Profit or
+# Loss", "Interim Condensed Consolidated Balance Sheet"), as banks' interim reports do
+_PRE = r"^\s*(?:(?:UNAUDITED|AUDITED|REVIEWED|INTERIM|CONDENSED|SUMMARY|SUMMARISED|SUMMARIZED)\s+)*"
 _HEAD = {
-    "income": re.compile(r"^\s*(CONDENSED\s+)?CONSOLIDATED\s+(INCOME\s+STATEMENT|STATEMENT\s+OF\s+(PROFIT\s+OR\s+LOSS|COMPREHENSIVE\s+INCOME|INCOME))", re.I | re.M),
-    "balance": re.compile(r"^\s*(CONDENSED\s+)?CONSOLIDATED\s+(STATEMENT\s+OF\s+FINANCIAL\s+POSITION|BALANCE\s+SHEET)", re.I | re.M),
-    "cashflow": re.compile(r"^\s*(CONDENSED\s+)?CONSOLIDATED\s+(STATEMENT\s+OF\s+CASH\s+FLOWS?|CASH\s+FLOW\s+STATEMENT)", re.I | re.M),
+    "income": re.compile(_PRE + r"CONSOLIDATED\s+(INCOME\s+STATEMENT|STATEMENT\s+OF\s+(PROFIT\s+OR\s+LOSS|COMPREHENSIVE\s+INCOME|INCOME))", re.I | re.M),
+    "balance": re.compile(_PRE + r"CONSOLIDATED\s+(STATEMENT\s+OF\s+FINANCIAL\s+POSITION|BALANCE\s+SHEET)", re.I | re.M),
+    "cashflow": re.compile(_PRE + r"CONSOLIDATED\s+(STATEMENT\s+OF\s+CASH\s+FLOWS?|CASH\s+FLOW\s+STATEMENT)", re.I | re.M),
 }
 
 
@@ -356,6 +359,22 @@ def parse_statements(text: str) -> dict:
     out["currency"] = ccy
     out["unit"] = unit
     return out
+
+
+# ---------------------------------------------------------------- leasing businesses
+# Words a lessor uses about its own business. A company that only rents its offices or planes (a lessee) talks about
+# "lease liabilities" and "right-of-use assets" instead, so those are not counted.
+_LEASING_RE = re.compile(r"(?:finance\s+)?lease\s+receivables?|net\s+investments?\s+in\s+(?:the\s+)?(?:finance\s+)?leases?"
+                         r"|leasing\s+(?:business|income|revenue|segment|services|assets|portfolio)"
+                         r"|(?:aircraft|ship|vessel|equipment|financial|finance)\s+leasing", re.I)
+
+
+def leasing_mentions(text: str | None) -> int | None:
+    """How often a results announcement talks about lease receivables and a leasing business (first 300,000
+    characters). None without a text."""
+    if not text:
+        return None
+    return len(_LEASING_RE.findall(text[:300000]))
 
 
 # ---------------------------------------------------------------- directors' dealings

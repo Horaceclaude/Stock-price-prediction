@@ -107,7 +107,7 @@ def _hk_reports(http: Http, code: int, fund: pd.DataFrame, max_new_pdfs: int, me
         m = (fund["period_end"] - pd.Timestamp(a["period_end"])).abs() <= timedelta(days=10)
         if m.any():
             fund.loc[m, "available"] = pd.Timestamp(a["released"].date() + timedelta(days=1))
-    texts, pdf_rows, fetched = [], [], 0
+    texts, pdf_rows, interim_rows, fetched = [], [], [], 0
     diag = {"finals": 0, "finals_with_text": 0, "finals_dated": 0, "finals_parsed": 0}
     for a in sorted(anns, key=lambda x: x["released"], reverse=True):
         diag["finals"] += a["kind"] == "final"
@@ -122,6 +122,17 @@ def _hk_reports(http: Http, code: int, fund: pd.DataFrame, max_new_pdfs: int, me
         if a["kind"] == "final":
             diag["finals_with_text"] += 1
             diag["finals_dated"] += bool(a["period_end"])
+        if a["kind"] == "interim" and a["period_end"]:
+            # half-year sales and profit, and the same half year a year earlier (checked in merge_hk_interims)
+            st = hkex.parse_statements(txt)
+            if st.get("current"):
+                pe = pd.Timestamp(a["period_end"])
+                avail = pd.Timestamp(a["released"].date() + timedelta(days=1))
+                interim_rows.append({"period_end": pe, "available": avail, "currency": st.get("currency"),
+                                     "which": "current", **st["current"]})
+                if st.get("prior"):
+                    interim_rows.append({"period_end": pe - pd.DateOffset(years=1), "available": avail,
+                                         "currency": st.get("currency"), "which": "prior", **st["prior"]})
         if a["kind"] == "final" and a["period_end"]:
             st = hkex.parse_statements(txt)
             diag["finals_parsed"] += bool(st.get("current"))
@@ -140,7 +151,13 @@ def _hk_reports(http: Http, code: int, fund: pd.DataFrame, max_new_pdfs: int, me
                                      "currency": st.get("currency"), **st["prior"]})
     fund, merge_info = F.merge_hk_pdf_history(fund, pdf_rows)
     info.update(merge_info, **diag)
+    fund, interim_info = F.merge_hk_interims(fund, interim_rows)
+    info.update(interim_info)
     finals = sorted([t for t in texts if t["kind"] == "final"] or texts, key=lambda t: t["date"])
+    # leasing and financing businesses (ship, aircraft, equipment lessors): counted from the latest report's words,
+    # used with the balance sheet in analyze to keep manufacturing-calibrated formulas (Altman Z) off them
+    latest = sorted(texts, key=lambda t: t["date"])[-1]["text"] if texts else None
+    info["leasing_mentions"] = hkex.leasing_mentions(finals[-1]["text"] if finals else latest)
     sec, conf = sectors.hk_sector((meta or {}).get("name", ""), finals[-1]["text"] if finals else None,
                                   bool((meta or {}).get("is_reit")))
     info.update(sector=sec, sector_confidence=conf,

@@ -102,7 +102,7 @@
     if (isNum(vol)) {
       const [lv, word] = vol < 0.15 ? ["good", "Low"] : vol < 0.3 ? ["ok", "Medium"] : vol < 0.5 ? ["warn", "High"] : ["bad", "Very high"];
       const d1 = H["1"];
-      rows.push([lv, "How bumpy is the ride?", `${word}: swings about ±${pct(vol)} in a typical year`,
+      rows.push([lv, "How bumpy is the ride?", `${word}: swings about ±${pct(vol)} in a typical year (total volatility, 1-year forecast)`,
         `${m21 ? `A typical month moves about ±${money(amt * m21.sigma, c, 0)} on ${money(amt, c, 0)}. ` : ""}${d1 ? `A bad day (1 in 20) costs about ${money(amt * d1.var_95, c, 0)}.` : ""}`]);
     }
     if (e.leveraged_inverse) {

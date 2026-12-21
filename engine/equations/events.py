@@ -112,4 +112,11 @@ def growth_table(fund: pd.DataFrame) -> pd.DataFrame:
             "margin_chg": margin(r) - margin(p),
             "net_issuance": float(np.log(sh / sh0)) if np.isfinite(sh) and np.isfinite(sh0) and sh0 > 0 and sh > 0 else np.nan,
         })
-    return pd.DataFrame(rows)
+    g = pd.DataFrame(rows)
+    if len(g) and g.duplicated(["period_end", "ptype"]).any():
+        # one period can come as two rows (Yahoo's balance sheet, the results announcement's sales and profit):
+        # one row per period, each figure from the row that has it, the row with the most growth figures first
+        g["_n"] = g[["rev_growth", "earn_growth", "margin_chg"]].notna().sum(axis=1)
+        g = (g.sort_values(["period_end", "_n"], ascending=[True, False], kind="mergesort")
+              .groupby(["period_end", "ptype"], as_index=False, sort=True).first().drop(columns="_n"))
+    return g
