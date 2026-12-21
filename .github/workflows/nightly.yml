@@ -94,6 +94,12 @@ jobs:
           COLLECT: ${{ inputs.collect }}
         run: python -m engine.run --phase "$SPP_PHASE" --budget-minutes 290 --collect-markets "$COLLECT"
 
+      - name: Quick-trade grades for every security (site/quickgrade.js)
+        if: always()
+        run: |
+          [ -f build/data/index.json ] || exit 0
+          node scripts/quick_grades.js build/data || echo "quick-trade grades failed (the site works without them)"
+
       - name: Save download cache
         if: always()
         uses: actions/cache/save@v4

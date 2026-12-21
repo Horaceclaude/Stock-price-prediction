@@ -73,6 +73,7 @@ jobs:
           mkdir -p build && cp -r site/* build/
           cp -r store/site_data build/data
           [ -f build/data/quick.json ] || python scripts/quick_from_site_data.py build/data
+          node scripts/quick_grades.js build/data || echo "quick-trade grades failed (the site works without them)"
 
       - uses: actions/configure-pages@v5
         if: steps.gate.outputs.busy == '0'

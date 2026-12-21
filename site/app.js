@@ -353,6 +353,8 @@
 
       <div id="quick-card"></div>
 
+      <div id="qt-card"></div>
+
       ${window.INVEST.shortTermCard(r)}
 
       <div id="sim-card"></div>
@@ -505,6 +507,7 @@
     document.addEventListener("fees:change", onFees);
     if (window.SIMUI) window.SIMUI.render(document.getElementById("sim-card"), r);
     if (window.SELLUI) window.SELLUI.render(document.getElementById("sell-card"), r);
+    if (window.QTUI) window.QTUI.render(document.getElementById("qt-card"), r);
     window.INVEST.wireBudget(r);
     window.INVEST.wireLeverage(r);
     const upd = () => {

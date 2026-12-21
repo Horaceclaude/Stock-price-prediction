@@ -101,6 +101,11 @@ or ETF it gives:
   stop, of touching either along the way, which comes first, the "expected move", the worst drop along the way and
   the result on an amount after costs, with a volatility box for what-ifs. Which features were taken from 120 charting
   and 118 simulation platforms, one by one, is in `docs/CHARTS_AND_SIMULATION_RESEARCH.md`;
+- **Quick-trade grade** for every stock and ETF: a score out of 100 for buying and selling within a week, from six
+  checks (liquidity, volatility, trend, clear entry/stop/target levels, events this week, and the reward for the risk
+  after costs, played out on 4,000 simulated weeks). The verdicts are Reasonable trade, Watch or Avoid, with the levels,
+  a position size from your account and risk, and what would need to change. It never forces a pick
+  (docs/QUICK_TRADE_GRADE.md).
 - **Your own trading costs**: position size, minimum commission per order, brokerage rate, and exchange fees with
   stamp duty, in the Short-term outlook and the Price simulator. The expected result after costs, the chance of a gain,
   the exact break-even sell price and the minimum gain needed are worked out again in whole board lots. The defaults are the
@@ -252,7 +257,7 @@ engine/pipeline/    collect → panel → models → analyze → score (charts.p
 engine/run.py       the nightly job
 site/               the static website (reads build/data/*.json); chart.js, indicators.js, sim.js and simcore.js
                     draw the price chart and run the simulator in the browser; sell.js and sellcore.js are the
-                    "When to sell" tool; metrics.js (price steps, volatility, liquidity) and fees.js (trading
+                    "When to sell" tool; quickgrade.js and quicktrade.js the quick-trade grade; metrics.js (price steps, volatility, liquidity) and fees.js (trading
                     costs, break-even) are shared by every card; vendor/ holds Lightweight Charts
 .github/workflows/  full update (after each close), live prices (every 5 minutes, keeps itself running), news, tests
 ```

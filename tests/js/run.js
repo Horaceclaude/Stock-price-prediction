@@ -153,6 +153,13 @@ if (mode === "indicators") {
   if (d.gate) out.gate = d.gate.map(([r, net]) => M.quickGate(r, net));
   if (d.rank) out.rank = d.rank.map((s) => M.rankText(s));
   if (d.liq) out.liq = d.liq.map(([r, dd, I]) => M.liquidity(r, dd, I));
+} else if (mode === "quickgrade") {
+  // the quick-trade grade (site/quickgrade.js) on hand-made securities, and position sizes
+  const QG = require(path.join(__dirname, "../../site/quickgrade.js"));
+  out = d.cases.map((c) => {
+    const g = QG.grade(c.r, c.P, c.I || null, c.opt || {});
+    return { g, size: g && c.account ? QG.size(g, c.r, c.account) : null };
+  });
 } else if (mode === "rng") {
   const R = SIM.makeRng(d.seed), u = [], z = [], t = [], p = [];
   for (let i = 0; i < d.n; i++) { u.push(R()); z.push(R.normal()); t.push(R.t(d.nu)); p.push(R.poisson(d.lam)); }

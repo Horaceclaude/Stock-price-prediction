@@ -284,3 +284,10 @@ button.linkish { background: none; border: 0; color: var(--accent); cursor: poin
 .track-box { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; margin: 6px 0; }
 .track-box.live { background: #FAFBFC; }
 .qtrack td, .qtrack th { white-space: nowrap; }
+
+/* quick-trade check */
+.qt-subs td { vertical-align: top; }
+.qt-bar { display: inline-block; width: 70px; height: 8px; background: var(--border); border-radius: 4px; vertical-align: middle; overflow: hidden; }
+.qt-bar span { display: block; height: 100%; background: var(--bar); }
+.qt-acc input { width: 110px; }
+.qg { white-space: nowrap; }

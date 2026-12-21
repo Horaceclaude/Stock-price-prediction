@@ -79,10 +79,10 @@
     // 2. quick trade
     const w = H["5"];
     if (w) {
+      // the answer comes from the Quick-trade check card (site/quicktrade.js), which grades it once the price data is in
       const ratio = w.expected_gross > 0 ? Math.round(w.sigma / w.expected_gross) : null;
-      rows.push(["warn", "Is it good for a quick trade (a day to a week)?",
-        w.expected_net <= 0 ? "No: after trading costs the expected result is a small loss" : "Not really: the result would be mostly luck",
-        `Over a week the price typically moves about ±${pct(w.sigma, 1)} (±${money(amt * w.sigma, c, 0)} on ${money(amt, c, 0)}), while the expected gain after costs is only ${pct(w.expected_net, 2, true)}${ratio ? `, about 1/${ratio} of the typical move` : ""}.`]);
+      rows.push(["warn", "Is it good for a quick trade (a day to a week)?", "Checking…",
+        `Graded out of 100 on six points in the <a href="#qt-card">Quick-trade check</a> below, with what would need to change. Over a week the price typically moves about ±${pct(w.sigma, 1)}, while the expected gain after costs is ${pct(w.expected_net, 2, true)}${ratio ? `, about 1/${ratio} of the typical move` : ""}.`, "qt-row"]);
     }
     // 3. borrowing
     const m21 = H["21"];
@@ -111,7 +111,7 @@
     }
     const s = stars(r);
     return `<div class="card verdict"><h2>The short answer</h2>
-      <table class="small verdict-table"><tbody>${rows.map(([l, q, a, why]) => `<tr><td class="light">${LIGHT[l]}</td><td><b>${esc(q)}</b><div class="answer">${esc(a)}</div><div class="muted">${why}</div></td></tr>`).join("")}</tbody></table>
+      <table class="small verdict-table"><tbody>${rows.map(([l, q, a, why, id]) => `<tr${id ? ` id="${id}"` : ""}><td class="light">${LIGHT[l]}</td><td><b>${esc(q)}</b><div class="answer">${esc(a)}</div><div class="muted">${why}</div></td></tr>`).join("")}</tbody></table>
       <h3 style="margin-top:14px">Report card</h3>${reportCard(sc)}
       ${s ? `<p class="small" style="margin-top:8px"><b>Price vs our value estimate:</b> <span class="stars">${s.text}</span> ${s.gap >= 0 ? `about ${pct(s.gap)} below` : `about ${pct(-s.gap)} above`} our estimate of what a share is worth (compared with the typical gap in this market). Because its ${T("uncertainty", "uncertainty")} is <b>${esc(s.unc)}</b>, 5 stars needs a ${pct(s.D)} discount: a ${T("margin_of_safety", "margin of safety")} in case the estimate is wrong.${s.unc === "Extreme" && s.gap > 0.5 ? ` <b>Careful:</b> a price this far below our estimate often means the market expects problems the accounts don't show yet (such as bad loans or debts), so treat these stars with great caution.` : ""}</p>` : ""}
       <p class="small muted">Based only on the models and public data described on this page. It doesn't know your situation, so it isn't personal advice.</p></div>`;
