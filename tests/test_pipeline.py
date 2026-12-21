@@ -82,6 +82,11 @@ def test_stock_analysis_and_scorecard(world):
            "market_model": mm}
     res = A.analyze(bundles[0], ctx)
     assert res["forecast"]["price_quantiles"]["0.1"] < res["price"] * 1.5
+    # the website's "When to sell" accuracy check gets the out-of-sample variance forecasts and the days they are for
+    oos = res["short_term"]["sim"]["oos"]             # 12 years of prices: the out-of-sample test always runs
+    days = [int((d - pd.Timestamp("1970-01-01")).days) for d in bundles[0]["prices"].index]
+    assert len(oos["t"]) == len(oos["v"]) == A.VOL_TEST_DAYS // 2 and set(oos["t"]) <= set(days) and oos["t"] == sorted(oos["t"])
+    assert oos["t"][-1] == days[-1] and all(v > 0 for v in oos["v"])
     assert 0 <= res["forecast"]["prob_price_up"] <= 1
     assert len(res["equations"]) >= 60
     sc = SC.scorecard(res, mm)

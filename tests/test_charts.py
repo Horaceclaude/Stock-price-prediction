@@ -66,6 +66,17 @@ def test_simulator_inputs_from_the_short_term_model():
     assert ST.sim_garch({"ok": False}) is None
 
 
+def test_out_of_sample_forecasts_exported_for_the_accuracy_check():
+    days = list(range(20000, 20120))
+    v = np.linspace(1e-4, 3e-4, 120)
+    out = ST.oos_export({"var": v, "days": days, "returns": np.zeros(120)})
+    assert out["t"] == days and len(out["v"]) == 120
+    assert out["v"][0] == 1e-4 and out["v"][-1] == 3e-4 and all(abs(a - b) <= 1e-3 * b for a, b in zip(out["v"], v))
+    assert ST.oos_export(None) is None and ST.oos_export({"var": v, "returns": v}) is None          # no days
+    assert ST.oos_export({"var": v[:40], "days": days[:40]}) is None                                 # too short
+    assert ST.oos_export({"var": np.r_[v[:-1], np.nan], "days": days}) is None                       # a missing value
+
+
 def test_intraday_keeps_each_days_own_clock_across_a_daylight_saving_change():
     # Friday 31 Oct 2025 (New York on UTC-4) and Monday 3 Nov 2025 (UTC-5): both sessions open at 09:30 local time
     fri, mon = 1761917400, 1762180200                               # 13:30 UTC and 14:30 UTC

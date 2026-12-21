@@ -221,6 +221,18 @@ def sim_garch(garch: dict | None) -> dict | None:
             "beta": float(garch["beta"]), "nu": float(garch.get("nu") or 1e6), "var0": float(garch["next_var_daily"])}
 
 
+def oos_export(backtest: dict | None) -> dict | None:
+    """The combined daily variance forecasts of the out-of-sample test (each made the day before, by models fitted
+    only on earlier days, weighted by the first half of the test), with the day each is for. The stock page's
+    "When to sell" accuracy check rebuilds the tool's chances for those past days from them."""
+    if not backtest or backtest.get("days") is None:
+        return None
+    v, days = np.asarray(backtest.get("var"), float), list(backtest["days"])
+    if len(v) != len(days) or len(v) < 50 or not np.all(np.isfinite(v)) or np.any(v <= 0):
+        return None
+    return {"t": [int(d) for d in days], "v": [float(f"{float(x):.4g}") for x in v]}
+
+
 def short_term(sid: str, market: str, price: float, rf: float, re_annual: float, var_1y: float,
                garch_t: dict, gjr: dict, har: dict, ewma_daily: float, jumps: dict, spread: float,
                short_model: dict | None, n_paths: int = 20000, event: dict | None = None,
@@ -243,6 +255,9 @@ def short_term(sid: str, market: str, price: float, rf: float, re_annual: float,
     sim_g = gjr if gjr and gjr.get("ok") else garch_t
     out["sim"] = {"method": "filtered historical simulation" if shock_points(shocks) else "Student-t shocks",
                   "garch": sim_garch(sim_g), "shocks": shock_points(shocks), "jumps": jumps or {}, "h": {}}
+    oos = oos_export(backtest)
+    if oos:
+        out["sim"]["oos"] = oos
     if not (backtest and len(backtest.get("returns", [])) >= 100) and log_returns is not None:
         checks = {str(h): range_coverage(log_returns, h) for h in (1, 5)}
     live_g = gjr if gjr and gjr.get("ok") else garch_t

@@ -383,7 +383,9 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         w1 = VOL.combination_weights({k: VOL.qlike(v[:half], te[:half] ** 2) for k, v in fcs.items()})
         tm = oos.get("train_model") or {}
         backtest = {"var": sum(w1[k] * fcs[k][half:] for k in w1), "returns": te[half:],
-                    "garch": tm if tm.get("ok") else None, "shocks": tm.get("std_resid")}
+                    "garch": tm if tm.get("ok") else None, "shocks": tm.get("std_resid"),
+                    # the day each forecast is for (days since 1970-01-01), for the website's accuracy check
+                    "days": [int((d - pd.Timestamp("1970-01-01")).days) for d in r.index[len(r) - len(te) + half:]]}
         best = max(vol_w, key=vol_w.get)
         L.put(78, best, note=f"model weights earned on the last {len(te)} trading days, which the models had not seen",
               **{f"weight_{k}": v for k, v in vol_w.items()}, **{f"qlike_{k}": float(np.mean(v)) for k, v in loss_all.items()})
