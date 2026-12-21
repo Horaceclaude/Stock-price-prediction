@@ -169,8 +169,11 @@
       const peak0 = fromToday ? S0 : Math.max(paid, S0, rp ? rp.peak : 0);
       const opt = { S0, shares, ref: fromToday ? S0 : paid, stop: s.stop / 100, take: s.take / 100, trail: s.trail / 100, peak0, cost,
                     divDaily: q / 252, paid, limit: s.limit / 100 };
+      // the short-term model's paths already earn the expected total return (dividends included): no dividends on top;
+      // the 1-year model's paths and real bars are prices, so dividends are collected while holding
+      const optFor = (method, h) => (method === "model" && h <= 21 ? Object.assign({}, opt, { divDaily: 0 }) : opt);
       const res = {};
-      for (const [k, , h] of keys) { const B = bars(s.method, h); res[k] = B ? SC.runPlans(B, h, opt) : null; }
+      for (const [k, , h] of keys) { const B = bars(s.method, h); res[k] = B ? SC.runPlans(B, h, optFor(s.method, h)) : null; }
       const Bm = bars(s.method, H);
       const bad = s.method === "bad" ? null : (() => { const B = bars("bad", H); return B ? { r: SC.runPlans(B, H, opt), w: B.stretch } : null; })();
       const Bh = historyBars(H);
@@ -289,7 +292,7 @@
               <li><b>Half at take-profit, rest trailing</b>: sell half at the take-profit level, then keep the other half with the trailing stop.</li>
             </ul>
             <p><b>The futures.</b> ${esc(METHOD.model)}: the same short-term model as this page's forecasts (today's volatility, which rises after big moves, the shape of ${esc(r.symbol)}'s own past daily moves, centred on its forecast; for 3 months to a year the 1-year model). Each day gets an overnight gap with ${pct(share, 0)} of the day's variance, as measured for ${esc(r.symbol)}, and a high and a low drawn from the path between the open and the close. ${esc(realName)}: whole real trading days (gap, high, low and close) of ${esc(r.symbol)}, drawn at random. ${esc(METHOD.bad)}: only the days of its worst ${c.H > 21 ? "year" : "month"} in the history on file.</p>
-            <p><b>Assumed:</b> selling costs of ${pct(cost, 3)} per sale; dividends of ${pct(q, 1)} a year while you hold; money from a sale earns nothing afterwards; you do not buy back. A simulation assumes the future moves like the past and cannot see news.</p>
+            <p><b>Assumed:</b> selling costs of ${pct(cost, 3)} per sale; dividends of ${pct(q, 1)} a year while you hold (for 1 day to 1 month the site's model already includes them in its expected return); money from a sale earns nothing afterwards; you do not buy back. A simulation assumes the future moves like the past and cannot see news.</p>
             ${tax}
           </details>
           <p class="small muted">Calculated in your browser in ${Math.round(performance.now() - t0)} ms. Your numbers are saved only in this browser. Education, not advice: you decide and place any order yourself.</p>`;
