@@ -256,7 +256,10 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     out = {"id": meta["id"], "symbol": meta["symbol"], "yahoo": meta.get("yahoo"), "name": meta.get("name"), "market": meta["market"],
            "currency": meta.get("price_currency") or meta.get("trading_currency"), "price": price,
            "price_date": str(px.index[-1].date()), "board_lot": int(meta.get("board_lot") or 1),
-           "stale_days": int(meta.get("stale_days") or 0), "is_etf": is_etf}
+           "stale_days": int(meta.get("stale_days") or 0), "is_etf": is_etf,
+           # the step its last 40 days' prices actually use (site/metrics.js shows prices to that many decimals)
+           "price_step": MS.observed_step(px[["open", "high", "low", "close"]].iloc[-40:].to_numpy(float).ravel(),
+                                          MS.tick_size(meta["market"], float(price), etp))}
     if is_etf:
         out["etf"] = {"category": meta.get("etf_category"), "leverage": lev, "leveraged_inverse": li,
                       "covered_call": bool(meta.get("covered_call"))}

@@ -71,6 +71,27 @@ def tick_size(market: str, price: float, etp: bool = False) -> float:
     return 5.0
 
 
+_STEPS = [5.0, 2.0, 1.0, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001, 0.0005, 0.0001]
+
+
+def observed_step(values, table_step: float, share: float = 0.99) -> float:
+    """The price step a stock's recent prices actually use, so the website never rounds a real price away: the
+    exchange's table step, unless more than 1% of the recent prices sit between its steps (US shares also trade at
+    half cents, for example at the midpoint between buyers and sellers), then the largest finer step that holds at
+    least 99% of them. Fewer than 20 prices: the table step."""
+    v = [round(float(x), 6) for x in values if x is not None and np.isfinite(x) and x > 0]
+    if len(v) < 20:
+        return table_step
+    def on(st):
+        return float(np.mean([abs(x / st - round(x / st)) < 1e-6 * max(1.0, x / st) for x in v]))
+    if on(table_step) >= share:
+        return table_step
+    for st in _STEPS:
+        if st < table_step and on(st) >= share:
+            return st
+    return table_step
+
+
 def spread_estimate(high, low, close, market: str = "US", window: int = 252, etp: bool = False) -> float:
     """Corwin-Schultz formula applied to the window averages of its two range terms (daily estimates are
     too noisy for liquid stocks), floored at one price tick: a quote can never be tighter than one step."""

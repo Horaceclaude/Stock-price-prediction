@@ -24,8 +24,9 @@
     for (const [up, t] of (etf ? HK_ETP_TICKS : HK_TICKS)) if (price < up) return t;
     return 5;
   }
-  // the step this stock's prices actually move in: the engine works it out from its recent trades (price_step:
-  // e.g. a US share quoted in half cents); otherwise the exchange's table at today's price
+  // the step this stock's prices actually move in: the engine's price_step (from the last 40 days' prices, e.g. a US
+  // share whose trades print at half cents), never coarser than the exchange's table at today's price; before the
+  // engine sends it, the table alone
   function step(r) {
     const s = r && r.price_step, t = tableTick(r && r.market, r && r.price, r && r.is_etf);
     return isNum(s) && s > 0 ? Math.min(s, t) : t;
@@ -46,7 +47,7 @@
     return fmt((opt || {}).snap ? snap(x, st) : x, d);
   }
   // a price on a list page (home, Quick trades): rows carry m (market), p (price), t ("ETF" for funds)
-  const listPrice = (x, v) => price({ market: x.m, price: x.p, is_etf: x.t === "ETF" }, isNum(v) ? v : x.p);
+  const listPrice = (x, v) => price({ market: x.m, price: x.p, is_etf: x.t === "ETF", price_step: x.ps }, isNum(v) ? v : x.p);
   // a level such as a target or a stop, put on a price the market can actually trade at
   const roundToStep = (r, x, dir) => {
     const st = step(r);

@@ -191,6 +191,19 @@ def test_leasing_businesses_are_recognised():
     assert AN.is_lessor({"sic": "7359"}, {}, {})
 
 
+def test_observed_price_step():
+    from engine.equations import microstructure as MS
+    rng = np.random.default_rng(3)
+    cents = list(np.round(150 + rng.normal(0, 2, 160), 2))
+    assert MS.observed_step(cents, 0.01) == 0.01                              # whole cents: the US table step
+    halves = cents[:150] + [152.125, 151.335, 149.995, 150.005, 151.115, 148.885, 150.505, 149.675, 151.245, 150.665]
+    assert MS.observed_step(halves, 0.01) == 0.005                            # >1% on half cents: show 3 decimals
+    hk = list(np.round(np.round((2.2 + rng.normal(0, 0.05, 160)) / 0.005) * 0.005, 3))
+    assert MS.observed_step(hk, 0.005) == 0.005
+    assert MS.observed_step([2.2049999237060547] * 30, 0.005) == 0.005        # float noise is not a finer step
+    assert MS.observed_step(halves[-10:], 0.01) == 0.01                       # too few prices: the table
+
+
 # ------------------------------------------------------------------ backtest statistics (engine)
 def test_edge_stats_range_drawdown_and_sharpe():
     net = np.array([0.01, -0.02, 0.005, -0.01, 0.03, -0.005])
@@ -282,7 +295,8 @@ def test_prices_use_each_stocks_price_step(tmp_path):
              {"market": "HK", "price": 3.0, "etf": True, "values": [3.002]},
              {"market": "US", "price": 187.39, "values": [187.38999938964844]},
              {"market": "US", "price": 0.5123, "values": [0.5123]},
-             {"market": "US", "price": 123.455, "price_step": 0.005, "values": [123.455]}]
+             {"market": "US", "price": 123.455, "price_step": 0.005, "values": [123.455]},
+             {"market": "US", "price": 123.45, "price_step": 0.05, "values": [123.455]}]      # never coarser than the table
     out = js("audit", {"ticks": cases}, tmp_path)["ticks"]
     assert out[0]["step"] == pytest.approx(0.005) and out[0]["decimals"] == 3
     assert out[0]["shown"] == ["2.205", "2.215", "2.200", "2.215"]          # no 2.20 / 2.21 / 2.22 from float noise
@@ -293,7 +307,8 @@ def test_prices_use_each_stocks_price_step(tmp_path):
     assert out[4]["step"] == pytest.approx(0.002) and out[4]["shown"] == ["3.002"]           # ETFs: their own table
     assert out[5]["step"] == pytest.approx(0.01) and out[5]["shown"] == ["187.39"]
     assert out[6]["step"] == pytest.approx(0.0001) and out[6]["shown"] == ["0.5123"]
-    assert out[7]["step"] == pytest.approx(0.005) and out[7]["shown"] == ["123.455"]         # half-cent quotes kept whole
+    assert out[7]["step"] == pytest.approx(0.005) and out[7]["shown"] == ["123.455"]         # half-cent prices kept whole
+    assert out[8]["step"] == pytest.approx(0.01)
 
 
 @needs_node

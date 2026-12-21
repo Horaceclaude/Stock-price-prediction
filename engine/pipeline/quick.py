@@ -45,7 +45,7 @@ def rows(results: list[dict]) -> list[dict]:
             quick = {"q": qs["score"], "dq": qs.get("change"), "qh": qs.get("by_h"),
                      "qd": [[d.get("text"), 1 if d.get("up") else 0] for d in qs.get("drivers") or []]}
         out.append({**quick, "id": r["id"], "s": r.get("symbol"), "n": r.get("name"), "m": r.get("market"), "c": r.get("currency"),
-                    "p": _f(r.get("price"), 4), "rt": (r.get("scorecard") or {}).get("rating"),
+                    "p": _f(r.get("price"), 4), "ps": r.get("price_step"), "rt": (r.get("scorecard") or {}).get("rating"),
                     "rt2": (r.get("scorecard_growth") or r.get("scorecard") or {}).get("rating"),
                     "t": "ETF" if r.get("is_etf") else "S", "li": bool(etf.get("leveraged_inverse")),
                     "lv": etf.get("leverage") if etf.get("leveraged_inverse") else None, "cc": bool(etf.get("covered_call")),
