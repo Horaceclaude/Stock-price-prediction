@@ -23,6 +23,7 @@ import numpy as np
 import pandas as pd
 
 from . import config
+from .data import filings as FIL
 from .data import fundamentals as F
 from .data import macro
 from .data.http import Http
@@ -305,6 +306,20 @@ def main(argv=None):
     stocks_only = [b for b in bundles if not b["meta"]["is_etf"]]
     log.info("analysing %d securities (%d ETFs)", len(bundles), len(bundles) - len(stocks_only))
 
+    # official company news of the last weeks (SEC filings, HKEXnews announcements): keeps the results calendar current
+    # and tells the quick-trade score whether a fall came with company news. It never stops the run.
+    filings: dict = {}
+    try:
+        filings = FIL.collect(http, [{k: b["meta"].get(k) for k in ("id", "market", "is_etf", "cik", "hk_code")} for b in bundles])
+        days = filings.pop("results", {})
+        for b in stocks_only:
+            b["events"] = FIL.merge_results(b.get("events"), days.get(b["meta"]["id"], []), b["meta"]["market"])
+        log.info("official company news read for %s stocks, %d with news in the last %d days; not read: %s (%.0fs)",
+                 filings["read"], len(filings["securities"]), filings["window_days"],
+                 {k: len(v) for k, v in filings["missed"].items()}, time.time() - t0)
+    except Exception as exc:
+        log.warning("official company news not read: %s", exc)
+
     # FX: reporting currency -> trading currency
     fx_hist, fx_now = {}, {}
     for b in bundles:
@@ -527,6 +542,13 @@ def main(argv=None):
         alloc[m + "_growth"] = allocate.build([dict(r, scorecard=r.get("scorecard_growth") or r["scorecard"]) for r in ok], adj, m)
         log.info("%s portfolios built", m)
     export(ok, models, rf, http, markets, a.phase, t0, alloc)
+    # the official news list for the website (the last good copy when tonight's could not be read)
+    if filings:
+        jdump(filings, Path(config.BUILD) / "data" / "filings.json")
+    else:
+        prev = Path(config.STORE) / "site_data" / "filings.json"
+        if prev.exists():
+            shutil.copy(prev, Path(config.BUILD) / "data" / "filings.json")
     # chart data: daily bars from tonight's prices, then the last five days of 5-minute bars while time allows
     try:
         idx_px = {name: price_history(http, sym) for name, sym, m in (("_GSPC", "^GSPC", "US"), ("_HSI", "^HSI", "HK")) if m in markets}
