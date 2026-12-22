@@ -22,6 +22,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      busy: ${{ steps.gate.outputs.busy }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       SEC_CONTACT_EMAIL: ${{ vars.SEC_CONTACT_EMAIL }}   # the SEC asks automated readers for a contact address
@@ -87,7 +89,7 @@ jobs:
 
   deploy:
     needs: build
-    if: needs.build.result == 'success'
+    if: needs.build.result == 'success' && needs.build.outputs.busy == '0'      # nothing was built when the refresh was skipped
     runs-on: ubuntu-latest
     concurrency:
       group: pages-deploy
