@@ -142,6 +142,25 @@
     if (s.name === "before") return `${n} market opens ${when}${market === "US" ? "; pre-market trading from 04:00" : ""}.`;
     return `${n} market closed; it opens ${when}.`;
   }
+  // the same line in plain words
+  function marketLinePlain(market, st, d) {
+    const now = d || new Date(), s = session(market, now), n = NAME[market];
+    if (st && st.no_trading_today && s.name !== "weekend") return `${n} stock market: closed today (a holiday), so the prices are from the last trading day.`;
+    const open = nextOpen(market, now);
+    const od = open ? parts(market, open) : null;
+    const when = open ? `${od.date === s.date ? "today" : "on " + open.toLocaleDateString("en-GB", { timeZone: ZONE[market], weekday: "long" })} at 09:30 ${CITY[market]}${yours(open, market)}` : "";
+    if (s.name === "regular") return `${n} stock market: open now.`;
+    if (s.name === "lunch") return `${n} stock market: on a lunch break until 13:00 HKT.`;
+    if (s.name === "pre") return `${n} stock market: early trading before the opening (few people trade, from 04:00). The normal session starts ${when}.`;
+    if (s.name === "post") return `${n} stock market: closed at 16:00 ${CITY[market]}. Late trading (few people trade) goes on until 20:00.`;
+    if (s.name === "before") return `${n} stock market: opens ${when}${market === "US" ? "; some early trading happens from 04:00" : ""}.`;
+    return `${n} stock market: closed. It opens ${when}.`;
+  }
+  const marketLineHTML = (market, st, d) => {
+    const e = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const a = e(marketLine(market, st, d)), b = e(marketLinePlain(market, st, d));
+    return typeof window !== "undefined" && window.L ? window.L(a, b) : b;
+  };
 
   // ------------------------------------------------------------------ prices
   function shape(q, market) {
@@ -264,7 +283,7 @@
     ["HK", "US"].forEach((m) => get(m + "/quotes.json").then((d) => { if (d && lastSeen[m] === undefined) lastSeen[m] = d.generated; }));
   }
 
-  W.LIVE = { quote, quotes, bars, status, merge, watch, day, clock, repo, session, nextOpen, marketLine, sessionOfBar, offsetMin,
+  W.LIVE = { quote, quotes, bars, status, merge, watch, day, clock, repo, session, nextOpen, marketLine, marketLineHTML, sessionOfBar, offsetMin,
              zone, barUTC, yourTimeOfBar, nextUpdate, whenText, _poll: poll };
   if (typeof module !== "undefined") module.exports = { merge, session, nextOpen, marketLine, sessionOfBar, offsetMin, parts, withBars, patchBars,
                                                          zone, barUTC, yourTimeOfBar, nextUpdate, whenText };

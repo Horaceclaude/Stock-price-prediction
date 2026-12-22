@@ -326,7 +326,8 @@ def test_no_pass_mark_on_missing_figures_and_formulas_kept_where_they_fit(tmp_pa
     g, p = "Is the business growing?", "Are profits growing with it?"
     # a +6% multi-year rate no longer stands in for the missing year-on-year figure
     assert out[0]["marks"][g] == "na" and out[0]["marks"][p] == "na"
-    assert "No year-on-year sales figure" in out[0]["texts"][g] and "–" not in out[0]["texts"][g]
+    assert "No year-on-year revenue figure" in out[0]["texts"][g] and "We have no sales figure to compare with a year earlier" in out[0]["texts"][g]
+    assert "–" not in out[0]["texts"][g]
     assert out[0]["tally"]["na"] >= 2 and "available check" in out[0]["line"] and "insufficient data (not counted)" in out[0]["line"]
     assert out[0]["tally"]["available"] == out[0]["tally"]["passed"] + out[0]["tally"]["failed"] + out[0]["tally"]["mid"]
     assert out[1]["marks"][g] == "fail" and "-5.3%" in out[1]["texts"][g]

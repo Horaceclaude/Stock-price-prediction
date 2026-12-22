@@ -128,24 +128,26 @@
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const p2 = (x, d) => (isNum(x) ? +(x * 100).toFixed(d) : "");
   function controls(r, opt) {
-    const x = get(r), c = r.currency || "", o = opt || {};
+    const L = window.L, x = get(r), c = r.currency || "", o = opt || {}, hk = r.market === "HK";
     return `<div class="fees" data-fees>
       <div class="controls fee-in">
-        ${o.position === false ? "" : `<label title="How much you would buy, in ${esc(c)}">Position size (${esc(c)})<input data-f="position" type="number" min="0" step="${r.market === "HK" ? 1000 : 100}" value="${x.position}"></label>`}
-        <label title="The least your broker charges for one order (one buy or one sell)">Min. commission per order (${esc(c)})<input data-f="minComm" type="number" min="0" step="1" value="${x.minComm}"></label>
-        <label title="Your broker's rate, per order">Brokerage (% per order)<input data-f="brokerage" type="number" min="0" step="0.01" value="${p2(x.brokerage, 4)}"></label>
-        <label title="${r.market === "HK" ? "Stamp duty 0.10% (not on ETFs and REITs), SFC and AFRC levies, HKEX trading fee and settlement, per order" : "SEC fee on sales and exchange fees, per order (average of a buy and a sell)"}">Exchange fees${r.market === "HK" ? " &amp; stamp duty" : ""} (% per order)<input data-f="exchange" type="number" min="0" step="0.001" value="${p2(x.exchange, 5)}"></label>
-        <button class="linkish" data-f-reset type="button">Reset costs</button>
+        ${o.position === false ? "" : `<label${L.attr("title", `Notional of the purchase, in ${c}`, `How much you would buy, in ${c}`)}>${L(`Position size (${esc(c)})`, `How much you buy (${esc(c)})`)}<input data-f="position" type="number" min="0" step="${hk ? 1000 : 100}" value="${x.position}"></label>`}
+        <label${L.attr("title", "Minimum commission per order (one purchase or one sale)", "The least your broker charges for one order (one buy or one sell)")}>${L(`Minimum commission per order (${esc(c)})`, `Smallest broker fee per order (${esc(c)})`)}<input data-f="minComm" type="number" min="0" step="1" value="${x.minComm}"></label>
+        <label${L.attr("title", "Brokerage commission rate, per order", "Your broker's fee as a % of the amount, for each order")}>${L("Brokerage (% per order)", "Broker's fee (% per order)")}<input data-f="brokerage" type="number" min="0" step="0.01" value="${p2(x.brokerage, 4)}"></label>
+        <label${L.attr("title", hk ? "Stamp duty 0.10% (not on ETFs and REITs), SFC and AFRC levies, HKEX trading fee and settlement fee, per order" : "SEC fee on sales and exchange fees, per order (average of a purchase and a sale)", hk ? "Taxes and exchange fees for each order: stamp duty 0.10% (not on ETFs and REITs), the SFC and AFRC levies, HKEX's trading fee and settlement" : "The US regulator's fee on sales and the exchanges' fees, per order (average of a buy and a sell)")}>${L(`Exchange fees${hk ? " &amp; stamp duty" : ""} (% per order)`, `Exchange fees${hk ? " &amp; stamp duty" : ""} (% per order)`)}<input data-f="exchange" type="number" min="0" step="0.001" value="${p2(x.exchange, 5)}"></label>
+        <button class="linkish" data-f-reset type="button">${L("Reset costs", "Reset costs")}</button>
       </div>
       <div class="small fee-sum"></div></div>`;
   }
   function summary(r, S0) {
-    const x = get(r), c = r.currency || "", rt = roundTrip(r, x), be = breakeven(r, x, S0);
+    const L = window.L, x = get(r), c = r.currency || "", rt = roundTrip(r, x), be = breakeven(r, x, S0);
     const money = (v, d = 2) => (isNum(v) ? c + " " + v.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : "–");
-    if (!be.shares) return `<b>${money(x.position, 0)} is less than one board lot</b> (${be.lot.toLocaleString()} shares ≈ ${money(be.lotValue, 0)}), so it can't buy any shares.`;
-    return `Buys <b>${be.shares.toLocaleString()} shares</b>${be.lot > 1 ? ` (${be.shares / be.lot} board lot${be.shares / be.lot === 1 ? "" : "s"})` : ""} for about ${money(be.buy, 0)}.`
-      + ` Round-trip cost <b>${(100 * be.cost.pct).toFixed(2)}%</b> (${money(be.cost.money)}: spread ${money(be.cost.spread)}, brokerage ${money(be.cost.brokerage)}${be.cost.minBinds ? " — the minimum commission applies" : ""}, fees${r.market === "HK" && stamped(r) ? " and duty" : ""} ${money(be.cost.exchange)}).`
-      + ` <b>Break-even sell price ${M.price(r, be.price)}</b>: you need to sell at this price or higher (the price a buyer pays you) to make anything, <b>${(100 * be.gain).toFixed(2)}%</b> above today's ${M.price(r, S0 == null ? r.price : S0, { snap: true })}.`;
+    if (!be.shares) { const lot = `${be.lot.toLocaleString()} shares ≈ ${money(be.lotValue, 0)}`;
+      return L(`<b>${money(x.position, 0)} is below one board lot</b> (${lot}), so no shares can be bought.`, `<b>${money(x.position, 0)} is less than one board lot</b> (${lot}), so it can't buy any shares.`); }
+    const n = be.shares.toLocaleString(), lots = be.lot > 1 ? ` (${be.shares / be.lot} board lot${be.shares / be.lot === 1 ? "" : "s"})` : "", rc = (100 * be.cost.pct).toFixed(2) + "%", dut = r.market === "HK" && stamped(r);
+    const px = M.price(r, be.price), g = (100 * be.gain).toFixed(2) + "%", now = M.price(r, S0 == null ? r.price : S0, { snap: true });
+    return L(`Purchases <b>${n} shares</b>${lots} for about ${money(be.buy, 0)}. Round-trip cost <b>${rc}</b> (${money(be.cost.money)}: spread ${money(be.cost.spread)}, brokerage ${money(be.cost.brokerage)}${be.cost.minBinds ? " (minimum commission binding)" : ""}, fees${dut ? " and stamp duty" : ""} ${money(be.cost.exchange)}). <b>Break-even selling price ${px}</b>: the bid must reach it or higher for a net gain, <b>${g}</b> above the current ${now}.`,
+      `Buys <b>${n} shares</b>${lots} for about ${money(be.buy, 0)}. Buying and later selling once costs <b>${rc}</b> (${money(be.cost.money)}: price gap ${money(be.cost.spread)}, broker's fee ${money(be.cost.brokerage)}${be.cost.minBinds ? " (the smallest fee applies)" : ""}, fees${dut ? " and stamp duty" : ""} ${money(be.cost.exchange)}). <b>Break-even selling price ${px}</b>: you need to sell at this price or higher (the price a buyer pays you) to make anything, <b>${g}</b> above today's ${now}.`);
   }
   // wire a block made by controls(); every block on the page follows the same settings
   function bind(el, r, onChange) {

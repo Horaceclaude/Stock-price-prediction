@@ -158,8 +158,15 @@
     return isNum(p) ? (p * 100).toFixed(d == null ? 0 : d) + "%" : "–";
   }
 
+  // the same, in both wordings, for the page (rate() stays the Pro one)
+  function rateHTML(p, n, d) {
+    const W = typeof window !== "undefined" && window.L ? window.L : (a) => a, k = isNum(n) ? n : 0;
+    if (k < MIN_N) return W(rate(p, n, d), `only ${k} result${k === 1 ? "" : "s"} so far (too few to judge)`);
+    return rate(p, n, d);
+  }
+
   const API = { tableTick, step, decimals, decimalsOf, snap, fmt, price, listPrice, roundToStep, apart, volYear, volFor, volOwn, volPeriod,
-                liquidity, median, rankText, quickGate, signalToNoise, rate, MIN_N, DAYS };
+                liquidity, median, rankText, quickGate, signalToNoise, rate, rateHTML, MIN_N, DAYS };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   if (root) root.METRICS = API;
 })(typeof window !== "undefined" ? window : null);

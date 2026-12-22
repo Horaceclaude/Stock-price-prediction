@@ -181,7 +181,7 @@ function row(x) {
     tr: { pts: c.trend.points, b: c.bucket, st: c.state, up: c.trend.up, ob: c.trend.overbought,
           cs: r1(g.trend && g.trend.chart), mr: g.trend ? g.trend.rank : null, mu: !!(g.trend && g.trend.used),
           ec: g.trend ? r6(g.trend.edgeChart) : null, me: g.trend ? r6(g.trend.edgeModel) : null,
-          md: ((((x.r.short_term || {}).quick_score) || {}).drivers || []).map((d) => [d.text, d.up ? 1 : 0]).slice(0, 3) },
+          md: ((((x.r.short_term || {}).quick_score) || {}).drivers || []).map((d) => [d.text, d.up ? 1 : 0, d.f]).slice(0, 3) },   // text, direction, signal
     news: { s: g.news.score, rw: g.news.resultsInWindow, ch: g.news.checked, items: g.news.items },
     cost: { b: r6(g.cost.buy), s: r6(g.cost.sell), rt: r6(g.cost.roundTrip) },
     gates: g.gates, hard: g.hard, lev: c.lev, d: c.asOf,

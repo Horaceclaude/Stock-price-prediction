@@ -1,0 +1,634 @@
+{
+ "tr": [
+  [ "not computable: key balance-sheet lines missing"
+  ],
+  [ "only 0 of the 8 accounting ratios could be computed (5 needed)"
+  ],
+  [ "fewer than 5 years of earnings per share"
+  ],
+  [ "no options are listed on this stock in Hong Kong, so there is no option price to read the market's own volatility forecast from"
+  ],
+  [ "elastic-net out-of-sample MSE (market level)"
+  ],
+  [ "market-level out-of-sample information coefficient of the combined model"
+  ],
+  [ "signals passing t > 3 (Newey-West) in this market: none"
+  ],
+  [ "Bates-Granger weights"
+  ],
+  [ "weight the neural network earned in the 1-year model (out-of-sample accuracy)"
+  ],
+  [ "results days move 1.4x the normal variance; next results expected around 2027-03-18 (HKEX results announcements)"
+  ],
+  [ "only for leveraged and inverse funds"
+  ],
+  [ "worst of 4 past crises: 2008 global financial crisis (actual; the market -65%)"
+  ],
+  [ "factor applied to the next-day range (1 = no change), learned from this security's own past test windows"
+  ],
+  [ "used for banks and insurers, whose value is tied to their book value"
+  ],
+  [ "uncertainty rating: High"
+  ],
+  [ "Quick score: today's short-term signals vs the rest of the market (50 = average)"
+  ],
+  [ "worst of 4 past crises: 2021-22 China tech and property slump (actual; the market -53%)"
+  ],
+  [ "uncertainty rating: Low"
+  ],
+  [ "not applicable: dividends are not 40-100% of earnings, so they do not represent value paid out"
+  ],
+  [ "uncertainty rating: Medium"
+  ],
+  [ "per share; not used for banks/insurers or negative free cash flow"
+  ],
+  [ "designed for non-financial companies: banks and insurers borrow and lend as their business, so the bankruptcy formula does not fit them"
+  ],
+  [ "designed for non-financial companies (banks and insurers have no sales, stock or factories in the usual sense)"
+  ],
+  [ "banks and insurers borrow and lend as their business, so the default model needs their regulatory capital data instead"
+  ],
+  [ "price-to-book the market pays financials with a 11.0% return on equity (fit over 56 companies, R² 0.23)"
+  ],
+  [ "worst of 4 past crises: 2020 COVID crash (actual; the market -25%)"
+  ],
+  [ "no financial statements available"
+  ],
+  [ "uncertainty rating: High (no fair value: the two value parts counted as typical)"
+  ],
+  [ "uncertainty rating: Extreme"
+  ],
+  [ "not applicable: book value too small to anchor a valuation (e.g. large buybacks)"
+  ],
+  [ "worst of 4 past crises: 2008 global financial crisis (estimated from its beta (listed later); the market -65%)"
+  ],
+  [ "per share, value-driver form: free cash flow = NOPAT x (1 - growth / return on new capital)"
+  ],
+  [ "median of peer-multiple values (peers: non-financial)"
+  ],
+  [ "not applicable: the company made a loss, so profit-based comparisons with other companies don't work"
+  ],
+  [ "uncertainty rating: Very high"
+  ],
+  [ "Altman Z in the distress zone"
+  ],
+  [ "almost no debt, so there is nothing meaningful to default on"
+  ],
+  [ "Beneish M-score flags possible earnings manipulation"
+  ],
+  [ "worst of 4 past crises: 2015-16 China stock-market crash (actual; the market -36%)"
+  ],
+  [ "price history: 1 day(s) in the last 10 years where the price doubled or halved; for a fund this is usually a data error such as an unadjusted split. Short-term ranges cap such shocks (Eq 82)."
+  ],
+  [ "the regime model found no stable calm/stressed split in this price history"
+  ],
+  [ "non-stationary fit (persistence=1.0000)"
+  ],
+  [ "price data cleaned: 1 one-day bad prints removed"
+  ],
+  [ "listed too recently: needs 3 years of prices (2.2 available)"
+  ],
+  [ "listed too recently: needs 3 years of monthly prices (2.2 available)"
+  ],
+  [ "listed too recently: needs 3 years of weekly prices (2.2 available)"
+  ],
+  [ "listed too recently: needs the same calendar month in at least 3 past years (1 so far)"
+  ],
+  [ "listed too recently: needs 3 years of prices to fit and then test the models (2.2 available)"
+  ],
+  [ "needs the out-of-sample range test (3 years of prices)"
+  ],
+  [ "listed too recently: needs 2 years of daily prices (1.9 available)"
+  ],
+  [ "no discount rate makes the model's value match today's price (price far from what profits imply)"
+  ],
+  [ "uncertainty rating: Very high (no fair value: the two value parts counted as typical)"
+  ],
+  [ "distributions in the last year add up to 15% of the price. Covered-call funds and some high-yield funds really pay this much; otherwise the dividend data may be wrong, and the 1-year price range (which takes payouts out of the price) would then be too low. Expected total return is not affected."
+  ],
+  [ "median of peer-multiple values (peers: REIT)"
+  ],
+  [ "not enough data for a tail fit"
+  ],
+  [ "only one report of this kind is on file so far, so there is nothing to compare it with yet"
+  ],
+  [ "next results expected around 2027-03-22 (HKEX results announcements)"
+  ],
+  [ "no report text available"
+  ],
+  [ "no results-announcement dates available"
+  ],
+  [ "per share; ROE fades toward the peer median (Eq 37)"
+  ],
+  [ "not applicable: shareholders' book value is negative (usually after large share buybacks), so a return on book value has no meaning"
+  ],
+  [ "next-year earnings forecast from the cross-sectional model (trading currency)"
+  ],
+  [ "not enough overlapping factor data"
+  ],
+  [ "worst of 4 past crises: 2020 COVID crash (estimated from its beta (listed later); the market -25%)"
+  ],
+  [ "not applicable to an ETF: a fund holding many securities has no company financial statements of its own"
+  ],
+  [ "the stock-ranking model was trained on company shares, so it is not applied to ETFs"
+  ],
+  [ "ETFs do not announce company results"
+  ],
+  [ "uncertainty rating: Low (an ETF has no value estimate: its yearly volatility)"
+  ],
+  [ "no short-term forecast for this security tonight"
+  ],
+  [ "uncertainty rating: High (an ETF has no value estimate: its yearly volatility)"
+  ],
+  [ "price data cleaned: history before 2019-01-18 not used (data break)"
+  ],
+  [ "price data cleaned: 3 one-day bad prints removed; history before 2013-04-02 not used (data break)"
+  ],
+  [ "uncertainty rating: Medium (an ETF has no value estimate: its yearly volatility)"
+  ],
+  [ "worst of 4 past crises: 2015-16 China stock-market crash (estimated from its beta (listed later); the market -36%)"
+  ],
+  [ "uncertainty rating: Very high (an ETF has no value estimate: its yearly volatility)"
+  ],
+  [ "Covered-call fund: it sells options on its holdings for income, so it keeps most of a fall but gives away most of a big rise; the site's models assume ups and downs of similar size, so read its numbers with caution. Not suggested by Invest my money"
+  ],
+  [ "no recent data for this stock"
+  ],
+  [ "Leveraged/inverse fund (+2x daily): it resets every day, so held for longer it can lose money even when the index ends where it started"
+  ],
+  [ "uncertainty rating: Extreme (an ETF has no value estimate: its yearly volatility)"
+  ],
+  [ "Leveraged/inverse fund (-2x daily): it resets every day, so held for longer it can lose money even when the index ends where it started"
+  ],
+  [ "signals passing t > 3 (Newey-West) in this market: accruals"
+  ],
+  [ "results days move 2.4x the normal variance; next results expected around 2027-02-24 (SEC 8-K item 2.02)"
+  ],
+  [ "worst of 4 past crises: 2000-02 dot-com bust (actual; the market -49%)"
+  ],
+  [ "foreign company listed in the US: it files its results as general reports (form 6-K), so the results dates can't be picked out reliably"
+  ],
+  [ "worst of 4 past crises: 2008-09 global financial crisis (actual; the market -57%)"
+  ],
+  [ "worst of 4 past crises: 2008-09 global financial crisis (estimated from its beta (listed later); the market -57%)"
+  ],
+  [ "worst of 4 past crises: 2022 inflation and rate shock (actual; the market -25%)"
+  ],
+  [ "book value or earnings unavailable"
+  ],
+  [ "designed for manufacturers: a leasing or financing business owns ships, aircraft or loans paid for with borrowed money, which this formula misreads, so it is not used"
+  ],
+  [ "designed for manufacturers and retailers: a leasing business's income is mostly lease and interest income, which its ratios misread"
+  ],
+  [ "worst of 4 past crises: 2000-02 dot-com bust (estimated from its beta (listed later); the market -49%)"
+  ],
+  [ "no return on equity or too few financials to fit"
+  ],
+  [ "short-term simulation unavailable"
+  ],
+  [ "short-term: math range error"
+  ],
+  [ "price-to-book the market pays financials with a -28.8% return on equity (fit over 78 companies, R² 0.15)"
+  ],
+  [ "median of peer-multiple values (peers: SIC60)"
+  ],
+  [ "market value unavailable (shares outstanding missing)"
+  ],
+  [ "next results expected around 2027-07-30 (SEC 8-K item 2.02)"
+  ],
+  [ "implied from 499 covered companies: cash yield 5.86%, growth 3.2% for 5 years then 3.0%"
+  ],
+  [ "Damodaran's published estimate (own implied ERP out of plausible range)"
+  ],
+  [ "Nothing's expected return beats cash after trading costs and risk at this horizon, so the suggestion is to keep the money in cash."
+  ]
+ ],
+ "key": [
+  [ "vol_annual"
+  ],
+  [ "n_days"
+  ],
+  [ "stat"
+  ],
+  [ "unit_root"
+  ],
+  [ "vr5"
+  ],
+  [ "z21"
+  ],
+  [ "p21"
+  ],
+  [ "years_used"
+  ],
+  [ "cost_equity"
+  ],
+  [ "cost_debt"
+  ],
+  [ "tax_rate"
+  ],
+  [ "debt_to_value"
+  ],
+  [ "before_floor"
+  ],
+  [ "model"
+  ],
+  [ "nopat_start"
+  ],
+  [ "roic"
+  ],
+  [ "parent_share"
+  ],
+  [ "roic_used"
+  ],
+  [ "return_on_new_capital_long_run"
+  ],
+  [ "growth_start"
+  ],
+  [ "growth_terminal"
+  ],
+  [ "terminal_share"
+  ],
+  [ "implied_growth"
+  ],
+  [ "implied_growth_bound"
+  ],
+  [ "growth_friendly_per_share"
+  ],
+  [ "dividend_per_share"
+  ],
+  [ "growth"
+  ],
+  [ "book_per_share"
+  ],
+  [ "roe_now"
+  ],
+  [ "roe_long_run"
+  ],
+  [ "payout"
+  ],
+  [ "fade"
+  ],
+  [ "pv_residual_income"
+  ],
+  [ "pv_terminal"
+  ],
+  [ "roe_avg_equity"
+  ],
+  [ "peer_pe"
+  ],
+  [ "peer_ev_ebitda"
+  ],
+  [ "peer_pb"
+  ],
+  [ "pe"
+  ],
+  [ "ev_ebitda"
+  ],
+  [ "roa_positive"
+  ],
+  [ "cfo_positive"
+  ],
+  [ "roa_improving"
+  ],
+  [ "cfo_exceeds_net_income"
+  ],
+  [ "leverage_falling"
+  ],
+  [ "current_ratio_rising"
+  ],
+  [ "no_new_shares"
+  ],
+  [ "zone"
+  ],
+  [ "flagged"
+  ],
+  [ "components"
+  ],
+  [ "beta_adjusted"
+  ],
+  [ "rf"
+  ],
+  [ "erp"
+  ],
+  [ "crp_adjustment"
+  ],
+  [ "country"
+  ],
+  [ "beta_used"
+  ],
+  [ "loadings"
+  ],
+  [ "tstats"
+  ],
+  [ "r2"
+  ],
+  [ "alpha"
+  ],
+  [ "beta"
+  ],
+  [ "gamma"
+  ],
+  [ "persistence"
+  ],
+  [ "long_run_vol"
+  ],
+  [ "current_vol"
+  ],
+  [ "beta_1y_ago"
+  ],
+  [ "half_life_years"
+  ],
+  [ "0.1"
+  ],
+  [ "mean_jump"
+  ],
+  [ "jump_sd"
+  ],
+  [ "prob_price_up"
+  ],
+  [ "skew"
+  ],
+  [ "excess_kurtosis"
+  ],
+  [ "var_99"
+  ],
+  [ "es_95"
+  ],
+  [ "normal_var_99"
+  ],
+  [ "sortino"
+  ],
+  [ "max_drawdown_3y"
+  ],
+  [ "prior"
+  ],
+  [ "w_prior"
+  ],
+  [ "w_ARIMA time series"
+  ],
+  [ "roe_in_5y"
+  ],
+  [ "forecast_roe"
+  ],
+  [ "spread_vs_cost_of_equity"
+  ],
+  [ "crp_country"
+  ],
+  [ "crp_home"
+  ],
+  [ "aic_t"
+  ],
+  [ "aic_normal"
+  ],
+  [ "var_99_1d"
+  ],
+  [ "xi"
+  ],
+  [ "calm_vol_weekly"
+  ],
+  [ "stress_vol_weekly"
+  ],
+  [ "stress_duration_weeks"
+  ],
+  [ "last_3_months"
+  ],
+  [ "words"
+  ],
+  [ "trades"
+  ],
+  [ "t_nw"
+  ],
+  [ "fm"
+  ],
+  [ "enet"
+  ],
+  [ "gbt"
+  ],
+  [ "mlp"
+  ],
+  [ "spread"
+  ],
+  [ "fees_per_side"
+  ],
+  [ "daytime"
+  ],
+  [ "earnings_growth"
+  ],
+  [ "margin_change"
+  ],
+  [ "weight_gjr_t"
+  ],
+  [ "weight_garch_t"
+  ],
+  [ "weight_ewma"
+  ],
+  [ "weight_har"
+  ],
+  [ "qlike_gjr_t"
+  ],
+  [ "qlike_garch_t"
+  ],
+  [ "qlike_ewma"
+  ],
+  [ "qlike_har"
+  ],
+  [ "closed_form_normal"
+  ],
+  [ "call_level"
+  ],
+  [ "signal"
+  ],
+  [ "vol_scaled_position"
+  ],
+  [ "default_probability_1y"
+  ],
+  [ "asset_value"
+  ],
+  [ "asset_volatility"
+  ],
+  [ "debt"
+  ],
+  [ "equity_value"
+  ],
+  [ "equity_volatility"
+  ],
+  [ "2008 global financial crisis"
+  ],
+  [ "2015-16 China stock-market crash"
+  ],
+  [ "2020 COVID crash"
+  ],
+  [ "2021-22 China tech and property slump"
+  ],
+  [ "es_975_1d"
+  ],
+  [ "market_only"
+  ],
+  [ "specific"
+  ],
+  [ "factor_1w"
+  ],
+  [ "test_windows"
+  ],
+  [ "later_half_inside_raw"
+  ],
+  [ "later_half_inside_calibrated"
+  ],
+  [ "models"
+  ],
+  [ "market"
+  ],
+  [ "price"
+  ],
+  [ "by_horizon"
+  ],
+  [ "weights"
+  ],
+  [ "dupont_net_margin"
+  ],
+  [ "dupont_asset_turnover"
+  ],
+  [ "dupont_equity_multiplier"
+  ],
+  [ "dupont_roe"
+  ],
+  [ "gross_margin_rising"
+  ],
+  [ "asset_turnover_rising"
+  ],
+  [ "pb"
+  ],
+  [ "warranted_pb"
+  ],
+  [ "value_per_share"
+  ],
+  [ "per_month"
+  ],
+  [ "leverage"
+  ],
+  [ "volatility_1y"
+  ],
+  [ "weight_in_short_term"
+  ],
+  [ "w_cross-sectional model"
+  ],
+  [ "weight_vix_beta"
+  ],
+  [ "qlike_vix_beta"
+  ],
+  [ "2000-02 dot-com bust"
+  ],
+  [ "2008-09 global financial crisis"
+  ],
+  [ "2022 inflation and rate shock"
+  ]
+ ],
+ "crit": [
+  [ "fair_value_upside", "Price vs fair value, relative to this market's typical gap: full marks when the price is below the value by the margin of safety for its uncertainty (Low 20%, Medium 30%, High 40%, Very high 50%, Extreme 75%), none when it is that far above (Eq 4-10, 89)"
+  ],
+  [ "icc_spread", "Implied cost of capital minus required return: -3% = 0, +5% = full (Eq 39)"
+  ],
+  [ "earnings_yield", "Earnings yield, percentile within the market"
+  ],
+  [ "piotroski", "Piotroski F-score: share of the 9 tests passed (Eq 11)"
+  ],
+  [ "altman", "Altman Z zone: safe = 4, grey = 2, distress = 0 (Eq 12)"
+  ],
+  [ "beneish", "Beneish M-score: no manipulation flag = 3 (Eq 13)"
+  ],
+  [ "accruals", "Low accruals, percentile within the market (Eq 42)"
+  ],
+  [ "gross_profitability", "Gross profitability, percentile within the market (Eq 43)"
+  ],
+  [ "roe_vs_cost", "ROE minus cost of equity: -5% = 0, +10% = full (Eq 9, 16)"
+  ],
+  [ "sustainable_growth", "Sustainable growth: 0% = 0, 12% = full (Eq 9)"
+  ],
+  [ "earnings_surprise", "SUE: -2 = 0, +2 = full (Eq 14)"
+  ],
+  [ "momentum", "12-1 month momentum, percentile within the market (Eq 18)"
+  ],
+  [ "insiders", "Insider net purchases: all selling = 0, all buying = 3 (Eq 51)"
+  ],
+  [ "short_pressure", "Low short-selling pressure, percentile within the market (Eq 52)"
+  ],
+  [ "report_tone", "Report tone, percentile within the market (Eq 49)"
+  ],
+  [ "report_stability", "Report similarity to last year, percentile (Eq 50)"
+  ],
+  [ "volatility", "Low volatility, percentile within the market (Eq 47)"
+  ],
+  [ "tail_risk", "1-year 99% expected shortfall: 80% loss = 0, 0% = full (Eq 29)"
+  ],
+  [ "beta", "Beta: 2.0 or more = 0, 0.5 or less = full (Eq 15)"
+  ],
+  [ "liquidity", "Liquidity (low Amihud illiquidity), percentile (Eq 34)"
+  ],
+  [ "regime", "Probability of NOT being in a stressed regime (Eq 46)"
+  ],
+  [ "expected_excess_return", "Expected return minus cash: -10% = 0, +20% = full (Eq 28, 31)"
+  ],
+  [ "prob_beat_cash", "Probability of beating cash: 35% = 0, 70% = full (Eq 28)"
+  ],
+  [ "tsmom", "Last 12 months' return minus cash: -20% = 0, +20% = full (time-series momentum, Eq 81)"
+  ],
+  [ "high_52w", "Price vs its 52-week high: 70% or less = 0, at the high = full (Eq 65)"
+  ],
+  [ "volatility_abs", "Volatility: 60% a year or more = 0, 10% or less = full (Eq 47)"
+  ],
+  [ "liquidity_abs", "Average daily traded value: under US$1 million = 0, US$100 million or more = full"
+  ],
+  [ "trading_cost", "Round-trip trading cost: 1% or more = 0, 0.05% or less = full (Eq 63)"
+  ],
+  [ "structure", "Plain fund = full; leveraged or inverse fund (resets daily, loses value in choppy markets, Eq 80) = 0"
+  ]
+ ],
+ "driver": [
+  [ { "f": "abn_volume", "text": "trading volume 1.4x its usual level this week" }
+  ],
+  [ { "f": "ind_rev_1w", "text": "-3.7% against its sector over the last week" }
+  ],
+  [ { "f": "ivol_1m", "text": "own price swings beyond the market's (idiosyncratic) last month: 17.4% a year" }
+  ],
+  [ { "f": "vol_1m", "text": "price swings of 17.5% a year last month" }
+  ],
+  [ { "f": "high_52w", "text": "7.4% below its 52-week high" }
+  ],
+  [ { "f": "rev_1d", "text": "moved -1.4% on the last trading day" }
+  ],
+  [ { "f": "max_1m", "text": "biggest one-day jump last month +1.4%" }
+  ],
+  [ { "f": "rev_1w", "text": "moved -6.3% over the last week" }
+  ],
+  [ { "f": "ind_rev_1w", "text": "+24.5% against its sector over the last week" }
+  ],
+  [ { "f": "mom_12_1", "text": "+79.8% over the 12 months before last month" }
+  ],
+  [ { "f": "rev_1d", "text": "moved +6.2% on the last trading day" }
+  ],
+  [ { "f": "rev_1w", "text": "moved +0.9% over the last week" }
+  ],
+  [ { "f": "mom_12_1", "text": "-37.8% over the 12 months before last month" }
+  ],
+  [ { "f": "high_52w", "text": "at its 52-week high" }
+  ],
+  [ { "f": "intraday_1m", "text": "-4.1% during trading hours, over the last month" }
+  ],
+  [ { "f": "rev_1m", "text": "moved -2.1% over the last month" }
+  ],
+  [ { "f": "sue_recent", "text": "latest results beat the trend" }
+  ],
+  [ { "f": "rev_1m", "text": "moved +1.3% over the last month" }
+  ],
+  [ { "f": "rev_growth", "text": "revenue -1.4% on a year earlier" }
+  ],
+  [ { "f": "intraday_1m", "text": "+4.0% during trading hours, over the last month" }
+  ],
+  [ { "f": "sue_recent", "text": "latest results fell short of the trend" }
+  ],
+  [ { "f": "rev_growth", "text": "revenue +37.7% on a year earlier" }
+  ]
+ ],
+ "scenario": [],
+ "source": []
+}

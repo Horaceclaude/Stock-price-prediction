@@ -2,6 +2,8 @@
 //   node tests/js/run.js indicators|chartdata|short|year|stars|livemerge|livemerge2|rng|sell in.json out.json
 const fs = require("fs");
 const path = require("path");
+global.window = global.window || {};
+require(path.join(__dirname, "../../site/lang.js"));      // both wordings of every text (Pro and Plain)
 const IND = require(path.join(__dirname, "../../site/indicators.js"));
 const SIM = require(path.join(__dirname, "../../site/simcore.js"));
 const [mode, inp, outp] = process.argv.slice(2);

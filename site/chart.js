@@ -7,19 +7,33 @@
    (Apache-2.0). Indicator maths: site/indicators.js (tested). */
 (function () {
   "use strict";
+  const L = window.L;      // both wordings of every text (site/lang.js)
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const isNum = (x) => typeof x === "number" && isFinite(x);
   const DAY = 86400;
   const RANGES = [["1D", "1 day"], ["3D", "3 days"], ["5D", "5 days"], ["1M", "1 month"], ["3M", "3 months"], ["6M", "6 months"], ["YTD", "Year to date"],
                   ["1Y", "1 year"], ["3Y", "3 years"], ["5Y", "5 years"], ["MAX", "All history"]];
-  const TYPES = [["candles", "Candles"], ["bars", "Bars"], ["line", "Line"], ["area", "Area"], ["baseline", "Baseline"], ["ha", "Heikin Ashi"]];
-  const OVERLAYS = [["sma20", "SMA 20"], ["sma50", "SMA 50"], ["sma200", "SMA 200"], ["ema20", "EMA 20"], ["boll", "Bollinger 20, 2"], ["vwap", "VWAP"]];
+  // [key, name, [Pro, Plain] explanation shown when pointing at the button]
+  const TYPES = [["candles", "Candles", ["Candlestick chart: open, high, low and close of each bar", "Each candle is one period: the thick part goes from the first price to the last one, the thin lines reach the highest and the lowest price"]],
+    ["bars", "Bars", ["OHLC bar chart: open (left tick), close (right tick), high and low", "Each bar goes from the lowest to the highest price; the small mark on the left is the first price, the one on the right the last price"]],
+    ["line", "Line", ["Line chart of closing prices", "A simple line through the closing prices"]],
+    ["area", "Area", ["Area chart of closing prices", "The same line through the closing prices, with the space below it filled in"]],
+    ["baseline", "Baseline", ["Baseline chart: performance relative to the range's starting price", "Green while the price is above where this period started, red while it is below"]],
+    ["ha", "Heikin Ashi", ["Averaged candles that filter noise to highlight the trend (not the actual open and close)", "Smoothed candles that make the direction easier to see (they don't show the real first and last price)"]]];
+  const OVERLAYS = [["sma20", "SMA 20", "Average price of the last 20 bars (SMA 20)"], ["sma50", "SMA 50", "Average price of the last 50 bars (SMA 50)"], ["sma200", "SMA 200", "Average price of the last 200 bars (SMA 200)"],
+    ["ema20", "EMA 20", "Average price of 20 bars, where the newest count most (EMA 20)"], ["boll", "Bollinger 20, 2", "Bollinger bands: the usual range around the 20-bar average (2 standard deviations)"], ["vwap", "VWAP", "Average price paid in the day, where bigger trades count more (VWAP)"]];
   // a moving average counts bars of whatever is shown: 5-minute, daily or weekly. The label says which, so an
   // intraday "SMA 50" isn't read as the 50-day average.
   const BAR = { "5-minute": "5m", daily: "1D", weekly: "1W" };
   const COUNTS = ["sma20", "sma50", "sma200", "ema20", "boll"];
-  const overlayLabel = (k, unit) => { const l = (OVERLAYS.find((x) => x[0] === k) || [k, k])[1]; return COUNTS.includes(k) && BAR[unit] ? `${l} (${BAR[unit]})` : l; };
-  const PANES = [["vol", "Volume"], ["rsi", "RSI 14"], ["macd", "MACD 12, 26, 9"], ["stoch", "Stochastic 14, 3, 3"], ["atr", "ATR 14 (average range per bar)"], ["obv", "On-balance volume"]];
+  const BARS = { "5-minute": "5-minute bar", daily: "day", weekly: "week" };
+  // [Pro, Plain], e.g. "SMA 50 (1D)" and "50-day average"
+  const overlayLabel = (k, unit) => {
+    const l = (OVERLAYS.find((x) => x[0] === k) || [k, k])[1], n = (l.match(/\d+/) || [""])[0], cnt = COUNTS.includes(k) && BAR[unit];
+    return [cnt ? `${l} (${BAR[unit]})` : l, k === "vwap" ? "average price paid that day (VWAP)" : k === "boll" ? "usual range (Bollinger)" : unit === "5-minute" ? `average of ${n} 5-minute bars` : `${n}-${BARS[unit] || "bar"} average${k === "ema20" ? ", newest count most" : ""}`];
+  };
+  const PANES = [["vol", "Volume", "Volume: how many shares were traded"], ["rsi", "RSI 14", "RSI 14: was it bought or sold hard lately?"], ["macd", "MACD 12, 26, 9", "MACD 12, 26, 9: is the trend speeding up or slowing down?"],
+    ["stoch", "Stochastic 14, 3, 3", "Stochastic 14, 3, 3: where the price sits in its recent range"], ["atr", "ATR 14 (average true range per bar)", "ATR 14: how much the price moves in a typical bar"], ["obv", "On-balance volume", "On-balance volume: shares traded on rising bars minus falling bars, added up"]];
   const COL = { sma20: "#2F6690", sma50: "#E3A72F", sma200: "#8E44AD", ema20: "#0E7C6B", boll: "#6B7F7C", vwap: "#C2453A", cmp: "#E3A72F",
                 grid: "#EEF1F5", text: "#33403D", border: "#DDE3E1" };
   const KEY = "chartPrefs";
@@ -126,7 +140,7 @@
     if (!el) return;
     if (!window.LightweightCharts || !window.IND) { el.innerHTML = ""; return; }
     const fid = r.id.replace(":", "_");
-    el.innerHTML = `<div class="card pchart"><h2>📈 Price chart</h2><p class="muted small">Loading…</p></div>`;
+    el.innerHTML = `<div class="card pchart"><h2>📈 ${L("Price chart", "Price chart")}</h2><p class="muted small">Loading…</p></div>`;
     const [P0, I0] = await Promise.all([load("prices/" + fid + ".json"), load("intraday/" + fid + ".json")]);
     let P = P0, I = I0;
     // live feed (every 5 minutes in trading hours, 10 in the US pre-market and after hours, delayed): today's bars
@@ -136,7 +150,7 @@
       live = window.LIVE.merge(P0, I0, await window.LIVE.bars(r), r.market);
       if (live) { P = live.P; I = live.I; }
     }
-    if (!P || !P.d) { el.innerHTML = `<div class="card pchart"><h2>📈 Price chart</h2><p class="small muted">The chart appears after the next nightly update.</p></div>`; return; }
+    if (!P || !P.d) { el.innerHTML = `<div class="card pchart"><h2>📈 Price chart</h2><p class="small muted">${L("The chart becomes available after the next nightly update.", "The chart appears after the next nightly update.")}</p></div>`; return; }
     if (typeof document !== "undefined") document.dispatchEvent(new CustomEvent("pchart:data", { detail: { id: r.id, P: P0, I: I0 } }));
     const st = prefs();
     const idxName = r.market === "HK" ? "Hang Seng Index" : "S&P 500", idxFile = r.market === "HK" ? "_HSI" : "_GSPC";
@@ -145,16 +159,16 @@
       <div class="pc-head"><h2>📈 Price chart</h2><div class="pc-legend small" aria-live="polite"></div></div>
       <div class="pc-bar small">
         <span class="seg">${RANGES.map(([k, l]) => btn(k, l, st.range === k, "rg")).join("")}</span>
-        <span class="seg">${TYPES.map(([k, l]) => `<button data-ty="${k}" class="${st.type === k ? "on" : ""}">${l}</button>`).join("")}</span>
-        <button class="pc-measure-btn" data-measure title="Click two points on the chart to see the change between them">📏 Measure</button>
-        <details class="pc-more"><summary>Indicators</summary><div class="pc-menu">
-          <b>On the price</b> <span class="muted">(averages count bars: 5-minute, daily or weekly, as shown)</span>${OVERLAYS.map(([k, l]) => `<label><input type="checkbox" data-ov="${k}" ${st.overlays.includes(k) ? "checked" : ""}> <span class="sw" style="background:${COL[k]}"></span>${l}</label>`).join("")}
-          <b>Below the price</b>${PANES.map(([k, l]) => `<label><input type="checkbox" data-pn="${k}" ${st.panes.includes(k) ? "checked" : ""}> ${l}</label>`).join("")}
-          <b>Display</b><label><input type="checkbox" data-op="compare" ${st.compare ? "checked" : ""}> Compare with the ${idxName}</label>
-          <label><input type="checkbox" data-op="log" ${st.log ? "checked" : ""}> Log scale</label>
-          <label title="Prices before each dividend are lowered by that dividend's share of the price, so the line shows what an investor who reinvested every dividend earned (like an adjusted close)"><input type="checkbox" data-op="totalReturn" ${st.totalReturn ? "checked" : ""}> Include dividends (total return)</label>
-          <label><input type="checkbox" data-op="events" ${st.events ? "checked" : ""}> Dividends and results</label>
-          <label><input type="checkbox" data-op="redUp" ${st.redUp ? "checked" : ""}> Red for up, green for down (Hong Kong style)</label>
+        <span class="seg">${TYPES.map(([k, l, t]) => `<button data-ty="${k}" class="${st.type === k ? "on" : ""}"${L.attr("title", t[0], t[1])}>${l}</button>`).join("")}</span>
+        <button class="pc-measure-btn" data-measure${L.attr("title", "Click two points on the chart to measure the change between them", "Click two points on the chart to see how much the price changed between them")}>📏 Measure</button>
+        <details class="pc-more"><summary>${L("Indicators", "More lines and tools (indicators)")}</summary><div class="pc-menu">
+          <b>${L("Overlays", "On the price")}</b> <span class="muted">${L("(periods count bars: 5-minute, daily or weekly, as displayed)", "(the averages count bars: 5-minute, daily or weekly, whichever is shown)")}</span>${OVERLAYS.map(([k, l, n]) => `<label><input type="checkbox" data-ov="${k}" ${st.overlays.includes(k) ? "checked" : ""}> <span class="sw" style="background:${COL[k]}"></span>${L(l, n)}</label>`).join("")}
+          <b>${L("Lower panes", "Below the price")}</b>${PANES.map(([k, l, n]) => `<label><input type="checkbox" data-pn="${k}" ${st.panes.includes(k) ? "checked" : ""}> ${L(l, n)}</label>`).join("")}
+          <b>${L("Display", "How it looks")}</b><label><input type="checkbox" data-op="compare" ${st.compare ? "checked" : ""}> ${L(`Compare with the benchmark (${idxName})`, `Compare with the whole market (${idxName})`)}</label>
+          <label><input type="checkbox" data-op="log" ${st.log ? "checked" : ""}> ${L("Logarithmic scale", "Log scale (equal % moves look equally tall)")}</label>
+          <label${L.attr("title", "Prices before each ex-dividend date are scaled down by the dividend yield on that date, so the series shows total return with dividends reinvested (equivalent to an adjusted close)", "Prices before each dividend are lowered by that dividend's share of the price, so the line shows what someone earned who used every dividend to buy more shares (like an adjusted close)")}><input type="checkbox" data-op="totalReturn" ${st.totalReturn ? "checked" : ""}> ${L("Total return (dividends reinvested)", "Include dividends (total return)")}</label>
+          <label><input type="checkbox" data-op="events" ${st.events ? "checked" : ""}> ${L("Dividend (D) and results (R) markers", "Mark dividends (D) and company results (R)")}</label>
+          <label><input type="checkbox" data-op="redUp" ${st.redUp ? "checked" : ""}> ${L("Red up, green down (Hong Kong convention)", "Red for up, green for down (Hong Kong style)")}</label>
         </div></details>
       </div>
       <div class="pc-status small"></div>
@@ -162,20 +176,28 @@
       <div class="pc-stats small"></div>
       <p class="small pc-measure" hidden></p>
       <p class="small muted pc-note"></p>
-      <p class="small muted">Prices are adjusted for splits, not for dividends, as on most charting platforms. Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView Lightweight Charts™</a>, © 2026 TradingView, Inc. (Apache License 2.0).</p></div>`;
+      <p class="small muted">${L("Prices are split-adjusted but not dividend-adjusted, as on most charting platforms.", "Old prices are corrected for share splits (when one share becomes several), but not for dividends, as on most charting sites.")} Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView Lightweight Charts™</a>, © 2026 TradingView, Inc. (Apache License 2.0).</p></div>`;
     const box = el.querySelector(".pc-chart"), legend = el.querySelector(".pc-legend"), stats = el.querySelector(".pc-stats"), note = el.querySelector(".pc-note");
     const statusEl = el.querySelector(".pc-status");
     const measureOut = el.querySelector(".pc-measure"), measureBtn = el.querySelector("[data-measure]");
     let measuring = false;
-    let chart = null, drawGen = 0, userMoved = false, quietUntil = 0;
+    let chart = null, prevLine = null, drawGen = 0, userMoved = false, quietUntil = 0;
+    const PREV = ["previous close", "last close before today"];
+    // texts drawn on the chart itself (a canvas) follow the Pro | Plain switch
+    const onWording = () => {
+      if (!document.body.contains(el)) { document.removeEventListener("wording:change", onWording); return; }
+      if (chart && prevLine) prevLine.applyOptions({ title: L.pick(PREV[0], PREV[1]) });
+    };
+    document.addEventListener("wording:change", onWording);
 
     async function draw() {
       const gen = ++drawGen;   // a newer drawing (e.g. a quick second click) makes this one stop at its next wait
       if (chart) { chart.remove(); chart = null; }
+      prevLine = null;
       const s = series(st.range, st.totalReturn ? withDividends(P) : P, I);
       if (!s) {
         box.style.height = "60px";
-        box.innerHTML = `<p class="small muted">${["1D", "3D", "5D"].includes(st.range) ? "5-minute bars appear after the next nightly update." : "No prices for this range."}</p>`;
+        box.innerHTML = `<p class="small muted">${["1D", "3D", "5D"].includes(st.range) ? L("5-minute bars become available after the next nightly update.", "The 5-minute prices appear after the next nightly update.") : L("No price data for this range.", "We have no prices for this period.")}</p>`;
         stats.innerHTML = ""; return;
       }
       box.innerHTML = "";
@@ -189,8 +211,8 @@
       const height = mainH + panes.reduce((a, p) => a + (ph[p] || 0), 0);
       box.style.height = height + "px";
       // times on the chart are the exchange's clock: the crosshair's time label and the corner name the zone
-      const L = window.LIVE;
-      const zoneAt = (t) => (L ? L.zone(r.market, new Date(L.barUTC(r.market, t) * 1000)) : null);
+      const LV = window.LIVE;
+      const zoneAt = (t) => (LV ? LV.zone(r.market, new Date(LV.barUTC(r.market, t) * 1000)) : null);
       const zNow = s.intraday && s.all.length ? zoneAt(s.all[s.all.length - 1].time) : null;
       const axisTime = (t) => {
         const d = new Date(t * 1000);
@@ -218,7 +240,7 @@
       const all = s.all, from = s.from, inSet = s.intraday ? new Set(s.bars) : null;
       const inRange = s.intraday ? (b) => inSet.has(b) : (b) => b.time >= from;
       const shown = all.filter(inRange);
-      if (!shown.length) { box.style.height = "60px"; box.innerHTML = `<p class="small muted">No prices for this range.</p>`; stats.innerHTML = ""; chart.remove(); chart = null; return; }
+      if (!shown.length) { box.style.height = "60px"; box.innerHTML = `<p class="small muted">${L("No price data for this range.", "We have no prices for this period.")}</p>`; stats.innerHTML = ""; chart.remove(); chart = null; return; }
       const closes = all.map((b) => b.c);
       // the price the range is measured from: the close before the first bar shown (for 1 day: the previous
       // session's official close from the daily bars), as quote pages measure a day's change
@@ -305,7 +327,7 @@
         mk.sort((a, b) => a.time - b.time);
         if (mk.length && LC.createSeriesMarkers) LC.createSeriesMarkers(main, mk);
       }
-      if (s.intraday && st.range === "1D" && isNum(ref)) main.createPriceLine({ price: tf(ref), color: "#6B7F7C", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "previous close" });
+      if (s.intraday && st.range === "1D" && isNum(ref)) prevLine = main.createPriceLine({ price: tf(ref), color: "#6B7F7C", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: L.pick(PREV[0], PREV[1]) });
       // panes below the price
       let pane = 0;
       const paneSeries = {};
@@ -372,7 +394,8 @@
         const tz = document.createElement("div");
         tz.className = "pc-tz";
         tz.textContent = zNow.abbr;
-        tz.title = `Times on this chart are ${zNow.label}, ${zNow.utc}: the exchange's own clock`;
+        const tt = [`Chart times are ${zNow.label}, ${zNow.utc} (exchange local time)`, `The times on this chart are ${zNow.label}, ${zNow.utc}: the clock at the stock exchange`];
+        tz.setAttribute("data-lp-title", tt[0]); tz.setAttribute("data-ln-title", tt[1]); tz.title = L.pick(tt[0], tt[1]);
         box.appendChild(tz);
         requestAnimationFrame(() => { try { tz.style.width = chart.priceScale("right").width() + "px"; tz.style.height = chart.timeScale().height() + "px"; } catch (e) { /* chart gone */ } });
       }
@@ -384,30 +407,31 @@
       const ccy = r.currency || "";
       const fmtT = (t) => { const d = new Date(t * 1000); const ds = d.toISOString().slice(0, 10); const z = s.intraday ? zoneAt(t) : null;
         return s.intraday ? ds + " " + d.toISOString().slice(11, 16) + (z ? " " + z.abbr : "") : ds; };
-      const sessTag = (b) => (window.LIVE && window.LIVE.sessionOfBar(r.market, b.t) === "pre" ? "Pre-market" : "After hours");
+      const sessTag = (b) => (window.LIVE && window.LIVE.sessionOfBar(r.market, b.t) === "pre" ? L("Pre-market", "before the opening") : L("After hours", "after the close"));
       const num = (x, d = prec) => (isNum(x) ? x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : "–");
       const show = (i) => {
         const b = all[i];
         if (!b) return;
         const prev = i > 0 ? all[i - 1].c : null, ch = isNum(prev) ? b.c / prev - 1 : null;
         const ov = Object.entries(overlaySeries).filter(([kk]) => kk !== "bollLo").map(([kk, o]) => !isNum(o.vals[i]) ? ""
-          : kk === "boll" ? `<span style="color:${COL.boll}">${esc(overlayLabel("boll", s.unit))} ${num(overlaySeries.bollLo.vals[i])} – ${num(o.vals[i])}</span>`
-          : `<span style="color:${COL[kk] || COL.boll}">${esc(overlayLabel(kk, s.unit))} ${num(o.vals[i])}</span>`).join(" ");
+          : kk === "boll" ? `<span style="color:${COL.boll}">${L(...overlayLabel("boll", s.unit))} ${num(overlaySeries.bollLo.vals[i])} – ${num(o.vals[i])}</span>`
+          : `<span style="color:${COL[kk] || COL.boll}">${L(...overlayLabel(kk, s.unit))} ${num(o.vals[i])}</span>`).join(" ");
         const rsiV = paneSeries.rsi && isNum(paneSeries.rsi.vals[i]) ? ` · RSI ${num(paneSeries.rsi.vals[i], 1)}` : "";
-        const macdV = paneSeries.macd && isNum(paneSeries.macd.line[i]) ? ` · MACD ${num(paneSeries.macd.line[i], 3)} / ${num(paneSeries.macd.signal[i], 3)}` : "";
-        const stoV = paneSeries.stoch && isNum(paneSeries.stoch.k[i]) ? ` · Stoch ${num(paneSeries.stoch.k[i], 1)} / ${num(paneSeries.stoch.d[i], 1)}` : "";
-        const atrV = paneSeries.atr && isNum(paneSeries.atr[i]) ? ` · ATR ${num(paneSeries.atr[i], prec)} (${num(100 * paneSeries.atr[i] / b.c, 1)}%)` : "";
-        const obvV = paneSeries.obv && isNum(paneSeries.obv.vals[i]) ? ` · OBV ${Math.round(paneSeries.obv.vals[i] - paneSeries.obv.base).toLocaleString()}` : "";
+        const macdV = paneSeries.macd && isNum(paneSeries.macd.line[i]) ? ` · MACD ${num(paneSeries.macd.line[i], 3)} / ${L("signal", "its average")} ${num(paneSeries.macd.signal[i], 3)}` : "";
+        const stoV = paneSeries.stoch && isNum(paneSeries.stoch.k[i]) ? ` · ${L("Stochastic %K", "Stochastic")} ${num(paneSeries.stoch.k[i], 1)} / ${L("%D", "its average")} ${num(paneSeries.stoch.d[i], 1)}` : "";
+        const atrV = paneSeries.atr && isNum(paneSeries.atr[i]) ? ` · ${L("ATR", "typical move per bar")} ${num(paneSeries.atr[i], prec)} (${num(100 * paneSeries.atr[i] / b.c, 1)}%)` : "";
+        const obvV = paneSeries.obv && isNum(paneSeries.obv.vals[i]) ? ` · ${L("OBV", "running volume")} ${Math.round(paneSeries.obv.vals[i] - paneSeries.obv.base).toLocaleString()}` : "";
         const pc = (x) => `<span class="${x >= 0 ? "pos" : "neg"}">${x >= 0 ? "+" : ""}${x.toFixed(2)}%</span>`;
-        const cmpV = st.compare ? ` · since start ${pc((b.c / ref - 1) * 100)}${cmpAt && cmpAt.has(b.time) ? `, ${esc(idxName)} ${pc(cmpAt.get(b.time))}` : ""}` : "";
+        const cmpV = st.compare ? ` · ${L("since start of range", "since the start of the chart")} ${pc((b.c / ref - 1) * 100)}${cmpAt && cmpAt.has(b.time) ? `, ${esc(idxName)} ${pc(cmpAt.get(b.time))}` : ""}` : "";
         const tag = b.x ? ` <span class="tag">${sessTag(b)}</span>` : "";
-        const yt = s.intraday && L ? L.yourTimeOfBar(r.market, b.time) : "";
-        legend.innerHTML = `<b>${esc(fmtT(b.time))}</b>${yt ? ` <span class="muted">(${esc(yt)})</span>` : ""}${tag} O ${num(b.o)} H ${num(b.h)} L ${num(b.l)} C <b>${num(b.c)}</b> ${isNum(ch) ? pc(ch * 100) : ""} · Vol ${b.v ? b.v.toLocaleString() : "–"}${cmpV} ${ov}${rsiV}${macdV}${stoV}${atrV}${obvV}`;
+        const yt = s.intraday && LV ? LV.yourTimeOfBar(r.market, b.time) : "";
+        legend.innerHTML = `<b>${esc(fmtT(b.time))}</b>${yt ? ` <span class="muted">(${esc(yt)})</span>` : ""}${tag} ${L("O", "First price")} ${num(b.o)} ${L("H", "highest")} ${num(b.h)} ${L("L", "lowest")} ${num(b.l)} ${L("C", "last")} <b>${num(b.c)}</b> ${isNum(ch) ? pc(ch * 100) : ""} · ${L("Vol", "shares traded")} ${b.v ? b.v.toLocaleString() : "–"}${cmpV} ${ov}${rsiV}${macdV}${stoV}${atrV}${obvV}`;
       };
       show(all.indexOf(shown[shown.length - 1]));
       {
         const lb = shown[shown.length - 1];
-        const what = s.intraday ? `5-minute bar to ${fmtT(lb.time + 300)}` : s.unit === "weekly" ? `week to ${fmtT(lb.time)}` : `daily bar ${fmtT(lb.time)}${live && live.daily ? ", provisional" : ""}`;
+        const what = s.intraday ? [`5-minute bar to ${fmtT(lb.time + 300)}`, `the 5 minutes up to ${fmtT(lb.time + 300)}`] : s.unit === "weekly" ? [`weekly bar to ${fmtT(lb.time)}`, `the week up to ${fmtT(lb.time)}`]
+          : [`daily bar ${fmtT(lb.time)}${live && live.daily ? ", provisional" : ""}`, `the day ${fmtT(lb.time)}${live && live.daily ? ", not finished yet" : ""}`];
         if (typeof document !== "undefined") document.dispatchEvent(new CustomEvent("pchart:last", { detail: { id: r.id, close: lb.c, time: lb.time, unit: s.unit, what } }));
       }
       chart.subscribeCrosshairMove((param) => { if (param && param.time != null && byTime.has(param.time)) show(byTime.get(param.time)); else show(all.indexOf(shown[shown.length - 1])); });
@@ -420,10 +444,10 @@
         const ch = B.c / A.c - 1, bars = b - a;
         const hiM = Math.max(...seg.map((x) => x.h)), loM = Math.min(...seg.map((x) => x.l));
         const cal = Math.round((B.time - A.time) / DAY);
-        const unitW = s.unit === "weekly" ? "week" : s.intraday ? "5-minute bar" : "trading day";
-        return `<b>Measured:</b> ${esc(fmtT(A.time))} close ${num(A.c)} → ${esc(fmtT(B.time))} close ${num(B.c)}: <span class="${ch >= 0 ? "pos" : "neg"}"><b>${ch >= 0 ? "+" : ""}${(ch * 100).toFixed(2)}%</b></span>`
-          + ` (${num(B.c - A.c)} ${esc(ccy)}) over ${bars} ${unitW}${bars === 1 ? "" : "s"}${!s.intraday ? `, ${cal} calendar day${cal === 1 ? "" : "s"}` : ""};`
-          + ` highest ${num(hiM)}, lowest ${num(loM)} in between. <button class="linklike" data-mclear>Clear</button>`;
+        const uw = s.unit === "weekly" ? ["weekly bar", "week"] : s.intraday ? ["5-minute bar", "5-minute bar"] : ["trading day", "trading day"], es = bars === 1 ? "" : "s";
+        const cd = !s.intraday ? `, ${cal} calendar day${cal === 1 ? "" : "s"}` : "", chg2 = `<span class="${ch >= 0 ? "pos" : "neg"}"><b>${ch >= 0 ? "+" : ""}${(ch * 100).toFixed(2)}%</b></span> (${num(B.c - A.c)} ${esc(ccy)})`;
+        return L(`<b>Measured:</b> close ${esc(fmtT(A.time))} ${num(A.c)} → close ${esc(fmtT(B.time))} ${num(B.c)}: ${chg2} over ${bars} ${uw[0]}${es}${cd}; high ${num(hiM)}, low ${num(loM)} in between.`,
+          `<b>Measured:</b> from the closing price on ${esc(fmtT(A.time))}, ${num(A.c)}, to the one on ${esc(fmtT(B.time))}, ${num(B.c)}: ${chg2} in ${bars} ${uw[1]}${es}${cd}. In between, the highest price was ${num(hiM)} and the lowest ${num(loM)}.`) + ` <button class="linklike" data-mclear>Clear</button>`;
       };
       const setMarks = (pts) => {
         if (!LC.createSeriesMarkers) return;
@@ -434,18 +458,18 @@
       chart.subscribeClick((param) => {
         if (!measuring || !param || param.time == null || !byTime.has(param.time)) return;
         const i = byTime.get(param.time);
-        if (mA === null) { mA = i; setMarks([i]); measureOut.hidden = false; measureOut.innerHTML = "Now click a second point."; return; }
+        if (mA === null) { mA = i; setMarks([i]); measureOut.hidden = false; measureOut.innerHTML = L("Click the second point.", "Now click a second point."); return; }
         setMarks([mA, i]); measureOut.innerHTML = mText(mA, i); mA = null;
         const c = measureOut.querySelector("[data-mclear]");
         if (c) c.onclick = () => { setMarks([]); measureOut.hidden = true; measureOut.innerHTML = ""; };
       });
       measureBtn.onclick = () => {
         measuring = !measuring; mA = null; measureBtn.classList.toggle("on", measuring);
-        measureOut.hidden = !measuring && !measureOut.innerHTML.startsWith("<b>Measured");
-        if (measuring) { measureOut.hidden = false; measureOut.innerHTML = "Click a first point on the chart."; }
+        measureOut.hidden = !measuring && !measureOut.querySelector("[data-mclear]");
+        if (measuring) { measureOut.hidden = false; measureOut.innerHTML = L("Click the first point on the chart.", "Click a first point on the chart."); }
       };
       measureOut.hidden = true; measureOut.innerHTML = ""; measureBtn.classList.toggle("on", measuring);
-      if (measuring) { measureOut.hidden = false; measureOut.innerHTML = "Click a first point on the chart."; }
+      if (measuring) { measureOut.hidden = false; measureOut.innerHTML = L("Click the first point on the chart.", "Click a first point on the chart."); }
 
       // range statistics
       const lastB = shown[shown.length - 1];
@@ -453,18 +477,29 @@
       const chg = lastB.c / ref - 1;
       const yearAgo = s.intraday ? null : all.filter((b) => b.time >= lastB.time - 365 * DAY);
       stats.innerHTML = `<span><b>${esc((RANGES.find((x) => x[0] === st.range) || [0, ""])[1])}:</b> <span class="${chg >= 0 ? "pos" : "neg"}">${chg >= 0 ? "+" : ""}${(chg * 100).toFixed(2)}%</span></span>
-        <span><b>High</b> ${num(hi)} · <b>Low</b> ${num(lo)} ${esc(ccy)}</span>
-        ${yearAgo && yearAgo.length && s.unit === "daily" ? `<span><b>52-week range</b> ${num(Math.min(...yearAgo.map((b) => b.l)))} – ${num(Math.max(...yearAgo.map((b) => b.h)))}</span>` : ""}
-        <span><b>Bars:</b> ${esc(s.unit)}</span>`;
-      const zl = zNow || (L ? L.zone(r.market) : null);
-      const liveTxt = live ? ` Includes live prices up to ${esc(new Date(live.upTo * 1000).toISOString().slice(11, 16))} ${esc(zl ? zl.label : "exchange time")} (refreshed every 5 minutes in trading hours${r.market === "US" ? ", 10 in the pre-market and after hours" : ""}, delayed${r.market === "HK" ? " at least 15 minutes" : ""}; these bars are built from 1-minute prices and have no volume until the full update after the close).`
-        + (live.extended && s.intraday ? " Faded bars are pre-market (04:00-09:30) or after-hours (16:00-20:00) trading, which is thin; the daily bar uses the regular session only." : "") : "";
-      note.innerHTML = (s.intraday ? `5-minute bars of the last trading days; moving averages here count 5-minute bars (SMA 50 (5m) is about the last 4 hours of trading, not 50 days). Times are ${esc(zl ? zl.label + ", " + zl.utc : "the exchange's local time")}: the exchange's own clock${L && L.yourTimeOfBar(r.market, s.all[s.all.length - 1].time) ? "; the read-out above also gives your own time" : ""}.` + (live ? "" : " As of the full update after the last close.")
-        : s.unit === "weekly" ? "Weekly bars: each bar is one week (indicators count weeks, so SMA 50 (1W) means 50 weeks)." : live && live.daily ? "Daily bars; today's bar is provisional until the close." : "Daily bars as of the last close.")
-        + liveTxt
-        + (st.type === "ha" ? " Heikin Ashi candles are averages that smooth the trend: they do not show the real open and close (the read-out above does)." : "")
-        + (st.type === "baseline" ? " Baseline: green above, red below the starting price of the range." : "")
-        + (st.totalReturn && !s.intraday ? " Total return: prices before each dividend are lowered by that dividend's share of the price, so changes include reinvested dividends (the index line, if shown, does not)." : "");
+        <span><b>${L("High", "Highest")}</b> ${num(hi)} · <b>${L("Low", "Lowest")}</b> ${num(lo)} ${esc(ccy)}</span>
+        ${yearAgo && yearAgo.length && s.unit === "daily" ? `<span><b>${L("52-week range", "Lowest and highest in 52 weeks")}</b> ${num(Math.min(...yearAgo.map((b) => b.l)))} – ${num(Math.max(...yearAgo.map((b) => b.h)))}</span>` : ""}
+        <span><b>${L("Bar interval:", "Each bar is:")}</b> ${s.unit === "weekly" ? L("weekly", "a week") : s.intraday ? L("5-minute", "5 minutes") : L("daily", "a day")}</span>`;
+      const zl = zNow || (LV ? LV.zone(r.market) : null), us = r.market === "US", hk = r.market === "HK";
+      // [Pro, Plain] pieces, joined below
+      const N = [[], []], add = (pro, plain) => { N[0].push(pro); N[1].push(plain); };
+      const tz2 = zl ? esc(zl.label + ", " + zl.utc) : "exchange local time", mine = LV && s.intraday && LV.yourTimeOfBar(r.market, s.all[s.all.length - 1].time);
+      if (s.intraday) {
+        add(`5-minute bars of the most recent sessions; moving averages are computed on 5-minute bars (SMA 50 (5m) covers about the last 4 hours of trading, not 50 days). Times: ${tz2} (exchange clock)${mine ? "; the read-out above also shows your local time" : ""}.${live ? "" : " As of the full update after the last close."}`,
+            `Each bar is 5 minutes of the last trading days. The averages here also count 5-minute bars: "average of 50 5-minute bars" (SMA 50) is about the last 4 hours of trading, not 50 days. Times are ${tz2}: the clock at the stock exchange${mine ? "; the line above the chart also gives your own time" : ""}.${live ? "" : " The prices are from the full update after the last close."}`);
+      } else if (s.unit === "weekly") add("Weekly bars: indicators are computed on weeks, so SMA 50 (1W) means 50 weeks.", "Each bar is one week. The averages count weeks too, so the 50-week average (SMA 50) really means 50 weeks.");
+      else if (live && live.daily) add("Daily bars; today's bar is provisional until the close.", "Each bar is one day; today's bar can still change until the market closes.");
+      else add("Daily bars as of the last close.", "Each bar is one day, up to the last close.");
+      if (live) {
+        const upTo = `${esc(new Date(live.upTo * 1000).toISOString().slice(11, 16))} ${esc(zl ? zl.label : "exchange time")}`;
+        add(`Includes live quotes up to ${upTo} (refreshed every 5 minutes in regular trading hours${us ? ", every 10 in pre-market and after-hours trading" : ""}, delayed${hk ? " by at least 15 minutes" : ""}; these bars are built from 1-minute prices and carry no volume until the full update after the close).`,
+            `Today's newest prices are included up to ${upTo} (refreshed every 5 minutes while the market is open${us ? ", every 10 before the opening and after the close" : ""}, a little late${hk ? ", at least 15 minutes" : ""}; these bars are built from 1-minute prices, and the number of shares traded is added by the full update after the close).`);
+        if (live.extended && s.intraday) add("Faded bars: pre-market (04:00-09:30) and after-hours (16:00-20:00) trading, which is thin; the daily bar uses the regular session only.", "The pale bars are trades before the opening (04:00-09:30) or after the close (16:00-20:00), when few people trade; the daily bar uses only normal trading hours.");
+      }
+      if (st.type === "ha") add("Heikin Ashi candles are averages that smooth the trend: they do not show the actual open and close (the read-out above does).", "Heikin Ashi candles are averages that make the direction easier to see: they don't show the real first and last prices (the line above the chart does).");
+      if (st.type === "baseline") add("Baseline: green above, red below the range's starting price.", "Baseline: green when the price is above where this period started, red when it is below.");
+      if (st.totalReturn && !s.intraday) add("Total return: prices before each ex-dividend date are scaled down by the dividend yield, so changes include reinvested dividends (the benchmark line, if shown, does not).", "Dividends included: prices before each dividend are lowered by that dividend's share of the price, so the changes include dividends used to buy more shares (the market's line, if shown, does not).");
+      note.innerHTML = L(N[0].join(" "), N[1].join(" "));
     }
 
     async function showStatus() {
@@ -473,8 +508,9 @@
       const mst = stAll && stAll.markets ? stAll.markets[r.market] : null;
       const upd = mst && mst.updated ? new Date(mst.updated) : null;
       const ago = upd ? Math.max(0, Math.round((Date.now() - upd.getTime()) / 60000)) : null;
-      statusEl.innerHTML = `<span class="live-dot ${window.LIVE.session(r.market).name === "regular" ? "on" : ""}"></span>${esc(window.LIVE.marketLine(r.market, mst))}`
-        + (upd ? ` <span class="muted">Live prices checked ${ago < 1 ? "just now" : ago + " min ago"}${live ? `, up to ${esc(new Date(live.upTo * 1000).toISOString().slice(11, 16))} ${esc(window.LIVE.zone(r.market).label)}` : ""}; the chart updates by itself.</span>` : "");
+      statusEl.innerHTML = `<span class="live-dot ${window.LIVE.session(r.market).name === "regular" ? "on" : ""}"></span>${window.LIVE.marketLineHTML(r.market, mst)}`
+        + (upd ? (() => { const a = ago < 1 ? "just now" : ago + " min ago", u = live ? `, up to ${esc(new Date(live.upTo * 1000).toISOString().slice(11, 16))} ${esc(window.LIVE.zone(r.market).label)}` : "";
+            return ` <span class="muted">${L(`Live quotes checked ${a}${u}; the chart refreshes automatically.`, `The newest prices were checked ${a}${u}; the chart updates by itself.`)}</span>`; })() : "");
     }
     async function refreshLive(changed) {
       if (!document.body.contains(el)) { stopWatch(); return; }

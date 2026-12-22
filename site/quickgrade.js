@@ -28,6 +28,8 @@
   const node = typeof module !== "undefined" && module.exports;
   const M = node ? require("./metrics.js") : root.METRICS;
   const IND = node ? require("./indicators.js") : root.IND;
+  // every reason is written in both wordings, Pro and Plain, joined in one string (site/lang.js: L.join; L.dual shows it)
+  const J = (node ? require("./lang.js") : root.L).join;
   const isNum = (x) => typeof x === "number" && isFinite(x);
   const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
@@ -35,7 +37,8 @@
   const STEP = 5;                     // a new test trade every 5 trading days: test weeks never overlap
   const PEG = 7.8;                    // HK dollars per US dollar (the peg: 7.75-7.85), to compare turnover across markets
   const W = { liquidity: 0.15, volatility: 0.15, trend: 0.20, news: 0.15, reward: 0.35 };
-  const NAMES = { liquidity: "Liquidity", volatility: "Volatility", trend: "Trend and momentum", news: "News and events", reward: "Reward for the risk" };
+  const NAMES = { liquidity: J("Liquidity", "Easy to buy and sell? (liquidity)"), volatility: J("Volatility", "How much it moves (volatility)"), trend: J("Trend and momentum", "Which way it is heading (trend and momentum)"),
+    news: J("News and events", "News and events"), reward: J("Reward for the risk", "Reward for the risk") };
   const BUY = 70, WATCH = 50;         // Buy 70-100, Watch 50-69, Avoid 0-49
   const CAP_GATE = 69, CAP_HARD = 49;
   const RR_MIN = 1.5;                 // the least reward-to-risk ratio, after costs, for a Buy
@@ -70,9 +73,12 @@
   const zoneOf = (rsi) => (!isNum(rsi) ? "normal" : rsi < 30 ? "oversold" : rsi > 70 ? "overbought" : "normal");
   // the short-term state a test week starts in: kind of trend and RSI zone (9 states)
   const stateOf = (pts, rsi) => bucketOf(pts) + "/" + zoneOf(rsi);
-  const BUCKET_TEXT = { up: "up-trend (3 or 4 of the 4 signs, not overbought)", mixed: "mixed trend (2 signs, or overbought)", down: "down-trend (0 or 1 sign)" };
-  const ZONE_TEXT = { oversold: "RSI below 30 (sold hard lately)", overbought: "RSI above 70 (bought hard lately)", normal: "RSI between 30 and 70" };
-  const stateText = (st) => { const [b, z] = String(st || "").split("/"); return `${BUCKET_TEXT[b] || b}, ${ZONE_TEXT[z] || z}`; };
+  // (two different RSI limits: above 75 takes points off the trend's signs; the RSI zone calls above 70 overbought)
+  const BUCKET_TEXT = { up: ["up-trend (3 or 4 of the 4 trend signs, RSI not above 75)", "a rising trend (3 or 4 of 4 signs point up, and it hasn't been bought too fast)"],
+    mixed: ["mixed trend (2 signs, or RSI above 75)", "no clear trend (2 of 4 signs point up, or it has been bought very fast lately)"], down: ["down-trend (0 or 1 sign)", "a falling trend (at most 1 of 4 signs points up)"] };
+  const ZONE_TEXT = { oversold: ["RSI below 30 (oversold)", "sold heavily lately (RSI below 30)"], overbought: ["RSI above 70 (overbought)", "bought heavily lately (RSI above 70)"], normal: ["RSI between 30 and 70 (neutral)", "neither sold nor bought unusually heavily (RSI between 30 and 70)"] };
+  const st2 = (st, k) => { const [b, z] = String(st || "").split("/"); return `${(BUCKET_TEXT[b] || [b, b])[k]}, ${(ZONE_TEXT[z] || [z, z])[k]}`; };
+  const stateText = (st) => J(st2(st, 0), st2(st, 1));
 
   // ------------------------------------------------------------------ chart facts on the last day
   function facts(d) {
@@ -104,17 +110,17 @@
   // ------------------------------------------------------------------ the plan: entry, stop, target
   function plan(r, x) {
     const A = x.atr, E = M.snap(r.price, M.step(r));
-    let S = x.low10 - 0.25 * A, stopWhy = "a quarter of a typical day's range (ATR) under the lowest price of the last 10 trading days, where buyers last stepped in";
-    if (E - S < 0.75 * A) { S = E - A; stopWhy = "one typical day's range (ATR) under the entry: the recent low is too close to use, a normal day's wobble would hit it"; }
-    else if (E - S > 2.5 * A) { S = E - 1.5 * A; stopWhy = "1.5 typical day's ranges (ATR) under the entry: the recent low is too far away for a week's trade"; }
+    let S = x.low10 - 0.25 * A, stopWhy = J("0.25 × ATR(14) below the 10-day low, where buying interest last appeared", "a quarter (0.25) of a typical day's range under the lowest price of the last 10 trading days, where buyers last stepped in");
+    if (E - S < 0.75 * A) { S = E - A; stopWhy = J("1 × ATR(14) below the entry: the 10-day low is too close, within normal daily noise", "1 typical day's range under the entry: the recent low is too close to use, because a normal day's wobble would hit it"); }
+    else if (E - S > 2.5 * A) { S = E - 1.5 * A; stopWhy = J("1.5 × ATR(14) below the entry: the 10-day low is too distant for a 1-week trade", "1.5 typical day's ranges under the entry: the recent low is too far away for a week's trade"); }
     S = M.roundToStep(r, S, -1);
     const risk = E - S;
     let T, targetWhy;
     const top = x.high20 - 0.1 * A;
-    if (top - E >= 2 * risk) { T = E + 2 * risk; targetWhy = "twice the risk above the entry, under the 20-day high"; }
-    else if (top - E >= 1.5 * risk) { T = top; targetWhy = "just under the highest price of the last 20 trading days, where sellers last appeared"; }
-    else if (E >= x.high20 - 0.25 * A) { T = E + 2 * risk; targetWhy = "twice the risk above the entry: the price is at its 20-day high, so no recent level stands above it"; }
-    else { T = top; targetWhy = "just under the 20-day high, less than 1.5 times the risk away: the price is pressing against it"; }
+    if (top - E >= 2 * risk) { T = E + 2 * risk; targetWhy = J("2 × the risk above the entry, below the 20-day high", "2 times as far above the entry as the stop is below it, and still under the highest price of the last 20 trading days"); }
+    else if (top - E >= 1.5 * risk) { T = top; targetWhy = J("just below the 20-day high, the most recent resistance", "just under the highest price of the last 20 trading days, where sellers last appeared"); }
+    else if (E >= x.high20 - 0.25 * A) { T = E + 2 * risk; targetWhy = J("2 × the risk above the entry: the price is at its 20-day high, so no recent resistance stands above it", "2 times as far above the entry as the stop is below it: the price is at its highest of the last 20 trading days, so no recent selling level stands above it"); }
+    else { T = top; targetWhy = J("just below the 20-day high, less than 1.5 × the risk away: the price is testing resistance", "just under the highest price of the last 20 trading days, less than 1.5 times the risk away: the price is pushing against it"); }
     T = M.roundToStep(r, T, -1);
     if (!(T > E)) T = M.roundToStep(r, E + M.step(r), +1);
     const entryLo = M.roundToStep(r, Math.max(E - 0.25 * A, S + 0.5 * risk), +1);
@@ -276,21 +282,21 @@
     const n = st.results_in_trading_days;
     if (web && web.results) {
       const rd = Math.round(Date.parse(web.results + "T00:00:00Z") / 86400000);
-      if (isFinite(rd) && rd >= day && rd <= day + 7) { resultsInWindow = true; items.push({ kind: "results", date: web.results, effect: null, why: `results due on ${web.results} (checked): the price can jump past the stop` }); }
-      else if (isFinite(rd) && rd > day + 7 && rd <= day + 14) { score -= 10; items.push({ kind: "results", date: web.results, effect: -10, why: `results due on ${web.results} (checked), just after the week` }); }
+      if (isFinite(rd) && rd >= day && rd <= day + 7) { resultsInWindow = true; items.push({ kind: "results", date: web.results, effect: null, why: J(`results due on ${web.results} (verified): the price can gap through the stop`, `results are due on ${web.results} (checked): the price can jump past the stop when they come out`) }); }
+      else if (isFinite(rd) && rd > day + 7 && rd <= day + 14) { score -= 10; items.push({ kind: "results", date: web.results, effect: -10, why: J(`results due on ${web.results} (verified), shortly after the week`, `results are due on ${web.results} (checked), just after the week`) }); }
     } else if (st.next_results_date && isNum(n) && n >= 0) {
       if (n <= H) {
         resultsInWindow = true;
-        items.push({ kind: "results", date: st.next_results_date, effect: 0, why: `results possibly around ${st.next_results_date} (estimated from past report dates, not confirmed): no Buy until it is checked; not scored` });
+        items.push({ kind: "results", date: st.next_results_date, effect: 0, why: J(`results possibly around ${st.next_results_date} (estimated from past announcement dates, unconfirmed): blocks a Buy until verified; not scored`, `results may come out around ${st.next_results_date} (our guess from past dates, not confirmed): no Buy until someone checks; it doesn't change the score`) });
       } else if (n <= 2 * H) {
-        items.push({ kind: "results", date: st.next_results_date, effect: 0, why: `results possibly around ${st.next_results_date}, just after the week (estimated from past report dates, not confirmed; not scored)` });
+        items.push({ kind: "results", date: st.next_results_date, effect: 0, why: J(`results possibly around ${st.next_results_date}, shortly after the week (estimated from past announcement dates, unconfirmed; not scored)`, `results may come out around ${st.next_results_date}, just after the week (our guess from past dates, not confirmed; it doesn't change the score)`) });
       }
     }
     const divs = ((P && P.div) || []).filter((d) => d && d[1] > 0);
     if (web && web.exdiv) {
       // an ex-dividend date checked by hand: only one inside the next 7 calendar days counts
       const xd = Math.round(Date.parse(web.exdiv + "T00:00:00Z") / 86400000);
-      if (isFinite(xd) && xd > day && xd <= day + 7) { score -= 5; items.push({ kind: "dividend", date: web.exdiv, effect: -5, why: `ex-dividend on ${web.exdiv} (checked): the price drops by the dividend that day` }); }
+      if (isFinite(xd) && xd > day && xd <= day + 7) { score -= 5; items.push({ kind: "dividend", date: web.exdiv, effect: -5, why: J(`ex-dividend on ${web.exdiv} (verified): the price falls by the dividend on that day`, `from ${web.exdiv} (checked), new buyers no longer get the next dividend, so the price drops by about that amount that day (it goes "ex-dividend")`) }); }
     } else {
       // a dividend that went ex in this same week of an earlier year (a pattern, not a confirmed date), unless this
       // period's dividend has already gone ex (the last one is more recent than about half the usual gap)
@@ -301,7 +307,7 @@
       let past = null;
       if (!already) for (const [t] of divs) for (let y = 1; y <= 3; y++) { const s = t + Math.round(365.25 * y); if (s >= day - 2 && s <= day + 9) past = t; }
       // a guess from earlier years is shown but not scored (around year-end many funds go ex a few days early or late)
-      if (past !== null) items.push({ kind: "dividend", date: dayISO(past), effect: 0, why: `possible ex-dividend this week: one went ex on ${dayISO(past)}, the same week of an earlier year (a guess, not a confirmed date, so not scored); the price drops by the dividend that day` });
+      if (past !== null) items.push({ kind: "dividend", date: dayISO(past), effect: 0, why: J(`possible ex-dividend date this week: it went ex-dividend on ${dayISO(past)}, the same week of an earlier year (unconfirmed, not scored); the price falls by the dividend on that day`, `it may go "ex-dividend" this week (from that day, new buyers no longer get the next dividend and the price drops by about that amount): it did on ${dayISO(past)}, the same week of an earlier year. A guess, not a confirmed date, so it doesn't change the score`) });
     }
     for (const it of (web && web.items) || []) { if (isNum(it.effect)) score += it.effect; items.push(Object.assign({ kind: "news" }, it)); }
     if (resultsInWindow && web && web.results) score = Math.min(score, 10);
@@ -325,12 +331,12 @@
     const p = plan(r, x);
     const hard = [];
     const pct = (z, dd = 1) => (isNum(z) ? (100 * z).toFixed(dd) + "%" : "–");
-    if (stale) hard.push(`no trades for ${r.stale_days} days: the price is stale`);
-    if (!(x.turnover > 0)) hard.push("no trading in the last 20 days");
-    else if (L < 30 || !(usd >= MIN_TURNOVER_USD)) hard.push(`too thinly traded (liquidity score ${Math.round(L)} of 100, the floor is 30; typical day about US$${Math.round(usd || 0).toLocaleString("en-US")} traded, the floor is US$200,000; spread ${pct(st.spread, 2)})`);
-    if (x.atrPct > 0.10) hard.push(`too jumpy for a week's trade (typical day's range ${pct(x.atrPct)})`);
-    if (!(x.atrPct >= 1e-4)) hard.push("the price hardly moves (typical day's range below 0.01%)");
-    if (lev) hard.push("a leveraged or inverse fund: gains and losses are multiplied and reset every day, so over a week it drifts from the index (regulators warn these are for experienced traders, usually for one day)");
+    if (stale) hard.push(J(`stale price: no trades for ${r.stale_days} days`, `nobody has traded it for ${r.stale_days} days, so its price is old`));
+    if (!(x.turnover > 0)) hard.push(J("no trading in the last 20 days", "nobody traded it in the last 20 days"));
+    else if (L < 30 || !(usd >= MIN_TURNOVER_USD)) { const q = `US$${Math.round(usd || 0).toLocaleString("en-US")}`; hard.push(J(`illiquid (liquidity score ${Math.round(L)} of 100, minimum 30; typical daily turnover about ${q}, minimum US$200,000; spread ${pct(st.spread, 2)})`, `too little traded (liquidity score ${Math.round(L)} of 100, at least 30 needed; on a typical day about ${q} changes hands, at least US$200,000 needed; gap between buying and selling price ${pct(st.spread, 2)})`)); }
+    if (x.atrPct > 0.10) hard.push(J(`too volatile for a 1-week trade (ATR ${pct(x.atrPct)} of the price)`, `too jumpy for a week's trade (it moves about ${pct(x.atrPct)} on a typical day)`));
+    if (!(x.atrPct >= 1e-4)) hard.push(J("negligible price movement (ATR below 0.01% of the price)", "the price hardly moves (less than 0.01% on a typical day)"));
+    if (lev) hard.push(J("leveraged or inverse fund: daily resets multiply gains and losses, so over a week its return diverges from the index multiple (regulators warn these products are for experienced traders, typically for one day)", "a fund that multiplies or reverses an index's moves (leveraged or inverse): its gains and losses are multiplied and it starts again every day, so over a week it drifts away from the index (regulators warn these are for experienced traders, usually for one day)"));
     const sig5 = st.horizons && st.horizons["5"] && isNum(st.horizons["5"].sigma) ? st.horizons["5"].sigma : null;
     return {
       id: r.id, x, plan: p, L, Tn, Sp, empty: liq.empty, usd, lev, stale, hard, sig5,
@@ -382,17 +388,17 @@
     const subs = { liquidity: c.L, volatility: V, trend: c.Tr, news: nw.score, reward: Rw };
     const raw = Math.round(Object.entries(W).reduce((t, [key, w]) => t + w * subs[key], 0));
     const gates = [];
-    if (!est) gates.push("no history to measure the chances");
+    if (!est) gates.push(J("no price history to estimate the probabilities", "not enough past prices to measure the chances"));
     else {
-      const pc = (z) => (isNum(z) ? Math.round(100 * z) + "%" : "–"), need = Math.round(100 * P_EDGE) + "%";
-      if (!(out.probPos >= P_EDGE)) gates.push(`expected value of the whole plan after costs (${isNum(out.evR) ? (out.evR >= 0 ? "+" : "") + out.evR.toFixed(3) : "–"} × the risk) is not clearly above zero: ${pc(out.probPos)} confidence, needs ${need}`);
-      if (!(out.probUser >= P_EDGE)) gates.push(`expected value by p × reward − (1 − p) × risk after costs (${isNum(out.evUserR) ? (out.evUserR >= 0 ? "+" : "") + out.evUserR.toFixed(3) : "–"} × the risk) is not clearly above zero: ${pc(out.probUser)} confidence, needs ${need}`);
-      if (!(out.probEdge >= P_EDGE)) gates.push(`not clearly better than the average stock: ${pc(out.probEdge)} confidence that the average edge after costs is above zero, needs ${need}`);
+      const pc = (z) => (isNum(z) ? Math.round(100 * z) + "%" : "–"), need = Math.round(100 * P_EDGE) + "%", R = (v) => (isNum(v) ? (v >= 0 ? "+" : "") + v.toFixed(3) : "–");
+      if (!(out.probPos >= P_EDGE)) gates.push(J(`expected value of the whole plan after costs (${R(out.evR)} × the risk) not clearly above zero: ${pc(out.probPos)} confidence, ${need} required`, `the average result of the whole plan after costs (${R(out.evR)} × the risk) isn't clearly above zero: we are ${pc(out.probPos)} sure, and need ${need}`));
+      if (!(out.probUser >= P_EDGE)) gates.push(J(`expected value by p × reward − (1 − p) × risk after costs (${R(out.evUserR)} × the risk) not clearly above zero: ${pc(out.probUser)} confidence, ${need} required`, `the formula "chance of winning × gain − chance of losing × loss", after costs, gives ${R(out.evUserR)} × the risk, which isn't clearly above zero: we are ${pc(out.probUser)} sure, and need ${need}`));
+      if (!(out.probEdge >= P_EDGE)) gates.push(J(`not clearly better than the average stock: ${pc(out.probEdge)} confidence that the average edge after costs is above zero, ${need} required`, `not clearly better than an average share: we are ${pc(out.probEdge)} sure that on average it does better after costs, and need ${need}`));
     }
-    if (!(rrNet >= RR_MIN)) gates.push(`reward-to-risk after costs ${isNum(rrNet) ? rrNet.toFixed(2) : "–"} : 1, below ${RR_MIN} : 1`);
-    if (nw.resultsInWindow) gates.push("results are (or may be) due within the week");
-    if (nw.checked !== "web") gates.push("news not checked by a person yet: read the latest headlines first");
-    if (nw.score < 40) gates.push("news is negative");
+    if (!(rrNet >= RR_MIN)) { const rr = isNum(rrNet) ? rrNet.toFixed(2) : "–"; gates.push(J(`reward-to-risk after costs ${rr} : 1, below the ${RR_MIN} : 1 minimum`, `for every 1 you risk you could gain only ${rr} after costs; at least ${RR_MIN} is needed (${RR_MIN} : 1)`)); }
+    if (nw.resultsInWindow) gates.push(J("results are (or may be) due within the week", "the company reports results within the week, or may do: the price can jump that day"));
+    if (nw.checked !== "web") gates.push(J("news not yet checked by a person: read the latest headlines first", "no person has checked the news yet: read the latest headlines first"));
+    if (nw.score < 40) gates.push(J("negative news", "the news about it is bad"));
     let score = raw, cap = null;
     if (c.hard.length) { if (score > CAP_HARD) { score = CAP_HARD; cap = CAP_HARD; } }
     else if (gates.length) { if (score > CAP_GATE) { score = CAP_GATE; cap = CAP_GATE; } }

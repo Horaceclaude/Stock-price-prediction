@@ -5,6 +5,7 @@
    Inputs come from the nightly run (short_term.sim in the stock's file); nothing is sent anywhere. */
 (function () {
   "use strict";
+  const L = window.L;      // both wordings of every text (site/lang.js)
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const isNum = (x) => typeof x === "number" && isFinite(x);
   const pct = (x, d = 1, sign = false) => (isNum(x) ? (sign && x > 0 ? "+" : "") + (x * 100).toFixed(d) + "%" : "–");
@@ -25,14 +26,14 @@
 
   function svgPaths(hist, res, band, paths, S0, up, down, ccy, days, pxs) {
     pxs = pxs || ((x) => num(x));
-    const W = 720, H = 300, L = 54, Rr = 12, T = 12, B = 30;
+    const W = 720, H = 300, Lm = 54, Rr = 12, T = 12, B = 30;
     const histN = Math.max(hist.length, 1), total = histN + days;
     const v = band.values.map((arr) => Array.from(arr, (m) => m * S0));     // bands are multiples of today's price
     if (!hist.length) hist = [S0];
     const allVals = [...hist, ...v[0], ...v[v.length - 1], up || S0, down || S0].filter(isNum);
     let lo = Math.min(...allVals), hi = Math.max(...allVals);
     const padv = (hi - lo) * 0.06 || S0 * 0.02; lo -= padv; hi += padv;
-    const x = (i) => L + (i / Math.max(total - 1, 1)) * (W - L - Rr);
+    const x = (i) => Lm + (i / Math.max(total - 1, 1)) * (W - Lm - Rr);
     const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
     const nowX = x(histN - 1);
     const line = (vals, off) => vals.map((v, i) => `${i ? "L" : "M"}${x(off + i).toFixed(1)},${y(v).toFixed(1)}`).join("");
@@ -40,9 +41,9 @@
     const area = (a, b) => `${line(fut(a), histN - 1)}L${[...fut(b)].reverse().map((v, i) => `${x(histN - 1 + fut(b).length - 1 - i).toFixed(1)},${y(v).toFixed(1)}`).join("L")}Z`;
     const ticks = 5, tv = Array.from({ length: ticks }, (_, k) => lo + (hi - lo) * (k + 0.5) / ticks);
     const clip = "simclip" + Math.round(S0 * 1000) % 100000;
-    return `<svg viewBox="0 0 ${W} ${H}" class="sim-svg" role="img" aria-label="Simulated price paths with percentile bands">
-      <defs><clipPath id="${clip}"><rect x="${L}" y="${T}" width="${W - L - Rr}" height="${H - T - B}"/></clipPath></defs>
-      ${tv.map((t) => `<line x1="${L}" x2="${W - Rr}" y1="${y(t)}" y2="${y(t)}" stroke="#EEF1F5"/><text x="${L - 6}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="#5C6B68">${pxs(t)}</text>`).join("")}
+    return `<svg viewBox="0 0 ${W} ${H}" class="sim-svg" role="img"${L.attr("aria-label", "Simulated price paths with percentile bands", "Many possible price paths, with shaded areas for where most of them went")}>
+      <defs><clipPath id="${clip}"><rect x="${Lm}" y="${T}" width="${W - Lm - Rr}" height="${H - T - B}"/></clipPath></defs>
+      ${tv.map((t) => `<line x1="${Lm}" x2="${W - Rr}" y1="${y(t)}" y2="${y(t)}" stroke="#EEF1F5"/><text x="${Lm - 6}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="#5C6B68">${pxs(t)}</text>`).join("")}
       <line x1="${nowX}" x2="${nowX}" y1="${T}" y2="${H - B}" stroke="#B0B8B6" stroke-dasharray="3,3"/>
       <text x="${nowX}" y="${H - 10}" text-anchor="middle" font-size="11" fill="#5C6B68">today</text>
       <text x="${x(total - 1)}" y="${H - 10}" text-anchor="end" font-size="11" fill="#5C6B68">+${esc(days)} trading day${days === 1 ? "" : "s"}</text>
@@ -59,22 +60,22 @@
 
   function svgHist(ends, S0, up, down, pxs) {
     pxs = pxs || ((x) => num(x));
-    const W = 720, H = 170, L = 54, Rr = 12, T = 10, B = 26, bins = 40;
+    const W = 720, H = 170, Lm = 54, Rr = 12, T = 10, B = 26, bins = 40;
     const s = Float64Array.from(ends).sort();
     const lo = s[Math.floor(s.length * 0.005)], hi = s[Math.ceil(s.length * 0.995) - 1];
     const w = (hi - lo) / bins || 1, cnt = new Array(bins).fill(0);
     let outside = 0;
     for (const v of ends) { if (v < lo || v > hi) { outside++; continue; } cnt[Math.min(bins - 1, Math.floor((v - lo) / w))]++; }
     const mx = Math.max(...cnt);
-    const x = (v) => L + ((v - lo) / (hi - lo)) * (W - L - Rr);
-    const bw = (W - L - Rr) / bins;
+    const x = (v) => Lm + ((v - lo) / (hi - lo)) * (W - Lm - Rr);
+    const bw = (W - Lm - Rr) / bins;
     const marks = [[S0, "today", "#1B2A2F"], [up, "target", "#0E9F6E"], [down, "stop", "#D1352B"]].filter(([v]) => isNum(v) && v > lo && v < hi);
-    return `<svg viewBox="0 0 ${W} ${H}" class="sim-svg" role="img" aria-label="How often each end price came out">
+    return `<svg viewBox="0 0 ${W} ${H}" class="sim-svg" role="img"${L.attr("aria-label", "Histogram of simulated end prices", "How often each end price came out")}>
       ${cnt.map((c, k) => { const mid = lo + (k + 0.5) * w; const col = up && mid >= up ? "rgba(14,159,110,0.55)" : down && mid <= down ? "rgba(209,53,43,0.55)" : "rgba(47,102,144,0.45)";
-        const hgt = (c / mx) * (H - T - B); return `<rect x="${(L + k * bw + 0.5).toFixed(1)}" y="${(H - B - hgt).toFixed(1)}" width="${(bw - 1).toFixed(1)}" height="${hgt.toFixed(1)}" fill="${col}"/>`; }).join("")}
+        const hgt = (c / mx) * (H - T - B); return `<rect x="${(Lm + k * bw + 0.5).toFixed(1)}" y="${(H - B - hgt).toFixed(1)}" width="${(bw - 1).toFixed(1)}" height="${hgt.toFixed(1)}" fill="${col}"/>`; }).join("")}
       ${marks.map(([v, l, c]) => `<line x1="${x(v)}" x2="${x(v)}" y1="${T}" y2="${H - B}" stroke="${c}" stroke-dasharray="4,3"/><text x="${x(v)}" y="${T + 10}" text-anchor="middle" font-size="11" fill="${c}">${l}</text>`).join("")}
-      <text x="${L}" y="${H - 8}" font-size="11" fill="#5C6B68">${pxs(lo)}</text><text x="${W - Rr}" y="${H - 8}" text-anchor="end" font-size="11" fill="#5C6B68">${pxs(hi)}</text>
-      <text x="${(L + W - Rr) / 2}" y="${H - 8}" text-anchor="middle" font-size="11" fill="#5C6B68">${outside ? `the most extreme ${(100 * outside / ends.length).toFixed(1)}% of paths are off the scale` : ""}</text>
+      <text x="${Lm}" y="${H - 8}" font-size="11" fill="#5C6B68">${pxs(lo)}</text><text x="${W - Rr}" y="${H - 8}" text-anchor="end" font-size="11" fill="#5C6B68">${pxs(hi)}</text>
+      <text x="${(Lm + W - Rr) / 2}" y="${H - 8}" text-anchor="middle" font-size="11" fill="#5C6B68">${outside ? L.svg(`the most extreme ${(100 * outside / ends.length).toFixed(1)}% of paths are outside the axis range`, `the most extreme ${(100 * outside / ends.length).toFixed(1)}% of the futures don't fit on this picture`) : ""}</text>
     </svg>`;
   }
 
@@ -108,23 +109,25 @@
     // a target one typical move up and a stop one typical move down, on prices the market can trade at
     const defaults = (key) => { const sd = Math.sqrt(horizonVar(sim, key) || 0); return { up: M.roundToStep(r, S0 * Math.exp(sd), +1), down: M.roundToStep(r, S0 * Math.exp(-sd), -1) }; };
     Object.assign(state, defaults(state.hz));
-    el.innerHTML = `<div class="card sim"><h2>🎲 Price simulator</h2>
-      <p class="small">Thousands of possible paths for ${esc(r.symbol)}'s price, drawn with the same models as this page's forecasts: its own volatility, which rises after big moves, and the shape of its own past daily moves${sim.year && sim.year.regimes ? "; for a year also calm and stressed periods and sudden jumps" : ""}. Change the period, a target and a stop, then see how often each happens.</p>
+    const sy = esc(r.symbol), reg = sim.year && sim.year.regimes;
+    el.innerHTML = `<div class="card sim"><h2>🎲 ${L("Price simulator (Monte Carlo)", "Price simulator")}</h2>
+      ${L.p(`Monte Carlo simulation of ${sy}'s price with the models behind this page's forecasts: its conditional volatility, which rises after large moves, and the empirical distribution of its own daily returns${reg ? "; for the 1-year horizon also calm and stressed volatility regimes and price jumps" : ""}. Set the horizon, a target and a stop to see the probability of each event.`,
+        `Thousands of possible paths for ${sy}'s price, drawn with the same models as this page's forecasts. They use how much this one moves (more after big moves) and the pattern of its own past daily moves${reg ? "; for 1 year also calm and stressed times and sudden jumps" : ""}. Change the period, a target price and a stop price, then see how often each one happens.`, "small")}
       <div class="sim-bar small">
         <span class="seg">${avail.map(([k, l]) => `<button data-hz="${k}" class="${k === state.hz ? "on" : ""}">${l}</button>`).join("")}</span>
-        <label>Paths <select data-n>${[1000, 5000, 20000].map((v) => `<option value="${v}" ${v === state.n ? "selected" : ""}>${v.toLocaleString()}</option>`).join("")}</select></label>
-        <label>Target <input data-up type="number" step="${M.step(r)}" value="${state.up}"></label>
-        <label>Stop <input data-down type="number" step="${M.step(r)}" value="${state.down}"></label>
-        <label title="Total volatility: how much the price swings, counting every move (the market's and the stock's own), as a yearly rate. Change it to see what a calmer or wilder market would do.">Total volatility <input data-vol type="number" min="1" max="400" step="1" value="${(100 * modelVol(state.hz)).toFixed(0)}">% a year</label>
-        <label title="Which volatility to start from">from <select data-basis>
-          <option value="period">this period's forecast</option>
-          <option value="year">the 1-year forecast (as in the summary)</option>
-          ${isNum(M.volOwn(r)) ? `<option value="own">own swings only, beyond the market (for comparison)</option>` : ""}</select></label>
-        <button data-run class="primary">Run again</button>
+        <label>${L("Paths", "Futures to try")} <select data-n>${[1000, 5000, 20000].map((v) => `<option value="${v}" ${v === state.n ? "selected" : ""}>${v.toLocaleString()}</option>`).join("")}</select></label>
+        <label>${L("Target price", "Target (a price you hope for)")} <input data-up type="number" step="${M.step(r)}" value="${state.up}"></label>
+        <label>${L("Stop price", "Stop (a price to get out at)")} <input data-down type="number" step="${M.step(r)}" value="${state.down}"></label>
+        <label${L.attr("title", "Total volatility: the annualised standard deviation of all returns, market-wide and stock-specific. Change it to simulate a calmer or more volatile market.", "Total volatility: how much the price swings, counting every move (the market's and its own), as a yearly rate. Change it to see what a calmer or wilder market would do.")}>${L("Total volatility", "How much it swings (total volatility)")} <input data-vol type="number" min="1" max="400" step="1" value="${(100 * modelVol(state.hz)).toFixed(0)}">${L("% annualised", "% a year")}</label>
+        <label${L.attr("title", "Volatility estimate used as the starting value", "Which volatility number to start from")}>${L("source", "taken from")} <select data-basis>
+          ${L.opt("period", "forecast for this horizon", "this period's forecast")}
+          ${L.opt("year", "1-year forecast (as in Key conclusions)", "the 1-year forecast (as in the short answer at the top)")}
+          ${isNum(M.volOwn(r)) ? L.opt("own", "idiosyncratic volatility only, excluding the market (for comparison)", "only its own swings, without the market's (for comparison)") : ""}</select></label>
+        <button data-run class="primary">${L("Re-run", "Run again")}</button>
       </div>
       <p class="small muted sim-volnote"></p>
-      <details class="small"><summary>Trading costs (shared with the Short-term outlook)</summary>${FE ? FE.controls(r) : ""}</details>
-      <div class="sim-out"><p class="small muted">Simulating…</p></div></div>`;
+      <details class="small"><summary>${L("Transaction costs (shared with the Short-term outlook)", "Trading costs (the same ones as in the Short-term outlook)")}</summary>${FE ? FE.controls(r) : ""}</details>
+      <div class="sim-out"><p class="small muted">${L("Simulating…", "Working it out…")}</p></div></div>`;
     const out = el.querySelector(".sim-out"), volNote = el.querySelector(".sim-volnote");
     const hist = await recentCloses(r);
     // what the stock actually did over the last month, as a yearly rate, to put the forecasts in context
@@ -141,18 +144,24 @@
       const p0 = (x) => (isNum(x) ? (100 * x).toFixed(0) + "%" : "–");
       // a volatility the reader chose (the 1-year figure, the stock's own swings, or typed in) instead of the forecast
       if (isNum(state.vol) && key !== "year") {
-        const what = state.basis === "year" ? "the 1-year forecast (the summary's figure)" : state.basis === "own" ? "the stock's own swings beyond the market only (for comparison: it leaves out the market's moves)" : "the figure you typed";
-        volNote.innerHTML = `Using <b>${p0(used)} a year</b>: ${what}. The total volatility forecast for ${esc(M.volPeriod(key))} is ${p0(v)}${isNum(lastMonth) ? `; actual moves over the last month were ${p0(lastMonth)} a year` : ""}.`;
+        const what = state.basis === "year" ? ["the 1-year forecast (as in Key conclusions)", "the 1-year forecast (the number in the short answer at the top)"]
+          : state.basis === "own" ? ["idiosyncratic volatility only (for comparison: market-driven moves are excluded)", "only its own swings beyond the market's (for comparison: it leaves out the moves that come from the market)"] : ["the value you entered", "the number you typed"];
+        const T = (k) => `<b>${p0(used)} ${k ? "a year" : "annualised"}</b>`;
+        volNote.innerHTML = L(`Using ${T(0)}: ${what[0]}. The total volatility forecast for ${esc(M.volPeriod(key))} is ${p0(v)}${isNum(lastMonth) ? `; realised volatility over the last month was ${p0(lastMonth)}` : ""}.`,
+          `Using ${T(1)}: ${what[1]}. The forecast of its total swings for ${esc(M.volPeriod(key))} is ${p0(v)}${isNum(lastMonth) ? `; over the last month it really moved at a rate of ${p0(lastMonth)} a year` : ""}.`);
         return;
       }
+      const gapNow = isNum(y) && isNum(v) && Math.abs(y - v) > 0.03;
       volNote.innerHTML = key === "year"
-        ? `Using <b>${p0(used)} a year</b>, total volatility (all price moves): the same 1-year forecast as the summary and the bear/base/bull cases.${isNum(own) ? ` Of that, the stock's own swings beyond the market's are about ${p0(own)}.` : ""}`
-        : `Using <b>${p0(used)} a year</b>, total volatility (all price moves) forecast for ${esc(M.volPeriod(key))}${isNum(lastMonth) ? `; its actual moves over the last month were ${p0(lastMonth)} a year` : ""}. The summary's <b>${p0(y)}</b> is the 1-year forecast, which expects swings to drift back to their long-run level${isNum(y) && isNum(v) && Math.abs(y - v) > 0.03 ? ` (${y > v ? "higher than now: recent weeks have been calmer" : "lower than now: recent weeks have been wilder"})` : ""}.`;
+        ? L(`Using <b>${p0(used)} annualised</b>, total volatility (all price moves): the same 1-year forecast as in Key conclusions and the bear/base/bull scenarios.${isNum(own) ? ` Of this, the idiosyncratic component (independent of the market) is about ${p0(own)}.` : ""}`,
+            `Using <b>${p0(used)} a year</b>, its total swings (all price moves): the same 1-year forecast as in the short answer at the top and in the bad/middle/good cases.${isNum(own) ? ` Its own swings, apart from the market's, are about ${p0(own)}.` : ""}`)
+        : L(`Using <b>${p0(used)} annualised</b>, the total volatility (all price moves) forecast for ${esc(M.volPeriod(key))}${isNum(lastMonth) ? `; realised volatility over the last month was ${p0(lastMonth)}` : ""}. The <b>${p0(y)}</b> in Key conclusions is the 1-year forecast, which assumes mean reversion towards the long-run level${gapNow ? ` (${y > v ? "above the current level: recent weeks have been calmer" : "below the current level: recent weeks have been more volatile"})` : ""}.`,
+            `Using <b>${p0(used)} a year</b>, the forecast of its total swings (all price moves) for ${esc(M.volPeriod(key))}${isNum(lastMonth) ? `; over the last month it really moved at a rate of ${p0(lastMonth)} a year` : ""}. The <b>${p0(y)}</b> in the short answer at the top is the 1-year forecast, which expects the swings to drift back to their usual level over time${gapNow ? ` (${y > v ? "higher than now: recent weeks have been calmer" : "lower than now: recent weeks have been wilder"})` : ""}.`);
     }
 
     function run(newSeed) {
       if (newSeed) runCounter++;
-      out.innerHTML = `<p class="small muted">Simulating ${state.n.toLocaleString()} paths…</p>`;
+      out.innerHTML = `<p class="small muted">${L(`Simulating ${state.n.toLocaleString()} paths…`, `Trying ${state.n.toLocaleString()} possible futures…`)}</p>`;
       setTimeout(() => {
         const t0 = performance.now();
         const key = state.hz, days = HZ.find((x) => x[0] === key)[2];
@@ -164,7 +173,7 @@
         const yearUse = vUse === null || key !== "year" ? sim.year : { ...sim.year, var: vUse };
         let res;
         try { res = key === "year" ? window.SIMCORE.simulateYear(yearUse, n, seed) : window.SIMCORE.simulateShort(simUse, +key, n, seed); }
-        catch (e) { out.innerHTML = `<p class="small muted">Not available for this period.</p>`; return; }
+        catch (e) { out.innerHTML = `<p class="small muted">${L("Not available for this horizon.", "Not available for this period.")}</p>`; return; }
         const upM = isNum(state.up) && state.up > 0 ? state.up / S0 : null, dnM = isNum(state.down) && state.down > 0 ? state.down / S0 : null;
         const cost = costNow(), A = tradeVal();
         const o = window.SIMCORE.outcomes(res, { up: upM, down: dnM, seed, cost });
@@ -183,32 +192,37 @@
         for (let i = 0; i < endRaw.length; i++) if (Math.abs(endRaw[i]) <= sdH) inside++;
         const se = (p) => (isNum(p) ? "±" + (Math.sqrt(p * (1 - p) / n) * 196).toFixed(1) : "");
         const row = (label, p, extra = "") => `<tr><td>${label}</td><td class="num"><b>${pct(p, 1)}</b></td><td class="num muted">${se(p)}</td><td class="small muted">${extra}</td></tr>`;
+        const mv = `${P(S0 * Math.exp(-sdH))} to ${P(S0 * Math.exp(sdH))} ${esc(ccy)} (${pct(Math.exp(-sdH) - 1, 1, true)} / ${pct(Math.exp(sdH) - 1, 1, true)})`, ins = pct(inside / endRaw.length, 0), per = esc(HZ.find((x) => x[0] === key)[1]);
+        const vSet = (100 * state.vol).toFixed(0), vF = (100 * modelVol(key)).toFixed(0), ms = Math.round(performance.now() - t0);
+        const deal = A > 0 ? `${esc(ccy)} ${num(A, 0)}` : "", tr = window.WORDS ? window.WORDS.tr(sim.method || "simulation") : [sim.method || "simulation", sim.method || "simulation"];
         out.innerHTML = `
           <div class="sim-chart">${svgPaths(histTail, res, band, paths, S0, state.up, state.down, ccy, days, P)}</div>
-          <p class="small muted">Shaded: where the price was in the middle 50% (dark) and 90% (light) of the paths each day; green line: the middle path; thin lines: 40 of the ${n.toLocaleString()} paths.</p>
-          <p class="small"><b>Typical move</b> over ${esc(HZ.find((x) => x[0] === key)[1])} (one standard deviation, what options platforms call the “expected move”): ${P(S0 * Math.exp(-sdH))} to ${P(S0 * Math.exp(sdH))} ${esc(ccy)} (${pct(Math.exp(-sdH) - 1, 1, true)} / ${pct(Math.exp(sdH) - 1, 1, true)}); ${pct(inside / endRaw.length, 0)} of the paths ended inside it${isNum(state.vol) ? `, with the volatility you set (${(100 * state.vol).toFixed(0)}% a year; the forecast for this period is ${(100 * modelVol(key)).toFixed(0)}%)` : ""}.</p>
+          ${L.p(`Shaded bands: central 50% (dark) and 90% (light) of paths per day; green line: the median path; thin lines: 40 of the ${n.toLocaleString()} paths.`, `The shaded areas show where the price was in the middle 50% (dark) and 90% (light) of the futures each day; the green line is the one in the middle; the thin lines are 40 of the ${n.toLocaleString()} futures.`, "small muted")}
+          ${L.p(`<b>Expected move</b> over ${per} (one standard deviation, as displayed on options platforms): ${mv}; ${ins} of the paths ended inside it${isNum(state.vol) ? `, using your volatility setting (${vSet}% annualised; this horizon's forecast is ${vF}%)` : ""}.`,
+            `<b>Typical move</b> over ${per} (also called "one standard deviation", or the "expected move" on options platforms): from ${mv}; ${ins} of the futures ended inside it${isNum(state.vol) ? `, with the swings you chose (${vSet}% a year; the forecast for this period is ${vF}%)` : ""}.`, "small")}
           <div class="grid g2">
-            <div><h3>Chances</h3><div style="overflow:auto"><table class="small"><thead><tr><th>What happens</th><th>Chance</th><th>Margin</th><th></th></tr></thead><tbody>
-              ${row("Price ends higher than today", o.p_up)}
-              ${row(`You end with a gain after costs`, o.p_gain_after_costs, `costs ${pct(cost, 2)} to buy and sell ${A > 0 ? `${esc(ccy)} ${num(A, 0)}` : ""}`)}
-              ${upM ? row(`Ends at or above the target (${P(state.up)})`, o.p_end_above) : ""}
-              ${upM ? row(`Touches the target at any moment`, o.p_touch_up, "including during the day") : ""}
-              ${dnM ? row(`Ends at or below the stop (${P(state.down)})`, o.p_end_below) : ""}
-              ${dnM ? row(`Touches the stop at any moment`, o.p_touch_down, "a stop order would sell here") : ""}
-              ${upM && dnM && upM > dnM ? row("Ends between the stop and the target", o.p_end_between) : ""}
-              ${upM && dnM ? row("Reaches the target before the stop", o.p_up_first) : ""}
-              ${upM && dnM ? row("Reaches the stop before the target", o.p_down_first) : ""}
+            <div><h3>${L("Event probabilities", "Chances")}</h3><div style="overflow:auto"><table class="small"><thead><tr><th>${L("Event", "What happens")}</th><th>${L("Probability", "Chance")}</th><th>${L("95% sampling error", "Margin (19 times in 20)")}</th><th></th></tr></thead><tbody>
+              ${row(L("End price above the current price", "Price ends higher than today"), o.p_up)}
+              ${row(L("Positive return after costs", "You end with a gain after costs"), o.p_gain_after_costs, L(`round-trip cost ${pct(cost, 2)}${deal ? ` for ${deal}` : ""}`, `costs ${pct(cost, 2)} to buy and sell ${deal}`))}
+              ${upM ? row(L(`End price at or above the target (${P(state.up)})`, `Ends at or above the target (${P(state.up)})`), o.p_end_above) : ""}
+              ${upM ? row(L("Target touched at any time", "Touches the target at any moment"), o.p_touch_up, L("including intraday", "including during the day")) : ""}
+              ${dnM ? row(L(`End price at or below the stop (${P(state.down)})`, `Ends at or below the stop (${P(state.down)})`), o.p_end_below) : ""}
+              ${dnM ? row(L("Stop touched at any time", "Touches the stop at any moment"), o.p_touch_down, L("a stop order would trigger", "an order to sell at the stop would sell here")) : ""}
+              ${upM && dnM && upM > dnM ? row(L("End price between the stop and the target", "Ends between the stop and the target"), o.p_end_between) : ""}
+              ${upM && dnM ? row(L("Target reached before the stop", "Reaches the target before the stop"), o.p_up_first) : ""}
+              ${upM && dnM ? row(L("Stop reached before the target", "Reaches the stop before the target"), o.p_down_first) : ""}
             </tbody></table></div>
-            <p class="small muted">Margin (percentage points): how far the chance would move, 19 times out of 20, if you ran it again; more paths give a smaller margin.</p></div>
-            <div><h3>Prices <span class="pill pill-price">Price only</span></h3><div style="overflow:auto"><table class="small"><thead><tr><th>Case</th><th>Price</th><th>vs today</th><th>On ${num(A, 0)} ${esc(ccy)}, after costs</th></tr></thead><tbody>
-              ${[["1 in 20 worst", q[0.05]], ["1 in 4 worst", q[0.25]], ["Middle", q[0.5]], ["1 in 4 best", q[0.75]], ["1 in 20 best", q[0.95]]].map(([l, m]) =>
-                `<tr><td>${l}</td><td class="num">${P(S0 * m)}</td><td class="num ${m >= 1 ? "pos" : "neg"}">${pct(m - 1, 1, true)}</td><td class="num">${num(A * (m - 1 - cost), 0)}</td></tr>`).join("")}
-              <tr><td>Average (the model's)</td><td class="num">${P(S0 * (1 + expGross))}</td><td class="num">${pct(expGross, 2, true)}</td><td class="num">${num(A * (expGross - cost), 0)}</td></tr>
+            ${L.p("Sampling error (percentage points): the range that contains 95% of re-runs; it narrows as the number of paths increases.", "Margin: how far the chance could move (in % points), 19 times out of 20, if you ran it again; trying more futures makes it smaller.", "small muted")}</div>
+            <div><h3>${L("End-price distribution", "Prices")} <span class="pill pill-price">${L("Price return only", "Price only")}</span></h3><div style="overflow:auto"><table class="small"><thead><tr><th>${L("Percentile", "Case")}</th><th>${L("End price", "Price")}</th><th>${L("vs current", "vs today")}</th><th>${L(`P&amp;L on ${num(A, 0)} ${esc(ccy)}, net of costs`, `Gain or loss on ${num(A, 0)} ${esc(ccy)}, after costs`)}</th></tr></thead><tbody>
+              ${[["5th", "1 in 20 worst", q[0.05]], ["25th", "1 in 4 worst", q[0.25]], ["50th (median)", "Middle", q[0.5]], ["75th", "1 in 4 best", q[0.75]], ["95th", "1 in 20 best", q[0.95]]].map(([a, b, m]) =>
+                `<tr><td>${L(a, b)}</td><td class="num">${P(S0 * m)}</td><td class="num ${m >= 1 ? "pos" : "neg"}">${pct(m - 1, 1, true)}</td><td class="num">${num(A * (m - 1 - cost), 0)}</td></tr>`).join("")}
+              <tr><td>${L("Mean (model's expected return)", "Average (the model's)")}</td><td class="num">${P(S0 * (1 + expGross))}</td><td class="num">${pct(expGross, 2, true)}</td><td class="num">${num(A * (expGross - cost), 0)}</td></tr>
             </tbody></table></div>
-            <p class="small">Typical worst drop along the way: <b>${pct(o.median_worst_drop, 1)}</b> (1 in 20 paths: ${pct(o.worst_drop_1_in_20, 1)}), measured at each day's close.</p></div>
+            ${L.p(`Median maximum decline below the current price along the path: <b>${pct(o.median_worst_drop, 1)}</b> (worst 1 in 20 paths: ${pct(o.worst_drop_1_in_20, 1)}), on a closing basis.`, `Typical deepest fall below today's price on the way: <b>${pct(o.median_worst_drop, 1)}</b> (in a bad case, 1 future in 20: ${pct(o.worst_drop_1_in_20, 1)}), looking at each day's closing price.`, "small")}</div>
           </div>
-          <h3>Where the price ended</h3>${svgHist(ends, S0, state.up, state.down, P)}
-          <p class="small muted">Computed in your browser in ${Math.round(performance.now() - t0)} ms with the nightly model's settings for ${esc(r.symbol)} (${esc(sim.method || "simulation")}${key === "year" ? "; the 1-year forecast's own method" : ""}). The paths are random draws: “Run again” shows how much the numbers move by chance. A simulation is not a promise: it assumes the future moves like the recent past, and it cannot see news.</p>`;
+          <h3>${L("Histogram of end prices", "Where the price ended")}</h3>${svgHist(ends, S0, state.up, state.down, P)}
+          ${L.p(`Computed in your browser in ${ms} ms with the nightly model parameters for ${sy} (${esc(tr[0])}${key === "year" ? "; the 1-year forecast's own method" : ""}). Paths are random draws: “Re-run” shows the sampling variation. A simulation is not a promise: it assumes that future returns resemble the recent past, and it cannot anticipate news.`,
+            `Worked out in your browser in ${ms} ms (thousandths of a second) with the nightly model's settings for ${sy} (method: ${esc(tr[1])}${key === "year" ? "; the 1-year forecast's own method" : ""}). The paths are drawn at random: "Run again" shows how much the numbers move by chance. A simulation is not a promise: it assumes the future moves like the recent past, and it cannot see news coming.`, "small muted")}`;
       }, 20);
     }
     el.querySelectorAll("[data-hz]").forEach((b) => b.onclick = () => {

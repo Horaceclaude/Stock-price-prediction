@@ -95,7 +95,8 @@ tr.click:hover td { background: var(--surface-0); }
 .bar { height: 10px; border-radius: 5px; background: var(--surface-0); border: 1px solid var(--border); overflow: hidden; }
 .bar > span { display: block; height: 100%; background: var(--bar); border-radius: 4px; }
 .controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; margin-bottom: 12px; }
-.controls label { display: flex; flex-direction: column; font-size: 13px; color: var(--text-secondary); gap: 4px; }
+.controls label { display: flex; flex-direction: column; font-size: 13px; color: var(--text-secondary); gap: 4px; min-width: 0; max-width: 100%; }
+select { max-width: 100%; }
 .controls input, .controls select { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 15px;
   background: var(--surface-0); color: var(--text-primary); }
 .tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
@@ -119,6 +120,7 @@ footer { text-align: center; color: var(--text-secondary); font-size: 13px; padd
   header.top { position: static; gap: 8px; padding: 10px 14px; }
   header.top nav { margin-left: 0; gap: 12px; font-size: 14px; flex-wrap: wrap; order: 2; }
   .search { order: 3; flex-basis: 100%; max-width: none; }
+  .eq-table { display: block; overflow-x: auto; }
 }
 
 .plain { border-left: 4px solid var(--accent); }
@@ -231,6 +233,7 @@ ul.why li { margin: 3px 0; }
 /* simulator */
 .sim-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 8px 0; }
 .sim-bar input[type=number] { width: 96px; padding: 3px 6px; }
+.sim-bar label { max-width: 100%; }
 .sim-bar button.primary { background: #0E7C6B; color: #fff; border: none; border-radius: 6px; padding: 5px 12px; cursor: pointer; font: inherit; }
 .sim-svg { width: 100%; height: auto; display: block; }
 @media (max-width: 640px) { .pc-menu { position: static; box-shadow: none; } }
@@ -292,3 +295,11 @@ button.linkish { background: none; border: 0; color: var(--accent); cursor: poin
 .qt-bar span { display: block; height: 100%; background: var(--bar); }
 .qt-acc input { width: 110px; }
 .qg { white-space: nowrap; }
+
+/* ------------------------------------------------- Pro | Plain wording (site/lang.js): both versions are in the page, one shows */
+html[data-wording="pro"] .ln, html[data-wording="plain"] .lp { display: none !important; }
+.wording .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+.wording .seg button { border: 0; background: var(--surface-0); color: var(--text-primary); padding: 6px 14px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.wording .seg button + button { border-left: 1px solid var(--border); }
+.wording .seg button.on { background: var(--accent); color: #fff; }
+.eg { color: var(--text-secondary); }

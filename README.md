@@ -33,6 +33,11 @@ or ETF it gives:
   is not shown as a rating of its own: it is turned into an expected edge and averaged with the chart record in the
   quick-trade score's trend part, only in a market where the model's top 10% beat the average share after costs out of
   sample with at least 80% confidence (checked every night; on 21 Dec 2026: the US, not Hong Kong). How it works and its limits: `docs/QUICK_SCORE_AND_LIVE_PRICES.md`;
+- **every text in two wordings, Pro and Plain**: one switch at the top of every page (remembered in the browser). *Pro* uses
+  the exact trading and finance terms; *Plain* says the same in everyday words, with small examples. Numbers, scores,
+  labels and formulas are the same in both. `site/lang.js` is the switch, `site/words.js` puts the nightly engine's own
+  sentences into both wordings, and `tests/test_wording.py` checks that no text is left with one version only and that
+  both versions carry the same numbers;
 - **live prices every 5 minutes in trading hours**, US pre-market and after hours included (`.github/workflows/live.yml`,
   `scripts/live_keeper.py`, `scripts/live_prices.py`): every security's latest price and today's 5-minute bars go to
   the branch `live`, which charts, stock pages, the rankings and Quick trades read straight from GitHub and refresh
