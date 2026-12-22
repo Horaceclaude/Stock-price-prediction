@@ -274,6 +274,15 @@ def main(argv=None):
     # prices up to each market's latest close, however recent the rest of a bundle is (runs follow each close)
     px_stats = COL.refresh_prices(http, bundles, deadline=t0 + budget * 0.75)
     log.info("daily prices after the latest close: %s", px_stats)
+    # Hong Kong: the last days against the exchange's own daily quotations; missing or wrong days are repaired
+    if "HK" in markets:
+        try:
+            chk = COL.check_hk_prices(http, bundles)
+            log.info("Hong Kong prices checked against the exchange's daily quotations (%d days, last %s): %d days equal, %d corrected, "
+                     "%d added in %d securities; not comparable: %s", len(chk["days"]), (chk["days"] or ["none"])[-1], chk["equal"],
+                     chk["corrected"], chk["added"], len(chk["repaired"]), chk["unclear"][:20])
+        except Exception as exc:  # noqa: BLE001  (the prices as downloaded stay)
+            log.warning("Hong Kong prices not checked: %s", exc)
     # tonight's universe decides what each security is (a cached bundle may predate a change, e.g. ETF tags)
     rowmap = uni.set_index("id").to_dict("index")
     for b in bundles:
@@ -310,7 +319,9 @@ def main(argv=None):
     # and tells the quick-trade score whether a fall came with company news. It never stops the run.
     filings: dict = {}
     try:
-        filings = FIL.collect(http, [{k: b["meta"].get(k) for k in ("id", "market", "is_etf", "cik", "hk_code")} for b in bundles])
+        prev = Path(config.STORE) / "site_data" / "filings.json"
+        filings = FIL.collect(http, [{k: b["meta"].get(k) for k in ("id", "market", "is_etf", "cik", "hk_code")} for b in bundles],
+                              old=json.loads(prev.read_text()) if prev.exists() else None)
         days = filings.pop("results", {})
         for b in stocks_only:
             b["events"] = FIL.merge_results(b.get("events"), days.get(b["meta"]["id"], []), b["meta"]["market"])

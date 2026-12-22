@@ -1,221 +1,148 @@
 // The quick-trade score (site/quickgrade.js) for every security, written to <data>/quick_grades.json for the Quick
 // trades page and the stock pages. Run after the data is in place: node scripts/quick_grades.js build/data
 //
-// Each security's planned trade is played out on past weeks: its own (same kind of trend as today) and every other
-// security's in the same market and the same kind of trend (the pool). The weight on its own history comes from how
-// much securities' true average results really differ (tau^2, method of moments: the spread of own-history averages
-// around the pool, minus the part sampling noise alone would give). Uses the site's default trading costs, so every
-// reader sees the same ranking; a stock page prices it again with the reader's own costs.
+// It adds what one security alone can't know: the market's own last 5 days and the time of year, how much a fund moves with
+// its index, which Hong Kong shares were last year's winners, the official company news and the ex-dividend dates ahead
+// (filings.json) and the history tables (scripts/quick_stats.json, made by scripts/research/quick_stats.py). Uses the site's default trading costs, so
+// every reader sees the same ranking; a stock page prices it again with the reader's own costs.
 const fs = require("fs");
 const path = require("path");
 const QG = require(path.join(__dirname, "../site/quickgrade.js"));
 const isNum = (x) => typeof x === "number" && isFinite(x);
-const H4 = 4 * QG.H;
-const yearOf = (day) => new Date(day * 86400000).getUTCFullYear();
+const INDEX = { US: "US_SPY", HK: "HK_2800" };               // the fund that stands for each market
+const WINDOW = 4;                                            // the year-end rebound: signals with 4 or fewer trading days left in the year
 
-function load(dir) {
+// dividends the price source has missed (seen when the ex-dividend day itself had no price): added from the exchange's forms,
+// so that a dividend day never looks like a fall
+function paidDividends(P, rows) {
+  const t = P.d.t, last = t[t.length - 1], div = P.div || [];
+  for (const q of rows || []) {
+    const d = QG.dayOf(q.x);
+    if (d !== null && d <= last && isNum(q.a) && q.a > 0 && !div.some(([x]) => Math.abs(x - d) <= 5)) div.push([d, q.a]);
+  }
+  P.div = div.sort((a, b) => a[0] - b[0]);
+}
+
+function load(dir, statsFile) {
   const read = (p) => { try { return JSON.parse(fs.readFileSync(path.join(dir, p), "utf8")); } catch (e) { return null; } };
-  const index = read("index.json") || [];
+  const stats = JSON.parse(fs.readFileSync(statsFile || path.join(__dirname, "quick_stats.json"), "utf8"));
   const items = [];
-  // the short-term model's out-of-sample test per market (data/quick.json), to decide where its rank may count
-  const qk = (read("quick.json") || {}).quick || {};
-  items.model = Object.fromEntries(Object.entries(qk).map(([m, q]) => [m, QG.modelEvidence(q)]));
-  for (const it of index) {
-    const fid = it.id.replace(":", "_");
-    const r = read(`stocks/${fid}.json`), P = read(`prices/${fid}.json`), I = read(`intraday/${fid}.json`);
-    let c = null;
-    try { c = r && P ? QG.core(r, P, I) : null; } catch (e) { c = null; }
-    items.push({ it, r, P, c });
+  items.stats = stats;
+  items.filings = read("filings.json");
+  items.ix = {};
+  items.market = {};
+  for (const m of Object.keys(stats.markets)) { const P = read(`prices/${INDEX[m]}.json`); items.ix[m] = P; items.market[m] = P ? QG.marketNow(P, m) : null; }
+  for (const it of read("index.json") || []) {
+    const fid = it.id.replace(":", "_"), r = read(`stocks/${fid}.json`), P = read(`prices/${fid}.json`);
+    if (P && P.d) paidDividends(P, ((items.filings || {}).dividends || {})[it.id]);
+    items.push({ it, r, P });
   }
-  // where the model counts, the size of its edge: c = g ÷ (0.45 × the median risk share of the market's company shares)
-  for (const [m, ev] of Object.entries(items.model)) {
-    const risks = items.filter((x) => x.c && x.r && x.r.market === m && QG.modelRank(x.r) != null && x.c.plan && x.c.plan.entry > x.c.plan.stop)
-      .map((x) => (x.c.plan.entry - x.c.plan.stop) / x.c.plan.entry).sort((a, b) => a - b);
-    const n = risks.length;
-    ev.medianRisk = n ? (n % 2 ? risks[(n - 1) / 2] : (risks[n / 2 - 1] + risks[n / 2]) / 2) : null;
-    ev.c = ev.ok ? QG.modelScale(ev.g, ev.medianRisk) : null;
-  }
+  // Hong Kong shares in the top third of the last year's gains (the last month left out)
+  const mom = items.map(({ r, P }) => {
+    if (!r || r.market !== "HK" || r.is_etf || !P || !P.d || P.d.c.length < 253) return null;
+    const c = QG.adjust(P.d, P.div).c, k = c.length - 1;
+    return c[k - 252] > 0 && c[k - 21] > 0 ? c[k - 21] / c[k - 252] - 1 : null;
+  });
+  const sorted = mom.filter(isNum).sort((a, b) => a - b), cut = sorted.length ? sorted[Math.ceil(sorted.length * 2 / 3) - 1] : Infinity;
+  items.forEach((x, i) => { x.winner = isNum(mom[i]) && mom[i] >= cut; x.beta = x.r && x.r.is_etf ? QG.beta(x.P, items.ix[x.r.market]) : null; });
   return items;
 }
 
-// items from load(); opts.cutoff: use only test weeks that start before this day (days since 1970), for an
-// out-of-sample check; opts.web: { id: { checked: "web", items: [...] } } news checked by hand
+// opts.web: { id: news checked by a person }; opts.left: { US: n } trading days left in the year (to look ahead)
 function build(items, opts) {
-  const o = opts || {};
-  const cut = isNum(o.cutoff) ? o.cutoff : Infinity;
-  // every test week, grouped by market (each tagged with its short-term state)
-  const count = {}, states = {};
-  let dmin = Infinity, dmax = -Infinity;
-  items.forEach(({ r, c }) => { if (c) for (const t of c.trials) if (t.t < cut) { count[r.market] = (count[r.market] || 0) + 1; dmin = Math.min(dmin, t.t); dmax = Math.max(dmax, t.t); if (!(t.b in states)) states[t.b] = Object.keys(states).length; } });
-  const G = {};
-  for (const m of Object.keys(count)) G[m] = { paths: new Float64Array(count[m] * H4), owner: new Int32Array(count[m]), day: new Int32Array(count[m]), state: new Int16Array(count[m]), n: 0, R: new Float64Array(count[m]) };
-  items.forEach(({ r, c }, i) => {
-    if (!c) return;
-    const g = G[r.market];
-    for (const t of c.trials) {
-      if (!(t.t < cut)) continue;
-      g.paths.set(t.path, g.n * H4); g.owner[g.n] = i; g.day[g.n] = t.t; g.state[g.n] = states[t.b]; g.n++;
-    }
-  });
-  const span = isFinite(dmax) ? dmax - dmin + 1 : 1;
-  const split = dmax - 365;                                   // the last year of test weeks, against the years before
-  const aSum = new Float64Array(span), aCnt = new Int32Array(span);      // every security that week: the market average
-  const pSum = new Float64Array(span), pCnt = new Int32Array(span), xSum = new Float64Array(span);   // the pool that week: result, and edge
-  const zSum = new Float64Array(span), zCnt = new Int32Array(span);   // that week: target first - p* x (target or stop first)
-  const clustered = (sum, cnt, minN) => {
-    const wk = [];
-    for (let d = 0; d < span; d++) if (cnt[d] >= minN) wk.push(sum[d] / cnt[d]);
-    if (wk.length < 3) return { se: null, weeks: wk.length };
-    const m = wk.reduce((a, b) => a + b, 0) / wk.length;
-    return { se: Math.sqrt(wk.reduce((a, b) => a + (b - m) ** 2, 0) / (wk.length - 1) / wk.length), weeks: wk.length };
+  const o = opts || {}, F = items.filings || {}, checked = new Set(F.checked || []);
+  const one = (x, left) => {
+    if (!x.r || !x.P) return null;
+    const m = x.r.market;
+    try {
+      return QG.grade(x.r, x.P, { stats: items.stats, market: items.market[m], left, beta: x.beta, winner: x.winner, filings: (F.securities || {})[x.r.id], checked: checked.has(x.r.id), dividends: (F.dividends || {})[x.r.id], web: o.web && o.web[x.r.id] });
+    } catch (e) { return null; }
   };
-  const res = items.map(({ r, c }, i) => {
-    if (!c) return null;
-    const g = G[r.market], si = states[c.state];
-    const ks = c.plan.ks, kt = c.plan.kt;
-    if (!g || si === undefined || !(ks > 0 && kt > 0 && isFinite(ks) && isFinite(kt))) return { own: null, pool: null };
-    // pass 1: this trade on every week of every security in the market, and each week's market average
-    aSum.fill(0); aCnt.fill(0);
-    for (let j = 0; j < g.n; j++) { const R = QG.result(g.paths, ks, kt, j * H4); g.R[j] = R; const d = g.day[j] - dmin; aSum[d] += R; aCnt[d]++; }
-    // pass 2: weeks in the same state: its own and the pool's, each result and its edge over that week's average
-    const own = QG.newTally(), pool = QG.newTally(), oe = { n: 0, s: 0, s2: 0 }, pe = { n: 0, s: 0, s2: 0 };
-    const ys = {}, yw = {};                                   // the pool's edge by calendar year, and weeks per year
-    // the break-even p of p x reward - (1 - p) x risk after the site's default costs
-    const E = c.plan.entry, risk = E - c.plan.stop, reward = c.plan.target - E, pB = (risk + E * QG.costs(r).roundTrip) / (reward + risk);
-    const tR = kt / ks - 1e-12;
-    pSum.fill(0); pCnt.fill(0); xSum.fill(0); zSum.fill(0); zCnt.fill(0);
-    let zTot = 0, zN = 0;
-    // the same numbers in two periods (before / within the last year), to see whether its own difference from the pool repeats
-    const per = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];   // [own R sum, n, own edge sum], ... per period x (own, pool)
-    const P2 = (o, k) => per[o * 2 + k];
-    for (let j = 0; j < g.n; j++) {
-      if (g.state[j] !== si) continue;
-      const k2 = g.day[j] >= split ? 1 : 0, ow = g.owner[j] === i ? 0 : 1, a2 = P2(ow, k2), ex2 = g.R[j] - aSum[g.day[j] - dmin] / aCnt[g.day[j] - dmin];
-      a2[0] += g.R[j]; a2[1]++; a2[2] += ex2;
-      const d = g.day[j] - dmin, ex = g.R[j] - aSum[d] / aCnt[d];
-      const Rj = g.R[j], z = (Rj >= tR ? 1 : 0) - pB * (Rj >= tR || Rj <= -1 + 1e-12 ? 1 : 0);
-      zSum[d] += z; zCnt[d]++; zTot += z; zN++;
-      if (g.owner[j] === i) { QG.play(own, g.paths, ks, kt, j * H4); oe.n++; oe.s += ex; oe.s2 += ex * ex; }
-      else {
-        const R = QG.play(pool, g.paths, ks, kt, j * H4); pe.n++; pe.s += ex; pe.s2 += ex * ex; pSum[d] += R; pCnt[d]++; xSum[d] += ex;
-        const y = yearOf(g.day[j]); (ys[y] = ys[y] || [0, 0])[0] += ex; ys[y][1]++;
-      }
+  const rows = items.map((x) => {
+    const m = x.r && x.r.market, mk = m && items.market[m];
+    const left = o.left && isNum(o.left[m]) ? o.left[m] : undefined, g = one(x, left);
+    if (!g) return null;
+    // the year's losers in the US, before their window opens: the score they would have on that day at today's price
+    const n = isNum(left) ? left : mk.left;
+    let ahead = null;
+    if (m === "US" && !g.core.fund && g.core.x.r250 <= -0.20 && n > WINDOW && n <= 9) {
+      const a = one(x, WINDOW);
+      if (a) ahead = { day: QG.iso(QG.tradingDay(g.core.x.day, n - WINDOW, m)), score: a.score, label: a.label, net: a.net, win: a.win, p1: a.core.odds.p1, pt: a.core.odds.pt, ps: a.core.odds.ps };
     }
-    const stat = (e) => (e.n ? { n: e.n, mean: e.s / e.n, sd: e.n > 1 ? Math.sqrt(Math.max(0, (e.s2 - e.n * (e.s / e.n) ** 2) / (e.n - 1))) : null } : null);
-    const cR = clustered(pSum, pCnt, 3), cX = clustered(xSum, pCnt, 3);
-    // the standard error of the average z, clustered by week (the sandwich formula: weeks are the independent units)
-    let zse = null;
-    if (zN > 30) { const zm = zTot / zN; let ss = 0; for (let d = 0; d < span; d++) if (zCnt[d]) ss += (zSum[d] - zCnt[d] * zm) ** 2; zse = Math.sqrt(ss) / zN; }
-    // how much the edge of this state moves from year to year beyond chance (an edge can fade or flip): the spread of
-    // the yearly averages minus the part the sampling error of a year's average alone would give
-    for (let d = 0; d < span; d++) if (pCnt[d] >= 3) { const y = yearOf(d + dmin); yw[y] = (yw[y] || 0) + 1; }
-    const yrs = Object.keys(ys).filter((y) => ys[y][1] >= 30 && yw[y] >= 8);
-    let regimeVar = 0;
-    if (yrs.length >= 3 && isNum(cX.se)) {
-      const mY = yrs.map((y) => ys[y][0] / ys[y][1]), mm = mY.reduce((a, b) => a + b, 0) / mY.length;
-      const between = mY.reduce((a, b) => a + (b - mm) ** 2, 0) / (mY.length - 1);
-      const sampling = yrs.reduce((a, y) => a + cX.se ** 2 * cX.weeks / yw[y], 0) / yrs.length;
-      regimeVar = Math.max(0, between - sampling);
-    }
-    const diff = (k, col) => { const o = P2(0, k), q = P2(1, k); return o[1] >= 5 && q[1] >= 30 ? o[col] / o[1] - q[col] / q[1] : null; };
-    const rep2 = { r: [diff(0, 0), diff(1, 0)], e: [diff(0, 2), diff(1, 2)] };
-    return { own: QG.summary(own), pool: QG.summary(pool), ownEdge: stat(oe), poolEdge: stat(pe), sePool: cR.se, seEdge: cX.se, weeks: cR.weeks, regimeVar, zse, zMean: zN ? zTot / zN : null, zN, rep2,
-             years: Object.fromEntries(yrs.map((y) => [y, Math.round(1e4 * ys[y][0] / ys[y][1]) / 1e4])) };
+    return { id: x.r.id, it: x.it, r: x.r, g, ahead };
   });
-  // how much securities really differ, per market: only the part of a security's own difference from the pool that
-  // repeats in a later period counts (the average of earlier gap x last-year gap; noise in two separate periods does not
-  // repeat, so it averages out). The usual one-period estimate (spread of the gaps minus sampling noise) is kept for
-  // reference; it counts noise that never repeats.
-  const tau2 = {}, tauInfo = {};
-  for (const m of ["US", "HK"]) {
-    for (const [key, ok, pk, rk] of [["result", "own", "pool", "r"], ["edge", "ownEdge", "poolEdge", "e"]]) {
-      const d2 = [], v = [], cross = [];
-      items.forEach(({ r }, i) => {
-        const x = res[i];
-        if (!x || r.market !== m) return;
-        if (x[ok] && x[pk] && x[ok].n >= 10 && isNum(x[ok].sd)) { d2.push((x[ok].mean - x[pk].mean) ** 2); v.push(x[ok].sd ** 2 / x[ok].n); }
-        const rr2 = x.rep2 && x.rep2[rk];
-        if (rr2 && isNum(rr2[0]) && isNum(rr2[1])) cross.push(rr2[0] * rr2[1]);
-      });
-      const md2 = d2.length ? d2.reduce((a, b) => a + b, 0) / d2.length : 0, mv = v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0;
-      const cov = cross.length ? cross.reduce((a, b) => a + b, 0) / cross.length : 0;
-      const seCov = cross.length > 2 ? Math.sqrt(cross.reduce((a, b) => a + (b - cov) ** 2, 0) / (cross.length - 1) / cross.length) : null;
-      tau2[m + ":" + key] = Math.max(0, cov);
-      tauInfo[m + ":" + key] = { securities_repeat: cross.length, repeat_cov: cov, repeat_cov_se: seCov, tau2: tau2[m + ":" + key],
-                                 one_period: { securities: d2.length, mean_sq_gap: md2, mean_noise: mv, tau2: Math.max(0, md2 - mv) } };
-    }
-  }
-  // the grade
-  const rows = items.map(({ it, r, P, c }, i) => {
-    if (!c) return null;
-    const x = res[i] || {};
-    let est = x.pool ? QG.blend(x.own, x.pool, tau2[r.market + ":result"] || 0, x.sePool) : null;
-    if (est) { est.edge = QG.blendMean(x.ownEdge, x.poolEdge, tau2[r.market + ":edge"] || 0, x.seEdge, x.regimeVar); est.zse = x.zse; }
-    let g = null;
-    const model = ((o.model || items.model || {})[r.market]) || null;
-    try { g = QG.grade(r, P, null, { core: c, est, web: o.web && o.web[r.id], model }); } catch (e) { g = null; }
-    return g ? { id: r.id, it, r, c, g, own: x.own, pool: x.pool, ownEdge: x.ownEdge, poolEdge: x.poolEdge, sePool: x.sePool, seEdge: x.seEdge, weeks: x.weeks, regimeVar: x.regimeVar, years: x.years, zse: x.zse, zMean: x.zMean, zN: x.zN } : null;
-  });
-  return { rows, tau2, tauInfo, groups: Object.fromEntries(Object.entries(G).map(([k, g]) => [k, g.n])), states: Object.keys(states) };
+  return { rows };
 }
 
-const r4 = (x) => (isNum(x) ? Math.round(x * 1e4) / 1e4 : null);
+const r1 = (x) => (isNum(x) ? Math.round(x * 10) / 10 : null), r2 = (x) => (isNum(x) ? Math.round(x * 100) / 100 : null);
+const r4 = (x) => (isNum(x) ? Math.round(x * 1e4) / 1e4 : null), r5 = (x) => (isNum(x) ? Math.round(x * 1e5) / 1e5 : null);
 const r6 = (x) => (isNum(x) ? +x.toPrecision(6) : null);
-const r1 = (x) => (isNum(x) ? Math.round(x * 10) / 10 : null);
+const map = (o, f) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v)]));
 
-// one row of quick_grades.json: what the pages show and what they need to price it again with a reader's costs
+const exd = (q) => ({ x: q.x, a: isNum(q.a) ? r6(q.a) : null, raw: q.raw || null, u: q.u || null });
+
+// one row of quick_grades.json: what the pages show and what they need to price it again with a reader's costs. The score
+// is worked out from the rounded numbers in the row, so the page always gets exactly the same one.
 function row(x) {
-  const g = x.g, c = x.c, p = g.plan, f = c.x, e = g.est || {};
-  return {
-    g: g.score, v: g.label, raw: g.raw, cap: g.cap,
-    sub: Object.fromEntries(Object.entries(g.subs).map(([k, v]) => [k, r4(v)])),   // the stock page re-prices from these: keep the precision
-    plan: { e: r6(p.entry), lo: r6(p.entryLo), s: r6(p.stop), t: r6(p.target), rr: r4(p.rr), ks: r4(p.ks), kt: r4(p.kt), sw: p.stopWhy, tw: p.targetWhy },
-    est: g.est ? { n: e.n, np: e.nPool, w: r4(e.w), pt: r4(e.pt), ps: r4(e.ps), pn: r4(e.pn), rt: r4(e.Rt), rs: r4(e.Rs), rn: r4(e.Rn), m: r4(e.mean), sd: r4(e.sd), om: r4(e.ownMean), pm: r4(e.poolMean), zse: r6(e.zse),
-                   edge: e.edge ? { m: r4(e.edge.mean), sd: r4(e.edge.sd), w: r4(e.edge.w), om: r4(e.edge.ownMean), pm: r4(e.edge.poolMean), se: r4(e.edge.sePool),
-                                    rv: r6(e.edge.regimeVar), yrs: x.years || null } : null } : null,
-    ev: { evr: r4(g.evR), evps: r6(g.evPS), p: r4(g.p), evu: r6(g.evUser), evug: r6(g.evUserGross), pb: r4(g.pBreak), p0: r4(g.p0), pp: r4(g.probPos), rrn: r4(g.rrNet), cps: r6(g.costPS),
-          edge: r4(g.edgeNet), pe: r4(g.probEdge), cr: r4(g.costR), pu: r4(g.probUser), evur: r4(g.evUserR) },
-    f: { atr: r6(f.atr), atrp: r4(f.atrPct), to: Math.round(f.turnover || 0), tousd: Math.round(c.usd || 0), sp: r4((x.r.short_term || {}).spread), em: r4(c.empty),
-         s20: r6(f.sma20), s20p: r6(f.sma20prev), s50: r6(f.sma50), rsi: r4(f.rsi), r5: r4(f.ret5), r20: r4(f.ret20), hi: r6(f.high20), lo: r6(f.low10),
-         cr: r4(g.costRatio), sig5: r4(c.sig5), tn: r1(c.Tn), sps: r1(c.Sp) },
-    tr: { pts: c.trend.points, b: c.bucket, st: c.state, up: c.trend.up, ob: c.trend.overbought,
-          cs: r1(g.trend && g.trend.chart), mr: g.trend ? g.trend.rank : null, mu: !!(g.trend && g.trend.used),
-          ec: g.trend ? r6(g.trend.edgeChart) : null, me: g.trend ? r6(g.trend.edgeModel) : null,
-          md: ((((x.r.short_term || {}).quick_score) || {}).drivers || []).map((d) => [d.text, d.up ? 1 : 0, d.f]).slice(0, 3) },   // text, direction, signal
-    news: { s: g.news.score, rw: g.news.resultsInWindow, ch: g.news.checked, items: g.news.items },
+  const g = x.g, c = g.core, f = c.x, p = g.plan, d = c.odds, nw = c.news, s = f.support;
+  const out = {
+    pts: { low: r2(c.low.score), rise: null, news: r2(nw.score), risk: r2(c.risk.score) }, low: map(c.low.parts, r2), rise: null, risk: map(c.risk.parts, r2),
+    // e: the price the plan is measured from; c: the last close, when a dividend lies in between (ex)
+    plan: { e: r6(p.entry), c: p.close !== p.entry ? r6(p.close) : undefined, s: r6(p.stop), t1: r6(p.t1), t: r6(p.target), ks: r4(p.ks), rr: r2(p.rr) },
+    ex: c.ex ? { next: c.ex.next.map(exd), later: c.ex.later.map(exd), off: r6(c.ex.off) } : undefined,
+    f: { atr: r6(f.atr), atrp: r5(f.atrPct), r1: r5(f.r1), r5: r5(f.r5), r20: r5(f.r20), r250: r5(f.r250), s20: r6(f.s20), s50: r6(f.s50), s200: r6(f.s200), d20: r5(f.d20), d50: r5(f.d50), d200: r5(f.d200),
+         rsi: r1(f.rsi), sup: s ? [r6(s.p), r2(s.gap), s.w, QG.iso(s.t)] : null, hi: r6(f.high), dd: r5(f.dd), to: Math.round(f.turnover || 0), usd: Math.round(c.usd || 0), dv: f.div20 > 0 ? r6(f.div20) : null },
+    od: { sit: c.sit, n: d.n, days: d.days, p1: r4(d.p1), pt: r4(d.pt), ps: r4(d.ps), pn: r4(d.pn), rt: r5(d.rt), rs: r5(d.rs), rn: r5(d.rn), up: r4(d.up), dn: r4(d.down), gain: d.gain.map(r4) },
+    ev: { g: r5(c.ev.gross), se: r5(c.ev.se), st: c.ev.steps.map(([k, v]) => [k, r6(v)]) },
+    nw: { pts: nw.pts, cause: nw.cause, why: nw.why, items: nw.items, ch: nw.checked, person: nw.person ? 1 : 0 },
+    due: c.due, state: c.state, isLow: c.isLow ? 1 : 0, beta: c.fund ? r2(c.beta) : undefined,
     cost: { b: r6(g.cost.buy), s: r6(g.cost.sell), rt: r6(g.cost.roundTrip) },
-    gates: g.gates, hard: g.hard, lev: c.lev, d: c.asOf,
+    gates: c.gates, hard: c.hard, lev: c.lev ? 1 : 0, d: c.asOf,
+    ahead: x.ahead ? { day: x.ahead.day, g: x.ahead.score, v: x.ahead.label, net: r5(x.ahead.net), win: r4(x.ahead.win), p1: r4(x.ahead.p1), pt: r4(x.ahead.pt), ps: r4(x.ahead.ps) } : undefined,
   };
+  const q = QG.finish(QG.fromRow(out), { roundTrip: out.cost.rt });
+  out.pts.rise = r2(q.points.rise); out.rise = map(q.rise, r2);
+  Object.assign(out.ev, { net: r5(q.net), conf: r4(q.conf), win: r4(q.win) });
+  return Object.assign({ g: q.score, v: q.label, raw: q.raw, cap: q.cap }, out);
+}
+
+// news checked by a person (scripts/news_checks.json): applied for 7 days after the check, then dropped.
+// "groups" hold news that touches several securities; what is written for one security comes first
+function handChecked(items, file) {
+  const web = {};
+  try {
+    const nc = JSON.parse(fs.readFileSync(file || path.join(__dirname, "news_checks.json"), "utf8"));
+    const last = Math.max(...Object.values(items.market).filter(Boolean).map((m) => QG.dayOf(m.day))), on = QG.dayOf(nc.checked_on);
+    if (on === null || last - on > 7 || last - on < -2) return web;
+    for (const [id, x] of Object.entries(nc.securities || {})) web[id] = Object.assign({}, x, { items: (x.items || []).slice() });
+    for (const g of nc.groups || []) for (const id of g.ids) {
+      const w = (web[id] = web[id] || { items: [] });
+      w.items.push(...(g.items || []));
+      if (g.cause && !w.cause) w.cause = g.cause;
+      if (g.why) w.why = (w.why || []).concat(g.why);
+    }
+  } catch (e) { /* none */ }
+  return web;
 }
 
 if (require.main === module) {
-  const dir = process.argv[2] || "build/data";
-  const t0 = Date.now();
-  const items = load(dir);
-  // news checked by hand (scripts/news_checks.json): applied for 7 days after the check, then dropped
-  let web = {};
-  try {
-    const nc = JSON.parse(fs.readFileSync(path.join(__dirname, "news_checks.json"), "utf8"));
-    const last = Math.max(...items.filter((x) => x.c).map((x) => x.c.x.day));
-    const on = Math.round(Date.parse(nc.checked_on + "T00:00:00Z") / 86400000);
-    if (isFinite(on) && last - on <= 7 && last - on >= -1) for (const [id, v] of Object.entries(nc.securities || {})) web[id] = Object.assign({ checked: "web" }, v);
-  } catch (e) { web = {}; }
+  const dir = process.argv[2] || "build/data", t0 = Date.now(), items = load(dir), web = handChecked(items);
   const B = build(items, { web });
   const rows = {}, counts = { Buy: 0, Watch: 0, Avoid: 0, none: 0 };
-  B.rows.forEach((x, i) => { if (!x) { counts.none++; return; } rows[items[i].it.id] = row(x); counts[x.g.label]++; });
+  B.rows.forEach((x, i) => { if (!x) { counts.none++; return; } const q = row(x); rows[items[i].it.id] = q; counts[q.v]++; });
   const bad = QG.monotonic(Object.values(rows).map((x) => ({ score: x.g, label: x.v })));
   if (bad.length) { console.error("label order check failed", bad.slice(0, 3)); process.exit(1); }
+  if (!Object.keys(rows).length) { console.error("no security could be scored"); process.exit(1); }
+  const F = items.filings || {};
   const out = {
-    generated: new Date().toISOString(), version: 2, horizon_days: QG.H, weights: QG.W, ranges: { Buy: [QG.BUY, 100], Watch: [QG.WATCH, QG.BUY - 1], Avoid: [0, QG.WATCH - 1] },
-    caps: { gate: QG.CAP_GATE, hard: QG.CAP_HARD }, rr_min: QG.RR_MIN, p_edge: QG.P_EDGE, tau2: B.tau2, tau_info: B.tauInfo, pool_weeks: B.groups,
-    model: items.model || {},
-    costs: "the site's default trading costs (spread estimate, fees and stamp duty)",
-    news: "site data (results dates estimated from past report dates; past ex-dividend weeks), plus news checked by hand for some securities (scripts/news_checks.json, kept for 7 days)",
-    news_checked: Object.keys(web).length,
-    counts, rows,
+    generated: new Date().toISOString(), version: 3, horizon_days: QG.H, parts: QG.PARTS, ranges: { Buy: [QG.BUY, 100], Watch: [QG.WATCH, QG.BUY - 1], Avoid: [0, QG.WATCH - 1] },
+    caps: { gate: QG.CAP_GATE, hard: QG.CAP_HARD }, sure: QG.P_SURE, low_min: QG.LOW_MIN, market: items.market,
+    history: { made: items.stats.made, markets: map(items.stats.markets, ({ situations, ...m }) => m) },
+    filings: { read_utc: F.generated_utc || null, read: F.read || {}, checked: (F.checked || []).length, dividends_read: F.dividends_read || null },
+    costs: "the site's default trading costs (spread estimate, fees and stamp duty)", news_checked: Object.keys(web).length, counts, rows,
   };
   fs.writeFileSync(path.join(dir, "quick_grades.json"), JSON.stringify(out));
-  console.log(`quick-trade grades: ${Object.keys(rows).length} securities in ${((Date.now() - t0) / 1000).toFixed(1)}s`, JSON.stringify(counts), "tau2", JSON.stringify(B.tau2));
+  console.log(`quick-trade scores: ${Object.keys(rows).length} securities in ${((Date.now() - t0) / 1000).toFixed(1)}s`, JSON.stringify(counts), JSON.stringify(items.market), "official news read:", JSON.stringify(F.read || {}));
 }
 
-module.exports = { load, build, row };
+module.exports = { load, build, row, handChecked };

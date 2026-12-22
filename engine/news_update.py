@@ -1,5 +1,6 @@
 """Refresh the "YouTube & news" page between nightly runs, with no model run and no AI: read the channels' and
-newsrooms' public feeds, find the stocks they name, keep the archive, and write data/experts.json.
+newsrooms' public feeds, find the stocks they name, keep the archive, and write data/experts.json. Then read the official
+company news again (SEC filings, HKEXnews announcements: data/filings.json), which the quick-trade score uses.
 
     python -m engine.news_update --store store --data store/site_data
 
@@ -12,6 +13,7 @@ import json
 import logging
 from pathlib import Path
 
+from .data import filings as FIL
 from .data.http import Http
 from .pipeline import experts as EXP
 
@@ -47,7 +49,8 @@ def main(argv=None) -> int:
             prev = json.loads((data / "experts.json").read_text())
         except ValueError:
             prev = {}
-    out = EXP.run(Http(), results, {}, {}, store)
+    http = Http()
+    out = EXP.run(http, results, {}, {}, store)
     if not out.get("track_record") and prev.get("track_record"):
         out["track_record"] = prev["track_record"]           # computed nightly from full price histories
         out["track_record_from"] = prev.get("generated")
@@ -58,6 +61,10 @@ def main(argv=None) -> int:
              sum(c["ok"] for c in out.get("channels", [])), len(out.get("channels", [])), len(out.get("securities", {})),
              out.get("recent_days", 30))
     log.info("newsrooms read: %d of %d", sum(c["ok"] for c in news), len(news))
+    try:
+        FIL.refresh(http, data)
+    except Exception as exc:  # noqa: BLE001  (the news page is already saved; the last good list stays)
+        log.warning("official company news not refreshed: %s", exc)
     return 0
 
 

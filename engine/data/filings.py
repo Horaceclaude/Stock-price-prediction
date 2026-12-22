@@ -7,7 +7,10 @@
 
 The quick-trade score uses it to answer "why did the price fall?": a fall that comes with results, a profit warning, new
 shares or an investigation has a company cause; a fall without any official news more often reverses. The same lists keep
-the results calendar current (a company's results day is known the same evening).
+the results calendar current (a company's results day is known the same evening). The full update after each market's
+close reads them (engine/run.py), and the YouTube & news refresh reads them again several times a day (refresh).
+
+Also from HKEXnews: the ex-dividend dates ahead, from the standard dividend forms of companies and funds (hk_dividends).
 
 Only what was filed is stored: date, time, type, title and the link to the document. Nothing is interpreted beyond the
 type; when a document's type doesn't say whether the news is good or bad, it is stored as neutral.
@@ -17,8 +20,10 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from datetime import date, datetime, timedelta, timezone
 from html import unescape
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from . import hkex
@@ -93,6 +98,11 @@ def classify_hk(category: str, title: str) -> str | None:
     for pattern, kind in HK_TITLE:
         if re.search(pattern, up):
             return kind
+    # A notice filed both as inside information and as a change of a director's details (Rule 13.51B(2)) rarely says in its
+    # title what happened. Of the 45 published from 2022 to 2026, at least 40 were about an investigation, a detention, a
+    # charge, a court case or an insolvency (read one by one, 22 Dec 2026).
+    if "Inside Information" in cat and ("Biographical Details" in cat or "13.51" in up) and not re.search("Profit Warning|Trading Update", cat):
+        return "legal"
     for name, kind in HK_CATEGORY:
         if name in cat:
             if kind == "results" and (NOT_RESULTS.search(up) or not IS_RESULTS.search(up)):
@@ -188,12 +198,140 @@ def hk_market(http: Http, since: date, today: date) -> tuple[dict, list[str]]:
     return by, missed
 
 
+# ---------------------------------------------------------------------- Hong Kong dividends: ex-dividend dates ahead
+# On the ex-dividend date a share opens lower by about the dividend, and a buyer from that day on doesn't get it. Hong
+# Kong companies and funds announce the date and amount on a standard form, which this reads.
+DIVIDEND_FORM = "13251"               # HKEXnews document type "Dividend or Distribution (Announcement Form)"
+USD_HKD = 7.8                         # the peg (7.75-7.85): at most 0.6% off
+_FORM = {
+    "ex": re.compile(r"Ex-dividend date (\d{1,2} [A-Z][a-z]+ \d{4})"),
+    "paid": re.compile(r"the dividend will be paid ([A-Z]{3}) ([\d.,]+) per (?:(\d+) )?(?:share|unit)"),
+    "declared": re.compile(r"Dividend declared ([A-Z]{3}) ([\d.,]+) per (?:(\d+) )?(?:share|unit)"),
+    "rate": re.compile(r"Exchange rate ([A-Z]{3}) 1 : HKD ([\d.]+)"),
+    "kind": re.compile(r"Dividend type (.{1,60}?) Dividend nature (\w+)"),
+}
+
+
+def parse_dividend_form(text: str) -> dict | None:
+    """{"x" ex-dividend date, "ccy", "amt" per share or unit, "hkd" the rate to HK dollars on the form, "rmb" its RMB rate if it
+    states one, "k" type, "up" it updates an earlier form}
+    or None when the form has no ex-dividend date yet."""
+    t = re.sub(r"\s+", " ", text or "")
+    ex, kind = _FORM["ex"].search(t), _FORM["kind"].search(t)
+    if not ex:
+        return None
+    try:
+        x = datetime.strptime(ex.group(1), "%d %B %Y").date()
+    except ValueError:
+        return None
+    m = _FORM["paid"].search(t) or _FORM["declared"].search(t)
+    rates = dict(_FORM["rate"].findall(t))
+    ccy = m.group(1) if m else None
+    amt = float(m.group(2).replace(",", "")) / int(m.group(3) or 1) if m else None
+    return {"x": x.isoformat(), "ccy": ccy, "amt": amt, "hkd": 1.0 if ccy == "HKD" else float(rates[ccy]) if rates.get(ccy) else None,
+            "rmb": float(rates["RMB"]) if rates.get("RMB") else None, "k": "/".join(kind.groups()).lower() if kind else "", "up": "Status Update" in t}
+
+
+def dividend_list(http: Http, start: date, end: date) -> list[dict] | None:
+    """Every dividend form published from start to end (all companies and funds), or None when the list is incomplete."""
+    out, d = [], start
+    while d <= end:
+        e = min(d + timedelta(days=9), end)
+        j = http.get_json(HKEX_SEARCH, {
+            "sortDir": "0", "sortByOptions": "DateTime", "category": "0", "market": "SEHK", "stockId": "-1", "documentType": "-1",
+            "fromDate": d.strftime("%Y%m%d"), "toDate": e.strftime("%Y%m%d"), "title": "", "searchType": "1", "t1code": "10000", "t2Gcode": "-2",
+            "t2code": DIVIDEND_FORM, "rowRange": "2000", "lang": "E"}, max_age=None if (end - e).days > 2 else 1800)
+        if not j:
+            return None
+        try:
+            out += json.loads(j["result"]) if j.get("result") else []
+        except (KeyError, TypeError, ValueError):
+            return None
+        d = e + timedelta(days=1)
+    return out
+
+
+def current_dividends(rows: list[dict]) -> list[dict]:
+    """One security's forms without those a later form replaced. A form marked "Update to previous announcement" replaces
+    the one before it of the same type: same ex-dividend date, or up to 35 days apart when the date itself was changed."""
+    kept: list[dict] = []
+    waiting: list[dict] = []                                 # updates whose first announcement has not come up yet
+    for r in sorted(rows, key=lambda q: (q["d"], q.get("t", "")), reverse=True):
+        if any(u["k"] == r["k"] and u["x"] == r["x"] for u in kept):          # the same dividend, announced again
+            if not r.get("up"):
+                waiting = [u for u in waiting if (u["k"], u["x"]) != (r["k"], r["x"])]
+            continue
+        near = [u for u in waiting if u["k"] == r["k"]
+                and abs((date.fromisoformat(u["x"]) - date.fromisoformat(r["x"])).days) <= 35]
+        same = [u for u in near if u["x"] == r["x"]] or near
+        if same:
+            if not r.get("up"):
+                waiting.remove(same[0])
+            continue
+        kept.append(r)
+        if r.get("up"):
+            waiting.append(r)
+    return kept
+
+
+def hk_dividends(http: Http, codes: dict[int, str], today: date, old: dict | None = None, first_days: int = 130, limit: int = 700,
+                 budget: float = 1500) -> dict:
+    """{"dividends": {id: [{"x" ex-dividend date, "a" HK dollars per share or None, "raw" as announced, "d", "t", "u", "k", "up"}]},
+    "dividends_read": last day read, "rmb": HK dollars per RMB on the newest form that states it}: ex-dates from 10 days ago
+    on. codes: {stock code: id}. The first time the forms of the last 130 days are read, later only new ones (old: the
+    previous filings.json). When the list can't be read, the previous one stays. After `budget` seconds no further form is
+    downloaded (about 30 a minute); the rest is read next time."""
+    old = old or {}
+    have = {i: list(v) for i, v in (old.get("dividends") or {}).items()}
+    last, rmb = old.get("dividends_read"), old.get("rmb")
+    start = max(date.fromisoformat(last) - timedelta(days=2), today - timedelta(days=first_days)) if last else today - timedelta(days=first_days)
+    rows = dividend_list(http, start, today)
+    if rows is None:
+        log.warning("dividend forms not read; keeping the list read up to %s", last)
+        return {"dividends": have, "dividends_read": last, "rmb": rmb}
+    known = {q["u"] for v in have.values() for q in v}
+    todo = []
+    for r in rows:
+        ids = {codes[int(c)] for c in re.findall(r"\d{4,5}", str(r.get("STOCK_CODE"))) if int(c) in codes}
+        if ids and r.get("FILE_LINK") and hkex.NEWS + r["FILE_LINK"] not in known:
+            todo.append((datetime.strptime(str(r["DATE_TIME"]), "%d/%m/%Y %H:%M"), ids, r))
+    todo.sort(key=lambda q: q[0], reverse=True)
+    new, unread, begun = [], len(todo[limit:]), time.monotonic()
+    for n, (t, ids, r) in enumerate(todo[:limit]):
+        if time.monotonic() - begun > budget:
+            unread += len(todo[:limit]) - n
+            log.warning("dividend forms: %.0f seconds spent, %d left for the next run", budget, unread)
+            break
+        text = hkex.pdf_text(http, hkex.NEWS + r["FILE_LINK"], str(r.get("NEWS_ID") or "") or None)
+        if text is None:
+            unread += 1
+            continue
+        f = parse_dividend_form(text)
+        if f:
+            new.append((t, ids, r, f))
+    rate = next((f["rmb"] for _, _, _, f in new if f["rmb"]), None)                            # newest first
+    rmb = rate or rmb
+    for t, ids, r, f in new:
+        fx = f["hkd"] or {"HKD": 1.0, "USD": USD_HKD, "RMB": rmb}.get(f["ccy"] or "")
+        row = {"x": f["x"], "a": round(f["amt"] * fx, 4) if f["amt"] and fx else None, "raw": f"{f['ccy']} {f['amt']:.6g}" if f["amt"] else None,
+               "d": t.date().isoformat(), "t": t.strftime("%H:%M"), "u": hkex.NEWS + r["FILE_LINK"], "k": f["k"], "up": f["up"]}
+        for i in ids:
+            have.setdefault(i, []).append(row)
+    since = (today - timedelta(days=10)).isoformat()
+    out = {i: sorted((q for q in current_dividends(v) if q["x"] >= since), key=lambda q: q["x"]) for i, v in have.items()}
+    log.info("dividend forms: %d of %d new ones read, %d securities with an ex-dividend date from %s on", len(todo) - unread, len(todo),
+             sum(bool(v) for v in out.values()), since)
+    # forms that could not be read are tried again next time
+    return {"dividends": {i: v for i, v in out.items() if v}, "dividends_read": today.isoformat() if not unread else last, "rmb": rmb}
+
+
 # ---------------------------------------------------------------------- everything together
-def collect(http: Http, metas: list[dict], today: date | None = None, window: int = WINDOW_DAYS, keep_buybacks: int = 2) -> dict:
+def collect(http: Http, metas: list[dict], today: date | None = None, window: int = WINDOW_DAYS, keep_buybacks: int = 2,
+            old: dict | None = None, form_seconds: float = 1500) -> dict:
     """metas: [{"id", "market", "is_etf", "cik" (US), "hk_code" (HK)}]. Returns the content of filings.json:
     {"generated_utc", "window_days", "since", "read": {market: number of stocks whose news was read}, "missed": {...},
-     "securities": {id: [filings]}, "results": {id: [results days]}}. A stock that is not in "read" could not be checked;
-    a stock that was read and has no entry filed nothing of note."""
+     "securities": {id: [filings]}, "results": {id: [results days]}, "dividends": see hk_dividends}. A stock that is not in "read"
+    could not be checked; a stock that was read and has no entry filed nothing of note. old: the previous filings.json; form_seconds: the most time to spend on dividend forms."""
     today = today or datetime.now(timezone.utc).date()
     since = today - timedelta(days=window)
     out = {"generated_utc": datetime.now(timezone.utc).isoformat(timespec="minutes"), "window_days": window, "since": since.isoformat(),
@@ -242,6 +380,13 @@ def collect(http: Http, metas: list[dict], today: date | None = None, window: in
             res = sorted({x["d"] for x in by.get(int(m["hk_code"]), []) if x["k"] == "results"})
             if res:
                 out["results"][m["id"]] = res
+    codes = {int(m["hk_code"]): m["id"] for m in metas if m.get("market") == "HK" and m.get("hk_code")}       # funds pay dividends too
+    if codes:
+        try:
+            out.update(hk_dividends(http, codes, today, old, budget=form_seconds))
+        except Exception as exc:  # noqa: BLE001  (the news list is complete without it)
+            log.warning("dividend forms failed: %s", exc)
+            out.update({k: old[k] for k in ("dividends", "dividends_read", "rmb") if old and k in old})
     return out
 
 
@@ -254,3 +399,33 @@ def merge_results(events: dict | None, results: list[str], market: str) -> dict 
         return events
     old = ev.get("results_dates", []) if ev.get("source") == src else []
     return {**ev, "results_dates": sorted(set(old) | set(results)), "source": src}
+
+
+def refresh(http: Http, data: Path, today: date | None = None) -> dict | None:
+    """Read the official news again between two full runs, for the stocks on the site, and rewrite data/filings.json.
+    The old file stays when either market could not be read about as completely as before. Returns what was read."""
+    from . import universe
+    path = data / "filings.json"
+    try:
+        old = json.loads(path.read_text()) if path.exists() else {}
+        index = json.loads((data / "index.json").read_text())
+    except ValueError:
+        return None
+    stocks, funds = [x for x in index if x.get("t") != "ETF"], [x for x in index if x.get("t") == "ETF" and x["m"] == "HK"]
+    try:
+        u = universe.us_universe(http) if any(x["m"] == "US" for x in stocks) else None
+    except SecNotConfigured:
+        u = None
+    cik = {i: int(c) for i, c in zip(u["id"], u["cik"]) if c == c and c is not None} if u is not None else {}
+    metas = [{"id": x["id"], "market": x["m"], "cik": cik.get(x["id"]), "hk_code": int(x["s"]) if x["m"] == "HK" else None} for x in stocks]
+    metas += [{"id": x["id"], "market": "HK", "is_etf": True, "hk_code": int(x["s"])} for x in funds]
+    new = collect(http, metas, today=today, old=old, form_seconds=600)          # this job has 30 minutes in all
+    new.pop("results", None)
+    was = old.get("read") or {}
+    short = [m for m in set(was) | {x["m"] for x in stocks} if new["read"].get(m, 0) < 0.95 * max(was.get(m, 0), 1)]
+    if short:
+        log.warning("official company news not refreshed: %s not read completely; keeping the list of %s", ", ".join(sorted(short)), old.get("generated_utc"))
+        return None
+    path.write_text(json.dumps(new, ensure_ascii=False, separators=(",", ":")))
+    log.info("official company news refreshed: read for %s stocks, %d with news", new["read"], len(new["securities"]))
+    return new["read"]

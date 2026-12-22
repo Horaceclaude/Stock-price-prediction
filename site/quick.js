@@ -1,15 +1,18 @@
-/* Quick trades: a ranking for holding a day to a week, built from each security's short-term numbers (the same
-   numbers as the Short-term outlook table on its own page). Honest by design: it shows how often the expected gain
-   is smaller than the trading cost, and how close to a coin flip short-term direction was in the site's own tests. */
+/* Quick trades, in two views:
+   - "Low now, likely up": every stock and ETF by its quick-trade score (site/quickgrade.js): price, how low it is, target
+     range, chance of reaching it before the stop, stop-loss, reward-to-risk, average result, score and label;
+   - "1-day to 1-week outlook": a ranking from each security's short-term numbers (the same numbers as the Short-term
+     outlook table on its own page). Honest by design: it shows how often the expected gain is smaller than the trading
+     cost, and how close to a coin flip short-term direction was in the site's own tests. */
 (function () {
   "use strict";
   const L = window.L;        // both wordings of every text (site/lang.js)
   let DATA = null, LIVEQ = {}, quickWatch = null;
-  const state = { h: "1", m: "ALL", t: "ALL", li: false, pos: false, ok: false, sort: "grade", n: 50 };
+  const state = { view: "score", h: "1", m: "ALL", t: "ALL", li: false, pos: false, ok: false, sort: "grade", n: 50, lab: "ALL", ssort: "score", lev: true, sn: 50 };
   const HLABEL = { "1": "next day", "3": "3 days", "5": "1 week" };
   const HPRO = { "1": "1 day", "3": "3 days", "5": "1 week" };
   const SORTS = {      // [Pro, Plain], order
-    grade: [["Quick-trade score (high to low)", "Quick-trade score (best first)"], (r) => (r.qg == null ? -1 : r.qg + (r.qr || 0) / 1000 + (r.qe == null ? -9 : r.qe) / 1e5)],   // the report's order: score, raw, EV
+    grade: [["Quick-trade score (high to low)", "Quick-trade score (best first)"], (r) => (r.qg == null ? -1 : r.qg + (r.qr || 0) / 1000 + (r.qe == null ? -9 : r.qe) / 1e5)],   // score, then the sum before a cap, then the average result
     exp: [["Expected return after costs (high to low)", "Best average result after costs"], (r, H) => r.h[H][0]],
     ratio: [["Risk-adjusted return (expected return ÷ volatility)", "Best for the risk (average result ÷ typical move)"], (r, H) => r.h[H][0] / r.h[H][2]],
     gain: [["Probability of a positive net return (high to low)", "Highest chance of a gain after costs"], (r, H) => (r.h[H][1] == null ? -1 : r.h[H][1])],
@@ -24,7 +27,7 @@
     if (DATA && Array.isArray(DATA.rows)) {
       try {
         const r = await fetch("data/quick_grades.json", { cache: "no-cache" }), G = r.ok ? await r.json() : null;
-        if (G && G.rows) { DATA.grades = G; for (const x of DATA.rows) { const g = G.rows[x.id]; if (g) { x.qg = g.g; x.qr = g.raw; x.qe = (g.ev || {}).evr; x.qv = g.v; x.qm = (g.hard || [])[0] || (g.gates || [])[0] || (g.v === "Buy" ? L.join("all Buy conditions met", "every Buy condition is met") : ""); } } }
+        if (G && G.rows) { DATA.grades = G; for (const x of DATA.rows) { const g = G.rows[x.id]; if (g) { x.qg = g.g; x.qr = g.raw; x.qe = (g.ev || {}).net; x.qv = g.v; x.g3 = G.version >= 3 ? g : null; } } }
       } catch (e) { /* the ranking works without it */ }
     }
     return DATA;
@@ -74,13 +77,13 @@
   }
   function reliability(q, name) {
     if (!q) return "";
-    if (q.status !== "ok") return `<li><b>${name}:</b> ${L("no short-horizon signal passed its out-of-sample test, so the model provides no rank tonight and the quick-trade score's trend part uses the chart record alone.", "no short-term clue passed its test on years it had not seen, so the model gives no rank tonight, and the trend part of the quick-trade score uses only the chart record.")}</li>`;
+    if (q.status !== "ok") return `<li><b>${name}:</b> ${L("no short-horizon signal passed its out-of-sample test, so the model provides no rank tonight.", "no short-term clue passed its test on years it had not seen, so the model gives no rank tonight.")}</li>`;
     const used = ["1", "3", "5"].filter((h) => (q.weights || {})[h] > 0);
     const ev = window.QUICKGRADE && window.QUICKGRADE.modelEvidence ? window.QUICKGRADE.modelEvidence(q) : null;
     const conf = (p) => (p < 0.005 ? "under 1" : p > 0.995 ? "over 99" : String(Math.round(100 * p)));
     const cf = ev && window.SITE.isNum(ev.confidence) ? conf(ev.confidence) + "%" : null;
-    const verdict = cf ? (ev.ok ? L(` <b>Included in the quick-trade score here</b> (${cf} confidence that its top 10% outperformed the average after costs).`, ` <b>It counts in the quick-trade score here</b>: we are ${cf} sure that its top 10% did better than the average share after costs.`)
-      : L(` <b>Excluded from the quick-trade score here</b>: out of sample, its top 10% did not clearly outperform the average after costs (${cf} confidence; 80% required).`, ` <b>It does not count in the quick-trade score here</b>: on years it had not seen, its top 10% wasn't clearly better than the average share after costs (we are ${cf} sure; 80% is needed).`)) : "";
+    const verdict = cf ? (ev.ok ? L(` <b>Passed its own test</b> (${cf} confidence that its top 10% outperformed the average after costs).`, ` <b>It passed its own test</b>: we are ${cf} sure that its top 10% did better than the average share after costs.`)
+      : L(` <b>Did not pass its own test</b>: out of sample, its top 10% did not clearly outperform the average after costs (${cf} confidence; 80% required).`, ` <b>It did not pass its own test</b>: on years it had not seen, its top 10% wasn't clearly better than the average share after costs (we are ${cf} sure; 80% is needed).`)) : "";
     return `<li><b>${name}:</b> ${L(`based on the ${used.map((h) => HPRO[h]).join(", ")} model${used.length > 1 ? "s" : ""}.`, `built from the ${used.map((h) => HLABEL[h]).join(", ")} model${used.length > 1 ? "s" : ""}.`)}${verdict}
       <div class="track-box">${backtestTable(q)}</div><div class="track-box live">${liveTable(q)}</div></li>`;
   }
@@ -135,11 +138,11 @@
     const edge = (e, s) => e > 0 ? `1/${Math.max(1, Math.round(s / e)).toLocaleString()}` : "–";
     const th = (cl, pro, plain, tp, tn) => `<th class="${cl}"${tp ? L.attr("title", tp, tn) : ""}>${L(pro, plain)}</th>`;
     app.innerHTML = `
-      <div class="card plain"><h2>${L("Quick trades: ranking for holding periods of 1 day to 1 week", "Quick trades: a ranking for buying now and selling within a week")}</h2>
-        ${L.p("For every stock and ETF: the distribution of returns from buying now and closing after 1, 3 or 5 trading days, i.e. the <b>expected return net of transaction costs</b>, the <b>probability of a gain</b> and the <b>volatility</b>. The figures are identical to the “Short-term outlook” table on each stock's page.",
-          "For every stock and ETF, the site works out what usually happens if you buy now and sell after the next trading day, 3 trading days or a week: the <b>average result after trading costs</b>, the <b>chance of a gain</b> and how much the price <b>typically moves</b>. These are the same numbers as the \"Short-term outlook\" table on each share's page.")}
-        <div class="notice small" style="margin:10px 0 0">${L("<b>One quick-trade rating: the quick-trade score.</b> The nightly short-term models (re-estimated every night on last day's, week's and month's returns, abnormal volume, overnight and intraday returns, recent results...) previously displayed their own rank as a separate “Quick score”. It is now one input of the quick-trade score: where buying the model's top 10% outperformed the average stock after costs out of sample (at least 80% confidence), its forecast is converted into an expected edge over the average stock and averaged equally with the chart record in the trend-and-momentum part. Company shares only (ETFs have no model forecast). Test results:",
-          "<b>One rating for a quick trade: the quick-trade score.</b> The site's nightly short-term models learn every night from the last day's, week's and month's moves, unusual trading, moves while the market is closed and open, and recent results. They used to show their own rank as a separate \"Quick score\". Now it is one part of the quick-trade score: in a market where buying the model's top 10% did better than the average share after costs, on years it had not seen (we must be at least 80% sure), its forecast is turned into an expected lead over the average share and counts half of the \"which way it is heading\" part; the other half is the chart record. Only for company shares (ETFs have no model forecast). How that test came out:")}
+      <div class="card plain"><h2>${L("Quick trades: 1-day to 1-week outlook", "Quick trades: what usually happens in the next day to a week")}</h2>${viewTabs()}
+        ${L.p("For every stock and ETF: the distribution of returns from buying now and closing after 1, 3 or 5 trading days, i.e. the <b>expected return net of transaction costs</b>, the <b>probability of a gain</b> and the <b>volatility</b>. The figures are identical to the “Short-term outlook” table on each stock's page. The quick-trade score uses another estimate (the measured average after similar falls and at this time of the year), so its expected value can differ, even in sign.",
+          "For every stock and ETF, the site works out what usually happens if you buy now and sell after the next trading day, 3 trading days or a week: the <b>average result after trading costs</b>, the <b>chance of a gain</b> and how much the price <b>typically moves</b>. These are the same numbers as the \"Short-term outlook\" table on each share's page. The quick-trade score works out its average in another way (from what happened after similar falls and at this time of the year), so the two can differ: one can even show a gain and the other a loss.")}
+        <div class="notice small" style="margin:10px 0 0">${L("<b>The short-term models behind these numbers</b> are re-estimated every night on last day's, week's and month's returns, abnormal volume, overnight and intraday returns, recent results. Company shares only (ETFs have no model forecast). They are not a rating: the one quick-trade rating is the quick-trade score, which uses the model's rank only as a small adjustment (a fallen stock ranked in the lower half; in Hong Kong, a rank above 90). Test results:",
+          "<b>The short-term models behind these numbers</b> learn every night from the last day's, week's and month's moves, unusual trading, moves while the market is closed and open, and recent results. Only for company shares (ETFs have no model forecast). They are not a rating: the one rating for a quick trade is the quick-trade score. It uses the model's rank only for a small adjustment (a fallen share that the model ranks in the lower half; in Hong Kong, a rank above 90). How the models did in their test:")}
           <ul style="margin:6px 0">${reliability((d.quick || {}).US, "United States")}${reliability((d.quick || {}).HK, "Hong Kong")}</ul></div>
         <div class="notice small" style="margin:10px 0 0">${(() => { const yr = esc2(((d.accuracy.US || {})[H] || {}).years || "recent years"); return L(`<b>Important.</b> Over 1 day to 1 week, returns are close to random. Out-of-sample directional accuracy of the short-term model (${yr}):`, `<b>Read this first.</b> Over a day or a week, prices move mostly at random. In tests on ${yr}, which it had not seen, the site's short-term model:`); })()}
           <ul style="margin:6px 0">${accuracyText(d, H)}</ul>
@@ -156,13 +159,6 @@
           <label class="check"><span><input type="checkbox" id="qli" ${state.li ? "checked" : ""}> ${L("Include leveraged and inverse ETFs", "Also show funds that borrow or bet on falls (leveraged and inverse ETFs)")}</span></label>
           ${d.grades ? `<label class="check"><span><input type="checkbox" id="qok" ${state.ok ? "checked" : ""}> ${L("“Buy” only (quick-trade score 70 or more)", "Only \"Buy\" (quick-trade score 70 or more)")}</span></label>` : ""}
         </div>
-        ${d.grades ? (() => { const c = d.grades.counts || {}, n = `<b>${(c.Buy || 0).toLocaleString()}</b> Buy, ${(c.Watch || 0).toLocaleString()} Watch, ${(c.Avoid || 0).toLocaleString()} Avoid`;
-          return L.p(`<b>Quick-trade score</b> (1 day to 1 week, 0–100, higher is better; long positions only). The label is set only by the score: <b>Buy 70–100</b>, Watch 50–69, Avoid 0–49. Today: ${n}.
-              ${!c.Buy ? "None reaches 70 today: a score is capped at 69 unless there is at least 80% confidence that both expected values after costs are positive and that the trade outperforms the average stock, the reward-to-risk is at least 1.5 : 1 after costs, no results are due within the week and a person has verified the news. No candidate is forced." : "A Buy is a probabilistic bet, not a guarantee: trades meeting every condition still often hit the stop."}
-              Each stock's page shows the five part scores, the trade levels, the historical probabilities and the conditions still missing.`,
-            `<b>Quick-trade score</b> (for buying now and selling within a week; out of 100, higher is better; only for buying, not for betting on falls). The label comes only from the score: <b>Buy 70–100</b>, Watch 50–69, Avoid 0–49. Today: ${n}.
-              ${!c.Buy ? "None reaches 70 today. A score is held at 69 unless we are at least 80% sure that the trade makes money on average after costs (measured in two ways) and does better than an average share, the possible gain is at least 1.5 times the possible loss, no results come out within the week, and a person has checked the news. We don't force a pick when nothing is good enough." : "A Buy is still a bet, not a promise: even trades that pass every check often end at the stop."}
-              Each share's page shows its five part scores, the prices to buy and sell at, how such trades ended in the past, and what would need to change.`, "small"); })() : ""}
         ${L.p(`<b>${positive.toLocaleString()}</b> of ${total.toLocaleString()} securities have a positive expected return after costs over “${esc2(label)}”.${state.li ? ' <span class="neg">Leveraged and inverse ETFs move 2–3× as much and reset daily: designed for single-day trades, with losses compounding quickly.</span>' : ""}`,
           `<b>${positive.toLocaleString()}</b> of ${total.toLocaleString()} are expected to make a gain on average after costs over "${esc2(label)}".${state.li ? ' <span class="neg">Leveraged and inverse ETFs move 2–3× as much and start again every day: they are made for trades of a single day, and losses add up fast.</span>' : ""}`, "small")}
         ${bumpy}
@@ -170,14 +166,14 @@
         ${Object.values(LIVEQ).some(Boolean) ? L.p(`<b>Now</b>: latest live quote (refreshed every 5 minutes in regular trading hours and every 10 in US pre-market and after-hours trading, delayed${state.m !== "US" ? "; Hong Kong by at least 15 minutes" : ""}; the page refreshes itself). The quick-trade score uses official closing prices and is recalculated by the full update after each close (16:40 HKT, 16:25 New York time).`,
           `<b>Now</b> is the latest price from the live feed (refreshed every 5 minutes during trading hours, and every 10 before the US market opens and after it closes, a little late${state.m !== "US" ? "; Hong Kong by at least 15 minutes" : ""}; this page updates by itself). The quick-trade score uses closing prices, and is worked out again after each day's close (16:40 HKT, 16:25 New York time).`, "small muted") : ""}
         <div style="overflow:auto"><table class="qtable">
-          <thead><tr><th class="num">#</th>${th("", "Security", "Name")}${d.grades ? th("num", "Quick-trade score", "Quick-trade score", "Quick-trade score for a 1-day to 1-week holding period (0-100) and its label, set only by the score: Buy 70-100, Watch 50-69, Avoid 0-49. Point at a score for its main reason.", "How good it looks to buy now and sell within a week (0-100, higher is better). The label comes only from the score: Buy 70-100, Watch 50-69, Avoid 0-49. Point at a score for its main reason.") : ""}<th class="opt">Market</th><th class="num opt">Price</th><th class="num opt">Now</th>${th("opt", "Long-term rating", "Rating for a year or more", "The site's long-horizon rating (months to years), a different question from a short-term trade.", "The site's rating for keeping it months to years. That is a different question from a quick trade.")}
+          <thead><tr><th class="num">#</th>${th("", "Security", "Name")}${d.grades ? th("num", "Quick-trade score", "Quick-trade score", "Quick-trade score (0-100): how low the price is now and how likely a rise within 5 trading days is. The label is set only by the score: Buy 70-100, Watch 50-69, Avoid 0-49.", "Is it very low now, and likely to rise within a week (5 trading days)? 0-100, higher is better. The label comes only from the score: Buy 70-100, Watch 50-69, Avoid 0-49.") : ""}<th class="opt">Market</th><th class="num opt">Price</th><th class="num opt">Now</th>${th("opt", "Long-term rating", "Rating for a year or more", "The site's long-horizon rating (months to years), a different question from a short-term trade.", "The site's rating for keeping it months to years. That is a different question from a quick trade.")}
             ${th("num", "Expected net return", "Average result after costs")}${th("num opt", "Per 10,000", "On 10,000")}${th("num", "P(gain), net", "Chance of a gain")}
             ${th("num", "Volatility (±1σ)", "Typical move (±)")}${th("num opt", "Signal-to-noise", "Gain vs random swings")}${th("num", "95% VaR", "Bad case: 1-in-20 loss")}${th("num opt", "Round-trip cost", "Cost to buy and sell")}</tr></thead>
           <tbody>${rows.slice(0, state.n).map((r, i) => {
-            const [e, g, s, v, res] = r.h[H], qm = L.split(r.qm || "");
+            const [e, g, s, v, res] = r.h[H];
             return `<tr class="click" data-id="${S.esc(r.id)}"><td class="num muted">${i + 1}</td>
               <td><b>${S.esc(r.s)}</b>${tag(r)} <span class="muted">${S.esc(r.n)}</span>${res ? ` <span${L.attr("title", "Results expected within this period: event risk", "Results are expected in this period: extra risk")}>📅</span>` : ""}</td>
-              ${d.grades ? `<td class="num qg"${qm[0] ? L.attr("title", qm[0], qm[1]) : ""}>${r.qg == null ? '<span class="muted">–</span>' : `<b>${r.qg}</b> <span class="tag${r.qv === "Avoid" ? " warn" : r.qv === "Buy" ? " good" : ""}">${S.esc((r.qv || "").toLowerCase())}</span>`}</td>` : ""}
+              ${d.grades ? `<td class="num qg">${r.qg == null ? '<span class="muted">–</span>' : `<b>${r.qg}</b> <span class="tag${r.qv === "Avoid" ? " warn" : r.qv === "Buy" ? " good" : ""}">${S.esc((r.qv || "").toLowerCase())}</span>`}</td>` : ""}
               <td class="opt">${S.esc(r.m)}</td><td class="num opt">${qp(r, r.p)}</td><td class="num opt">${livecell(r)}</td><td class="opt">${S.badge(S.growthOn() && r.rt2 ? r.rt2 : r.rt)}</td>
               <td class="num ${S.cls(e)}"><b>${S.pct(e, 2, true)}</b></td><td class="num opt ${S.cls(e)}" title="${S.esc(r.c)}">${e > 0 ? "+" : ""}${S.num(10000 * e, 2)}</td>
               <td class="num">${S.pct(g, 0)}</td><td class="num">±${S.pct(s, 1)}</td><td class="num opt">${edge(e, s)}</td>
@@ -193,8 +189,8 @@
           ${L.li("<b>Volatility (±1σ):</b> one standard deviation of the return over the period.", "<b>Typical move:</b> how far the price usually swings up or down over the period.")}
           ${L.li("<b>Signal-to-noise:</b> the expected gain divided by one standard deviation. “1/40” means the random swing is about 40 times the expected gain.", "<b>Gain vs random swings:</b> the average gain as a share of the typical move. \"1/40\" means the random swing is about 40 times bigger than the average gain.")}
           ${L.li("<b>95% VaR:</b> the loss exceeded in about 1 trade out of 20 over the period.", "<b>Bad case, 1-in-20 loss:</b> about 1 trade in 20 loses this much or more.")}
-          ${L.li("<b>Quick-trade score:</b> 0–100 for buying now and closing within a week (at a stop, at a target, or after 5 trading days), higher is better: liquidity 15%, volatility 15%, trend and momentum 20%, news and events 15%, reward for the risk 35%. Probabilities are empirical, from about 5 years of past weeks in the same state. Labels are set only by the score (Buy 70–100, Watch 50–69, Avoid 0–49), so a higher score never has a worse label. Trend and momentum averages the chart state's record with the nightly short-term model's forecast (both as an edge over the average stock) where that model has been validated after costs; elsewhere the chart record alone. Point at a score for its main reason.",
-            "<b>Quick-trade score:</b> out of 100 for buying now and selling within a week (when it hits a stop, a target, or after 5 trading days). Higher is better. It is made of five parts: how easily it trades 15%, how much it moves 15%, which way it is heading 20%, news and events 15%, and the reward for the risk 35%. The chances come from what really happened in about 5 years of past weeks that started the same way. The label comes only from the score (Buy 70–100, Watch 50–69, Avoid 0–49), so a higher score never has a worse label. The \"heading\" part mixes the chart's own record with the nightly short-term model's forecast (both as a lead over an average share) where that model has proven itself after costs; elsewhere it is the chart record alone. Point at a score for its main reason.")}
+          ${L.li("<b>Quick-trade score:</b> 0–100, higher is better: how low the price is now, how likely and how large a rise within 5 trading days is, news and catalysts, minus the downside risk. The label is set only by the score (Buy 70–100, Watch 50–69, Avoid 0–49). See the first tab.",
+            "<b>Quick-trade score:</b> 0–100, higher is better: how low the price is now, how likely and how big a rise within 5 trading days is, news, minus what could go wrong. The label comes only from the score (Buy 70–100, Watch 50–69, Avoid 0–49). See the first tab.")}
           ${L.li("<b>Round-trip cost:</b> the estimated bid-ask spread plus fees for one purchase and sale. 📅 = results expected within the period.", "<b>Cost to buy and sell:</b> the estimated gap between buying and selling prices plus fees, for buying and later selling once. 📅 = the company is expected to report results during the period.")}
         </ul></details>
         <p class="muted small">${L("Not investment advice. The ranking changes every night. Historical accuracy by holding period:", "This is not advice on what to buy. The ranking changes every night. How accurate each holding time has been:")} <a href="#/track">Track record</a>.</p>
@@ -209,8 +205,109 @@
     document.getElementById("qli").onchange = (ev) => { state.li = ev.target.checked; state.n = 50; render(app, d); };
     const more = document.getElementById("qmore");
     if (more) more.onclick = () => { state.n += 50; render(app, d); };
-    app.querySelectorAll("tr[data-id]").forEach((tr) => tr.onclick = () => { location.hash = "#/stock/" + encodeURIComponent(tr.dataset.id); });
+    wireRows(app, d);
+  }
+  // shared by both views: open a stock's page, switch the view, the update times
+  function wireRows(app, d) {
+    app.querySelectorAll("tr[data-id]").forEach((tr) => tr.onclick = (e) => { if (!e.target.closest("a, summary")) location.hash = "#/stock/" + encodeURIComponent(tr.dataset.id); });
+    app.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => { state.view = b.dataset.view; show(app, d); });
     fillUpdates();
+  }
+  const viewTabs = () => (DATA && DATA.grades && DATA.grades.version >= 3 ? `<div class="tabs"><button data-view="score" class="${state.view === "score" ? "on" : ""}">${L("Low now, likely up", "Low now, likely up")}</button><button data-view="outlook" class="${state.view === "outlook" ? "on" : ""}">${L("1-day to 1-week outlook", "1-day to 1-week outlook")}</button></div>` : "");
+  const show = (app, d) => (state.view === "score" && d.grades && d.grades.version >= 3 ? renderScore(app, d) : render(app, d));
+
+  // ------------------------------------------------------------------ the quick-trade score's list
+  const SSORT = {      // [Pro, Plain], order
+    score: [["Quick-trade score (high to low)", "Quick-trade score (best first)"], (g) => g.g + g.raw / 1000 + g.ev.net / 10],
+    low: [["Low now (points, high to low)", "Lowest now (most points for being low)"], (g) => g.pts.low],
+    big: [["P(+8% within 5 days) (high to low)", "Highest chance of a sharp rise (8% or more)"], (g) => g.od.up],
+    chance: [["P(first target before stop) (high to low)", "Highest chance of reaching the lower target before the stop"], (g) => g.od.p1],
+    net: [["Expected value after costs (high to low)", "Best average result after costs"], (g) => g.ev.net],
+    rr: [["Reward-to-risk (high to low)", "Most possible gain for each 1 risked"], (g) => g.plan.rr],
+    drop: [["5-day return (low to high)", "Biggest fall in 5 days"], (g) => -g.f.r5],
+  };
+  const NAME = { US: ["United States", "United States"], HK: ["Hong Kong", "Hong Kong"] };
+  // how the scores did in the past: one table for both markets
+  function testTable(G) {
+    const S = window.SITE, P = window.QUICKGRADE.pct, H = (G.history || {}).markets || {};
+    const rows = Object.entries(H).map(([m, h]) => (h.test_oos || []).map((b) => {
+      const nm = b.label === "top10" ? L("Each day's 10 highest scores", "Each day's 10 best scores") : S.esc(b.label);
+      if (!b.n) return `<tr><td>${NAME[m][0]}</td><td>${nm}</td><td class="num">0</td><td colspan="6" class="muted">${L("no case", "it never happened")}</td></tr>`;
+      return `<tr><td>${NAME[m][0]}</td><td>${nm}</td><td class="num">${b.n.toLocaleString()}</td><td class="num">${b.days.toLocaleString()}</td><td class="num ${S.cls(b.net)}"><b>${P(b.net, 2, true)}</b></td><td class="num">${P(b.extra, 2, true)}</td><td class="num">${P(b.gain, 0)}</td><td class="num">${P(b.up8, 0)}</td><td class="num">${P(b.dn8, 0)}</td></tr>`;
+    }).join("")).join("");
+    if (!rows) return "";
+    const y = (H.US || H.HK || {}), last = String(y.last || "").slice(0, 4), all = ((H.US || {}).test_all || []).find((b) => b.label === "Buy") || {};
+    return `${L.p(`<b>Test, out of sample:</b> the score's tables and averages were fitted on data up to 2019 only and then applied to every trading day of 2020–${last}, after costs. The point scales and conditions were chosen after seeing the whole history, so even this test flatters the score a little.`, `<b>Test on years it had not seen:</b> the score's numbers were learned only from data up to 2019, then used on every trading day of 2020–${last}, with costs taken off. We chose the point scales and conditions after seeing the whole history, so even this test makes the score look a little too good.`, "small")}
+      <div style="overflow:auto"><table class="small qtrack"><thead><tr><th>${L("Market", "Market")}</th><th>${L("Label or list", "Label or list")}</th><th class="num">${L("Trades (n)", "Number of trades")}</th><th class="num">${L("Days", "On how many days")}</th><th class="num">${L("Mean result, net", "Average result after costs")}</th><th class="num">${L("vs average stock", "Better than an average share by")}</th><th class="num">${L("Hit rate, net", "Ended with a gain")}</th><th class="num">${L("Touched +8%", "Rose 8% or more")}</th><th class="num">${L("Touched −8%", "Fell 8% or more")}</th></tr></thead><tbody>${rows}</tbody></table></div>
+      ${all.n ? L.p(`A Buy is rare: ${all.n} in the US since 2015, on ${all.days} days, so far all in the last days of December; Hong Kong has had none, because its trading costs absorb the edge. Few independent events: treat these averages with caution.`, `A Buy is rare: ${all.n} in the US since 2015, on ${all.days} days, so far all in the last days of December. Hong Kong has never had one, because its trading costs eat the advantage. These are few separate events, so don't rely on these averages too much.`, "small muted") : ""}`;
+  }
+  function renderScore(app, d) {
+    const S = window.SITE, QG = window.QUICKGRADE, QT = window.QTUI, G = d.grades, P = QG.pct;
+    const base = d.rows.filter((r) => r.g3 && (state.m === "ALL" || r.m === state.m) && (state.t === "ALL" || (state.t === "ETF") === (r.t === "ETF")) && (state.lev || !r.li));
+    const rows = base.filter((r) => state.lab === "ALL" || r.g3.v === state.lab), key = SSORT[state.ssort][1];
+    rows.sort((a, b) => key(b.g3) - key(a.g3));
+    const cnt = (v) => base.filter((r) => r.g3.v === v).length, c = { Buy: cnt("Buy"), Watch: cnt("Watch"), Avoid: cnt("Avoid") };
+    const tab = (attr, v, txt, on) => `<button data-${attr}="${v}" class="${on ? "on" : ""}">${txt}</button>`;
+    const day = (m) => { const x = (G.market || {})[m]; return x && x.day ? QT.day(x.day) : "–"; };
+    const names = (xs) => xs.map((r) => `<a href="#/stock/${encodeURIComponent(r.id)}">${S.esc(r.s)}</a> ${r.g3.ahead.g}`).join(", ");
+    const ahead = d.rows.filter((r) => r.g3 && r.g3.ahead).sort((a, b) => b.g3.ahead.g - a.g3.ahead.g), aday = ahead.length ? ahead[0].g3.ahead.day : null, ab = ahead.filter((r) => r.g3.ahead.v === "Buy").length;
+    const L_ = (((G.history || {}).markets || {}).US || {}).losers || [], ln = L_.length, lu = L_.filter((x) => x.extra > 0).length, le = (((((G.history || {}).markets || {}).US || {}).effects || {}).loser || [])[2];
+    const th = (cl, pro, plain, tp, tn) => `<th class="${cl}"${tp ? L.attr("title", tp, tn) : ""}>${L(pro, plain)}</th>`;
+    const ml = (a, b) => `<div class="ml">${L(a, b)}</div>`;                                  // shown on phones, where the table heading is hidden
+    const why = [c.Buy ? "" : L("No security qualifies as a Buy today, and none is forced: ", "Nothing is a Buy today, and we don't force one: "),
+      c.Buy ? "" : L("a Buy requires a score of 70 or more, i.e. a very low price, a high probability of a rise and at least 95% confidence that the expected value after costs is positive. In an ordinary week, falls rebound too little for that.", "a Buy needs a score of 70 or more: a very low price, a high chance of a rise, and at least 95% certainty that the average result after costs is above zero. In an ordinary week, shares that fell don't bounce enough for that.")].join("");
+    app.innerHTML = `
+      <div class="card plain"><h2>${L("Quick trades: low now, likely to rise within 5 trading days", "Quick trades: very low now, and likely to rise within a week")}</h2>${viewTabs()}
+        ${L.p("For every stock and ETF: how low the price is now, an estimated target range for the next 5 trading days, the probability of reaching it before the stop-loss, and one <b>quick-trade score</b> (0–100, higher is better). The label is set only by the score: <b>Buy 70–100</b>, Watch 50–69, Avoid 0–49.",
+          "For every stock and ETF: how low its price is now, how far it could rise in the next 5 trading days (the target range), the chance that it gets there before it hits the stop, and one <b>quick-trade score</b> (0–100, higher is better). The label comes only from the score: <b>Buy 70–100</b>, Watch 50–69, Avoid 0–49.")}
+        <div class="notice small" style="margin:10px 0 0"><b>${L(`In this list: ${c.Buy} Buy, ${c.Watch} Watch, ${c.Avoid.toLocaleString()} Avoid.`, `In this list: ${c.Buy} Buy, ${c.Watch} Watch, ${c.Avoid.toLocaleString()} Avoid.`)}</b> ${why}
+          ${ahead.length && S.isNum(le) ? L.p(`<b>Coming up:</b> the one rebound that was reliable in our history is the US year-end rebound of the year's losers (stocks down 20% or more over 12 months, bought in the last 5 trading days of the year): on average ${P(le, 1)} better than comparable stocks, in ${lu} of ${ln} years. It opens at the close of ${QT.day(aday)}. At today's prices ${ab ? `${ab} would then score 70 or more` : "none would reach 70 even then"}; highest: ${names(ahead.slice(0, 6))}. Prices and news will change by then.`,
+            `<b>Coming up:</b> the one bounce that was reliable in our history comes around New Year in the US: shares that lost 20% or more in 12 months, bought in the last 5 trading days of the year, did ${P(le, 1)} better than similar shares on average, in ${lu} of ${ln} years. Those days start at the close of ${QT.day(aday)}. At today's prices ${ab ? `${ab} would then score 70 or more` : "none would reach 70 even then"}; the highest: ${names(ahead.slice(0, 6))}. Prices and news will change by then.`, "small") : ""}</div>
+        <details class="small" style="margin-top:10px"><summary><b>${L("How did these scores do in the past?", "How did these scores do in the past?")}</b></summary>${testTable(G)}</details>
+        <details class="small"><summary><b>${L("Scoring methodology", "How the score works")}</b></summary>${QT.methodHTML()}</details>
+      </div>
+      <div class="card">
+        <div class="tabs">${tab("m", "ALL", "All markets", state.m === "ALL")}${tab("m", "US", "United States", state.m === "US")}${tab("m", "HK", "Hong Kong", state.m === "HK")}</div>
+        <div class="tabs">${tab("t", "ALL", "Stocks and ETFs", state.t === "ALL")}${tab("t", "S", "Stocks", state.t === "S")}${tab("t", "ETF", "ETFs", state.t === "ETF")}</div>
+        <div class="controls">
+          <label>${L("Sort by", "Put in order of")}<select id="ssort">${Object.entries(SSORT).map(([k, v]) => L.opt(k, v[0][0], v[0][1], k === state.ssort)).join("")}</select></label>
+          <label>${L("Label", "Label")}<select id="slab">${[["ALL", "All labels"], ["Buy", "Buy"], ["Watch", "Watch"], ["Avoid", "Avoid"]].map(([k, v]) => L.opt(k, v, v, k === state.lab)).join("")}</select></label>
+          <label class="check"><span><input type="checkbox" id="slev" ${state.lev ? "checked" : ""}> ${L("Include leveraged and inverse ETFs", "Also show funds that borrow or bet on falls (leveraged and inverse ETFs)")}</span></label>
+        </div>
+        ${L.p(`Prices: closes of ${S.esc(day("US"))} (US) and ${S.esc(day("HK"))} (Hong Kong). The score is recalculated after each close. Select a row for the full reasoning, the trade plan and the sources.`, `Prices are the closing prices of ${S.esc(day("US"))} (US) and ${S.esc(day("HK"))} (Hong Kong). The score is worked out again after each day's close. Click a row for the full reasons, the plan and the sources.`, "small muted")}
+        <div style="overflow:auto"><table class="qtable slist">
+          <thead><tr><th class="num">#</th>${th("", "Security", "Name")}${th("num", "Score", "Score", "Quick-trade score, 0-100", "Quick-trade score, 0-100 (higher is better)")}${th("num", "Last close", "Price now")}${th("", "How low (points of 30)", "How low it is now (points out of 30)", "5-day and 20-day return, RSI(14), distance to the 20-day moving average", "Change over 5 and 20 trading days, the RSI gauge (under 30 = fell a lot), and the distance from its 20-day average price")}
+            ${th("num", "Target range (5 trading days)", "Target price range (within a week) and rise", "First target: 1 ATR above the last close; second target: 2 ATR", "The lower target is 1 typical day's move above the price, the higher one 2")}${th("num", "P(target before stop)", "Chance to get there before the stop", "First target / second target", "For the lower / the higher target")}
+            ${th("num", "Stop-loss", "Stop (sell to limit the loss)")}${th("num", "Reward-to-risk", "Possible gain per 1 risked", "Second target against the stop, before costs", "The higher target against the stop, before costs")}${th("num", "Expected value, net", "Average result after costs", "Mean of all endings after costs", "The average of all the ways it can end, after costs")}</tr></thead>
+          <tbody>${rows.slice(0, state.sn).map((r, i) => { const g = r.g3, p = g.plan, f = g.f, lvl = (x) => QG.show({ market: r.m, is_etf: r.t === "ETF" }, x), a = p.t1 / p.e - 1, b = p.t / p.e - 1, lv = livecell(r);
+            return `<tr class="click" data-id="${S.esc(r.id)}"><td class="num muted sr">${i + 1}</td>
+              <td class="sn"><b>${S.esc(r.s)}</b> <span class="tag">${r.t === "ETF" ? "ETF" : "stock"}</span>${r.li ? ` <span class="tag warn"${L.attr("title", "Leveraged or inverse fund (daily reset)", "A fund that multiplies or reverses the index's moves and starts again every day")}>${S.isNum(r.lv) ? (r.lv > 0 ? r.lv : "−" + Math.abs(r.lv)) + "×" : "leveraged"}</span>` : ""}<div class="muted small">${S.esc(r.n)}</div></td>
+              <td class="num sg"><b>${g.g}</b><div><span class="pill ${(QT.LABEL[g.v] || ["pill-na"])[0]}">${S.esc(g.v)}</span></div></td>
+              <td class="num">${ml("Last close", "Price now")}${qp(r, S.isNum(p.c) ? p.c : p.e)}${/muted/.test(lv) ? "" : `<div class="small">${lv}</div>`}${g.ex && g.ex.next.length ? `<div class="small sx"><span class="tag warn"${L.attr("title", "Ex-dividend on the next trading day: target range and stop are measured from the price without the dividend", "From the next trading day a buyer no longer gets the dividend, so the price should open lower by about that much; the targets and the stop already allow for it")}>${L("ex-dividend", "dividend leaves")} ${QT.day(g.ex.next[0].x)}${S.isNum(g.ex.next[0].a) ? ` −${+g.ex.next[0].a.toFixed(3)}` : ""}</span></div>` : ""}</td>
+              <td class="slow">${ml("How low", "How low it is now")}<b>${g.pts.low.toFixed(1)}</b><span class="ml-in small muted"> ${L("of 30 points", "of 30 points")}</span><div class="small muted">${QT.lowBits(f).map(([x, y]) => L(S.esc(x), S.esc(y))).join(" · ")}</div></td>
+              <td class="num">${ml("Target range and rise", "Target price range and rise")}${lvl(p.t1)} – ${lvl(p.t)}<div class="small"><b>${P(a, 1, true)} to ${P(b, 1, true)}</b></div></td><td class="num">${ml("P(target before stop)", "Chance to get there before the stop")}${P(g.od.p1, 0)} / ${P(g.od.pt, 0)}</td>
+              <td class="num">${ml("Stop-loss", "Stop (sell to limit the loss)")}${lvl(p.s)}<div class="small muted">${P(p.s / p.e - 1, 1, true)}</div></td><td class="num">${ml("Reward-to-risk", "Possible gain per 1 risked")}${p.rr.toFixed(2)}</td><td class="num">${ml("Expected value, net", "Average result after costs")}<span class="${S.cls(g.ev.net)}">${P(g.ev.net, 2, true)}</span></td></tr>`; }).join("") || `<tr><td colspan="10" class="muted">${state.lab === "Buy" ? L("No security scores 70 or more today.", "Nothing scores 70 or more today.") : L("No security matches these filters.", "Nothing matches these choices.")}</td></tr>`}</tbody>
+        </table></div>
+        ${rows.length > state.sn ? `<p><button id="smore" class="more">${L(`Show ${Math.min(50, rows.length - state.sn)} more (${(rows.length - state.sn).toLocaleString()} remaining)`, `Show ${Math.min(50, rows.length - state.sn)} more (${(rows.length - state.sn).toLocaleString()} left)`)}</button> <button id="sall" class="more">${L(`Show all ${rows.length.toLocaleString()}`, `Show all ${rows.length.toLocaleString()}`)}</button></p>` : ""}
+        <details class="small"><summary><b>${L("Column definitions", "What the columns mean")}</b></summary><ul>
+          ${L.li("<b>How low:</b> 5-day and 20-day return, RSI(14) and distance to the 20-day moving average, with the points they earn together with the distance to support (0–30).", "<b>How low it is now:</b> the change over 5 and 20 trading days, the RSI gauge over 14 days (under 30 means it fell a lot) and the distance from its 20-day average price. The points (0–30) also count how close the nearest earlier low is.")}
+          ${L.li("<b>Target range:</b> 1 to 2 ATR(14) above the last close, the distance the price typically covers; not a forecast that it will.", "<b>Target price range:</b> 1 to 2 typical days' moves above today's price (measured over 14 days). It is how far the price often moves, not a promise that it will.")}
+          ${L.li("<b>P(target before stop):</b> share of comparable past trades that reached the first and the second target before the stop, within 5 trading days.", "<b>Chance to get there before the stop:</b> how often comparable past trades reached the lower and the higher target before the stop, within 5 trading days.")}
+          ${L.li("<b>Stop-loss:</b> 0.25 ATR below the nearest support, 1 to 2 ATR from the price. <b>Reward-to-risk:</b> (second target − price) ÷ (price − stop).", "<b>Stop:</b> sell there to limit the loss. It sits 0.25 of a typical day's move under the nearest earlier low, 1 to 2 typical days' moves from the price. <b>Possible gain for each 1 risked:</b> (higher target − price) ÷ (price − stop).")}
+          ${L.li("<b>Expected value, net:</b> probability-weighted mean of all endings after costs. It is far below the rise to the target, because many trades end at the stop or in between.", "<b>Average result after costs:</b> what such trades made on average, counting every way they can end. It is far below the rise to the target, because many trades end at the stop or somewhere in between.")}
+        </ul></details>
+        <div id="q-updates" class="notice small" style="margin:12px 0"><b>${L("Update schedule", "When this page updates")}</b></div>
+        <p class="muted small">${L("Estimates to support a decision, not investment advice. The list changes after every close.", "These are estimates to help you decide, not advice on what to buy. The list changes after every close.")}</p>
+      </div>`;
+    const go = (sel, f) => { const el = document.getElementById(sel); if (el) f(el); };
+    app.querySelectorAll("[data-m]").forEach((b) => b.onclick = () => { state.m = b.dataset.m; state.sn = 50; renderScore(app, d); });
+    app.querySelectorAll("[data-t]").forEach((b) => b.onclick = () => { state.t = b.dataset.t; state.sn = 50; renderScore(app, d); });
+    go("ssort", (el) => { el.onchange = () => { state.ssort = el.value; renderScore(app, d); }; });
+    go("slab", (el) => { el.onchange = () => { state.lab = el.value; state.sn = 50; renderScore(app, d); }; });
+    go("slev", (el) => { el.onchange = () => { state.lev = el.checked; renderScore(app, d); }; });
+    go("smore", (el) => { el.onclick = () => { state.sn += 50; renderScore(app, d); }; });
+    go("sall", (el) => { el.onclick = () => { state.sn = 1e6; renderScore(app, d); }; });
+    wireRows(app, d);
   }
   function esc2(s) { return window.SITE.esc(s); }
 
@@ -241,14 +338,15 @@
       app.innerHTML = `<div class="card"><h2>Quick trades</h2><p class="muted">${L("The quick-trade ranking becomes available after the next nightly update.", "The quick-trade ranking appears after the next nightly update.")}</p></div>`;
       return;
     }
-    render(app, d);
+    show(app, d);
     if (window.LIVE) {   // the latest delayed prices, when the live feed has them, kept up to date while the page is open
       const fill = async (fresh) => {
         const got = await Promise.all(["US", "HK"].map((m) => window.LIVE.quotes(m, fresh)));
         LIVEQ = { US: got[0], HK: got[1] };
         if (got.some(Boolean) && document.querySelector(".qtable")) {
-          const y = window.scrollY;
-          render(app, d);
+          const y = window.scrollY, open = [...app.querySelectorAll("details")].map((x) => x.open);
+          show(app, d);
+          app.querySelectorAll("details").forEach((x, i) => { if (open[i]) x.open = true; });
           window.scrollTo(0, y);
         }
       };

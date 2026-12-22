@@ -1,0 +1,602 @@
+"""The history behind the quick-trade score: what happened in the 5 trading days after every similar day since 2015.
+
+Definition being scored (the owner's): "the price is very low right now, and there is good reason to believe it will
+rise soon, ideally sharply (8% or more), within a week". This script replays one fixed trade on 14 years of daily prices
+of every stock and fund on the site and writes scripts/quick_stats.json, which site/quickgrade.js turns into chances:
+
+  the trade   buy at the next day's open; sell at the target (2 typical days up), at the stop (just under the nearest
+              support, 1 to 2 typical days down), or at the close of the 5th day. A typical day is ATR(14). Levels are
+              measured from the last close; a gap through a level fills at the open; a day that touches both levels
+              counts as the stop; no trade if the open is already beyond a level.
+  tables      per market and situation (what kind of fall, or none): how often each result happened
+  average     the index's usual next 5 days (by its own last 5 days and by the time of year; S&P 500 since 1970, Hang
+              Seng since 1986) plus the measured effect of each sign against equally jumpy stocks on the same day. Every
+              effect is shrunk by its own uncertainty: effect x t^2 / (1 + t^2)
+  test        the finished score on every past stock-day, once with everything fitted on 2015-2019 and tested on
+              2020-2026, once fitted on all years
+
+Only securities listed today are in the data (delisted ones are missing), so averages are a little too good; the effects
+are measured between stocks on the same day, which removes most of that.
+
+    python scripts/research/quick_stats.py --data DIR [--market US|HK] [--out scripts/quick_stats.json]
+
+DIR holds the files of export_prices.py and export_filings.py (run on GitHub, where the nightly run's cache is) and,
+for Hong Kong's announcements, hk_hist.json from export_hk_news.py (HKEXnews lists since 2022).
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import re
+import sys
+import warnings
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import numpy as np
+
+warnings.filterwarnings("ignore")
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+H, KT, KS = 5, 2.0, (1.0, 1.5, 2.0)
+START = 2015
+GRID = np.round(np.arange(0, 8.01, .25), 2)                      # typical days, for "how far did it go"
+EDGE = np.r_[-99, np.round(np.arange(-3.4, 3.41, .2), 2), 99]   # bins of the trade's result, in typical days
+JUMPY = ((0, .015), (.015, .02), (.02, .03), (.03, .045), (.045, .065), (.065, .1))
+SITS = ["due", "sell10", "sell", "results", "newshares", "own10", "own5", "slide", "none", "f_sell", "f_low", "f_none"]
+STATES = ["normal", "fall3", "fall5", "yearend"]
+W = {"low": 30, "win": (20, .44, .58), "big": (15, .03, .25), "ev": (15, 0.0, .0060), "news": 20, "down": (15, .08, .40)}
+COST = {"US": (.0005, .0003), "HK": (.0040, .0015)}            # round trip in the tests (stocks, funds): fees, stamp duty, spread and
+                                                                # a little slippage, slightly more than the site's usual estimates
+PLAN = {"US": -.0005, "HK": -.0010}                            # what using the stop costs on average (measured: plan minus holding)
+GAP = {"US": 0.0, "HK": -.0005}                                # the average site stock against its index
+# A Buy also needs: at least CONF confidence that the average result after costs is above zero; low now 12+ of 30; no
+# results due within the week; no official bad news, no fall on results; and a market that is not itself falling (index
+# above -3% over 5 days): rebounds after market falls are positive on average, but not reliably (buying in March 2020
+# lost 3-6% a trade), so they stay on Watch.
+CONF = .95
+
+
+# ---------------------------------------------------------------------- small helpers
+def lag(x, n): o = np.full(x.shape, np.nan, np.float32); o[n:] = x[:-n]; return o
+def lead(x, n): o = np.full(x.shape, np.nan, np.float32); o[:-n] = x[n:]; return o
+def clip01(x): return np.clip(np.nan_to_num(x, nan=0.0), 0, 1)
+def pts(x, w): return w[0] * clip01((x - w[1]) / (w[2] - w[1]))
+def shrink(b, se): t = b / se if se > 0 else 0; return b * t * t / (1 + t * t)
+
+
+def sofar(x, n, f):
+    from numpy.lib.stride_tricks import sliding_window_view as sw
+    o = np.full(x.shape, np.nan, np.float32)
+    o[n - 1:] = f(sw(x, n, axis=0), -1)
+    return o
+
+
+def mean(x, n):
+    c = np.cumsum(np.where(np.isfinite(x), x, 0).astype(float), 0)
+    k = np.cumsum(np.isfinite(x), 0)
+    z = np.zeros((1, x.shape[1]))
+    o = np.full(x.shape, np.nan, np.float32)
+    o[n - 1:] = np.where(k[n - 1:] - np.vstack([z, k[:-n]]) == n, (c[n - 1:] - np.vstack([z, c[:-n]])) / n, np.nan)
+    return o
+
+
+def wilder(x, n):
+    o = np.full(x.shape, np.nan, np.float32)
+    s, k = np.zeros(x.shape[1]), np.zeros(x.shape[1], int)
+    for t in range(x.shape[0]):
+        ok = np.isfinite(x[t])
+        v = np.nan_to_num(x[t])
+        k = np.where(ok, k + 1, 0)
+        s = np.where(ok, np.where(k <= n, np.where(k == 1, 0, s) + v, (s * (n - 1) + v) / n), 0)
+        s = np.where(ok & (k == n), s / n, s)
+        o[t] = np.where(k >= n, s, np.nan)
+    return o
+
+
+def tstat(y, m, h=H):
+    """pooled mean and its t: each day is one draw, overlapping weeks allowed for (Newey-West)."""
+    m = m & np.isfinite(y)
+    n = int(m.sum())
+    if n < 30:
+        return np.nan, np.nan, n
+    mu = y[m].mean()
+    x = np.where(m, y - mu, 0).sum(1)
+    v = (x * x).sum()
+    for q in range(1, h):
+        v += 2 * (1 - q / h) * (x[q:] * x[:-q]).sum()
+    return float(mu), float(mu / np.sqrt(max(v, 1e-18)) * n), n
+
+
+def last(a, k=5):
+    o = a.copy()
+    for i in range(1, k):
+        o[i:] |= a[:-i]
+    return o
+
+
+def years_of(t): return np.array([np.datetime64(int(q), "D").astype(object).year for q in t])
+
+
+def left_in_year(t, yr):
+    """trading days left in the year after each day (0 on the last one); the current year from the calendar."""
+    out, now = np.full(len(t), 99), yr.max()
+    for y in np.unique(yr):
+        k = np.where(yr == y)[0]
+        out[k] = len(k) - 1 - np.arange(len(k)) if y < now else 99
+    k = np.where(yr == now)[0]
+    d = np.array([np.datetime64(int(q), "D") for q in t[k]])
+    out[k] = np.busday_count(d, f"{now + 1}-01-01", holidays=[f"{now}-12-25"]) - 1
+    return out
+
+
+# ---------------------------------------------------------------------- data
+def load(folder: Path, m: str) -> dict:
+    z = np.load(folder / m / f"{m}_prices.npz")
+    meta = json.loads((folder / m / f"{m}_meta.json").read_text())
+    T, c = z["T"].astype(int), z["c"].astype(np.float32)
+    o, h, l = (np.where(z[k] > -32768, c * (1 + z[k] / 1e4), np.nan).astype(np.float32) for k in "ohl")
+    h, l = np.fmax(h, np.fmax(o, c)), np.fmin(l, np.fmin(o, c))
+    v = np.expm1(z["v"] / 2000.).astype(np.float32)
+    v[~np.isfinite(c)] = np.nan
+    x = np.log(c / lag(c, 1))                                  # a bad tick must not look like a fall and a rebound
+    bad = (np.abs(x) > .6) & (np.abs(x + lead(x, 1)) < .15)
+    for a in (o, h, l, c):
+        a[bad] = np.nan
+    ids = meta["ids"]
+    ann = np.zeros(c.shape, bool)
+    for j, i in enumerate(ids):
+        for d in meta["results"].get(i, []):
+            k = np.searchsorted(T, d)
+            if k < len(T) and T[k] - d <= 6:
+                ann[k, j] = True
+    lev = np.array([1.0 if q in (None, 1, 1.0, 0) else float(q) for q in meta["lev"]])
+    pc = lag(c, 1)
+    atr = wilder(np.fmax(h - l, np.fmax(abs(h - pc), abs(l - pc))), 14)
+    d = np.vstack([np.full((1, c.shape[1]), np.nan, np.float32), np.diff(c, axis=0)])
+    up = wilder(np.where(np.isfinite(d), np.clip(d, 0, None), np.nan), 14)
+    dn = wilder(np.where(np.isfinite(d), np.clip(-d, 0, None), np.nan), 14)
+    rsi = np.where(dn > 0, 100 - 100 / (1 + up / dn), np.where(up > 0, 100, np.nan))
+    lows = np.stack([sofar(l, n, np.min) for n in (10, 20, 60, 250)])
+    gap = (c - lows) / atr
+    near = np.where(gap >= .25, gap, np.inf).min(0)            # nearest support, in typical days
+    tv = sofar(c * v, 20, np.median) / (1 if m == "US" else 7.8)
+    since, k = np.full(c.shape, 999, np.int32), np.full(c.shape[1], 999)
+    for t in range(len(c)):
+        k = np.where(ann[t], 0, k + 1)
+        since[t] = k
+    soon = np.zeros(c.shape, bool)
+    for q in range(1, H + 1):
+        soon[:-q] |= ann[q:]
+    n = atr / c
+    from numpy.lib.stride_tricks import sliding_window_view as sw
+    hi, lo = np.full(c.shape, np.nan, np.float32), np.full(c.shape, np.nan, np.float32)
+    hi[:-H], lo[:-H] = np.max(sw(h[1:], H, axis=0), -1), np.min(sw(l[1:], H, axis=0), -1)
+    yr = years_of(T)
+    ok = np.isfinite(mean(c, 50)) & np.isfinite(rsi) & (v > 0) & (lev == 1)[None] & (tv >= 2e5) & (n <= .10) & (n >= .001) & (T >= 15856)[:, None]
+    etf = np.array(meta["etf"])
+    idx = json.loads((folder / m / "indexes.json").read_text())
+    I = idx["SPY" if m == "US" else "2800.HK"]
+    it, ip = np.array(I["t"]), np.array(I["p"], float)
+    i5 = np.r_[np.full(5, np.nan), ip[5:] / ip[:-5] - 1]
+    at = np.clip(np.searchsorted(it, T, "right") - 1, 0, len(ip) - 1)
+    ir = np.r_[np.nan, np.diff(np.log(ip[at]))]
+    D = dict(m=m, ids=np.array(ids), T=T, yr=yr, left=left_in_year(T, yr), o=o, h=h, l=l, c=c, A=atr, n=n, near=near, tv=tv, rsi=rsi, r5=c / lag(c, 5) - 1,
+             r20=c / lag(c, 20) - 1, d20=c / mean(c, 20) - 1, r250=c / lag(c, 250) - 1, mom=lag(c, 21) / lag(c, 252) - 1, soon=soon, S=ok & ~etf[None],
+             E=ok & etf[None], mk=i5[at], up=hi / c - 1, dn=lo / c - 1, idx=idx)
+    D["beta"] = beta(c, ir, etf)
+    D["rank"] = np.where((q := np.load(folder / m / f"{m}_ranks.npz")["rank3"]) == 255, np.nan, q / 200.).astype(np.float32)
+    flags = us_flags(folder, D) if m == "US" else hk_flags(folder, D)
+    D.update(cov=flags["cov"], res=(since <= 4) | last(flags["results"]), bad=last(flags["bad"]) | last(flags["dilute"]), other=last(flags["other"]))
+    return D
+
+
+def beta(c, ir, etf, win=250):
+    """a fund's sensitivity to its market's index over the last 250 days, held between 0 and 1."""
+    e = np.where(etf)[0]
+    B = np.full(c.shape, np.nan, np.float32)
+    r = np.log(c / lag(c, 1))[:, e].astype(float)
+    X = np.repeat(ir[:, None], len(e), 1)
+    ok = np.isfinite(r) & np.isfinite(X)
+    a, b = np.where(ok, r, 0), np.where(ok, X, 0)
+    s = lambda q: (lambda k: k[win:] - k[:-win])(np.vstack([np.zeros((1, len(e))), np.cumsum(q, 0)]))
+    N = np.maximum(s(ok * 1.), 1)
+    cov, var = s(a * b) / N - s(a) * s(b) / N ** 2, s(b * b) / N - (s(b) / N) ** 2
+    B[win - 1:, e] = np.where(s(ok * 1.) > 150, np.clip(cov / np.maximum(var, 1e-12), 0, 1), np.nan)
+    return B
+
+
+def us_flags(folder, D):
+    """official news days from the SEC filing lists, dated by when the market could first trade on them."""
+    F = json.loads((folder / "filings" / "us_filings.json").read_text())
+    T, shape = D["T"], D["c"].shape
+    Z = {k: np.zeros(shape, bool) for k in ("cov", "results", "bad", "dilute", "other")}
+    bad = {"1.03", "4.02", "3.01", "2.04", "2.06", "1.05"}
+    oth = {"1.01", "2.01", "5.02", "7.01", "8.01", "2.03", "2.05", "5.01", "1.02", "4.01"}
+    ny, d0, cut = ZoneInfo("America/New_York"), dt.date(1970, 1, 1), (dt.date(2026, 12, 1) - dt.date(1970, 1, 1)).days
+    for j, i in enumerate(D["ids"]):
+        v = F.get(str(i))
+        if not v or not v["rows"]:
+            continue
+        newest = max((dt.date.fromisoformat(r[0]) - d0).days for r in v["rows"])
+        first = (dt.date.fromisoformat(v["first"]) - d0).days
+        Z["cov"][(T >= first + 10) & (T <= min(cut, newest + 45)), j] = True
+        for day, t, form, items in v["rows"]:
+            late = bool(t) and dt.datetime.fromisoformat(f"{day}T{t}:00+00:00").astimezone(ny).hour >= 16
+            q = (dt.date.fromisoformat(day) - d0).days
+            k = np.searchsorted(T, q + (1 if late else 0))
+            if k >= len(T) or T[k] - q > 6:
+                continue
+            its = set(items.split(","))
+            if form.startswith("8-K"):
+                Z["results"][k, j] |= "2.02" in its
+                Z["bad"][k, j] |= bool(its & bad)
+                Z["dilute"][k, j] |= "3.02" in its
+                Z["other"][k, j] |= bool(its & oth) and "2.02" not in its
+            elif form.startswith("6-K"):
+                Z["other"][k, j] = True
+            elif form in ("424B5", "424B4"):
+                Z["dilute"][k, j] = True
+            elif form.startswith("NT 10"):
+                Z["bad"][k, j] = True
+    return Z
+
+
+def hk_flags(folder, D):
+    """new-share announcements on HKEXnews since 2022 (placings, rights issues, convertibles)."""
+    from engine.data.filings import classify_hk
+    T, shape = D["T"], D["c"].shape
+    Z = {k: np.zeros(shape, bool) for k in ("cov", "results", "bad", "dilute", "other")}
+    p = folder / "hk_hist.json"
+    if not p.exists():
+        return Z
+    pos = {str(i): k for k, i in enumerate(D["ids"])}
+    later = re.compile(r"COMPLETION|SUPPLEMENTA|CLARIFICATION|LAPSE|TERMINAT|MONTHLY|POLL|ADJUSTMENT|PROGRESS")
+    for code, t, _, cat, title, _ in json.loads(p.read_text()):
+        if classify_hk(cat, title) != "dilute" or later.search(title.upper()):
+            continue
+        w = dt.datetime.strptime(t, "%d/%m/%Y %H:%M")
+        k = np.searchsorted(T, (w.date() - dt.date(1970, 1, 1)).days + (1 if w.hour >= 16 else 0))
+        for q in re.findall(r"\d{4,5}", str(code)):
+            j = pos.get("HK:" + q.lstrip("0").zfill(4))
+            if j is not None and k < len(T):
+                Z["dilute"][k, j] = True
+    return Z
+
+
+# ---------------------------------------------------------------------- the score's rules
+def low_flag(D, etf=False):
+    return ((D["r5"] <= -.04) | (D["rsi"] < 30) | (D["r20"] <= -.10)) if etf else ((D["r5"] <= -.05) | (D["rsi"] < 30) | (D["r20"] <= -.15))
+
+
+def low_points(D):
+    s = np.where(np.isfinite(D["near"]), clip01((3 - D["near"]) / 2), 0)
+    return 10 * clip01(-D["r5"] / .10) + 5 * clip01(-D["r20"] / .20) + 5 * clip01(-D["d20"] / .10) + 5 * clip01((50 - D["rsi"]) / 25) + 5 * s
+
+
+def stop_distance(D): return np.clip(np.where(D["near"] <= 1.75, D["near"] + .25, 1.5), 1., 2.).astype(np.float32)
+
+
+def market_state(D):
+    k = np.zeros(len(D["T"]), np.int8)
+    k[D["left"] <= 9] = 3
+    k[D["mk"] <= -.03] = 1
+    k[D["mk"] <= -.05] = 2
+    return k
+
+
+def situations(D):
+    """one per security and day: the first that applies."""
+    S, E, mk = D["S"], D["E"], D["mk"][:, None]
+    sell, L, LE, r5 = mk <= -.03, low_flag(D), low_flag(D, True), D["r5"]
+    o = np.full(S.shape, -1, np.int8)
+    for name, z in (("due", S & D["soon"]), ("sell10", S & sell & (r5 <= -.10)), ("sell", S & sell), ("results", S & L & D["res"]), ("newshares", S & L & D["bad"]),
+                    ("own10", S & (r5 <= -.10)), ("own5", S & (r5 <= -.05)), ("slide", S & L), ("none", S), ("f_sell", E & sell), ("f_low", E & LE), ("f_none", E)):
+        o[(o < 0) & z] = SITS.index(name)
+    return o
+
+
+def signs(D, o):
+    i = lambda *k: np.isin(o, [SITS.index(x) for x in k])
+    lo, L = i("own10", "own5", "slide", "newshares"), low_flag(D)
+    F = {"own5": i("own5") & ~D["bad"], "own10": i("own10") & ~D["bad"], "slide": i("slide") & ~D["bad"], "results": i("results"), "sell10": i("sell10"),
+         "newshares": lo & D["bad"], "rank_low": L & (D["rank"] < .5)}
+    if D["m"] == "US":
+        F["loser"] = ((D["left"] <= 4)[:, None] & (D["r250"] <= -.20)) & D["S"]
+    else:
+        w = np.where(D["S"], D["mom"], np.nan)
+        s = np.argsort(np.argsort(np.where(np.isfinite(w), w, np.inf), 1), 1)
+        F["winner"] = L & (np.where(np.isfinite(w), (s + 1) / np.maximum(np.isfinite(w).sum(1, keepdims=True), 1), 0) >= 2 / 3)
+        F["rank_high"] = D["rank"] > .9
+    return F
+
+
+# ---------------------------------------------------------------------- the trade
+def play(D, ks, kt=KT):
+    """result (share of the entry price), how it ended (1 target, 2 stop, 3 after 5 days), and whether the first target
+    (1 typical day up) was reached before the stop."""
+    c, A = D["c"], D["A"]
+    s, t, t1, O1 = c - ks * A, c + kt * A, c + A, lead(D["o"], 1)
+    R, code = np.full(c.shape, np.nan, np.float32), np.zeros(c.shape, np.int8)
+    live = np.isfinite(O1) & (O1 > s) & (O1 < t)
+    near = live & (O1 >= t1)
+    for i in range(1, H + 1):
+        op, hi, lo, cl = (lead(D[k], i) for k in "ohlc")
+        if i > 1:
+            z = live & (op <= s); R[z] = op[z] / O1[z] - 1; code[z] = 2; live &= ~z
+            near |= live & (op >= t1)
+            z = live & (op >= t); R[z] = op[z] / O1[z] - 1; code[z] = 1; live &= ~z
+        z = live & (lo <= s); R[z] = s[z] / O1[z] - 1; code[z] = 2; live &= ~z
+        near |= live & (hi >= t1)
+        z = live & (hi >= t); R[z] = t[z] / O1[z] - 1; code[z] = 1; live &= ~z
+    z = live & np.isfinite(cl)
+    R[z] = cl[z] / O1[z] - 1
+    code[z] = 3
+    return np.clip(R, -.6, .6), code, near
+
+
+def against(R, S, n):
+    """result minus the same day's average stock (X) and minus the same day's equally jumpy stocks (J)."""
+    avg = lambda w: np.nanmean(np.where(w, R, np.nan), 1, keepdims=True)
+    X, J = R - avg(S), np.full(R.shape, np.nan, np.float32)
+    for a, b in JUMPY:
+        w = S & (n > a) & (n <= b)
+        J = np.where(w, R - avg(w), J)
+    return X, J
+
+
+def tables(D, o, per, plans):
+    """per situation: how far prices went, and every result of the trade for three stop distances."""
+    out, up, dn = {}, D["up"] / D["n"], -D["dn"] / D["n"]
+    for i, k in enumerate(SITS):
+        z = (o == i) & per[:, None] & np.isfinite(up)
+        if z.sum() < 300:
+            continue
+        e = {"n": int(z.sum()), "days": int(z.any(1).sum()), "up": [round(float((up[z] >= x).mean()), 4) for x in GRID], "dn": [round(float((dn[z] >= x).mean()), 4) for x in GRID], "h": {}}
+        for s, (R, code, near) in zip(KS, plans):
+            q = z & np.isfinite(R)
+            a, cd, nr = np.clip(R[q] / D["n"][q], -8.9, 8.9), code[q], near[q]
+            b = np.digitize(a, EDGE) - 1
+            N = np.bincount(b, minlength=len(EDGE) - 1).astype(float)
+            f = lambda w: np.bincount(b, w, minlength=len(EDGE) - 1) / np.maximum(N, 1)
+            keep = N > 0
+            e["h"][str(s)] = [[round(float(x), 5) for x in row] for row in np.stack([N / N.sum(), f(a), f(nr * 1.), f((cd == 1) * 1.), f((cd == 2) * 1.)], 1)[keep]]
+        out[k] = e
+    return out
+
+
+# ---------------------------------------------------------------------- the average result: market + signs
+def market_average(D, y0=0, y1=9999):
+    """the index's next 5 days (from the next close) after its own last 5 days, and in the last 10 trading days of a year.
+    [value used, its standard error, days or years, the raw average]"""
+    I = D["idx"]["_GSPC" if D["m"] == "US" else "_HSI"]
+    t, p = np.array(I["t"]), np.array(I["p"], float)
+    yr = years_of(t)
+    left = np.full(len(t), 99)
+    for y in np.unique(yr)[:-1]:
+        k = np.where(yr == y)[0]
+        left[k] = len(k) - 1 - np.arange(len(k))
+    r5 = np.r_[np.full(5, np.nan), p[5:] / p[:-5] - 1]
+    f = np.full(len(p), np.nan)
+    f[:-6] = p[6:] / p[1:-5] - 1
+    use = np.isfinite(r5) & np.isfinite(f) & (yr >= y0) & (yr <= y1)
+    v, yend = np.nan_to_num(f), left <= 9
+
+    def nw(z):
+        mu = v[z].mean()
+        e = np.where(z, v - mu, 0)
+        s = (e * e).sum()
+        for q in range(1, 5):
+            s += 2 * (1 - q / 5) * (e[q:] * e[:-q]).sum()
+        return mu, np.sqrt(max(s, 1e-12)) / z.sum(), int(z.sum())
+    o = nw(use & (r5 > -.03) & ~yend)
+
+    def rel(a, n):                                              # the difference from a normal week, shrunk
+        d, se = a[0] - o[0], np.hypot(a[1], o[1])
+        k = (d / se) ** 2 / (1 + (d / se) ** 2)
+        return [o[0] + d * k, float(np.hypot(o[1], se * k)), n, a[0]]
+    out = {"normal": [o[0], o[1], o[2], o[0]]}
+    for name, z in (("fall3", (r5 <= -.03) & (r5 > -.05)), ("fall5", r5 <= -.05)):
+        a = nw(use & z & ~yend)
+        out[name] = rel(a, a[2])
+
+    def per_year(lo):                                           # one number per year: the days of one December move together
+        w = [v[q].mean() for y in np.unique(yr) if y >= lo and (q := use & yend & (yr == y)).sum() >= 8]
+        return np.mean(w), np.std(w, ddof=1) / np.sqrt(len(w)), len(w), int((np.array(w) > 0).sum())
+    a, b = per_year(0), per_year(2003 if y1 >= 2010 else 0)
+    c = a if a[0] <= b[0] else b                                # the smaller of the long and the recent average
+    out["yearend"] = rel(c, c[2])
+    out["yearend_raw"] = {"all": [float(x) for x in a], "since2003": [float(x) for x in b]}
+    return {k: ([float(x) for x in v_] if isinstance(v_, list) else v_) for k, v_ in out.items()}
+
+
+def sign_effects(D, J, F, per):
+    """each sign's effect on the trade against equally jumpy stocks on the same day (one regression; months are the
+    independent units). [value used, its standard error, raw effect, t, stock-days]"""
+    names = [k for k in F if k != "loser"]
+    w = D["S"] & ~D["soon"] & per[:, None] & np.isfinite(J)
+    ii = np.where(w)
+    Y = J[ii].astype(float)
+    X = np.stack([F[k][ii] for k in names], 1).astype(float)
+    _, g = np.unique(ii[0] * 8 + np.digitize(D["n"][ii], [b for _, b in JUMPY]), return_inverse=True)
+    N = np.bincount(g)
+    keep = X.sum(0) >= 60
+    dm = lambda a: a - (np.bincount(g, a) / N)[g]
+    Z, Y = np.stack([dm(X[:, k]) for k in np.where(keep)[0]], 1), dm(Y)
+    G = np.linalg.inv(Z.T @ Z + 1e-9 * np.eye(Z.shape[1]))
+    b = G @ (Z.T @ Y)
+    e = Y - Z @ b
+    dates = np.array([np.datetime64(int(q), "D").astype(object) for q in D["T"]])
+    _, mi = np.unique(np.array([q.year * 12 + q.month for q in dates])[ii[0]], return_inverse=True)
+    s = np.stack([np.bincount(mi, Z[:, k] * e) for k in range(Z.shape[1])], 1)
+    V = G @ (s.T @ s) @ G
+    out = {}
+    for a, j in enumerate(np.where(keep)[0]):
+        se = float(np.sqrt(V[a, a]))
+        t = b[a] / se
+        out[names[j]] = [float(shrink(b[a], se)), float(se * t * t / (1 + t * t)), float(b[a]), float(t), int(X[:, j].sum())]
+    return out
+
+
+def loser_effect(D, X, J, F, y0, y1):
+    """US stocks down 20%+ over 12 months, bought in the last 5 trading days of the year: one number per December."""
+    v = []
+    for y in range(max(2013, y0), min(2025, y1) + 1):
+        q = F["loser"] & ~D["soon"] & (D["yr"] == y)[:, None] & np.isfinite(J)
+        if q.sum() >= 5:
+            v.append((y, float(np.median([np.nanmean(J[q]), np.nanmean(X[q])])), int(q.sum())))
+    a, w = np.array([x[1] for x in v]), np.array([min(x[2], 50) for x in v], float)
+    mu = (a * w).sum() / w.sum()
+    se = np.sqrt((w ** 2 * (a - mu) ** 2).sum()) / w.sum() * np.sqrt(len(a) / (len(a) - 1))
+    t = mu / se
+    return [float(shrink(mu, se)), float(se * t * t / (1 + t * t)), float(mu), float(t), int(sum(x[2] for x in v))], v
+
+
+def expected(D, F, st, base, eff):
+    b = np.where(D["E"], np.nan_to_num(D["beta"]), 1).astype(np.float32)
+    ev = np.array([base[k][0] for k in STATES])[st][:, None] * b
+    v2 = (np.array([base[k][1] for k in STATES])[st][:, None] * b) ** 2
+    ev = ev + np.where(D["S"], GAP[D["m"]], 0) + PLAN[D["m"]]
+    for k, e in eff.items():
+        ev, v2 = ev + np.where(F[k], e[0], 0), v2 + np.where(F[k], e[1] ** 2, 0)
+    return ev, np.sqrt(v2)
+
+
+# ---------------------------------------------------------------------- the score on every past stock-day
+def tilt(h, v, atr, ev):
+    """the past results re-weighted (exponential tilting) so that their average equals the expected result."""
+    r, th = v * atr, 0.0
+    for _ in range(30):
+        w = h * np.exp(th * r)
+        w /= w.sum()
+        mu = (w * r).sum()
+        if abs(mu - ev) < 1e-7:
+            break
+        th += np.clip((ev - mu) / max((w * r * r).sum() - mu * mu, 1e-9), -60, 60)
+    return w
+
+
+def share_above(q, x):
+    """how much of each result band lies above x (in typical days): the bands are 0.2 wide, evenly filled"""
+    lo = np.floor(q[:, 1] * 5 + 1e-9) / 5
+    return np.where(np.abs(q[:, 1]) < 3.4, np.clip((lo + .2 - x) / .2, 0, 1), q[:, 1] > x)
+
+
+def score(D, o, tab, ev, se, cost):
+    from scipy.interpolate import RegularGridInterpolator as RG
+    from scipy.stats import norm
+    n, ks = D["n"], stop_distance(D)
+    win, big, down = (np.full(n.shape, np.nan, np.float32) for _ in range(3))
+    ag, eg = np.array([.001, .003, .005, .01, .015, .02, .025, .03, .04, .05, .065, .08, .10]), np.arange(-.02, .0301, .001)
+    for i, k in enumerate(SITS):
+        z = o == i
+        if not z.any():
+            continue
+        t = tab.get(k) or tab["own5"]
+        big[z], down[z] = np.interp(.08 / n[z], GRID, t["up"], right=0), np.interp(.08 / n[z], GRID, t["dn"], right=0)
+        P = np.zeros((len(KS), len(ag), len(eg)))
+        for j, s in enumerate(KS):
+            q = np.array(t["h"][str(s)])
+            for a, at in enumerate(ag):
+                for e, x in enumerate(eg):
+                    P[j, a, e] = (tilt(q[:, 0], q[:, 1], at, x) * share_above(q, cost[0, np.where(z.any(0))[0][0]] / at)).sum()
+        win[z] = RG((np.array(KS), ag, eg), P, bounds_error=False, fill_value=None)(np.stack([ks[z], np.clip(n[z], .001, .1), np.clip(ev[z], eg[0], eg[-1])], 1))
+    net, L, us = ev - cost, np.where(D["E"], low_flag(D, True), low_flag(D)), D["m"] == "US"
+    low = low_points(D)
+    rise = pts(win, W["win"]) + pts(big, W["big"]) + pts(net, W["ev"])
+    news = 10 + 3 * (L & D["S"] & D["cov"] & ~D["bad"] & ~D["other"] & ~D["res"]) + 3 * ((D["mk"] <= -.03)[:, None] & L) - 4 * (L & D["res"] & D["S"]) - 8 * (L & D["bad"] & D["S"])
+    if us:
+        news = news + 4 * (((D["left"] <= 4)[:, None] & (D["r250"] <= -.2)) & D["S"])
+    news = np.clip(news, 0, 20)
+    risk = np.clip(pts(down, W["down"]) + 3 * ~np.isfinite(D["near"]) + 8 * D["soon"] + 4 * clip01(1 - np.log(np.maximum(D["tv"], 2e5) / 2e5) / np.log(25)), 0, 30)
+    raw = np.clip(low + rise + news - risk, 0, 100)
+    conf = norm.cdf(net / np.maximum(se, 1e-9))
+    ok = (conf >= CONF) & (low >= 12) & (D["mk"] > -.03)[:, None] & ~D["soon"] & ~(D["bad"] & D["S"]) & ~(D["res"] & L & D["S"])
+    out = np.where(net > 0, np.where(ok, raw, np.minimum(raw, 69)), np.minimum(raw, 49))      # loses money on average: never above Avoid
+    return out, dict(low=low, rise=rise, news=news, risk=risk, net=net, win=win, big=big, down=down, conf=conf)
+
+
+def bands(D, R, sc, P, test, cost):
+    """what happened after each score, per range, and after buying each day's 10 highest scores."""
+    N = np.where(D["S"] | D["E"], R - cost, np.nan)            # after costs
+    g = np.isfinite(N) & test[:, None]
+    X = R - np.nanmean(np.where(D["S"], R, np.nan), 1, keepdims=True)
+    order = np.argsort(np.argsort(-np.where(g, sc, -1.), 1), 1)
+    out = []
+    for name, z in (("Buy", g & (sc >= 69.5)), ("Watch", g & (sc >= 49.5) & (sc < 69.5)), ("Avoid", g & (sc < 49.5)), ("top10", g & (order < 10))):
+        if not z.any():
+            out.append({"label": name, "n": 0})
+            continue
+        t1, t2 = tstat(N, z), tstat(X, z)
+        yr = lambda a: {str(int(y)): [int(q.sum()), round(float(a[q].mean()), 4)] for y in np.unique(D["yr"]) if (q := z & (D["yr"] == y)[:, None]).any()}
+        out.append({"label": name, "n": int(z.sum()), "days": int(z.any(1).sum()), "years": int(len(np.unique(D["yr"][z.any(1)]))), "net": float(N[z].mean()), "net_t": t1[1] if t1[2] >= 30 else None,
+                    "extra": float(np.nanmean(X[z])), "extra_t": t2[1] if t2[2] >= 30 else None, "gain": float((N[z] > 0).mean()), "said_gain": float(np.nanmean(P["win"][z])), "up8": float((D["up"][z] >= .08).mean()),
+                    "said_up8": float(np.nanmean(P["big"][z])), "dn8": float((D["dn"][z] <= -.08).mean()), "said_net": float(P["net"][z].mean()), "by_year": yr(N) if name in ("Buy", "top10") else None})
+    return out
+
+
+def run(folder: Path, m: str) -> dict:
+    D = load(folder, m)
+    o, st, F_ks = situations(D), market_state(D), stop_distance(D)
+    F = signs(D, o)
+    R, _, _ = play(D, F_ks)
+    X, J = against(R, D["S"], D["n"])
+    plans = [play(D, np.full(D["c"].shape, s, np.float32)) for s in KS]
+    full = D["yr"] >= START
+    cost = np.where(D["E"].any(0), COST[m][1], COST[m][0])[None, :].astype(np.float32)
+    out = {"first": str(np.datetime64(int(D["T"][full][0]), "D")), "last": str(np.datetime64(int(D["T"][-1]), "D")), "stocks": int(D["S"][full].any(0).sum()), "funds": int(D["E"][full].any(0).sum()),
+           "stock_days": int((D["S"] | D["E"])[full].sum()), "gap": GAP[m], "plan": PLAN[m], "cost": COST[m]}
+    for name, y1, test in (("oos", 2019, D["yr"] >= 2020), ("all", 9999, full)):
+        per = full & (D["yr"] <= y1)
+        base, eff, tab = market_average(D, 0, y1), sign_effects(D, J, F, per), tables(D, o, per, plans)
+        years = None
+        if m == "US":
+            eff["loser"], years = loser_effect(D, X, J, F, 2013, y1)
+        ev, se = expected(D, F, st, base, eff)
+        sc, P = score(D, o, tab, ev, se, cost)
+        out["test_" + name] = bands(D, R, sc, P, test, cost)
+        if name == "all":
+            out.update(base=base, effects=eff, situations=tab)
+            if years:
+                q = F["loser"] & ~D["soon"] & np.isfinite(R)
+                out["losers"] = [{"year": y, "n": n, "extra": round(e, 4), "avg": round(float(R[q & (D["yr"] == y)[:, None]].mean()), 4), "up8": round(float((D["up"][q & (D["yr"] == y)[:, None]] >= .08).mean()), 3)} for y, e, n in years]
+            t = -1
+            k = np.where((D["S"] | D["E"])[t])[0]
+            out["_today"] = {str(D["ids"][j]): [round(float(P[q][t, j]), 4) for q in ("low", "rise", "news", "risk", "net", "win", "big", "down", "conf")] + [round(float(sc[t, j]), 2), SITS[o[t, j]]] for j in k}
+    return out
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", required=True)
+    ap.add_argument("--market")
+    ap.add_argument("--out", default=str(ROOT / "scripts" / "quick_stats.json"))
+    a = ap.parse_args()
+    part = lambda m: Path(a.out).with_suffix(f".{m}.part")
+    if a.market:                                                # one market (run both at once), joined by a last call without --market
+        part(a.market).write_text(json.dumps(run(Path(a.data), a.market)))
+        return 0
+    mk = {}
+    for m in ("US", "HK"):
+        mk[m] = json.loads(part(m).read_text()) if part(m).exists() else run(Path(a.data), m)
+        part(m).unlink(missing_ok=True)
+    today = {m: v.pop("_today") for m, v in mk.items()}
+    Path(a.out).write_text(json.dumps({"made": dt.date.today().isoformat(), "days": H, "target": KT, "stops": KS, "grid": [float(x) for x in GRID], "columns": ["share", "result", "first_target", "target", "stop"],
+                                       "states": STATES, "markets": mk}, separators=(",", ":")))
+    Path(a.out).with_suffix(".today.json").write_text(json.dumps(today))
+    for m, v in mk.items():
+        print("==", m, v["first"], "to", v["last"], v["stocks"], "stocks", v["funds"], "funds", v["stock_days"], "days")
+        print("  market", {k: [round(100 * q, 2) for q in (x[0], x[1], x[3])] for k, x in v["base"].items() if k != "yearend_raw"})
+        print("  signs", {k: "%.2f (raw %.2f, t %.1f, n %d)" % (100 * x[0], 100 * x[2], x[3], x[4]) for k, x in v["effects"].items()})
+        for t in ("test_oos", "test_all"):
+            for b in v[t]:
+                if b["n"]:
+                    print("  %s %-5s n %7d on %4d days | after costs %5.2f%% (t %s) extra %5.2f (t %s) | gain %2.0f%% (said %2.0f) +8 %2.0f%% (said %2.0f) -8 %2.0f%%" % (t[5:], b["label"], b["n"], b["days"], 100 * b["net"], b["net_t"] and round(b["net_t"], 1), 100 * b["extra"], b["extra_t"] and round(b["extra_t"], 1), 100 * b["gain"], 100 * b["said_gain"], 100 * b["up8"], 100 * b["said_up8"], 100 * b["dn8"]), b.get("by_year") or "")
+                else:
+                    print("  %s %-5s none" % (t[5:], b["label"]))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

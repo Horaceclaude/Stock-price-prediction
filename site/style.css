@@ -294,6 +294,21 @@ button.linkish { background: none; border: 0; color: var(--accent); cursor: poin
 .qt-bar { display: inline-block; width: 70px; height: 8px; background: var(--border); border-radius: 4px; vertical-align: middle; overflow: hidden; }
 .qt-bar span { display: block; height: 100%; background: var(--bar); }
 .qt-acc input { width: 110px; }
+.qt-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 12px 0; }
+.qt-tiles .stat .value { font-size: 20px; }
+.slist td { vertical-align: top; }
+.slist .slow { min-width: 200px; }
+.slist .sx .tag { white-space: normal; display: inline-block; max-width: 118px; text-align: right; }
+.ml, .ml-in { display: none; }
+@media (max-width: 640px) {
+  .qt-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  /* the quick-trade list on a phone: one block per security instead of a table that has to be pushed sideways */
+  .slist, .slist tbody { display: block; } .slist thead { display: none; }
+  .slist tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 14px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .slist td, .slist td.num { display: block; padding: 0; border: 0; text-align: left; white-space: normal; }
+  .slist td.sr { display: none; } .slist .ml { display: block; font-size: 12px; color: var(--text-secondary); }
+  .slist .ml-in { display: inline; } .slist .slow { min-width: 0; } .slist .sx .tag { max-width: none; text-align: left; }
+}
 .qg { white-space: nowrap; }
 
 /* ------------------------------------------------- Pro | Plain wording (site/lang.js): both versions are in the page, one shows */

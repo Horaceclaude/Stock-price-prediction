@@ -83,12 +83,10 @@
     // 2. quick trade
     const w = H["5"];
     if (w) {
-      // the answer comes from the Quick-trade check card (site/quicktrade.js), which grades it once the price data is in
-      const ratio = w.expected_gross > 0 ? Math.round(w.sigma / w.expected_gross) : null;
-      const sd = pct(w.sigma, 1), en = pct(w.expected_net, 2, true);
-      rows.push(["warn", ["Suitable for a short-term trade (1 day to 1 week)?", "Is it good for a quick trade (a day to a week)?"], ["Calculating…", "Checking…"],
-        [`Scored 0–100 (higher is better) on five criteria in the <a href="#qt-card">Quick-trade check</a> below; the label comes only from the score: Buy 70–100, Watch 50–69, Avoid 0–49. The 1-week standard deviation is about ±${sd}; the model's expected return after costs is ${en}${ratio ? `, about 1/${ratio} of that move` : ""}.`,
-         `Scored out of 100 (higher is better) on five points in the <a href="#qt-card">Quick-trade check</a> below; the label comes only from the score: Buy 70–100, Watch 50–69, Avoid 0–49. Over a week the price typically moves about ±${sd}, while the model's expected gain after costs is ${en}${ratio ? `, about 1/${ratio} of the typical move` : ""}.`], "qt-row"]);
+      // the answer and its numbers come from the Quick-trade check card (site/quicktrade.js) once the price data is in
+      rows.push(["warn", ["Suitable for a quick trade (very low now, likely to rise within 1 week)?", "Is it good for a quick trade: very low now, and likely to rise within a week?"], ["Calculating…", "Checking…"],
+        ["Scored 0–100 (higher is better) in the <a href=\"#qt-card\">Quick-trade check</a> below on how low the price is now, how likely and how large a rise within 5 trading days is, news, and downside risk. The label is set only by the score: Buy 70–100, Watch 50–69, Avoid 0–49.",
+         "Scored 0–100 (higher is better) in the <a href=\"#qt-card\">Quick-trade check</a> below: how low the price is now, how likely and how big a rise within 5 trading days is, news, and what could go wrong. The label comes only from the score: Buy 70–100, Watch 50–69, Avoid 0–49."], "qt-row"]);
     }
     // 3. borrowing
     const m21 = H["21"];

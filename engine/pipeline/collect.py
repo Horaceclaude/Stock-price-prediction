@@ -16,7 +16,7 @@ from .. import config
 from ..data import fundamentals as F
 from ..data import hkex, sectors, us_extra
 from ..data.http import Http
-from ..data.prices import is_current, price_history
+from ..data.prices import is_current, price_history, repair_from_exchange
 from ..equations import text_signals
 
 log = logging.getLogger(__name__)
@@ -301,4 +301,37 @@ def refresh_prices(http: Http, bundles: list[dict], deadline: float | None = Non
         if st is not None:
             os.utime(p, (st.st_atime, st.st_mtime))   # company data keeps its own age
         out["refreshed"] += 1
+    return out
+
+
+def check_hk_prices(http: Http, bundles: list[dict], today: date | None = None, days: int = 14, budget: float = 600) -> dict:
+    """Compare the last days' Hong Kong prices with the exchange's own daily quotations, and repair missing or wrong
+    days (prices.repair_from_exchange). Changes the bundles in memory only: the check is repeated in every run, so a
+    day the price source corrects later is taken from it again. The newest days come first; after `budget` seconds no
+    further day is downloaded (each file is about 20 MB, and only days not read before are downloaded)."""
+    today, start = today or datetime.now(timezone.utc).date(), time.monotonic()
+    out: dict = {"days": [], "equal": 0, "corrected": 0, "added": 0, "unclear": [], "repaired": []}
+    hk = [b for b in bundles if b["meta"].get("market") == "HK" and b["meta"].get("hk_code") and b.get("prices") is not None]
+    if not hk:
+        return out
+    quotes = {}
+    for k in range(days + 1):
+        d = today - timedelta(days=k)
+        if time.monotonic() - start > budget:
+            log.warning("daily quotations of %s and earlier not read: more than %.0f seconds spent", d, budget)
+            break
+        q = hkex.daily_quotations(http, d) if d.weekday() < 5 else None
+        if q:
+            quotes[d] = q
+    out["days"] = [d.isoformat() for d in sorted(quotes)]
+    for b in hk:
+        code = int(b["meta"]["hk_code"])
+        rows = {d: q[code] for d, q in quotes.items() if code in q}
+        b["prices"], info = repair_from_exchange(b["prices"], rows)
+        for k in ("equal", "corrected", "added"):
+            out[k] += info[k]
+        if info["unclear"]:
+            out["unclear"].append(b["meta"]["id"])
+        if info["corrected"] or info["added"]:
+            out["repaired"].append(b["meta"]["id"])
     return out

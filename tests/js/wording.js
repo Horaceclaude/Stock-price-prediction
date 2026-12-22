@@ -45,7 +45,7 @@ if (mode === "phrases") {
 } else if (mode === "literals") {
   out = [];
   for (const f of fs.readdirSync(SITE).filter((x) => x.endsWith(".js") && x !== "lang.js")) {
-    const s = fs.readFileSync(SITE + f, "utf8"), re = /\bL(\.p|\.li|\.block|\.svg)?\(\s*/g;
+    const s = fs.readFileSync(SITE + f, "utf8"), re = /\b(?:L(?:\.p|\.li|\.block|\.svg|\.join)?|J)\(\s*/g;                       // J: L.join in site/quickgrade.js
     let m;
     while ((m = re.exec(s))) {
       const x = literal(s, re.lastIndex); if (!x) continue;
