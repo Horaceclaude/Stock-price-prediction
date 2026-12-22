@@ -235,7 +235,7 @@ ul.why li { margin: 3px 0; }
 .sim-svg { width: 100%; height: auto; display: block; }
 @media (max-width: 640px) { .pc-menu { position: static; box-shadow: none; } }
 
-/* Quick score (Eq 90) */
+/* quick-trade score ring in the stock page header */
 .quick-ring .score-ring { width: 84px; height: 84px; }
 .quick-ring a { text-decoration: none; }
 .qscore b { font-variant-numeric: tabular-nums; }

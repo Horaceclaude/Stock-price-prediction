@@ -35,7 +35,7 @@
   const STEP = 5;                     // a new test trade every 5 trading days: test weeks never overlap
   const PEG = 7.8;                    // HK dollars per US dollar (the peg: 7.75-7.85), to compare turnover across markets
   const W = { liquidity: 0.15, volatility: 0.15, trend: 0.20, news: 0.15, reward: 0.35 };
-  const NAMES = { liquidity: "Liquidity", volatility: "Volatility", trend: "Trend and momentum (this chart state's record)", news: "News and events", reward: "Reward for the risk" };
+  const NAMES = { liquidity: "Liquidity", volatility: "Volatility", trend: "Trend and momentum", news: "News and events", reward: "Reward for the risk" };
   const BUY = 70, WATCH = 50;         // Buy 70-100, Watch 50-69, Avoid 0-49
   const CAP_GATE = 69, CAP_HARD = 49;
   const RR_MIN = 1.5;                 // the least reward-to-risk ratio, after costs, for a Buy
@@ -224,6 +224,28 @@
   // market in the same weeks (0.1 x the risk better = 75, the same = 50, 0.1 x the risk worse = 25)
   const trendScore = (edgePool) => (isNum(edgePool) ? clamp(50 + 250 * edgePool, 0, 100) : 50);
 
+  // the short-term model's rank (the site's nightly forecast models, Eq 90: 0-100 against the rest of the market, 50 =
+  // average). It is not a rating of its own: it counts for half of the trend-and-momentum part, and only where that
+  // market's model beat the average security after costs out of sample with at least 80% confidence (modelOk).
+  const modelRank = (r) => { const q = ((r || {}).short_term || {}).quick_score; return q && isNum(q.score) ? q.score : null; };
+  function trendParts(edgePool, rank, modelOk) {
+    const chart = trendScore(edgePool), use = !!modelOk && isNum(rank);
+    return { chart, rank: isNum(rank) ? rank : null, used: use, score: use ? 0.5 * chart + 0.5 * rank : chart };
+  }
+  // does a market's model pass? q: quick.json "quick"[market] (horizon weights and the out-of-sample test of buying its
+  // top 10% against the average security, after costs). Passes when the weight-averaged z of the net result >= 0.8416.
+  function modelEvidence(q) {
+    const w = (q && q.weights) || {}, tests = (q && q.tests) || {};
+    let zs = 0, ws = 0;
+    for (const [h, wh] of Object.entries(w)) {
+      const t = (tests[h] || {}).top_decile;
+      if (!(wh > 0) || !t || !isNum(t.net_mean) || !(t.net_se > 0)) continue;
+      zs += wh * t.net_mean / t.net_se; ws += wh;
+    }
+    const z = ws > 0 ? zs / ws : null;
+    return { z, confidence: isNum(z) ? Phi(z) : null, ok: isNum(z) && z >= 0.8416, status: q && q.status };
+  }
+
   // ------------------------------------------------------------------ news and events
   const dayISO = (t) => new Date(t * 86400000).toISOString().slice(0, 10);
   // starts neutral at 50. Checked results within the week: 10 and no Buy (a jump can skip the stop); checked results
@@ -368,9 +390,9 @@
     if (!c) return null;
     const cost = costs(r, o.fees), p = c.plan;
     const nw = news(r, P, c.x.day, o.web || { checked: "site", items: [] });
-    const Tr = trendScore(o.est && o.est.edge ? o.est.edge.poolMean : null);
-    const f = finish({ E: p.entry, S: p.stop, T: p.target, atrPct: c.x.atrPct, L: c.L, Tr, lev: c.lev, hard: c.hard }, o.est || null, nw, cost);
-    return Object.assign({ id: r.id, plan: p, cost, news: nw, est: o.est || null, core: c }, f);
+    const tr = trendParts(o.est && o.est.edge ? o.est.edge.poolMean : null, modelRank(r), o.modelOk);
+    const f = finish({ E: p.entry, S: p.stop, T: p.target, atrPct: c.x.atrPct, L: c.L, Tr: tr.score, lev: c.lev, hard: c.hard }, o.est || null, nw, cost);
+    return Object.assign({ id: r.id, plan: p, cost, news: nw, est: o.est || null, core: c, trend: tr }, f);
   }
 
   // check that no security has a worse label than one with a lower score: rows [{ score, label }]
@@ -402,7 +424,7 @@
              oneLotRisk: lot * perShare, cashCapped: byCash < byRisk, accountLocal, currency: r.currency };
   }
 
-  const API = { grade, core, finish, news, plan, facts, costs, trials, play, result, newTally, summary, blend, blendMean, trendScore, size, monotonic, label, Phi,
+  const API = { grade, core, finish, news, plan, facts, costs, trials, play, result, newTally, summary, blend, blendMean, trendScore, trendParts, modelRank, modelEvidence, size, monotonic, label, Phi,
                 trendAt, bucketOf, zoneOf, stateOf, stateText, series, BUCKET_TEXT, ZONE_TEXT, H, STEP, PEG, W, NAMES, BUY, WATCH, CAP_GATE, CAP_HARD, RR_MIN, P_EDGE, MIN_TURNOVER_USD, RANK };
   if (node) module.exports = API;
   if (root && typeof window !== "undefined") root.QUICKGRADE = API;

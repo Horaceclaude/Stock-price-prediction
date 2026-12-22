@@ -337,7 +337,7 @@
           ${sc.red_flags.length ? `<div style="margin-top:8px">${sc.red_flags.map((f) => `<div class="flag">⚠ ${esc(f)}</div>`).join("")}</div>` : ""}
         </div>
         <div style="text-align:center">${scoreRing(sc.score)}<div class="muted small">${T("score", "Score")} out of 100</div></div>
-        <div id="quick-ring" class="quick-ring">${quickRing(r)}</div>
+        <div id="qt-ring" class="quick-ring"></div>
       </div>
       ${r.is_etf ? "" : `${valueSwitch(!!raw.scorecard_growth)}${raw.scorecard_growth ? (() => { const o = growthOn() ? raw.scorecard : raw.scorecard_growth;
         return `<div class="small muted">With the ${growthOn() ? "Cautious" : "Growth-friendly"} value method: <b>${esc(o.rating)}</b> (${num(o.score, 0)}/100)${o.rating === sc.rating ? ", the same rating" : ""}.</div>`; })() : ""}`}
@@ -350,8 +350,6 @@
       <div class="card plain"><h2>In plain words</h2>${window.PLAIN.summary(r)}</div>
       <div id="pro-card"></div>
       <div id="experts-card"></div>
-
-      <div id="quick-card"></div>
 
       <div id="qt-card"></div>
 
@@ -457,7 +455,6 @@
     if (window.EXPERTS) window.EXPERTS.stockCard(document.getElementById("experts-card"), r);
     if (window.PRO) window.PRO.stockCard(document.getElementById("pro-card"), r, raw);
     if (window.PCHART) window.PCHART.render(document.getElementById("price-chart"), r);
-    if (window.QUICK && window.QUICK.stockCard) window.QUICK.stockCard(document.getElementById("quick-card"), r, mm);
     // the header's price against the chart's latest bar: more than one price step apart is pointed out, with why
     const pxCheck = { hero: { price: r.price, what: "official close " + r.price_date }, chart: null };
     function checkPrices() {
@@ -499,12 +496,6 @@
       el.innerHTML = `<span class="pill pill-warn">Low liquidity</span> ${esc(parts.join("; "))}. Orders may fill at worse prices than shown (slippage), and bigger orders can move the price.`;
     };
     document.addEventListener("pchart:data", onChartData);
-    const onFees = (e) => {
-      const el = document.getElementById("quick-ring");
-      if (!el) { document.removeEventListener("fees:change", onFees); return; }
-      if (e.detail && e.detail.market === r.market) el.innerHTML = quickRing(r);
-    };
-    document.addEventListener("fees:change", onFees);
     if (window.SIMUI) window.SIMUI.render(document.getElementById("sim-card"), r);
     if (window.SELLUI) window.SELLUI.render(document.getElementById("sell-card"), r);
     if (window.QTUI) window.QTUI.render(document.getElementById("qt-card"), r);
@@ -562,22 +553,6 @@
     const when = r.market === "HK" ? "closing auction, ends 16:08–16:10 HKT" : "closing auction, 16:00 New York time";
     return `<b>${pxf(r, window.METRICS.snap(r.price, window.METRICS.step(r)))}</b> <span class="tag" title="The exchange's official closing price for the day">Official close</span>`
       + ` <span class="muted small">${esc(d)} (${when})${r.stale_days > 1 ? ` · <span class="flag">price ${r.stale_days} days old</span>` : ""}</span>`;
-  }
-  // the Quick score as what it is: a rank against the other securities today. Muted, with a warning, when no
-  // holding period of 1 to 5 days has a positive expected return after the reader's costs, or confidence is low.
-  function quickRing(r) {
-    const q = (r.short_term || {}).quick_score, M = window.METRICS, F = window.FEES;
-    if (!q || !isNum(q.score)) return "";
-    const net = {};
-    for (const h of ["1", "3", "5"]) if ((r.short_term.horizons || {})[h]) net[h] = F ? F.afterCosts(r, h).net : r.short_term.horizons[h].expected_net;
-    const g = M.quickGate(r, net), sn = M.signalToNoise(r);
-    const col = !g.muted ? "var(--bar)" : g.reason === "negative" ? "#9AA5A3" : "#E3A72F";
-    const ch = isNum(q.change) && q.change !== 0 ? ` <span class="${q.change > 0 ? "pos" : "neg"}">${q.change > 0 ? "▲" : "▼"}${Math.abs(q.change)}</span>` : "";
-    return `<a href="#quick-card" title="Short-term rank: how today's short-term signals rank this security against the rest of its market (50 = average). Not a buy rating. Recalculated every night.">${scoreRing(q.score, col)}</a>
-      <div class="muted small">Short-term rank today${ch}</div>
-      <div class="small"><b>${esc(M.rankText(q.score))}</b> — not a buy rating</div>
-      ${g.reasons.map((k, i) => `<div class="pill ${k === "negative" ? "pill-na" : "pill-warn"} quick-gate">${esc(g.texts[i])}</div>`).join("")}
-      ${sn ? `<div class="small muted">${esc(sn.text)}</div>` : ""}`;
   }
   function scoreRing(s, color) {
     const r = 50, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, s / 100));

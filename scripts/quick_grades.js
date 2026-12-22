@@ -17,6 +17,9 @@ function load(dir) {
   const read = (p) => { try { return JSON.parse(fs.readFileSync(path.join(dir, p), "utf8")); } catch (e) { return null; } };
   const index = read("index.json") || [];
   const items = [];
+  // the short-term model's out-of-sample test per market (data/quick.json), to decide where its rank may count
+  const qk = (read("quick.json") || {}).quick || {};
+  items.model = Object.fromEntries(Object.entries(qk).map(([m, q]) => [m, QG.modelEvidence(q)]));
   for (const it of index) {
     const fid = it.id.replace(":", "_");
     const r = read(`stocks/${fid}.json`), P = read(`prices/${fid}.json`), I = read(`intraday/${fid}.json`);
@@ -141,7 +144,8 @@ function build(items, opts) {
     let est = x.pool ? QG.blend(x.own, x.pool, tau2[r.market + ":result"] || 0, x.sePool) : null;
     if (est) { est.edge = QG.blendMean(x.ownEdge, x.poolEdge, tau2[r.market + ":edge"] || 0, x.seEdge, x.regimeVar); est.zse = x.zse; }
     let g = null;
-    try { g = QG.grade(r, P, null, { core: c, est, web: o.web && o.web[r.id] }); } catch (e) { g = null; }
+    const mOk = o.modelOk ? !!o.modelOk[r.market] : !!((items.model || {})[r.market] || {}).ok;
+    try { g = QG.grade(r, P, null, { core: c, est, web: o.web && o.web[r.id], modelOk: mOk }); } catch (e) { g = null; }
     return g ? { id: r.id, it, r, c, g, own: x.own, pool: x.pool, ownEdge: x.ownEdge, poolEdge: x.poolEdge, sePool: x.sePool, seEdge: x.seEdge, weeks: x.weeks, regimeVar: x.regimeVar, years: x.years, zse: x.zse, zMean: x.zMean, zN: x.zN } : null;
   });
   return { rows, tau2, tauInfo, groups: Object.fromEntries(Object.entries(G).map(([k, g]) => [k, g.n])), states: Object.keys(states) };
@@ -166,7 +170,9 @@ function row(x) {
     f: { atr: r6(f.atr), atrp: r4(f.atrPct), to: Math.round(f.turnover || 0), tousd: Math.round(c.usd || 0), sp: r4((x.r.short_term || {}).spread), em: r4(c.empty),
          s20: r6(f.sma20), s20p: r6(f.sma20prev), s50: r6(f.sma50), rsi: r4(f.rsi), r5: r4(f.ret5), r20: r4(f.ret20), hi: r6(f.high20), lo: r6(f.low10),
          cr: r4(g.costRatio), sig5: r4(c.sig5), tn: r1(c.Tn), sps: r1(c.Sp) },
-    tr: { pts: c.trend.points, b: c.bucket, st: c.state, up: c.trend.up, ob: c.trend.overbought },
+    tr: { pts: c.trend.points, b: c.bucket, st: c.state, up: c.trend.up, ob: c.trend.overbought,
+          cs: r1(g.trend && g.trend.chart), mr: g.trend ? g.trend.rank : null, mu: !!(g.trend && g.trend.used),
+          md: ((((x.r.short_term || {}).quick_score) || {}).drivers || []).map((d) => [d.text, d.up ? 1 : 0]).slice(0, 3) },
     news: { s: g.news.score, rw: g.news.resultsInWindow, ch: g.news.checked, items: g.news.items },
     cost: { b: r6(g.cost.buy), s: r6(g.cost.sell), rt: r6(g.cost.roundTrip) },
     gates: g.gates, hard: g.hard, lev: c.lev, d: c.asOf,
@@ -193,6 +199,7 @@ if (require.main === module) {
   const out = {
     generated: new Date().toISOString(), version: 2, horizon_days: QG.H, weights: QG.W, ranges: { Buy: [QG.BUY, 100], Watch: [QG.WATCH, QG.BUY - 1], Avoid: [0, QG.WATCH - 1] },
     caps: { gate: QG.CAP_GATE, hard: QG.CAP_HARD }, rr_min: QG.RR_MIN, p_edge: QG.P_EDGE, tau2: B.tau2, tau_info: B.tauInfo, pool_weeks: B.groups,
+    model: items.model || {},
     costs: "the site's default trading costs (spread estimate, fees and stamp duty)",
     news: "site data (results dates estimated from past report dates; past ex-dividend weeks), plus news checked by hand for some securities (scripts/news_checks.json, kept for 7 days)",
     news_checked: Object.keys(web).length,

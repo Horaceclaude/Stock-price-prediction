@@ -44,7 +44,9 @@
     return {
       liquidity: `a typical day trades ${c} ${num(f.to)}${c !== "USD" ? ` (about US$${num(f.tousd)})` : ""}; estimated gap between buyers and sellers ${pct(f.sp, 2)}${isNum(f.em) ? `; ${pct(f.em, 0)} of the last session's 5-minute slots had no trade` : ""}`,
       volatility: `a typical day's range (ATR 14) is ${pct(f.atrp, 2)} of the price, ${isNum(g.costRatio) ? g.costRatio.toFixed(1) : "–"}× the ${pct(g.cost.roundTrip, 3)} it costs to buy and sell (best: 1.5–4%, and at least 5× the cost)`,
-      trend: `now in a ${QG.stateText(row.tr.st)}. In past weeks in this state, this same trade did ${sgn(ed.pm, 3)} × the risk against the average ${r.market} stock in the same weeks (over a week, short-term moves tend to reverse more than continue)`,
+      trend: (row.tr.mu
+        ? `half from this chart state's record (${num(row.tr.cs, 0)}): now in a ${QG.stateText(row.tr.st)}, where this same trade did ${sgn(ed.pm, 3)} × the risk against the average ${r.market} stock in past weeks; half from the site's short-term model's rank, ${num(row.tr.mr, 0)} of 100 among ${r.market} stocks today (50 = average)${(row.tr.md || []).length ? ` (moved most by: ${row.tr.md.map(([t, up]) => `${up ? "▲" : "▼"} ${t}`).join("; ")})` : ""}`
+        : `this chart state's record: now in a ${QG.stateText(row.tr.st)}, where this same trade did ${sgn(ed.pm, 3)} × the risk against the average ${r.market} stock in past weeks${row.tr.mr != null ? `. The short-term model's rank doesn't count in ${r.market === "HK" ? "Hong Kong" : r.market}: its top picks lost to the average stock after costs in years it had not seen` : r.is_etf ? ". ETFs have no short-term model rank" : ""}`),
       news: (g.news.items.length ? g.news.items.map((it) => `${it.date ? it.date + ": " : ""}${it.title || it.why}${isNum(it.effect) ? ` (${sgn(it.effect, 0)})` : ""}`).join("; ") : "no results due and no ex-dividend pattern this week") +
             (g.news.checked === "web" ? "" : ". Only the site's own data was checked (results dates estimated from past reports, past ex-dividend weeks): read today's headlines before trading"),
       reward: `the lower of two scores: ${isNum(g.rrNet) ? g.rrNet.toFixed(2) : "–"} : 1 after costs → ${Math.round(g.rwRR)} (0.5 : 1 = 0, 1.5 : 1 = 50, 2.5 : 1 = 100), and the lower expected value, ${sgn(g.evLow, 3)} × the risk after costs → ${Math.round(g.rwEV)} (−0.25 = 0, 0 = 50, +0.25 = 100)`,
@@ -66,6 +68,19 @@
         <label>in<select data-qa="currency"><option value="USD" ${a.currency === "USD" ? "selected" : ""}>US dollars</option><option value="HKD" ${a.currency === "HKD" ? "selected" : ""}>HK dollars</option></select></label>
         <label>Risk per trade (%)<input data-qa="risk" type="number" min="0.1" max="5" step="0.1" value="${+(a.riskPct * 100).toFixed(2)}"></label></div>
       <p class="small">${res} A big gap through the stop (overnight news) can still lose more than this.</p>`;
+  }
+
+  // the one quick-trade rating in the page header: score, label, and the question it answers
+  function ringHTML(g) {
+    const LAB = { Buy: "var(--good)", Watch: "#E3A72F", Avoid: "#9AA5A3" }, col = LAB[g.label] || "var(--bar)";
+    const rr = 50, c = 2 * Math.PI * rr, f = Math.max(0, Math.min(1, g.score / 100));
+    return `<a href="#qt-card" title="Quick-trade score for 1 day to 1 week (0-100, higher is better). The label comes only from the score: Buy 70-100, Watch 50-69, Avoid 0-49.">
+      <svg class="score-ring" viewBox="0 0 120 120" role="img" aria-label="Quick-trade score ${g.score} of 100">
+        <circle cx="60" cy="60" r="${rr}" fill="none" stroke="var(--border)" stroke-width="10"/>
+        <circle cx="60" cy="60" r="${rr}" fill="none" stroke="${col}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 60 60)"/>
+        <text x="60" y="68" text-anchor="middle" font-size="28" font-weight="700" fill="var(--text-primary)">${g.score}</text></svg></a>
+      <div class="muted small">Quick trade, 1 day to 1 week</div>
+      <div class="small"><span class="pill ${(LABEL[g.label] || ["pill-na"])[0]}">${esc(g.label)}</span></div>`;
   }
 
   function headline(g) {
@@ -105,6 +120,7 @@
       <div class="qt-size">${sizeHTML(g, r)}</div>
       <details class="small"><summary>How this score works</summary>
         <p>Five scores out of 100, weighted into the total: liquidity 15%, volatility 15%, trend and momentum 20%, news and events 15%, reward for the risk 35% (the lower of the reward-to-risk score and the expected-value score).
+          Trend and momentum = this chart state's record, averaged half and half with the site's nightly short-term model rank in a market where that model's top 10% beat the average security after costs in years it had not seen (now: the US, not Hong Kong; ETFs have no model rank). This is the only quick-trade rating: the model's rank is one of its inputs, not a rating of its own.
           The chances come from history, not from a model: the same trade (stop and target the same number of typical day's ranges from the entry) is played out on every past week, about 5 years, that started in the same short-term state (kind of trend and RSI zone), for this security and for every other security in its market, with gaps through a level filled at the open and a day touching both levels counted as the stop.
           The two are blended; the weight on its own history is set by how much securities really differ, measured from the data.
           The score is held at 69 unless there is at least ${pct(QG.P_EDGE, 0)} confidence that both expected values after costs and the average edge over the average stock are above zero, the reward is at least ${QG.RR_MIN} times the risk after costs, no results are due within the week, and a person has checked the news (not negative); it is held at 49 for a stale price, no trading, too thin (liquidity score under 30 or under US$200,000 a day), too jumpy (ATR above 10%) or a leveraged or inverse fund.
@@ -128,6 +144,8 @@
       } catch (e) { g = null; }
       if (!g) { el.innerHTML = `<div class="card"><h2>⚡ Quick-trade check</h2><p class="small muted">Not enough data for this one yet.</p></div>`; return true; }
       el.innerHTML = cardHTML(g, g0, row, r);
+      const ringEl = document.getElementById("qt-ring");
+      if (ringEl) ringEl.innerHTML = ringHTML(g);
       const rowEl = document.getElementById("qt-row");
       if (rowEl) {
         const lt = rowEl.querySelector(".light"), ans = rowEl.querySelector(".answer");

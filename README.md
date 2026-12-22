@@ -27,11 +27,12 @@ or ETF it gives:
   trading costs for the next trading day, 3 trading days or 1 week, with the chance of a gain, the typical move, the
   1-in-20 loss and the round-trip cost, next to how close to a coin flip the short-term model was in its own
   out-of-sample tests (built nightly into `data/quick.json`; leveraged and inverse ETFs only if you tick them);
-- a **Quick score (0-100, Eq 90) that changes every trading day**: each night the next-day, 3-day and 1-week models
-  are re-trained, tested on years they had not seen, and blended with weights from that test (no score when none
-  passed); every share gets the signals that moved it in plain words, the change since yesterday, a 20-day history and
-  a live track record from a nightly archive (`store/quick_scores` on the data branch). How it works and its limits:
-  `docs/QUICK_SCORE_AND_LIVE_PRICES.md`;
+- a **short-term model rank (0-100, Eq 90) that changes every trading day**: each night the next-day, 3-day and 1-week
+  models are re-trained, tested on years they had not seen, and blended with weights from that test (no rank when none
+  passed), with a live track record from a nightly archive (`store/quick_scores` on the data branch). Since 22 Dec 2026 it
+  is not shown as a rating of its own: it is half of the quick-trade score's trend part, only in a market where the
+  model's top 10% beat the average security after costs out of sample with at least 80% confidence (the US at the last
+  check, not Hong Kong). How it works and its limits: `docs/QUICK_SCORE_AND_LIVE_PRICES.md`;
 - **live prices every 5 minutes in trading hours**, US pre-market and after hours included (`.github/workflows/live.yml`,
   `scripts/live_keeper.py`, `scripts/live_prices.py`): every security's latest price and today's 5-minute bars go to
   the branch `live`, which charts, stock pages, the rankings and Quick trades read straight from GitHub and refresh
@@ -104,7 +105,8 @@ or ETF it gives:
 - **Quick-trade score** for every stock and ETF: out of 100 (higher is always better) for buying and selling within a
   week, from five weighted parts (liquidity 15%, volatility 15%, trend and momentum 20%, news and events 15%, reward
   for the risk 35%). The chances come from what really happened in about 5 years of past weeks that started in the same
-  short-term state, for the security and for its whole market (blended by empirical Bayes). The label comes only from
+  short-term state, for the security and for its whole market (blended by empirical Bayes), and, where it has proven
+  itself, the nightly short-term model's rank (half of the trend part). It is the only quick-trade rating. The label comes only from
   the score: Buy 70-100, Watch 50-69, Avoid 0-49; the score is held at 69 unless there is 80% confidence that both
   expected values after costs and the edge over the average stock are positive, the reward is at least 1.5 times the
   risk, no results are due and a person has checked the news, and at 49 for red flags. With the levels, a position size from your account and risk, and what would need
@@ -112,13 +114,13 @@ or ETF it gives:
 - **Your own trading costs**: position size, minimum commission per order, brokerage rate, and exchange fees with
   stamp duty, in the Short-term outlook and the Price simulator. The expected result after costs, the chance of a gain,
   the exact break-even sell price and the minimum gain needed are worked out again in whole board lots. The defaults are the
-  site's published assumptions, and the When-to-sell tool and the Quick score's gate use the same settings (site/fees.js).
+  site's published assumptions, and the When-to-sell tool uses the same settings (site/fees.js).
 - **Honest labels everywhere** (audit of December 2026, docs/AUDIT_2026-12.md):
   - Prices are shown to each stock's price step (HK$0.005 steps: 2.205), with the official close or delayed quote named.
   - Moving averages carry their bar ("SMA 50 (5m)").
   - Volatility is called total and given a period.
-  - The Quick score is a short-term rank, greyed with a warning when there is no expected gain after costs or
-    confidence is low.
+  - One quick-trade rating only (score and Buy/Watch/Avoid label); the short-term model rank is an input of it, not a
+    second rating.
   - Low-liquidity stocks get a badge.
   - Checklist items with missing figures are never ticked.
   - Hong Kong interim results are read from the HKEX announcements.

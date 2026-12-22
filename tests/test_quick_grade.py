@@ -231,3 +231,18 @@ def test_plan_levels_on_price_steps_and_position_size(tmp_path):
     budget = 10000 * 7.831 * 0.01
     want = min(math.floor(budget / per / 2000 + 1e-9) * 2000, math.floor(78310 / (p["entry"] * (1 + c["buy"])) / 2000 + 1e-9) * 2000)
     assert z["shares"] == want and z["shares"] % 2000 == 0 and z["risk"] <= budget + 1e-9
+
+
+def test_model_rank_counts_only_where_it_passed_its_test(tmp_path):
+    # the short-term model's rank is half of the trend-and-momentum part, only when its market's model passed
+    passed = {"weights": {"1": 0, "3": 2.9, "5": 0}, "tests": {"3": {"top_decile": {"net_mean": 0.0035, "net_se": 0.0014}}}}
+    failed = {"weights": {"1": 1.5, "3": 3.2, "5": 2.6}, "tests": {h: {"top_decile": {"net_mean": -0.003, "net_se": 0.001}} for h in "135"}}
+    ev_ok, ev_no, used, unused, etf = call(tmp_path, ("modelEvidence", [passed]), ("modelEvidence", [failed]),
+                                           ("trendParts", [0.02, 90, True]), ("trendParts", [0.02, 90, False]),
+                                           ("trendParts", [0.02, None, True]))
+    assert ev_ok["ok"] and ev_ok["z"] == pytest.approx(0.0035 / 0.0014)
+    assert not ev_no["ok"] and ev_no["z"] == pytest.approx(-3.0)
+    chart = 50 + 250 * 0.02
+    assert used["score"] == pytest.approx(0.5 * chart + 0.5 * 90) and used["used"]
+    assert unused["score"] == pytest.approx(chart) and not unused["used"]
+    assert etf["score"] == pytest.approx(chart) and not etf["used"]

@@ -1,5 +1,5 @@
 /* Trading costs the reader can change, used by every card that shows a result "after costs" (Short-term outlook,
-   Price simulator, When to sell, the Quick score's gate): position size, minimum commission per order, brokerage
+   Price simulator, When to sell, the quick-trade score): position size, minimum commission per order, brokerage
    rate, and exchange / regulatory fees with stamp duty. The defaults are the site's published assumptions
    (engine/equations/microstructure.py), so with them every number equals the nightly run's. One setting per market,
    saved in this browser only. The maths is pure and tested (module.exports); the controls need a page. */

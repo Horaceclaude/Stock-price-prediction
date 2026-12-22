@@ -3,7 +3,7 @@
    - volatility: total (all price moves) for each period, the 1-year figure the summaries quote, and the stock's own
      share of it (beyond the market);
    - liquidity (daily turnover, 5-minute slots without trades, estimated spread);
-   - the Quick score's gate (is there an edge after costs?) and its rank in words;
+   - the short-term model rank's old gate and rank words (kept for the track-record tests; no longer shown as a rating);
    - the small-sample rule for win rates (fewer than 20 results: no percentage).
    Pure functions; the tests load this file too (module.exports). */
 (function (root) {
