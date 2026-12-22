@@ -15,7 +15,7 @@ on:
         required: false
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   backtest:
@@ -44,19 +44,16 @@ jobs:
       - name: Today's risk-free rates and equity premiums (from the last nightly run)
         run: git clone -q --depth 1 --branch data "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" store || true
 
-      - name: Backtest
+      - name: Research data for the quick-trade score (${{ inputs.markets || 'US,HK' }})
         run: |
-          echo "price bundles in the cache: $(ls cache/bundles 2>/dev/null | wc -l)"
-          python scripts/backtest_quick.py --cache cache --out backtest --site-data store/site_data \
-            --markets "${{ inputs.markets || 'US,HK' }}" --years "${{ inputs.years || '14' }}"
-          echo "::group::JSON"
-          cat backtest/quick_backtest.json
-          echo
-          echo "::endgroup::"
+          echo "bundles in the cache: $(ls cache/bundles 2>/dev/null | wc -l)"
+          python scripts/research_dips.py --cache cache --out dips --markets "${{ inputs.markets || 'US,HK' }}" --years "${{ inputs.years || '14' }}"
+          ls -la dips
 
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: quick-backtest
-          path: backtest
-          if-no-files-found: ignore
+      - name: Hand it over on its own temporary branch
+        run: |
+          B="research-dips-data-$(echo "${{ inputs.markets || 'US,HK' }}" | tr ',' '-')"
+          mkdir push && cd push && git init -q && git checkout -q -b "$B" && cp ../dips/* .
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" add -A
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -q -m "Research data for the quick-trade score (temporary)"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$B"
