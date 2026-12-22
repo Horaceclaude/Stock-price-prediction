@@ -187,6 +187,9 @@ low* a price is, not to promise a bounce.
 - `scripts/quick_stats.json`: the history tables; made by `scripts/research/quick_stats.py`
 - `scripts/research/export_prices.py`, `export_filings.py`, `export_hk_news.py`: the research data
 - `scripts/news_checks.json`: news checked by a person
-- `engine/data/filings.py`: official news and Hong Kong dividend forms; `engine/data/hkex.py`, `engine/data/prices.py`: the nightly
-  check of Hong Kong prices against the exchange's own daily file
+- `engine/data/filings.py`: official news and Hong Kong dividend forms
+- `engine/data/prices.py` (`keep_known_days`): Yahoo's daily history loses Hong Kong fund days it already had; the nightly update
+  keeps them from the previous download. `engine/data/hk_quotes.json`: HKEX's official fund prices of 18 and 21 December 2026, when
+  Yahoo's were wrong or missing. HKEX's own daily file is also asked for every night (`engine/data/hkex.py`), but its site refuses
+  GitHub's computers (every request on 22 December 2026), so this check only works where the site answers
 - `tests/test_quick_grade.py`: the tests

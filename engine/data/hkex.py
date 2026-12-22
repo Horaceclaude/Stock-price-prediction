@@ -227,6 +227,18 @@ def parse_daily_quotations(text: str) -> dict[int, dict]:
     return out
 
 
+def saved_quotations() -> dict[date, dict[int, dict]]:
+    """Official prices kept with the code (hk_quotes.json: funds only, the days on which the price source was wrong), in
+    the form of daily_quotations. They are there because the exchange's site does not answer GitHub's computers for the
+    daily file (22 Dec 2026: every request refused)."""
+    try:
+        j = json.loads((Path(__file__).parent / "hk_quotes.json").read_text(encoding="utf-8"))
+        return {date.fromisoformat(d): {int(c): dict(zip("chlvo", r)) for c, r in t.items()} for d, t in j["days"].items()}
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        log.warning("saved Hong Kong prices not read: %s", exc)
+        return {}
+
+
 def daily_quotations(http: Http, day: date) -> dict[int, dict] | None:
     """One trading day's official prices. The page is about 20 MB, so only the parsed table is kept (for good: a past
     day never changes). None when the exchange has no page for the day (holiday, or not published yet)."""
@@ -234,7 +246,7 @@ def daily_quotations(http: Http, day: date) -> dict[int, dict] | None:
     if path.exists():
         with gzip.open(path, "rt", encoding="utf-8") as fh:
             return {int(k): v for k, v in json.load(fh).items()}
-    raw = http.get(f"https://www.hkex.com.hk/eng/stat/smstat/dayquot/d{day:%y%m%d}e.htm", cache=False, timeout=60, retries=1)
+    raw = http.get(f"https://www.hkex.com.hk/eng/stat/smstat/dayquot/d{day:%y%m%d}e.htm", cache=False, timeout=60, retries=0)
     if raw is None:
         return None
     text = raw.decode("latin-1")

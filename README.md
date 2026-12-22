@@ -114,9 +114,9 @@ or ETF it gives:
   Avoid 0-49. A Buy also needs 95% confidence that the average result after costs is above zero, a price that really is low,
   no results due and no bad company news; it is rare and never forced. Method, tests and limits: `docs/QUICK_TRADE_GRADE.md`.
 - **Official company news, read every night and three times a day** for every stock: SEC filings and HKEXnews announcements
-  (results, new shares, investigations, takeovers, buybacks), Hong Kong ex-dividend dates from the exchange's dividend forms, and
-  every Hong Kong closing price of the last two weeks compared with the exchange's own daily file, and corrected when the price
-  source is wrong.
+  (results, new shares, investigations, takeovers, buybacks) and Hong Kong ex-dividend dates from the exchange's dividend forms.
+- **Hong Kong prices that don't get lost**: the free price source drops days of Hong Kong funds it already had; the nightly update
+  keeps them. The wrong fund prices of 18 and 21 December 2026 were replaced by the exchange's official ones.
 - **Your own trading costs**: position size, minimum commission per order, brokerage rate, and exchange fees with
   stamp duty, in the Short-term outlook and the Price simulator. The expected result after costs, the chance of a gain,
   the exact break-even sell price and the minimum gain needed are worked out again in whole board lots. The defaults are the

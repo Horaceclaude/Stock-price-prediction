@@ -274,13 +274,14 @@ def main(argv=None):
     # prices up to each market's latest close, however recent the rest of a bundle is (runs follow each close)
     px_stats = COL.refresh_prices(http, bundles, deadline=t0 + budget * 0.75)
     log.info("daily prices after the latest close: %s", px_stats)
-    # Hong Kong: the last days against the exchange's own daily quotations; missing or wrong days are repaired
+    # Hong Kong: the exchange's own prices, as far as they can be read; missing or wrong days are repaired
     if "HK" in markets:
         try:
             chk = COL.check_hk_prices(http, bundles)
-            log.info("Hong Kong prices checked against the exchange's daily quotations (%d days, last %s): %d days equal, %d corrected, "
-                     "%d added in %d securities; not comparable: %s", len(chk["days"]), (chk["days"] or ["none"])[-1], chk["equal"],
-                     chk["corrected"], chk["added"], len(chk["repaired"]), chk["unclear"][:20])
+            log.info("Hong Kong prices checked against the exchange's own (%d days, %d of them kept with the code; last %s; %d days asked "
+                     "for): %d days equal, %d corrected, %d added in %d securities; not comparable: %s", len(chk["days"]), chk["saved"],
+                     (chk["days"] or ["none"])[-1], chk["asked"], chk["equal"], chk["corrected"], chk["added"], len(chk["repaired"]),
+                     chk["unclear"][:20])
         except Exception as exc:  # noqa: BLE001  (the prices as downloaded stay)
             log.warning("Hong Kong prices not checked: %s", exc)
     # tonight's universe decides what each security is (a cached bundle may predate a change, e.g. ETF tags)

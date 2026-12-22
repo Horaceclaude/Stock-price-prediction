@@ -103,7 +103,7 @@ class Http:
                 self._stat(host, "refused")
                 self.failures[host] = self.failures.get(host, 0) + 1
                 if self.failures[host] >= 8:
-                    log.warning("Too many refusals from %s; not calling it again this run.", host)
+                    log.warning("Too many refusals from %s (HTTP %d); not calling it again this run.", host, r.status_code)
                     self.open_circuit.add(host)
                     return self._stale(path)
                 retry_after = r.headers.get("Retry-After")

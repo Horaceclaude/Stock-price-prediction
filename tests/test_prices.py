@@ -150,6 +150,7 @@ def test_nightly_check_of_hong_kong_prices(monkeypatch):
     q = {date(2026, 12, 21): {2822: {"c": 13.02, "h": 13.18, "l": 13.0, "v": 1296300.0, "o": 13.17}}, date(2026, 12, 22): {2822: {"c": 12.98, "h": 13.0, "l": 12.9, "v": 5.0}}}
     asked = []
     monkeypatch.setattr(COL.hkex, "daily_quotations", lambda http, d: asked.append(d) or q.get(d))
+    monkeypatch.setattr(COL.hkex, "saved_quotations", lambda: {})
     px = pd.DataFrame({c: [13.0, 12.98] for c in ("open", "high", "low", "close", "adjclose")} | {"volume": [1.0, 1.0], "dividend": [0.0, 0.0]},
                       index=pd.to_datetime(["2026-12-18", "2026-12-22"]))
     b = [{"meta": {"id": "HK:2822", "market": "HK", "hk_code": 2822}, "prices": px}, {"meta": {"id": "US:SPY", "market": "US"}, "prices": px}]
@@ -160,3 +161,47 @@ def test_nightly_check_of_hong_kong_prices(monkeypatch):
     # a site that hangs costs a limited time: after the budget no further day is asked for
     asked.clear()
     assert COL.check_hk_prices(None, b, today=date(2026, 12, 22), days=5, budget=-1)["days"] == [] and not asked
+
+
+def test_exchange_that_does_not_answer_is_left_alone_and_the_saved_days_are_used(monkeypatch):
+    """HKEX refuses GitHub's computers for the daily file: after four days without an answer no more are asked for, and
+    the official prices of 18 and 21 Dec 2026 kept with the code still repair the funds."""
+    from datetime import date
+    from engine.data import hkex
+    from engine.pipeline import collect as COL
+    saved = hkex.saved_quotations()
+    assert set(saved) >= {date(2026, 12, 18), date(2026, 12, 21)}
+    assert saved[date(2026, 12, 18)][2822] == {"c": 13.11, "h": 13.13, "l": 13.06, "v": 2335606, "o": 13.07}
+    assert saved[date(2026, 12, 21)][2822] == {"c": 13.02, "h": 13.18, "l": 13, "v": 1296300, "o": 13.17}
+    # (a fund's official close can lie outside the day's trades: it follows the last bid and ask prices; a day with odd
+    # lots only has no high and low)
+    assert all(len(t) > 150 and all(r["c"] > 0 and r["v"] > 0 and (r["h"] is None or 0 < r["l"] <= r["h"]) for r in t.values()) for t in saved.values())
+    asked = []
+    monkeypatch.setattr(COL.hkex, "daily_quotations", lambda http, d: asked.append(d))
+    px = pd.DataFrame({c: [13.42, 11.1966, 12.98] for c in ("open", "high", "low", "close", "adjclose")} | {"volume": [5.0, 0.0, 5.0], "dividend": [0.0, 0.0, 0.0]},
+                      index=pd.to_datetime(["2026-12-17", "2026-12-18", "2026-12-22"]))
+    b = [{"meta": {"id": "HK:2822", "market": "HK", "hk_code": 2822}, "prices": px}]
+    out = COL.check_hk_prices(None, b, today=date(2026, 12, 22))
+    assert asked == [date(2026, 12, 22), date(2026, 12, 17), date(2026, 12, 16), date(2026, 12, 15)] and out["asked"] == 4
+    assert out["corrected"] == 1 and out["added"] == 1 and list(b[0]["prices"]["close"]) == [13.42, 13.11, 13.02, 12.98]
+
+
+def test_days_the_price_source_loses_are_kept_from_the_previous_download():
+    from engine.data.prices import keep_known_days
+
+    def frame(rows):
+        df = pd.DataFrame([{"open": c, "high": c + .1, "low": c - .1, "close": c, "volume": v, "adjclose": c, "dividend": 0.0} for _, c, v in rows],
+                          index=pd.to_datetime([d for d, _, _ in rows]))
+        df.attrs["currency"] = "HKD"
+        return df
+    old = frame([("2026-12-17", 13.42, 9e5), ("2026-12-18", 13.11, 2e6), ("2026-12-21", 13.02, 1e6), ("2026-12-22", 12.98, 2e6)])
+    # a day later: 18 Dec is a made-up bar without volume, 21 Dec is missing, 22 Dec is there with a slightly different close
+    new = frame([("2026-12-17", 13.42, 9e5), ("2026-12-18", 11.1966, 0.0), ("2026-12-22", 12.99, 2e6), ("2026-12-23", 13.05, 1e6)])
+    out, kept = keep_known_days(new, old)
+    assert kept == 2 and list(out["close"]) == [13.42, 13.11, 13.02, 12.99, 13.05] and out.loc["2026-12-21", "high"] == pytest.approx(13.12)
+    assert out.attrs["currency"] == "HKD" and len(new) == 4 and new.loc["2026-12-18", "close"] == 11.1966
+    # a made-up bar in the previous copy (no volume) is never used; a share split between the two copies: nothing is kept
+    assert keep_known_days(new.drop(pd.Timestamp("2026-12-18")), frame([("2026-12-18", 11.1966, 0.0), ("2026-12-22", 12.98, 2e6)]))[1] == 0
+    half = frame([("2026-12-17", 6.71, 9e5), ("2026-12-22", 6.49, 2e6)])
+    assert keep_known_days(half, old)[1] == 0 and keep_known_days(half, old)[0] is half
+    assert keep_known_days(new, None)[1] == 0

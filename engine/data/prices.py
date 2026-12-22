@@ -236,20 +236,42 @@ def price_history(http: Http, symbol: str, max_age_hours: float | None = None) -
             return old
         return None
     currency = df.attrs.get("currency")
+    if path.exists() and symbol_market(symbol) == "HK":
+        try:
+            df, kept = keep_known_days(df, pd.read_parquet(path))
+            if kept:
+                log.info("%s: %d day(s) the price source has lost are kept from the previous download", symbol, kept)
+        except Exception as exc:  # noqa: BLE001  (the new download as it is)
+            log.warning("%s: previous download not compared: %s", symbol, exc)
     df.to_parquet(path)
     df.attrs["currency"] = currency
     df.attrs["stale_days"] = 0
     return df
 
 
-def repair_from_exchange(df: pd.DataFrame, rows: dict, tol: float = 2e-4) -> tuple[pd.DataFrame, dict]:
+def keep_known_days(new: pd.DataFrame, old: pd.DataFrame | None, days: int = 45) -> tuple[pd.DataFrame, int]:
+    """Days the price source had and lost again. Yahoo's daily history of Hong Kong funds runs days behind: the last
+    day comes from the closing quote (fill_closed_day), and a day later that day is missing (21 Dec 2026: all 60 funds)
+    or replaced by a made-up bar without volume (18 Dec: 21 funds). Every day of the last `days` days that the previous
+    copy has with volume, and the new one lacks or has without volume, is taken from the previous copy. Nothing is kept
+    when the two copies differ by more than 2% on a day both have (a share split). Returns (prices, days kept)."""
+    if old is None or not len(old) or not {"close", "high", "low", "open", "volume"} <= set(old.columns):
+        return new, 0
+    last = old[(old.index > new.index[-1] - pd.Timedelta(days=days)) & (old["volume"] > 0) & (old["close"] > 0)]
+    rows = {d: {"c": r["close"], "h": r["high"], "l": r["low"], "v": r["volume"], "o": r["open"]} for d, r in last.iterrows()}
+    out, info = repair_from_exchange(new, rows, gaps_only=True)
+    return out, info["added"] + info["corrected"]
+
+
+def repair_from_exchange(df: pd.DataFrame, rows: dict, tol: float = 2e-4, gaps_only: bool = False) -> tuple[pd.DataFrame, dict]:
     """Check the last days of a Hong Kong price history against the exchange's own daily quotations and repair it.
 
     rows: {date: {"c" close, "h" high, "l" low, "v" shares traded, "o" first trade} or None} (hkex.daily_quotations).
     Seen on 22 Dec 2026: 21 of 60 funds had a made-up bar for 18 Dec (no volume, a price between two price steps, some
     15% too low) and none had 21 Dec. A day the exchange traded is added when it is missing and corrected when its close
     differs; days without a trade are left alone. When a day with volume differs by more than 2%, the two sources don't
-    show the same thing (a share split, another counter): then nothing is changed."""
+    show the same thing (a share split, another counter): then nothing is changed. gaps_only: `rows` is no better than
+    the history itself (keep_known_days), so only missing days and days without volume are filled from it."""
     info = {"equal": 0, "corrected": 0, "added": 0, "unclear": 0}
     if df is None or not len(df) or "close" not in df:
         return df, info
@@ -267,6 +289,9 @@ def repair_from_exchange(df: pd.DataFrame, rows: dict, tol: float = 2e-4) -> tup
         if d in df.index:
             r = df.loc[d]
             same = abs(r["close"] / o["c"] - 1) <= tol
+            if gaps_only and r["volume"] > 0:
+                info["equal"] += 1
+                continue
             if same and r["volume"] > 0 and abs(r["high"] / hi - 1) <= tol and abs(r["low"] / lo - 1) <= tol:
                 info["equal"] += 1
                 continue
