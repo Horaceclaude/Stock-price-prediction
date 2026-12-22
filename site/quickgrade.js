@@ -417,8 +417,10 @@
   function finish(c, cost) {
     const net = c.gross - cost.roundTrip, conf = c.se > 0 ? Phi(net / c.se) : net > 0 ? 1 : 0, win = curveAt(CURVE, c.gain, Math.max(0, cost.roundTrip));
     const rise = { win: part(win, RISE.win), big: part(c.up, RISE.big), avg: part(net, RISE.avg) };
-    const points = { low: c.low, rise: rise.win + rise.big + rise.avg, news: c.news, risk: c.risk };
-    const sum = clamp(points.low + points.rise + points.news - points.risk, 0, 100), raw = Math.round(sum);
+    // points with two decimals, as the card shows them: whoever adds them up gets the same score
+    const two = (x) => Math.round(x * 100) / 100;
+    const points = { low: two(c.low), rise: two(rise.win + rise.big + rise.avg), news: two(c.news), risk: two(c.risk) };
+    const sum = clamp(two(points.low + points.rise + points.news - points.risk), 0, 100), raw = Math.round(sum);
     const hard = c.hard.slice(), gates = [];
     if (!(net > 0)) hard.push(J(`negative expected value: ${pct(net, 2, true)} on average after costs of ${pct(cost.roundTrip, 2)}`, `on average this trade loses money: ${pct(net, 2, true)} after costs of ${pct(cost.roundTrip, 2)}`));
     else if (!(conf >= P_SURE)) gates.push(J(`expected value after costs ${pct(net, 2, true)}, with only ${Math.round(100 * conf)}% confidence that it is above zero (${Math.round(100 * P_SURE)}% required)`, `the average result after costs is ${pct(net, 2, true)}, but we are only ${Math.round(100 * conf)}% sure that it is really above zero (${Math.round(100 * P_SURE)}% is needed)`));

@@ -238,7 +238,7 @@ def test_score_labels_and_caps(tmp_path):
         ("finish", [{**c, "se": .008}, {"roundTrip": .001}]), ("finish", [{**c, "gross": .0005}, {"roundTrip": .001}]), ("finish", [c, {"roundTrip": .004}]))
     win = .62 - 4 * .001
     rise = 20 * clip01((win - .44) / .14) + 15 * clip01((.20 - .03) / .22) + 15 * clip01(.009 / .006)
-    assert good["points"]["rise"] == pytest.approx(rise) and good["score"] == round(24 + rise + 14 - 4) and good["label"] == "Buy" and good["cap"] is None and not good["gates"]
+    assert good["points"]["rise"] == pytest.approx(rise, abs=.00501) and good["score"] == round(24 + rise + 14 - 4) and good["label"] == "Buy" and good["cap"] is None and not good["gates"]
     assert good["conf"] == pytest.approx(NormalDist().cdf(.009 / .003), abs=1e-6)
     assert gated["score"] == 69 and gated["raw"] == good["raw"] and gated["label"] == "Watch"                  # one Buy condition fails
     assert hard["score"] == 49 and hard["label"] == "Avoid"                                                    # can't be traded sensibly
@@ -446,7 +446,8 @@ def test_build_stores_rows_that_give_the_same_score(tmp_path):
         w = x["row"]
         assert w["v"] == ("Buy" if w["g"] >= 70 else "Watch" if w["g"] >= 50 else "Avoid")
         assert x["again"] == {"score": w["g"], "label": w["v"]} and abs(x["direct"] - w["g"]) <= 1          # a page gets exactly the stored score
-        assert w["pts"]["low"] + w["pts"]["rise"] + w["pts"]["news"] - w["pts"]["risk"] == pytest.approx(w["raw"], abs=.52)
+        # the points shown add up to exactly the score shown (halves are rounded up)
+        assert math.floor(round(w["pts"]["low"] + w["pts"]["rise"] + w["pts"]["news"] - w["pts"]["risk"], 2) + .5) == w["raw"]
         assert w["plan"]["s"] < w["plan"]["e"] < w["plan"]["t1"] < w["plan"]["t"]
         assert w["od"]["pt"] * w["od"]["rt"] + w["od"]["ps"] * w["od"]["rs"] + w["od"]["pn"] * w["od"]["rn"] == pytest.approx(w["ev"]["g"], abs=3e-5)
         assert w["ev"]["net"] == pytest.approx(w["ev"]["g"] - w["cost"]["rt"], abs=2e-5)

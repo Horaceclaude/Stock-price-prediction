@@ -17,7 +17,7 @@ So the score asks four questions and shows the points for each:
 | News and reasons to rise | 0 to 20 | starts at 10 (neutral); see "News points" |
 | What could go wrong | minus 0 to 30 | chance of touching -8% within 5 days (15: from 8% to 40%), no support below (3), results due within the week (8), thin trading (up to 4) |
 
-`score = low now + rise + news - risk`, rounded, held between 0 and 100.
+`score = low now + rise + news - risk`, each part with two decimals, then rounded and held between 0 and 100.
 
 **The label comes only from the score:** Buy 70-100, Watch 50-69, Avoid 0-49. A higher score can never carry a worse label
 (the build stops if it would).
