@@ -166,11 +166,11 @@ if (mode === "indicators") {
   });
 } else if (mode === "qgcall") {
   // calls of site/quickgrade.js functions: { calls: [{ fn, args }] }; "@stats", "@US" and "@HK" stand for the history
-  // tables and for one market's part of them
+  // tables and for one market's part of them; a name that isn't a function gives that constant
   const QG = require(path.join(__dirname, "../../site/quickgrade.js"));
   const stats = JSON.parse(fs.readFileSync(path.join(__dirname, "../../scripts/quick_stats.json"), "utf8"));
   const named = { "@stats": stats, "@US": stats.markets.US, "@HK": stats.markets.HK };
-  out = d.calls.map((c) => QG[c.fn](...(c.args || []).map((a) => (typeof a === "string" && a in named ? named[a] : a))));
+  out = d.calls.map((c) => (typeof QG[c.fn] !== "function" ? QG[c.fn] : QG[c.fn](...(c.args || []).map((a) => (typeof a === "string" && a in named ? named[a] : a)))));
 } else if (mode === "qgbuild") {
   // the nightly build (scripts/quick_grades.js) on a folder of hand-made securities
   const B = require(path.join(__dirname, "../../scripts/quick_grades.js"));
@@ -180,8 +180,11 @@ if (mode === "indicators") {
     if (!x) return null;
     // what a page does with a stored row: price it again with the same costs
     const row = JSON.parse(JSON.stringify(B.row(x))), again = QG.finish(QG.fromRow(row), { roundTrip: row.cost.rt });
-    return { id: x.id, row, direct: x.g.score, again: { score: again.score, label: again.label }, winner: items[i].winner, beta: items[i].beta };
+    return { id: x.id, row, direct: x.g.score, again: { score: again.score, label: again.label }, rs: items[i].rs, beta: items[i].beta };
   }) };
+  // the place of each security in its market today
+  const placed = Object.fromEntries(out.rows.filter(Boolean).map((x) => [x.id, x.row]));
+  B.places(placed);
   out.monotonic = QG.monotonic(out.rows.filter(Boolean).map((x) => ({ score: x.row.g, label: x.row.v }))).length;
 } else if (mode === "handchecked") {
   // news checked by a person (scripts/news_checks.json): { market, file }

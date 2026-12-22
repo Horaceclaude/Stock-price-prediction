@@ -159,7 +159,7 @@
       <div class="card">
         <h2>${L("Rankings", "Rankings: every share and fund, in order")}</h2>
         <div id="live-strip" class="small muted"></div>
-        ${L.p("Ranked on the 1-year model. For holding periods of up to 5 trading days, see <a href=\"#/quick\"><b>Quick trades</b></a>: how low each security is now, with a target range, probability, stop-loss and score.", "These rank by the next year. Trading for up to a week (5 trading days) instead? See <a href=\"#/quick\"><b>Quick trades</b></a>: how low each stock and fund is now, how far it could bounce, how likely that is, and when to sell to limit a loss.", "small")}
+        ${L.p("Ranked on the 1-year model. For holding periods of up to 5 trading days, see <a href=\"#/quick\"><b>Quick trades</b></a>: every security ranked by one score, with its set-up, target range, probability and stop-loss.", "These rank by the next year. Trading for up to a week (5 trading days) instead? See <a href=\"#/quick\"><b>Quick trades</b></a>: every stock and fund, best moment first, with how far it could rise, how likely that is, and when to sell to limit a loss.", "small")}
         ${valueSwitch(!!(state.indexRaw[0] || {}).rt2)}
         <div class="tabs">${tab("ALL", "All markets")}${tab("US", "United States")}${tab("HK", "Hong Kong")}</div>
         <div class="tabs">${ktab("ALL", "Stocks and ETFs")}${ktab("S", "Stocks")}${ktab("ETF", "ETFs")}</div>

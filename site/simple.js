@@ -84,9 +84,9 @@
     const w = H["5"];
     if (w) {
       // the answer and its numbers come from the Quick-trade check card (site/quicktrade.js) once the price data is in
-      rows.push(["warn", ["Suitable for a quick trade (very low now, likely to rise within 1 week)?", "Is it good for a quick trade: very low now, and likely to rise within a week?"], ["Calculating…", "Checking…"],
-        ["Scored 0–100 (higher is better) in the <a href=\"#qt-card\">Quick-trade check</a> below on how low the price is now, how likely and how large a rise within 5 trading days is, news, and downside risk. The label is set only by the score: Buy 70–100, Watch 50–69, Avoid 0–49.",
-         "Scored 0–100 (higher is better) in the <a href=\"#qt-card\">Quick-trade check</a> below: how low the price is now, how likely and how big a rise within 5 trading days is, news, and what could go wrong. The label comes only from the score: Buy 70–100, Watch 50–69, Avoid 0–49."], "qt-row"]);
+      rows.push(["warn", ["Suitable for a quick trade (up to 5 trading days)?", "Is it good for a quick trade: is now a good moment to buy it for up to a week?"], ["Calculating…", "Checking…"],
+        ["Scored 0–100 (higher is better) in the <a href=\"#qt-card\">Quick-trade check</a> below on entry timing, relative strength, odds after costs, news and downside protection. The label is set only by the score: Buy 70–100, Watch 60–69, Avoid 0–59.",
+         "Scored 0–100 (higher is better) in the <a href=\"#qt-card\">Quick-trade check</a> below: is now a good moment, is it one of the strong ones, how likely and big a gain is, the news, and how safe it is if things go wrong. The label comes only from the score: Buy 70–100, Watch 60–69, Avoid 0–59."], "qt-row"]);
     }
     // 3. borrowing
     const m21 = H["21"];

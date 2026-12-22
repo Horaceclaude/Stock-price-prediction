@@ -77,6 +77,32 @@ def test_garch_recovers_parameters():
     assert gjr["ok"] and gjr["var_h"] > 0
 
 
+@pytest.mark.parametrize("seed", [0, 5, 11])
+def test_garch_on_a_treasury_bill_fund_gives_a_sane_forecast(seed):
+    """A fund that hardly moves (about 0.07% a day, in steps of a cent): the fit once stopped at meaningless parameters and said
+    US:BIL would move over a million percent in a year. The forecast has to stay near what the price really did."""
+    g, n = np.random.default_rng(seed), 1256
+    p = np.round(91.5 + np.cumsum(np.full(n, 0.015) + g.normal(0, 0.006, n)) - 0.31 * (np.arange(n) // 21), 2)
+    r = np.diff(np.log(p))
+    for kind in ("gjr", "garch"):
+        fit = volatility.fit_garch(r, kind=kind)
+        assert fit["ok"]
+        assert 0.05 < fit["var_h"] / 252 / r.var() < 5 and 0.05 < fit["next_var_daily"] / r.var() < 5
+
+
+def test_a_garch_forecast_far_above_the_price_is_refused(monkeypatch):
+    """a fit whose average forecast is over 25 times the price's own variance is a broken fit, not a forecast"""
+    import arch.univariate.base as base
+
+    class Wild:
+        def __init__(self, fc):
+            self.variance = fc.variance * 1000
+    real = base.ARCHModelResult.forecast
+    monkeypatch.setattr(base.ARCHModelResult, "forecast", lambda self, *a, **k: Wild(real(self, *a, **k)))
+    out = volatility.fit_garch(np.random.default_rng(1).normal(0, 0.01, 1500), kind="garch", dist="normal")
+    assert not out["ok"] and "unusable forecast" in out["reason"]
+
+
 def test_ewma_and_har():
     r = RNG.normal(0, 0.01, 2000)
     assert volatility.ewma_variance(r) == pytest.approx(1e-4, rel=0.6)

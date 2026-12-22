@@ -1,8 +1,8 @@
-/* The "Quick-trade check" card on a stock's page: is the price very low right now, with good reason to believe it will rise
-   within a week, ideally sharply? The score and its numbers come from the nightly build (scripts/quick_grades.js with
-   site/quickgrade.js, the same as the Quick trades page); this file shows them, prices the trade again with the reader's
-   own trading costs when they set some, sizes a position from the reader's account and risk, and updates the summary's
-   "Is it good for a quick trade?" row. Nothing is sent anywhere; the account settings stay in this browser. */
+/* The "Quick-trade check" card on a stock's page: is now a good moment for a trade of up to a week (5 trading days)? The score
+   and its numbers come from the nightly build (scripts/quick_grades.js with site/quickgrade.js, the same as the Quick trades
+   page); this file shows them, prices the trade again with the reader's own trading costs when they set some, sizes a position
+   from the reader's account and risk, and updates the summary's "Is it good for a quick trade?" row. Nothing is sent anywhere;
+   the account settings stay in this browser. */
 (function () {
   "use strict";
   const L = window.L;      // both wordings of every text (site/lang.js)
@@ -43,12 +43,16 @@
     sell10: ["the index was down 3% or more and the stock 10% or more over 5 trading days", "the whole market had fallen 3% or more in 5 trading days, and the share 10% or more"],
     results: ["the stock was low after publishing results", "the share was low after its results came out"],
     newshares: ["the stock was low after bad official news or an issue of new shares", "the share was low after bad official news or a sale of new shares"],
+    good: ["the stock was up 5% or more over 5 trading days with results published in them", "the share was up 5% or more in 5 trading days, with its results in them"],
+    break: ["the stock broke out of a quiet range to a 50-day high on at least 1.5 times its average volume", "the share rose above its highest price in 50 days, out of a quiet spell, with at least 1.5 times its usual trading"],
+    dip: ["a strong stock in an uptrend had pulled back for a few days (RSI(2) below 5), without results, bad news or a market-wide fall", "a strong, rising share had dipped for a few days (2-day RSI under 5), with no results, bad news or fall of the whole market"],
     own10: ["the stock had fallen 10% or more in 5 trading days without a market-wide fall", "the share had fallen 10% or more in 5 trading days while the market had not"],
     own5: ["the stock had fallen 5–10% in 5 trading days without a market-wide fall", "the share had fallen 5–10% in 5 trading days while the market had not"],
     slide: ["the stock was low after a slower decline (RSI below 30, or down 15% or more in 20 trading days)", "the share was low after a slower fall (RSI under 30, or down 15% or more in 20 trading days)"],
-    none: ["the stock had had no unusual fall", "the share had not had an unusual fall"],
+    none: ["none of the special situations applied (no unusual fall, breakout or results)", "nothing special was going on (no unusual fall, no breakout, no results)"],
     f_sell: ["the index was down 3% or more over 5 trading days (funds)", "the whole market had fallen 3% or more in 5 trading days (funds)"],
     f_low: ["the fund was low (down 4% in 5 or 10% in 20 trading days, or RSI below 30)", "the fund was low (down 4% in 5 or 10% in 20 trading days, or RSI under 30)"],
+    f_dip: ["a fund in an uptrend had pulled back for a few days (RSI(2) below 5)", "a rising fund had dipped for a few days (2-day RSI under 5)"],
     f_none: ["the fund had had no unusual fall", "the fund had not had an unusual fall"],
   };
   // where the average result comes from: [Pro, Plain] per step
@@ -60,6 +64,14 @@
   };
   const STEP = {
     gap: ["average stock relative to its index", "the usual share does a little worse than the whole market"],
+    dip: ["set-up: pullback in a strong uptrend", "the kind of moment: a short dip in a strong, rising share"],
+    break: ["set-up: breakout on high volume", "the kind of moment: a breakout with heavy trading"],
+    good: ["set-up: strong reaction to results", "the kind of moment: a jump after good results"],
+    hot: ["extended: up 8% or more in 5 trading days, or RSI(14) above 75", "it has just run up (8% or more in 5 trading days, or RSI above 75), and such shares did a little worse"],
+    high: ["within 3% of its 250-day high in an uptrend", "it is within 3% of its highest price in a year, and rising"],
+    strong: ["top 10% of its market by 12-month return", "it is in the best 10% of its market over 12 months"],
+    weak: ["bottom 10% of its market by 12-month return", "it is in the worst 10% of its market over 12 months"],
+    calm: ["limit: at most 0.6 ATR, because a calm stock takes only part of a market move", "a limit for calm ones: at most 0.6 of a typical day's move, because they take only part of what the market does"],
     own5: ["kind of fall: 5–10% in 5 trading days on its own", "the kind of fall: 5–10% in 5 trading days, on its own"],
     own10: ["kind of fall: 10% or more in 5 trading days on its own", "the kind of fall: 10% or more in 5 trading days, on its own"],
     slide: ["kind of fall: slower decline", "the kind of fall: a slower one"],
@@ -69,7 +81,6 @@
     rank_low: ["ranked in the lower half by the site's short-term model", "the site's short-term model ranks it in the lower half"],
     rank_high: ["ranked in the top 10% by the site's short-term model", "the site's short-term model ranks it in the top 10%"],
     loser: ["year-end rebound of the year's losers", "the year's losers often bounce around New Year"],
-    winner: ["top third by 12-month momentum", "one of the past 12 months' winners (top third)"],
     plan: ["cost of using a stop (rebounds missed after stop-outs)", "what the stop costs on average (bounces missed after it has sold)"],
   };
   const both = (pair) => L(esc(pair[0]), esc(pair[1]));
@@ -98,28 +109,39 @@
   function ringHTML(g) {
     const LAB = { Buy: "var(--good)", Watch: "#E3A72F", Avoid: "#9AA5A3" }, col = LAB[g.label] || "var(--bar)";
     const rr = 50, c = 2 * Math.PI * rr, f = Math.max(0, Math.min(1, g.score / 100));
-    return `<a href="#qt-card"${L.attr("title", "Quick-trade score: how low the price is now and how likely a rise within 5 trading days is (0-100, higher is better). The label is set only by the score: Buy 70-100, Watch 50-69, Avoid 0-49.", "Quick-trade score: is the price very low now, and likely to rise within a week (5 trading days)? 0-100, higher is better. The label comes only from the score: Buy 70-100, Watch 50-69, Avoid 0-49.")}>
+    return `<a href="#qt-card"${L.attr("title", "Quick-trade score (0-100, higher is better): entry timing, relative strength, odds after costs, news and downside protection for a trade of up to 5 trading days. The label is set only by the score: Buy 70-100, Watch 60-69, Avoid 0-59. Avoid means no quick trade now; it is not a view on holding for years.", "Quick-trade score (0-100, higher is better): is now a good moment to buy it for up to a week (5 trading days)? The label comes only from the score: Buy 70-100, Watch 60-69, Avoid 0-59. Avoid means no quick trade now; it says nothing about keeping it for years.")}>
       <svg class="score-ring" viewBox="0 0 120 120" role="img" aria-label="Quick-trade score ${g.score} of 100">
         <circle cx="60" cy="60" r="${rr}" fill="none" stroke="var(--border)" stroke-width="10"/>
         <circle cx="60" cy="60" r="${rr}" fill="none" stroke="${col}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 60 60)"/>
         <text x="60" y="68" text-anchor="middle" font-size="28" font-weight="700" fill="var(--text-primary)">${g.score}</text></svg></a>
-      <div class="muted small">${L("Quick trade (low now, up within a week)", "Quick trade: low now, likely up within a week?")}</div>
+      <div class="muted small">${L("Quick trade (up to 5 trading days)", "Quick trade: a good moment to buy it for a week?")}</div>
       <div class="small"><span class="pill ${(LABEL[g.label] || ["pill-na"])[0]}">${esc(g.label)}</span></div>`;
   }
 
   // "Thu 24 Dec" from 2026-12-24 (the year is added when it isn't this one's)
   const day = (iso) => { const t = Date.parse(iso + "T12:00:00Z"); return isFinite(t) ? new Date(t).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : esc(iso); };
 
+  const market = (m) => (m === "HK" ? "Hong Kong" : "US");
+  // confidence in per cent: never shown as 100
+  const sureTxt = (p) => (p > 0.995 ? "over 99" : p < 0.005 ? "under 1" : String(Math.floor(100 * p + 1e-9)));
+  // how low the price is, 0-10 (a third of the 30-point scale in quickgrade.js)
+  const lowMark = (row) => (row.lp / 3).toFixed(1);
+  // the test record of one label in one market: [years not seen, all years]
+  const record = (m, lab) => { const H = ((GRADES.history || {}).markets || {})[m] || {}, f = (xs) => (xs || []).find((q) => q.label === lab && q.n) || null; return [f(H.test_oos), f(H.test_all)]; };
+
   // the main reason for the label: one sentence, as page HTML
-  function headline(g, max) {
-    if (g.label === "Buy") return L("All Buy conditions are met. This is not a guarantee: such trades often hit the stop.", "Every Buy condition is met. That is not a promise: even such trades often hit the stop.");
+  function headline(g, max, m) {
+    if (g.label === "Buy") {
+      const t = record(m, "Buy")[0], n = t ? [` In our test on 2020–${String((((GRADES.history || {}).markets || {})[m] || {}).last || "").slice(0, 4)}, ${pct(t.gain, 0)} of the Buys ended with a gain, so about ${Math.round(100 * (1 - t.gain))} in 100 lost money.`] : [""];
+      return L(`All Buy conditions are met. This is not a guarantee.${n[0]}`, `Every Buy condition is met. That is not a promise.${n[0]}`);
+    }
     const F = (s, pre, plainPre) => { const [a, b] = L.split(s); return L(`${pre}: ${esc(a)}.`, `${plainPre}: ${esc(b)}.`); };
     if (g.hard.length) return F(g.hard[0], "Cannot score above 49", "It can't score above 49");
     if (g.cap) return F(g.gates[0] || "", `Capped at 69 (raw score ${g.raw})`, `Held at 69 (the parts add up to ${g.raw})`);
     if (!g.gates.length) return "";
-    const share = { low: g.points.low / max.low, rise: g.points.rise / max.rise, news: g.points.news / max.news, risk: 1 - g.points.risk / max.risk }, k = Object.keys(share).sort((a, b) => share[a] - share[b])[0];
-    const nm = L.split(window.QUICKGRADE.NAMES[k]).map((x) => x[0].toLowerCase() + x.slice(1)), v = k === "risk" ? `−${p1(g.points.risk)}` : p1(g.points[k]);
-    return F(g.gates[0], "Not a Buy", "Not a Buy") + " " + L(`Weakest part: ${esc(nm[0])} (${v} of ${max[k]}).`, `What holds it back most: ${esc(nm[1])} (${v} of ${max[k]} points).`);
+    const share = {}; for (const q of Object.keys(max)) share[q] = g.points[q] / max[q];
+    const k = Object.keys(share).sort((a, b) => share[a] - share[b])[0], nm = L.split(window.QUICKGRADE.NAMES[k]);
+    return F(g.gates[0], "Not a Buy", "Not a Buy") + " " + L(`Weakest part: ${esc(nm[0].toLowerCase())} (${p1(g.points[k])} of ${max[k]}).`, `What holds it back most: “${esc(nm[1])}” (${p1(g.points[k])} of ${max[k]} points).`);
   }
 
   // the key numbers of one row, for the card and for the list on the Quick trades page: [Pro, Plain] strings
@@ -154,38 +176,95 @@
     const bar = (v, m) => `<span class="qt-bar"><span style="width:${Math.round(100 * Math.max(0, Math.min(1, v / m)))}%"></span></span>`;
     const rrNet = (p.target * (1 - g.cost.sell) - p.entry * (1 + g.cost.buy)) / (p.entry * (1 + g.cost.buy) - p.stop * (1 - g.cost.sell));
     const exit = QG.iso(QG.tradingDay(QG.dayOf(row.d), QG.H, r.market)), mk = (GRADES.market || {})[r.market] || {};
-    const pc = (x) => pct(x, 0), sure = Math.round(100 * g.conf), since = String((((GRADES.history || {}).markets || {})[r.market] || {}).first || "2015").slice(0, 4);
+    const pc = (x) => pct(x, 0), sure = sureTxt(g.conf), since = String((((GRADES.history || {}).markets || {})[r.market] || {}).first || "2015").slice(0, 4), mkt = market(r.market);
     const tile = (label, value, sub) => `<div class="stat"><div class="label">${label}</div><div class="value">${value}</div><div class="muted small">${sub}</div></div>`;
     const tr = (...cells) => `<tr>${cells.map((x, i) => `<td${i ? ' class="num"' : ""}>${x}</td>`).join("")}</tr>`;
-    const pts = (v, m) => `${p1(v)} ${L(`of ${m}`, `of ${m}`)}`;
-    const lowRow = (a, b, v, m) => tr(a, b, m ? pts(v, m) : `<span class="muted">${L("not scored", "no points, just to know")}</span>`);
-    const s = f.sup, part = { low: row.pts.low, rise: g.points.rise, news: row.pts.news, risk: row.pts.risk }, sum = part.low + part.rise + part.news - part.risk;
-    const [pill] = LABEL[g.label] || ["pill-na"], S = QG.PARTS, k = QG.LOW, st = SIT[od.sit] || SIT.none;
-    const h3 = (n, a, b, v, m) => `<h3>${n}. ${L(a, b)} <span class="muted small">${v} ${L(`of ${m} points`, `of ${m} points`)}</span></h3>`;
-    const knife = [
-      L(`Probability of touching −8% within 5 trading days: <b>${pc(od.dn)}</b>`, `Chance of a fall of 8% or more at some point within 5 trading days: <b>${pc(od.dn)}</b>`),
-      s ? L(`Nearest support: <b>${P(s[0])}</b>, ${s[1].toFixed(1)} ATR below the price (${s[2]}-day low, ${s[3]}). A close below it would signal that the decline is continuing`, `The nearest price where buyers stepped in before (support) is <b>${P(s[0])}</b>, ${s[1].toFixed(1)} typical days' moves below (its lowest price in ${s[2]} days, on ${s[3]}). A close below it is a sign that the fall goes on`)
-        : L("<b>No support below</b>: the price is at its lowest of the past 250 trading days, so there is no earlier low to stop the fall", "<b>No earlier low below it</b>: the price is at its lowest of the past 250 trading days, so there is no old floor (support) that could stop the fall"),
-      isNum(f.d50) && isNum(f.d200) ? (f.d50 < 0 && f.d200 < 0 ? L(`Below its 50-day (${pct(f.d50, 1, true)}) and 200-day (${pct(f.d200, 1, true)}) moving averages: the longer trend is down`, `It is below its average price of the last 50 days (${pct(f.d50, 1, true)}) and of the last 200 days (${pct(f.d200, 1, true)}): the longer trend points down`)
-        : L(`Against its 50-day moving average: ${pct(f.d50, 1, true)}; 200-day: ${pct(f.d200, 1, true)}`, `Compared with its average price of the last 50 days: ${pct(f.d50, 1, true)}; of the last 200 days: ${pct(f.d200, 1, true)}`)) : "",
-      row.due ? (row.due.after ? L(`<b>Results came out after the last close</b> (${row.due.date}): the next price can jump`, `<b>Its results came out after the last close</b> (${row.due.date}), so the next price can jump`)
-        : L(`<b>Results due ${row.due.sure ? "on" : "around"} ${row.due.date}</b>${row.due.sure ? "" : " (estimated)"}: the price can gap through the stop`, `<b>Its results come out ${row.due.sure ? "on" : "around"} ${row.due.date}</b>${row.due.sure ? "" : " (our estimate)"}: the price can jump past the stop`)) : "",
-      row.risk.thin > 0.05 ? L(`Typical daily turnover of only about US$${num(f.usd)}: orders can move the price`, `Only about US$${num(f.usd)} of it is traded on a typical day, so your own order can move the price`) : "",
-    ].filter(Boolean);
+    const pts = (v, m) => `${p1(v)} ${L(`of ${m}`, `of ${m}`)}`, info = `<span class="muted">–</span>`, spts = (v, m) => (Math.abs(v) < 0.05 ? "" : v > 0 ? "+" : "−") + pts(Math.abs(v), m);
+    const s = f.sup, S = QG.PARTS, part = { moment: row.pts.moment, strength: row.pts.strength, odds: g.points.odds, news: row.pts.news, safety: row.pts.safety }, keys = Object.keys(S);
+    const [pill] = LABEL[g.label] || ["pill-na"], st = SIT[od.sit] || SIT.none, mo = row.mo, low = lowMark(row), N = QG.NEWS, MO = QG.MOMENT, SF = QG.SAFETY, O = QG.ODDS, ST = QG.STRENGTH;
+    const h3 = (q, a, b) => `<h3>${keys.indexOf(q) + 1}. ${L(a, b)} <span class="muted small">${p1(part[q])} ${L(`of ${S[q]} points`, `of ${S[q]} points`)}</span></h3>`;
+    const table = (rows) => `<div style="overflow:auto"><table class="small qt-t qt-p"><tbody>${rows.filter(Boolean).join("")}</tbody></table></div>`;
+    const kind = D(QG.SETUP[row.kind] || QG.SETUP.none), place = row.rk ? L(`rank ${row.rk[0]} of ${row.rk[1]} in the ${mkt === "US" ? "US" : "Hong Kong"} list today`, `number ${row.rk[0]} of ${row.rk[1]} in the ${mkt === "US" ? "US" : "Hong Kong"} list today`) : "";
     const steps = ev.st.map(([key, v]) => { const t = key === "market" ? STATE[row.state] : STEP[key] || [key, key];
       const b = key === "market" && fund ? L(` × ${num(row.beta, 2)} (its beta)`, ` × ${num(row.beta, 2)} (how much this fund moves with the market)`) : ""; return `<tr><td>${both(t)}${b}</td><td class="num">${pct(v, 2, true)}</td></tr>`; }).join("");
     const end = [[["second target first", "it reaches the top of the target range first"], od.pt, od.rt], [["stop first", "it hits the stop first"], od.ps, od.rs], [["neither; sold at the close of day 5", "neither: you sell at the end of day 5"], od.pn, od.rn]];
     const srcLine = fund ? L("Company filings do not apply to a fund.", "A fund has no company news of its own.") : nw.ch === "official" ? L(r.market === "US" ? "Official filings read: every SEC filing of the last 5 trading days." : "Official filings read: every HKEXnews announcement of the last 5 trading days.", r.market === "US" ? "Official company news was read: everything this company filed with the SEC (the US regulator) in the last 5 trading days." : "Official company news was read: everything this company published on HKEXnews (the Hong Kong exchange's news site) in the last 5 trading days.") : L("Official filings could not be read, so a Buy is not possible today.", "The official company news could not be read, so it can't be a Buy today.");
-    const scoreTable = `<div style="overflow:auto"><table class="small qt-subs"><tbody>
-      ${Object.keys(S).map((q) => `<tr><td><b>${D(QG.NAMES[q])}</b></td><td class="num" style="white-space:nowrap">${bar(part[q], S[q])} ${q === "risk" ? "−" : "+"}${p1(part[q])}</td><td class="muted">${q === "risk" ? L(`up to ${S[q]}, subtracted`, `takes off up to ${S[q]}`) : L(`up to ${S[q]}`, `up to ${S[q]}`)}</td></tr>`).join("")}
-      <tr><td><b>${L("Sum, rounded", "Added up and rounded")}</b></td><td class="num"><b>${g.raw}</b></td><td class="muted">${p2(part.low)} + ${p2(part.rise)} + ${p2(part.news)} − ${p2(part.risk)} = ${p2(sum)}</td></tr>
-      ${g.cap ? `<tr><td><b>${L("After the cap", "After the limit")}</b></td><td class="num"><b>${g.score}</b></td><td class="muted">${g.cap === 49 ? L("limit 49: see the first reason above", "held at 49: see the first reason above") : L("limit 69: a Buy condition is missing", "held at 69: something needed for a Buy is missing")}</td></tr>` : ""}
+
+    // why each part has its points, in a few words
+    const newsWhy = nw.pts.length ? L(`${N.neutral} is neutral${nw.pts.map(([, v]) => `, ${v > 0 ? "+" : "−"}${Math.abs(v)}`).join("")}`, `${N.neutral} is neutral${nw.pts.map(([, v]) => `, ${v > 0 ? "+" : "−"}${Math.abs(v)}`).join("")}`)
+      : L(`${N.neutral} is neutral: nothing found that counts`, `${N.neutral} is neutral: nothing found that counts for or against it`);
+    const why = {
+      moment: kind,
+      strength: isNum(f.rs) ? L(`12-month return above ${pc(f.rs)} of ${mkt} stocks`, `did better over 12 months than ${pc(f.rs)} of the ${mkt} shares here`) : L("less than a year of prices", "less than a year of prices"),
+      odds: L(`P(gain) ${pc(g.win)}; expected value ${pct(g.net, 2, true)} after costs`, `${pc(g.win)} chance of a gain; ${pct(g.net, 2, true)} on average after costs`),
+      news: newsWhy,
+      safety: L(`P(−8% or more) ${pc(od.dn)}${row.due ? "; results due" : ""}`, `${pc(od.dn)} chance of a fall of 8% or more${row.due ? "; its results come out soon" : ""}`),
+    };
+    const most = keys.map((q) => S[q]).join(" + "), sum = keys.map((q) => p2(part[q])).join(" + ");
+    const scoreTable = `<div style="overflow:auto"><table class="small qt-subs"><thead><tr><th>${L("Part", "Part of the score")}</th><th class="num">${L("Points", "Points")}</th><th>${L("Reason", "Why")}</th></tr></thead><tbody>
+      ${keys.map((q) => `<tr><td><b>${D(QG.NAMES[q])}</b></td><td class="num" style="white-space:nowrap">${bar(part[q], S[q])} <b>${p1(part[q])}</b> ${L(`of ${S[q]}`, `of ${S[q]}`)}</td><td class="muted">${why[q]}</td></tr>`).join("")}
+      <tr class="qt-sum"><td><b>${L("Total score", "All parts together")}</b></td><td class="num" style="white-space:nowrap"><b>${g.raw} ${L("of 100", "of 100")}</b></td><td class="muted">${sum} = ${p2(g.sum)}. ${L(`Maximum: ${most} = 100`, `The most possible is ${most} = 100`)}</td></tr>
+      ${g.cap ? `<tr><td><b>${L("After the cap", "After the limit")}</b></td><td class="num"><b>${g.score} ${L("of 100", "of 100")}</b></td><td class="muted">${g.cap === 49 ? L("limit 49: see the reason above", "held at 49: see the reason above") : L("limit 69: a Buy condition is missing", "held at 69: something needed for a Buy is missing")}</td></tr>` : ""}
       </tbody></table></div>`;
-    return `<div class="card qt"><h2>⚡ ${L("Quick-trade check: short-term rebound within 5 trading days", "Quick-trade check: is it very low now, and likely to rise within a week (5 trading days)?")}</h2>
-      <p><span class="pill ${pill}" style="font-size:13px">${esc(g.label)}</span> <b style="font-size:18px">${g.score}/100</b> <span class="small">${headline(g, QG.PARTS)}</span></p>
+
+    // 1 moment
+    const lift = row.lift && { break: [`Breakout on ${num(f.vr, 1)} times the average volume: at least ${p1(row.lift[1])} points`, `A breakout with ${num(f.vr, 1)} times its usual trading earns at least ${p1(row.lift[1])} points`],
+      good: [`Strong reaction to results (Hong Kong): at least ${p1(row.lift[1])} points`, `A jump after good results (Hong Kong) earns at least ${p1(row.lift[1])} points`],
+      loser: [`Year-end rebound window for the year's losers (US): ${p1(row.lift[1])} points`, `One of the year's losers, in the last days of the year (US): ${p1(row.lift[1])} points`] }[row.lift[0]];
+    const momentTable = table([
+      tr(L("Ordinary day (starting point)", "An ordinary day: the starting point"), "", p1(mo.usual)),
+      tr(L(`Pullback in a strong uptrend: RSI(2) ${num(f.rsi2, 1)} (20 earns nothing, 5 or less earns all) × 12-month relative strength (50% earns nothing, 90% earns all) × uptrend`, `A short dip in a strong, rising ${fund ? "fund" : "share"}: its 2-day RSI is ${num(f.rsi2, 1)} (from 20 down to 5, points rise), it must have beaten more than 50% of the others over 12 months (all points at 90%), and its trend must point up`),
+        f.a200 && f.o200 ? L("trend up", "trend up") : L("no uptrend", "trend not up"), spts(mo.dip, MO.dip)),
+      tr(L(`Low price: ${low} of 10 on the scale below (the larger of this and the pullback counts)`, `Low price: ${low} of 10 on the "how low" scale below (only the larger of this and the short dip counts)`), "", spts(mo.low, MO.rebound)),
+      tr(L("Extended: 5-day return above 5% or RSI(14) above 70", "It has just run up: more than 5% in 5 trading days, or its 14-day RSI is above 70"), `${pct(f.r5, 1, true)} / ${num(f.rsi)}`, spts(mo.run, MO.run[0])),
+      lift ? tr(L(esc(lift[0]), esc(lift[1])), "", p1(row.lift[1])) : "",
+    ]);
+    const lowTable = table([
+      tr(L("5-day return", "Change over the last 5 trading days"), `<b>${pct(f.r5, 1, true)}</b>`),
+      tr(L("20-day return", "Change over the last 20 trading days"), `<b>${pct(f.r20, 1, true)}</b>`),
+      tr(L("Distance to the 20-day moving average", "Compared with its average price of the last 20 days"), `<b>${pct(f.d20, 1, true)}</b>`),
+      tr(L("RSI(14); below 30 is “oversold”", "RSI, a 0–100 gauge of recent falls and rises over 14 days; under 30 is called \"oversold\""), `<b>${num(f.rsi, 1)}</b>`),
+      tr(L("Distance to the nearest support", "Distance to the nearest earlier low (support), where falls stopped before"), s ? `<b>${pct(s[0] / p.close - 1, 1, true)}</b> (${P(s[0])})` : L("none below", "none below")),
+      tr(L("Against the 50-day and 200-day moving averages", "Compared with its average price of the last 50 and 200 days"), `${pct(f.d50, 1, true)} / ${pct(f.d200, 1, true)}`),
+      tr(L("Below the 250-day high; 12-month return", "Below its highest price in 250 trading days; change over 12 months"), `${pct(f.dd, 1, true)} / ${pct(f.r250, 1, true)}`),
+      tr(`<b>${L("Taken together (0 = not low, 10 = extremely low)", "All together (0 = not low, 10 = extremely low)")}</b>`, `<b>${low} ${L("of 10", "of 10")}</b>`),
+    ]);
+    // 2 strength
+    const strengthTable = table([
+      tr(L(`12-month return, last month excluded${isNum(f.mom) ? `: ${pct(f.mom, 1, true)}` : ""}; share of ${mkt} stocks with a lower one`, `Change over 12 months, leaving out the last one${isNum(f.mom) ? `: ${pct(f.mom, 1, true)}` : ""}; how many of the ${mkt} shares here did worse`), isNum(f.rs) ? `<b>${pc(f.rs)}</b>` : L("unknown", "unknown"), pts(row.st.rank, ST.rank)),
+      tr(L("Price above its 200-day moving average", "Price above its average of the last 200 days"), `<b>${f.a200 ? L("yes", "yes") : L("no", "no")}</b>`, pts(row.st.above200, ST.above200)),
+      tr(L("50-day average above the 200-day average", "Its 50-day average is above its 200-day average"), `<b>${f.o200 ? L("yes", "yes") : L("no", "no")}</b>`, pts(row.st.trend50, ST.trend50)),
+    ]);
+    // 3 odds
+    const oddsTable = table([
+      tr(L("Position ends with a gain after costs", "The trade ends with a gain after costs"), `<b>${pc(g.win)}</b>`, pts(g.rise.win, O.win[0])),
+      tr(L("Expected value after costs", "Average result after costs"), `<b>${pct(g.net, 2, true)}</b>`, pts(g.rise.avg, O.avg[0])),
+      tr(L("Sharp rise: touches +8% within 5 trading days", "Sharp rise: up 8% or more at some point within 5 trading days"), `<b>${pc(od.up)}</b>`, pts(g.rise.big, O.big[0])),
+      tr(L(`First target: ${P(p.t1)} (${pct(up1, 1, true)}, 1 ATR), before the stop`, `Reaches the lower target, ${P(p.t1)} (${pct(up1, 1, true)}, 1 typical day's move), before the stop`), `<b>${pc(od.p1)}</b>`, info),
+      tr(L(`Second target: ${P(p.target)} (${pct(up2, 1, true)}, 2 ATR), before the stop`, `Reaches the higher target, ${P(p.target)} (${pct(up2, 1, true)}, 2 typical days' moves), before the stop`), `<b>${pc(od.pt)}</b>`, info),
+      tr(L(`Stop: ${P(p.stop)} (${pct(dnS, 1, true)}), before the second target`, `Hits the stop, ${P(p.stop)} (${pct(dnS, 1, true)}), before the higher target`), `<b>${pc(od.ps)}</b>`, info),
+    ]);
+    // 5 safety
+    const safetyTable = table([
+      tr(L("Touches −8% or lower within 5 trading days", "A fall of 8% or more at some point within 5 trading days"), `<b>${pc(od.dn)}</b>`, pts(row.sf.down, SF.down[0])),
+      tr(L("Support below the price", "An earlier low below the price, where buyers stepped in before (support)"), s ? P(s[0]) : L("none", "none"), pts(row.sf.support, SF.support)),
+      tr(L("No results due within 5 trading days", "No results come out within 5 trading days"), row.due ? L(`due ${row.due.date}`, `due ${row.due.date}`) : L("none due", "none due"), pts(row.sf.due, SF.due)),
+      tr(L("Typical daily turnover (US$200,000 earns nothing, US$5 million earns all)", "Traded on a typical day (US$200,000 earns nothing, US$5 million earns all)"), `US$${num(f.usd)}`, pts(row.sf.turnover, SF.turnover)),
+    ]);
+    const knife = [
+      s ? L(`Nearest support: <b>${P(s[0])}</b>, ${s[1].toFixed(1)} ATR below the price (${s[2]}-day low, ${s[3]}). A close below it would signal that a decline is continuing`, `The nearest price where buyers stepped in before (support) is <b>${P(s[0])}</b>, ${s[1].toFixed(1)} typical days' moves below (its lowest price in ${s[2]} days, on ${s[3]}). A close below it is a sign that a fall goes on`)
+        : L("<b>No support below</b>: the price is at its lowest of the past 250 trading days, so there is no earlier low to stop a fall", "<b>No earlier low below it</b>: the price is at its lowest of the past 250 trading days, so there is no old floor (support) that could stop a fall"),
+      isNum(f.d50) && isNum(f.d200) && f.d50 < 0 && f.d200 < 0 ? L(`Below its 50-day (${pct(f.d50, 1, true)}) and 200-day (${pct(f.d200, 1, true)}) moving averages: the longer trend is down`, `It is below its average price of the last 50 days (${pct(f.d50, 1, true)}) and of the last 200 days (${pct(f.d200, 1, true)}): the longer trend points down`) : "",
+      row.due ? (row.due.after ? L(`<b>Results came out after the last close</b> (${row.due.date}): the next price can jump`, `<b>Its results came out after the last close</b> (${row.due.date}), so the next price can jump`)
+        : L(`<b>Results due ${row.due.sure ? "on" : "around"} ${row.due.date}</b>${row.due.sure ? "" : " (estimated)"}: the price can gap through the stop`, `<b>Its results come out ${row.due.sure ? "on" : "around"} ${row.due.date}</b>${row.due.sure ? "" : " (our estimate)"}: the price can jump past the stop`)) : "",
+      row.sf.turnover < 0.97 * SF.turnover ? L(`Typical daily turnover of only about US$${num(f.usd)}: orders can move the price`, `Only about US$${num(f.usd)} of it is traded on a typical day, so your own order can move the price`) : "",
+    ].filter(Boolean);
+    return `<div class="card qt"><h2>⚡ ${L("Quick-trade check: a trade of up to 5 trading days", "Quick-trade check: is now a good moment to buy it for up to a week (5 trading days)?")}</h2>
+      <p><span class="pill ${pill}" style="font-size:13px">${esc(g.label)}</span> <b style="font-size:18px">${g.score}/100</b> <span class="small">${headline(g, S, r.market)}</span></p>
+      <p class="small"><b>${L("Set-up", "What is happening now")}:</b> ${kind}${place ? ` · ${place}` : ""}${g.label === "Avoid" ? `<br><span class="muted">${L("“Avoid” means no quick trade now. It is not a view on holding this for years; see the long-term rating for that.", "\"Avoid\" means: no quick trade now. It says nothing about keeping it for years; the long-term rating on this page is for that.")}</span>` : ""}</p>
       <div class="grid g4 qt-tiles">
         ${tile(L("Last close", "Price now"), P(p.close), L(`close of ${day(row.d)}`, `closing price of ${day(row.d)}`))}
-        ${tile(L("How low", "How low it is now"), `${p1(part.low)}<span class="muted small"> / ${S.low}</span>`, lowBits(f).slice(0, 3).map((x) => both(x)).join(" · "))}
+        ${tile(L("How low", "How low it is now"), `${low}<span class="muted small"> / 10</span>`, lowBits(f).slice(0, 3).map((x) => `<span class="nw">${both(x)}</span>`).join(" · "))}
         ${tile(L("Target range", "Target price range"), `${lv(p.t1)} – ${lv(p.target)}`, L(`<b>${pct(up1, 1, true)} to ${pct(up2, 1, true)}</b> within 5 trading days`, `a rise of <b>${pct(up1, 1, true)} to ${pct(up2, 1, true)}</b>, within 5 trading days`))}
         ${tile(L("P(target before stop)", "Chance to get there before the stop"), `${pc(od.p1)} / ${pc(od.pt)}`, L("first target / second target", "lower target / higher target"))}
         ${tile(L("Stop-loss", "Sell to limit the loss at (stop)"), P(p.stop), L(`${pct(dnS, 1, true)}; hit first in ${pc(od.ps)} of cases`, `${pct(dnS, 1, true)}; it is hit first in ${pc(od.ps)} of cases`))}
@@ -197,28 +276,18 @@
       ${exBits(row, r).map(([a, b]) => `<p class="notice small">${L(a, b)}</p>`).join("")}
       ${scoreTable}
 
-      ${h3(1, "How low is it now?", "How low is it now?", p1(part.low), S.low)}
-      <div style="overflow:auto"><table class="small qt-t"><tbody>
-        ${lowRow(L(`5-day return (full points at −10%)`, `Change over the last 5 trading days (all points at −10%)`), `<b>${pct(f.r5, 1, true)}</b>`, row.low.drop5, k.drop5[0])}
-        ${lowRow(L(`20-day return (full points at −20%)`, `Change over the last 20 trading days (all points at −20%)`), `<b>${pct(f.r20, 1, true)}</b>`, row.low.drop20, k.drop20[0])}
-        ${lowRow(L(`Distance to the 20-day moving average (full points at −10%)`, `Compared with its average price of the last 20 days (all points at −10%)`), `<b>${pct(f.d20, 1, true)}</b>`, row.low.avg20, k.avg20[0])}
-        ${lowRow(L(`RSI(14); below 30 is “oversold” (full points at 25)`, `RSI, a 0–100 gauge of recent falls and rises over 14 days; under 30 is called "oversold" (all points at 25)`), `<b>${num(f.rsi, 1)}</b>`, row.low.rsi, k.rsi[0])}
-        ${lowRow(L(`Distance to the nearest support (full points within 1 ATR)`, `Distance to the nearest earlier low (support), where falls stopped before (all points within 1 typical day's move)`), s ? `<b>${pct(s[0] / p.close - 1, 1, true)}</b> (${P(s[0])})` : L("none below", "none below"), row.low.support, k.support[0])}
-        ${lowRow(L("Against the 50-day and 200-day moving averages", "Compared with its average price of the last 50 and 200 days"), `${pct(f.d50, 1, true)} / ${pct(f.d200, 1, true)}`)}
-        ${lowRow(L("Below the 250-day high; 12-month return", "Below its highest price in 250 trading days; change over 12 months"), `${pct(f.dd, 1, true)} / ${pct(f.r250, 1, true)}`)}
-      </tbody></table></div>
+      ${h3("moment", "Entry timing: is now a good moment?", "Is now a good moment?")}
+      ${momentTable}
+      <h4>${L("How low is it now?", "How low is it now?")}</h4>
+      ${lowTable}
       ${f.dv ? L.p(`Returns include the dividend of ${P(f.dv)} (ex-dividend within the last 20 trading days).`, `The dividend of ${P(f.dv)} paid out in the last 20 trading days is added back, so it doesn't look like a fall.`, "small muted") : ""}
       ${nw.cause ? `<p class="small"><b>${L("Cause of the decline", "Why it is low")}:</b> ${D(nw.cause[1])}.${nw.cause[2] ? link(nw.cause[2]) : ""}</p>` : `<p class="small muted">${L("No unusual decline to explain.", "It hasn't had an unusual fall, so there is no fall to explain.")}</p>`}
 
-      ${h3(2, "How likely is a rise, and how large?", "How likely is a rise, and how big?", p1(part.rise), S.rise)}
-      <div style="overflow:auto"><table class="small qt-t"><tbody>
-        ${tr(L(`First target: ${P(p.t1)} (${pct(up1, 1, true)}, 1 ATR), before the stop`, `Reaches the lower target, ${P(p.t1)} (${pct(up1, 1, true)}, 1 typical day's move), before the stop`), `<b>${pc(od.p1)}</b>`)}
-        ${tr(L(`Second target: ${P(p.target)} (${pct(up2, 1, true)}, 2 ATR), before the stop`, `Reaches the higher target, ${P(p.target)} (${pct(up2, 1, true)}, 2 typical days' moves), before the stop`), `<b>${pc(od.pt)}</b>`)}
-        ${tr(L(`Stop: ${P(p.stop)} (${pct(dnS, 1, true)}), before the second target`, `Hits the stop, ${P(p.stop)} (${pct(dnS, 1, true)}), before the higher target`), `<b>${pc(od.ps)}</b>`)}
-        ${tr(L("Position ends with a gain after costs", "The trade ends with a gain after costs"), `<b>${pc(g.win)}</b> · ${pts(g.rise.win, QG.RISE.win[0])}`)}
-        ${tr(L("Sharp rise: touches +8% within 5 trading days", "Sharp rise: up 8% or more at some point within 5 trading days"), `<b>${pc(od.up)}</b> · ${pts(g.rise.big, QG.RISE.big[0])}`)}
-        ${tr(L("Expected value after costs", "Average result after costs"), `<b>${pct(g.net, 2, true)}</b> · ${pts(g.rise.avg, QG.RISE.avg[0])}`)}
-      </tbody></table></div>
+      ${h3("strength", "Relative strength and trend", "Is it one of the strong ones?")}
+      ${strengthTable}
+
+      ${h3("odds", "Probability and size of the gain", "How likely and how big is a gain?")}
+      ${oddsTable}
       ${L.p(`Probabilities are empirical: this trade (same stop and targets in ATRs) replayed on ${num(od.n)} past ${esc(r.market)} cases on ${num(od.days)} days since ${since} when ${esc(st[0])}, re-weighted so that their mean equals the expected value below.`, `The chances are counted from real past prices: the same kind of trade was replayed ${num(od.n)} times, on ${num(od.days)} days since ${since} when ${esc(st[1])} (${esc(r.market)}), and then adjusted so that their average fits the average result worked out below.`, "small muted")}
       <details class="small"><summary>${L("Expected value, step by step", "The average result, step by step")}</summary>
         <div class="grid g2"><div style="overflow:auto"><table class="small"><thead><tr><th>${L("Where the mean comes from (measured averages)", "Where the average comes from (measured in the past)")}</th><th class="num">%</th></tr></thead><tbody>${steps}
@@ -228,15 +297,18 @@
         <div style="overflow:auto"><table class="small"><thead><tr><th>${L("Outcome", "How it can end")}</th><th class="num">${L("Probability", "Chance")}</th><th class="num">${L("Mean result", "Average result then")}</th><th class="num">${L("Product", "Chance × result")}</th></tr></thead><tbody>
           ${end.map(([t, q, v]) => `<tr><td>${both(t)}</td><td class="num">${pct(q, 1)}</td><td class="num">${pct(v, 2, true)}</td><td class="num">${isNum(v) ? pct(q * v, 2, true) : "–"}</td></tr>`).join("")}
           <tr><td><b>${L("Sum: mean before costs", "Added up: average before costs")}</b></td><td class="num"></td><td class="num"></td><td class="num"><b>${pct(od.pt * (od.rt || 0) + od.ps * (od.rs || 0) + od.pn * (od.rn || 0), 2, true)}</b></td></tr></tbody></table></div></div>
-        ${L.p(`Uncertainty of the mean: ±${pct(ev.se, 2)} (standard error), hence ${sure}% confidence that the expected value after costs is above zero; a Buy requires 95%.`, `This average is itself uncertain, by about ±${pct(ev.se, 2)}. So we are ${sure}% sure that the average result after costs is really above zero; a Buy needs 95%.`)}</details>
+        ${g.seasonal && ev.u ? L.p(`Uncertainty: with an ordinary week's market average instead of the turn-of-the-year one, the mean before costs is ${pct(ev.u[0], 2, true)} ± ${pct(ev.u[1], 2)} (standard error), hence ${sure}% confidence that the expected value after costs is above zero (the higher of the two confidences counts); a Buy requires 95%.`, `How sure are we? The gain around New Year comes from few years, so we also work it out with an ordinary week's market average: ${pct(ev.u[0], 2, true)} before costs, give or take ${pct(ev.u[1], 2)}. That makes us ${sure}% sure that the average result after costs is really above zero (the higher of the two answers counts); a Buy needs 95%.`)
+          : L.p(`Uncertainty of the mean: ±${pct(ev.se, 2)} (standard error), hence ${sure}% confidence that the expected value after costs is above zero; a Buy requires 95%.`, `This average is itself uncertain, by about ±${pct(ev.se, 2)}. So we are ${sure}% sure that the average result after costs is really above zero; a Buy needs 95%.`)}</details>
       <p class="small" style="margin-bottom:4px"><b>${L("Possible catalysts", "What could make it rise")}</b></p>
       <ul class="small">${nw.why.map(([t, u]) => `<li>${D(t)}${u ? link(u) : ""}</li>`).join("")}${row.ahead ? L.li(`At today's price it would score <b>${row.ahead.g}</b> (${row.ahead.v}) once that window opens at the close of ${day(row.ahead.day)}.`, `At today's price it would score <b>${row.ahead.g}</b> (${row.ahead.v}) when those days start, at the close of ${day(row.ahead.day)}.`) : ""}</ul>
+      ${(nw.note || []).length ? `<p class="small" style="margin-bottom:4px"><b>${L("Also relevant", "Also good to know")}</b></p><ul class="small">${nw.note.map(([t, u]) => `<li>${D(t)}${u ? link(u) : ""}</li>`).join("")}</ul>` : ""}
 
-      ${h3(3, "News and catalysts", "News and reasons to rise", p1(part.news), S.news)}
-      <ul class="small"><li>${L("Starts at 10 (neutral)", "It starts at 10, which is neutral")}</li>${nw.pts.map(([t, v, u]) => `<li>${v > 0 ? "+" : "−"}${Math.abs(v)}: ${D(t)}${u ? link(u) : ""}</li>`).join("")}
+      ${h3("news", "News", "News")}
+      <ul class="small"><li>${L(`Starts at ${N.neutral} (neutral)`, `It starts at ${N.neutral}, which is neutral`)}</li>${nw.pts.map(([t, v, u]) => `<li>${v > 0 ? "+" : "−"}${Math.abs(v)}: ${D(t)}${u ? link(u) : ""}</li>`).join("")}
         ${nw.items.map((x) => `<li class="muted">${x.date ? esc(x.date) + ": " : ""}${D(x.title || x.why || "")}${x.source ? ` (${esc(x.source)})` : ""}${x.url ? link(x.url) : ""}</li>`).join("")}<li class="muted">${srcLine}</li></ul>
 
-      ${h3(4, "Falling-knife check: could it keep falling?", "Could it keep falling? (falling-knife check)", "−" + p1(part.risk), S.risk)}
+      ${h3("safety", "Downside protection (falling-knife check)", "How safe is it if things go wrong? (falling-knife check)")}
+      ${safetyTable}
       <ul class="small">${knife.map((x) => `<li>${x}.</li>`).join("")}</ul>
 
       <h3>${L("Trade plan", "The trade it would be")}</h3>
@@ -252,23 +324,28 @@
       ${g0 !== g ? L.p(`Uses your own trading costs; at the site's default costs it scores ${g0.score}/100 (${esc(g0.label)}), as on the Quick trades page.`, `This uses your own trading costs; with the site's usual costs it scores ${g0.score}/100 (${esc(g0.label)}), as on the Quick trades page.`, "small muted") : ""}
       <h3>${L("Position size", "How much to buy")}${g.label === "Buy" ? "" : L(" (if it qualifies)", " (if it became a Buy)")}</h3>
       <div class="qt-size">${sizeHTML(g, r, row)}</div>
-      <details class="small"><summary>${L("Scoring methodology", "How this score works")}</summary>${methodHTML()}
+      <details class="small"><summary>${L("Scoring methodology", "How this score works")}</summary>${methodHTML(GRADES)}
         ${L.p(`Prices: close of ${esc(row.d)}${mk.day ? `; index 5-day return ${pct(mk.r5, 1, true)}` : ""}. Not investment advice.`, `Prices are the closing prices of ${esc(row.d)}${mk.day ? `; the whole market moved ${pct(mk.r5, 1, true)} in 5 trading days` : ""}. This is not advice on what to buy.`)}</details>
     </div>`;
   }
 
-  // the method, shared by the stock page and the Quick trades page
-  function methodHTML() {
-    const i = (a, b) => L.li(a, b);
+  // the method, shared by the stock page and the Quick trades page. G: quick_grades.json (for the test results)
+  function methodHTML(G) {
+    const i = (a, b) => L.li(a, b), T = (m) => ((((G || {}).history || {}).markets || {})[m] || {}), al = (m, k) => { const q = ((T(m).tested || {})[k] || {}).all; return q ? pct(q.alike[0], 2, true) : "–"; };
+    const b = (T("US").test_oos || []).find((q) => q.label === "Buy") || {}, a = (T("US").test_all || []).find((q) => q.label === "Buy") || {}, h = (T("HK").test_all || []).find((q) => q.label === "Buy") || {};
     return `<ul>
-      ${i("<b>Definition.</b> A quick trade buys a security that is very low right now, with good reason to expect a rise within 5 trading days, ideally of 8% or more. Long positions only.", "<b>What we look for.</b> A quick trade buys something whose price is very low right now, with good reason to believe it will rise within 5 trading days, ideally by 8% or more. Only for buying, not for betting on falls.")}
-      ${i("<b>Score = low now (0–30) + expected rise (0–50) + news and catalysts (0–20, 10 is neutral) − downside risk (0–30).</b> The label is set only by the score: Buy 70–100, Watch 50–69, Avoid 0–49.", "<b>Score = how low it is (0–30) + how likely and big a rise is (0–50) + news and reasons to rise (0–20, 10 is neutral) − what could go wrong (0–30).</b> The label comes only from the score: Buy 70–100, Watch 50–69, Avoid 0–49.")}
-      ${i("<b>Low now:</b> 5-day return (10 points at −10%), 20-day return (5 at −20%), distance to the 20-day average (5 at −10%), RSI(14) (5 at 25, 0 at 50), distance to the nearest support (5 within 1 ATR, 0 at 3). Proportional in between; dividends are added back.", "<b>How low it is:</b> the change over 5 trading days (10 points at −10%), the change over 20 (5 points at −20%), the distance below its 20-day average price (5 points at −10%), the 14-day RSI (5 points at 25, 0 at 50), and how close the nearest earlier low is (5 points within 1 typical day's move, 0 at 3). In between, points rise evenly; dividends are added back.")}
-      ${i("<b>Expected rise:</b> probability of a gain after costs (20 points; 44% earns 0, 58% earns all), probability of touching +8% (15 points; 3% to 25%), expected value after costs (15 points; 0% to 0.60%).", "<b>How likely and big a rise is:</b> the chance of ending with a gain after costs (20 points; 44% earns 0, 58% earns all), the chance of a rise of 8% or more (15 points; from 3% to 25%), and the average result after costs (15 points; from 0% to 0.60%).")}
-      ${i("<b>News and catalysts:</b> 10 is neutral; +3 no official company news behind the fall (US stocks), +3 market-wide fall, +4 year-end rebound window for the year's losers (US), −4 fall on results, −8 bad official news or new shares, −5 to +5 for all news checked by a person taken together (valid for 7 days).", "<b>News and reasons to rise:</b> 10 is neutral; +3 if no official company news is behind the fall (US shares), +3 if the whole market fell, +4 in the days when the year's losers tend to bounce (US), −4 if the fall came with its results, −8 for bad official news or new shares, −5 to +5 for all the news a person has checked, taken together (it counts for 7 days).")}
-      ${i("<b>Downside risk:</b> probability of touching −8% (15 points; 8% to 40%), no support below (3), results due within 5 trading days (8), thin turnover (up to 4).", "<b>What could go wrong:</b> the chance of a fall of 8% or more (15 points; from 8% to 40%), no earlier low below the price (3), results due within 5 trading days (8), little trading (up to 4).")}
-      ${i("<b>Limits.</b> At most 49 when the expected value after costs is zero or negative, or the security can't sensibly be traded (stale price, turnover under US$200,000 a day, ATR above 10% or below 0.1%, leveraged or inverse fund). At most 69 unless: 95% confidence that the expected value after costs is positive, at least 12 points for low now, an index above −3% over 5 trading days, no results due, no fall on results, no bad official news, new shares or takeover, no lasting cause found when a person checked the news, and official filings read.", "<b>Limits.</b> At most 49 when the trade loses money on average after costs, or it can't sensibly be traded (old price, under US$200,000 traded a day, a typical day's move above 10% or below 0.1%, a leveraged or inverse fund). At most 69 unless all of this is true: we are 95% sure the average result after costs is above zero, it has at least 12 points for being low, the whole market hasn't fallen 3% or more in 5 trading days, no results are due, the fall didn't come with results, there is no bad official news, sale of new shares or takeover, a person who checked the news found no lasting reason for the fall, and the official company news could be read.")}
-      ${i("<b>Probabilities and expected value</b> come from replaying this trade on every stock and fund on the site since 2015 (scripts/research/quick_stats.py). Index averages use the S&P 500 since 1970 and the Hang Seng since 1986; every measured effect is shrunk by its own uncertainty. A gap through a level fills at the open; a day touching both levels counts as the stop. Only securities listed today are included, which flatters the averages slightly.", "<b>The chances and the average result</b> come from replaying this trade on every share and fund on the site since 2015. For the whole market we use the S&P 500 since 1970 and the Hang Seng since 1986; the less certain an effect is, the less it counts. If the price jumps past a level overnight, we use the opening price; a day that touches both levels counts as the stop. Companies that no longer exist are missing, which makes the averages look a little too good.")}
+      ${i(`<b>Definition.</b> A professional quick trade is not “a low price that must rise”. It is a strong security at a good moment (a short pullback, a breakout, a strong reaction to results) with a reason, a planned exit, a limited loss, enough liquidity and a small positive expected value after costs, repeated many times at small size. In this site's own history since 2015, stocks that had merely fallen 5% or more in 5 trading days did no better than equally volatile stocks (US ${al("US", "fell5")}, Hong Kong ${al("HK", "fell5")} within 5 trading days); short pullbacks in strong stocks did (US ${al("US", "dip")}, Hong Kong ${al("HK", "dip")}). Long positions only.`,
+        `<b>What a professional quick trade is.</b> Not "a low price that must go up". It is a strong share at a good moment (a short dip, a breakout, a jump after good results), with a reason, a planned exit, a limited loss, enough trading to get out again, and a small gain on average after costs, done many times with small amounts. In our own history since 2015, shares that had simply fallen 5% or more in 5 trading days did no better than other shares that jump around as much (US ${al("US", "fell5")}, Hong Kong ${al("HK", "fell5")} within 5 trading days). Short dips in strong shares did do better (US ${al("US", "dip")}, Hong Kong ${al("HK", "dip")}). Only for buying, not for betting on falls.`)}
+      ${i("<b>Score = entry timing (0–30) + relative strength and trend (0–20) + odds after costs (0–25) + news (0–10) + downside protection (0–15).</b> The maxima add up to 100. The label is set only by the score: Buy 70–100, Watch 60–69, Avoid 0–59. Avoid means no quick trade now, not a view on holding for years.", "<b>Score = is now a good moment (0–30) + is it one of the strong ones (0–20) + how likely and big a gain is (0–25) + news (0–10) + how safe it is if things go wrong (0–15).</b> The most possible adds up to 100. The label comes only from the score: Buy 70–100, Watch 60–69, Avoid 0–59. Avoid means no quick trade now; it says nothing about keeping it for years.")}
+      ${i("<b>Entry timing:</b> an ordinary day earns 10. A pullback adds up to 20: RSI(2), scaled linearly from 20 down to 5, times relative strength, scaled linearly from 50% to 90%, and only with the price above its 200-day average and the 50-day average above the 200-day; or, if larger, a low price adds up to 5. Extended prices lose up to 10 (5-day return from 5% to 15%, or RSI(14) from 70 to 85). Breakouts (50-day closing high out of a quiet range) earn at least 15 to 20 (volume 1.5 to 3 times the average), strong reactions to results in Hong Kong at least 28, the year's losers in the last trading days of the year in the US 30.", "<b>Is now a good moment?</b> An ordinary day earns 10. A short dip adds up to 20: the lower the 2-day RSI (from 20 down to 5) and the stronger the share (from beating 50% of the others to 90%), the more, and only if its trend points up (price above its 200-day average and its 50-day average above the 200-day). Or, if that is more, a low price adds up to 5. A price that has just run up loses up to 10 (5% to 15% in 5 trading days, or RSI from 70 to 85). A breakout (above its highest price in 50 days, after a quiet spell) earns at least 15 to 20 (trading 1.5 to 3 times the usual), a jump after good results in Hong Kong at least 28, and one of the year's losers in the last trading days of the year in the US 30.")}
+      ${i("<b>How low (0–10):</b> 5-day return (a third of the scale, full at −10%); 20-day return (full at −20%), distance to the 20-day average (full at −10%), RSI(14) (full at 25, none at 50) and distance to the nearest support (full within 1 ATR, none at 3), a sixth each. Dividends are added back. It earns at most 5 points, because being low alone did not predict a rebound.", "<b>How low it is (0–10):</b> a third of it comes from the change over 5 trading days (all at −10%), and a sixth each from the change over 20 days (all at −20%), the distance below its 20-day average price (all at −10%), the 14-day RSI (all at 25, nothing at 50) and how close the nearest earlier low is (all within 1 typical day's move, nothing at 3). Dividends are added back. It earns 5 points at most, because being low alone did not lead to a bounce in our tests.")}
+      ${i("<b>Relative strength and trend:</b> 14 points × the share of the market's stocks with a lower 12-month return (last month excluded), 3 for a price above the 200-day average, 3 for a 50-day average above the 200-day average.", "<b>Is it one of the strong ones?</b> 14 points × the part of the market's shares that did worse over 12 months (the last month left out), 3 if the price is above its 200-day average, 3 if its 50-day average is above its 200-day average.")}
+      ${i("<b>Odds:</b> probability of a gain after costs (10 points; 44% earns 0, 56% earns all), expected value after costs (10 points; −0.30% to +0.40%), probability of touching +8% (5 points; 3% to 25%).", "<b>How likely and big a gain is:</b> the chance of ending with a gain after costs (10 points; 44% earns nothing, 56% earns all), the average result after costs (10 points; from −0.30% to +0.40%), and the chance of a rise of 8% or more (5 points; from 3% to 25%).")}
+      ${i("<b>News:</b> 5 is neutral; +1 when a decline is market-wide, −2 for a decline on results, −4 for a decline with bad official news or new shares, −5 to +5 for all news checked by a person taken together (valid for 7 days).", "<b>News:</b> 5 is neutral; +1 if it fell together with the whole market, −2 if it fell after its results, −4 if it fell with bad official news or a sale of new shares, −5 to +5 for all the news a person has checked, taken together (it counts for 7 days).")}
+      ${i("<b>Downside protection:</b> probability of touching −8% (7 points; 30% earns 0, 2% earns all), support below the price (2), no results due within 5 trading days (3), turnover (3; US$200,000 to US$5 million a day).", "<b>How safe it is if things go wrong:</b> the chance of a fall of 8% or more (7 points; 30% earns nothing, 2% earns all), an earlier low below the price (2), no results due within 5 trading days (3), and enough trading (3; from US$200,000 to US$5 million a day).")}
+      ${i("<b>Limits.</b> At most 49 when the security can't sensibly be traded (stale price, turnover under US$200,000 a day, ATR above 10% or below 0.1%, leveraged or inverse fund, price pinned to a takeover offer). At most 69 unless: 95% confidence that the expected value after costs is positive, an index above −3% over 5 trading days, no results due, no decline on results, no bad official news, new shares or takeover, no lasting cause found when a person checked the news, official filings read, and a market whose own scores of 70 or more made money after costs in both tests.", "<b>Limits.</b> At most 49 when it can't sensibly be traded (old price, under US$200,000 traded a day, a typical day's move above 10% or below 0.1%, a leveraged or inverse fund, or a price held still by a takeover offer). At most 69 unless all of this is true: we are 95% sure the average result after costs is above zero, the whole market hasn't fallen 3% or more in 5 trading days, no results are due, it didn't fall after its results, there is no bad official news, sale of new shares or takeover, a person who checked the news found no lasting reason for a fall, the official company news could be read, and in that market scores of 70 or more made money after costs in both of our tests.")}
+      ${b.n && h.n ? i(`<b>Test results.</b> US Buys returned ${pct(b.net, 2, true)} on average after costs on 2020–${String(T("US").last || "").slice(0, 4)}, years the averages had not seen (${b.n.toLocaleString()} trades, ${pct(b.gain, 0)} gains), and ${pct(a.net, 2, true)} over all years since 2015. Hong Kong: ${pct(h.net, 2, true)} from only ${h.n.toLocaleString()} trades, too uncertain, so the Buy label is switched off there. Below 70, a higher US score did not reliably mean a better result.`, `<b>How it did in our tests.</b> US Buys made ${pct(b.net, 2, true)} on average after costs in 2020–${String(T("US").last || "").slice(0, 4)}, years the averages had not seen (${b.n.toLocaleString()} trades, ${pct(b.gain, 0)} of them gains), and ${pct(a.net, 2, true)} over all years since 2015. Hong Kong: ${pct(h.net, 2, true)} from only ${h.n.toLocaleString()} trades, which can be luck, so there is no Buy label there for now. Under 70, a higher US score did not reliably mean a better result.`) : ""}
+      ${i("<b>Probabilities and expected value</b> come from replaying this trade on every stock and fund on the site since 2015 (scripts/research/quick_stats.py). Index averages use the S&P 500 since 1970 and the Hang Seng since 1986; every measured effect is shrunk by its own uncertainty. A gap through a level fills at the open; a day touching both levels counts as the stop. The point scales were chosen after seeing all years, and only securities listed today are included; both flatter the averages.", "<b>The chances and the average result</b> come from replaying this trade on every share and fund on the site since 2015. For the whole market we use the S&P 500 since 1970 and the Hang Seng since 1986; the less certain an effect is, the less it counts. If the price jumps past a level overnight, we use the opening price; a day that touches both levels counts as the stop. We chose the point scales after seeing all the years, and companies that no longer exist are missing; both make the averages look a little too good.")}
     </ul>`;
   }
 
@@ -276,7 +353,7 @@
     if (!el || !window.QUICKGRADE || !r || r.is_etf === undefined) return;
     const QG = window.QUICKGRADE, FE = window.FEES, title = `<h2>⚡ ${L("Quick-trade check", "Quick-trade check")}</h2>`;
     el.innerHTML = `<div class="card">${title}<p class="small muted">${L("Computing…", "Working it out…")}</p></div>`;
-    const G = await grades(), row = G && G.version >= 3 && G.rows ? G.rows[r.id] : null;
+    const G = await grades(), row = G && G.version >= 4 && G.rows ? G.rows[r.id] : null;
     const draw = () => {
       if (!document.body.contains(el)) return false;
       if (!row || !row.plan || !row.f) { el.innerHTML = `<div class="card">${title}<p class="small muted">${L("Insufficient price history for this security.", "Not enough price history for this one yet.")}</p></div>`; return true; }
@@ -297,8 +374,9 @@
         const rs = g.label === "Buy" ? ["all Buy conditions met", "every Buy condition is met"] : L.split(g.hard[0] || g.gates[0] || ""), hd = `${esc(g.label)}: ${g.score}/100`;
         if (ans) ans.innerHTML = rs[0] ? L(`${hd} — ${esc(rs[0])}`, `${hd} — ${esc(rs[1])}`) : hd;
         const why = rowEl.querySelector(".muted"), p = g.plan, od = row.od, v = (x) => esc(QG.show(r, x)), up = [p.t1, p.target].map((x) => pct(x / p.entry - 1, 1, true)), link = `<a href="#qt-card">${L("Quick-trade check", "Quick-trade check")}</a>`;
-        if (why) why.innerHTML = L(`Low now: ${p1(row.pts.low)} of 30 points. Target range ${v(p.t1)}–${v(p.target)} (${up[0]} to ${up[1]}) within 5 trading days, reached before the stop with a probability of ${pct(od.p1, 0)} / ${pct(od.pt, 0)}; stop-loss ${v(p.stop)} (${pct(p.stop / p.entry - 1, 1, true)}). Expected value after costs: ${pct(g.net, 2, true)}. Details: ${link}.`,
-          `How low it is: ${p1(row.pts.low)} of 30 points. It could rise to ${v(p.t1)}–${v(p.target)} (${up[0]} to ${up[1]}) within 5 trading days; the chance of getting there before the stop is ${pct(od.p1, 0)} for the lower price and ${pct(od.pt, 0)} for the higher one. Sell at ${v(p.stop)} (${pct(p.stop / p.entry - 1, 1, true)}) to limit the loss. Average result after costs: ${pct(g.net, 2, true)}. Details: ${link}.`);
+        const [ka, kb] = L.split(QG.SETUP[row.kind] || QG.SETUP.none).map(esc);
+        if (why) why.innerHTML = L(`Set-up: ${ka}. Target range ${v(p.t1)}–${v(p.target)} (${up[0]} to ${up[1]}) within 5 trading days, reached before the stop with a probability of ${pct(od.p1, 0)} / ${pct(od.pt, 0)}; stop-loss ${v(p.stop)} (${pct(p.stop / p.entry - 1, 1, true)}). Expected value after costs: ${pct(g.net, 2, true)}. Details: ${link}.`,
+          `What is happening now: ${kb}. It could rise to ${v(p.t1)}–${v(p.target)} (${up[0]} to ${up[1]}) within 5 trading days; the chance of getting there before the stop is ${pct(od.p1, 0)} for the lower price and ${pct(od.pt, 0)} for the higher one. Sell at ${v(p.stop)} (${pct(p.stop / p.entry - 1, 1, true)}) to limit the loss. Average result after costs: ${pct(g.net, 2, true)}. Details: ${link}.`);
       }
       const box = el.querySelector(".qt-size");
       const bindAcc = () => box.querySelectorAll("[data-qa]").forEach((i) => { i.onchange = () => {
@@ -316,5 +394,5 @@
     document.addEventListener("fees:change", el._qtFees);
   }
 
-  window.QTUI = { exBits, render, priced, grades, lowBits, methodHTML, day, LABEL };
+  window.QTUI = { exBits, render, priced, grades, lowBits, lowMark, methodHTML, day, LABEL };
 })();

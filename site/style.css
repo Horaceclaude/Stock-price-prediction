@@ -288,9 +288,13 @@ button.linkish { background: none; border: 0; color: var(--accent); cursor: poin
 .track-box { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; margin: 6px 0; }
 .track-box.live { background: #FAFBFC; }
 .qtrack td, .qtrack th { white-space: nowrap; }
+.qt-wrap th { white-space: normal; vertical-align: bottom; } .qt-wrap td:first-child { white-space: normal; }
 
 /* quick-trade check */
 .qt-subs td { vertical-align: top; }
+.qt-subs .qt-sum td { border-top: 2px solid var(--text-secondary); }
+.qt-p td:last-child, .nw { white-space: nowrap; }
+.qt h4 { margin: 12px 0 4px; font-size: 14px; }
 .qt-bar { display: inline-block; width: 70px; height: 8px; background: var(--border); border-radius: 4px; vertical-align: middle; overflow: hidden; }
 .qt-bar span { display: block; height: 100%; background: var(--bar); }
 .qt-acc input { width: 110px; }
@@ -302,11 +306,16 @@ button.linkish { background: none; border: 0; color: var(--accent); cursor: poin
 .ml, .ml-in { display: none; }
 @media (max-width: 640px) {
   .qt-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  /* the points table on a phone: the reason under each part instead of in a third, very narrow column */
+  .qt-subs, .qt-subs tbody { display: block; } .qt-subs thead { display: none; }
+  .qt-subs tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .qt-subs td, .qt-subs .qt-sum td { display: block; padding: 0; border: 0; } .qt-subs td:nth-child(3) { grid-column: 1 / -1; } .qt-subs .qt-sum { border-top: 2px solid var(--text-secondary); }
   /* the quick-trade list on a phone: one block per security instead of a table that has to be pushed sideways */
   .slist, .slist tbody { display: block; } .slist thead { display: none; }
   .slist tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 14px; padding: 12px 0; border-bottom: 1px solid var(--border); }
   .slist td, .slist td.num { display: block; padding: 0; border: 0; text-align: left; white-space: normal; }
   .slist td.sr { display: none; } .slist .ml { display: block; font-size: 12px; color: var(--text-secondary); }
+  .slist tr { grid-auto-flow: dense; } .slist td.slow { grid-column: 1 / -1; }
   .slist .ml-in { display: inline; } .slist .slow { min-width: 0; } .slist .sx .tag { max-width: none; text-align: left; }
 }
 .qg { white-space: nowrap; }

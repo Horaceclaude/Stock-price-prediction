@@ -23,14 +23,15 @@ or ETF it gives:
   - every function of the website, one slide each, including the When-to-sell tool;
   - a full worked example and a checklist;
   - a dictionary of 125 professional terms, each with an example, why it confuses people and the usual mistake, and an A-Z index;
-- a **"Quick trades" page**: what is very low now and likely to rise within a week. Every stock and ETF with its price, how low
-  it is, a target price range, the chance of reaching it before the stop-loss, reward-to-risk, the average result after costs,
-  one score and one label. A second view keeps the older 1-day, 3-day and 1-week outlook (built nightly into `data/quick.json`),
+- a **"Quick trades" page**: is now a good moment to buy for up to a week? Every stock and ETF ranked by one score, with its price,
+  what is happening now, how low it is, a target price range, the chance of reaching it before the stop-loss, reward-to-risk, the
+  average result after costs and one label. It also shows how past scores really did, and which famous signals worked in 11 years
+  of prices and which didn't. A second view keeps the older 1-day, 3-day and 1-week outlook (built nightly into `data/quick.json`),
   next to how close to a coin flip that model was in its own out-of-sample tests;
 - a **short-term model rank (0-100, Eq 90) that changes every trading day**: each night the next-day, 3-day and 1-week
   models are re-trained, tested on years they had not seen, and blended with weights from that test (no rank when none
   passed), with a live track record from a nightly archive (`store/quick_scores` on the data branch). It is
-  not a rating of its own: the quick-trade score uses it only as a small correction of its average result (about 0.1%). How
+  not a rating of its own: the quick-trade score uses it only as a small correction of its average result (under 0.1%). How
   it works and its limits: `docs/QUICK_SCORE_AND_LIVE_PRICES.md`;
 - **every text in two wordings, Pro and Plain**: one switch at the top of every page (remembered in the browser). *Pro* uses
   the exact trading and finance terms; *Plain* says the same in everyday words, with small examples. Numbers, scores,
@@ -106,13 +107,14 @@ or ETF it gives:
   stop, of touching either along the way, which comes first, the "expected move", the worst drop along the way and
   the result on an amount after costs, with a volatility box for what-ifs. Which features were taken from 120 charting
   and 118 simulation platforms, one by one, is in `docs/CHARTS_AND_SIMULATION_RESEARCH.md`;
-- **Quick-trade score** for every stock and ETF, out of 100 (higher is always better), for the owner's definition of a quick
-  trade: *very low now, with good reason to rise within a week, ideally by 8% or more*. Four parts: how low the price is (30),
-  how likely and how big the rise is (50), news and reasons to rise (20), minus what could go wrong (up to 30). The chances come
+- **Quick-trade score** for every stock and ETF, out of 100 (higher is always better): is now a good moment for a trade of up to a
+  week? Five parts that only add points: the moment (30: a short dip in a strong rising stock, a breakout, good results), strength
+  against the whole market (20), chance and size of a gain after costs (25), news (10) and safety (15). The chances come
   from replaying the same trade (buy at the next open, a stop just under the nearest support, a target 1 to 2 typical days up,
-  5 trading days at most) on every stock and fund since 2015. The label comes only from the score: Buy 70-100, Watch 50-69,
-  Avoid 0-49. A Buy also needs 95% confidence that the average result after costs is above zero, a price that really is low,
-  no results due and no bad company news; it is rare and never forced. Method, tests and limits: `docs/QUICK_TRADE_GRADE.md`.
+  5 trading days at most) on every stock and fund since 2015. The label comes only from the score: Buy 70-100, Watch 60-69,
+  Avoid 0-59 ("no quick trade now"). A Buy also needs 95% confidence that the average result after costs is above zero, no results
+  due, no bad company news, and a market where past Buys really made money: at the moment the US, not Hong Kong. It is never forced.
+  Method, tests and limits: `docs/QUICK_TRADE_GRADE.md`; how 116 other websites rank: `docs/RANKING_100_SITES.md`.
 - **Official company news, read every night and three times a day** for every stock: SEC filings and HKEXnews announcements
   (results, new shares, investigations, takeovers, buybacks) and Hong Kong ex-dividend dates from the exchange's dividend forms.
 - **Hong Kong prices that don't get lost**: the free price source drops days of Hong Kong funds it already had; the nightly update

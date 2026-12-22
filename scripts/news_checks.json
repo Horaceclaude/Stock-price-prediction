@@ -85,7 +85,7 @@
      "why": "gold is falling because US interest rates may rise again"
     }
    ],
-   "why": [
+   "note": [
     [
      "US PCE inflation data due 23 Dec 2026: a reading below expectations would support gold, one above would weigh on it",
      "US inflation data comes out on 23 Dec 2026: a low number would help gold, a high one would hurt it",
@@ -632,6 +632,372 @@
      "effect": -2,
      "why": "worries about new AI competitors"
     }
+   ]
+  },
+  "US:CCEP": {
+   "items": [
+    {
+     "date": "2026-12-21",
+     "source": "US SEC (company filing)",
+     "url": "https://www.sec.gov/Archives/edgar/data/1650107/000165010726000167/a20261221form6-kcompletion.htm",
+     "title": "The company finished its share buyback of up to €1 billion: 11,129,761 of its own shares since February 2026. A regular buyer is gone until a new programme starts",
+     "effect": 0,
+     "why": "the end of a buyback can go either way"
+    },
+    {
+     "date": "2026-12-17",
+     "source": "Company announcement, carried by Finviz",
+     "url": "https://finviz.com/news/434522/coca-cola-europacific-partners-plc-proposed-denmark-and-finland-franchise-transition",
+     "title": "A non-binding letter of intent to take over the bottling of Coca-Cola in Denmark and Finland from 1 January 2029; not certain yet, and not a reason for a move this week",
+     "effect": 0,
+     "why": "too far away to matter this week"
+    }
+   ],
+   "cause": [
+    "temporary",
+    "sector rotation, judged from prices: from 14 to 21 December 2026 the consumer-staples fund XLP lost 2.0% and CCEP 2.4% while the S&P 500 fund SPY gained 4.9%; no adverse company news was found",
+    "probably temporary, judged from prices: from 14 to 21 December 2026 the fund of everyday-goods companies (XLP) lost 2.0% and CCEP 2.4% while the S&P 500 fund (SPY) gained 4.9%; no bad news about the company was found",
+    null
+   ]
+  },
+  "US:LLY": {
+   "items": [
+    {
+     "date": "2026-12-17",
+     "source": "Stock Analysis",
+     "url": "https://stockanalysis.com/news/fda-approves-novo-glemway-obesity-shot/",
+     "title": "The US drug regulator approved Novo Nordisk's new weight-loss injection Glemway, a rival to Lilly's Zepbound. In a direct comparison it missed its goal against Zepbound",
+     "effect": -2,
+     "why": "a rival's new weight-loss drug was approved"
+    }
+   ],
+   "cause": [
+    "mixed",
+    "mixed: large drug makers declined together (14 to 21 December 2026: Pfizer -6.6%, Merck -2.1%, Lilly -3.6%), and a rival obesity drug (Novo Nordisk's Glemway) was approved on 17 December",
+    "mixed: big drug makers fell together (14 to 21 December 2026: Pfizer -6.6%, Merck -2.1%, Lilly -3.6%), which often passes; and a rival's weight-loss drug (Glemway by Novo Nordisk) was approved on 17 December, which stays",
+    "https://stockanalysis.com/news/fda-approves-novo-glemway-obesity-shot/"
+   ]
+  },
+  "US:GILD": {
+   "items": [
+    {
+     "date": "2026-12-14",
+     "source": "TradingKey",
+     "url": "https://www.tradingkey.com/news/market-movers/262348205-market-movers-gild-20261214",
+     "title": "The shares fell 4.0% on doubts whether its new blood-cancer therapy anito-cel is better than a rival treatment",
+     "effect": 0,
+     "why": "counted under the decision that is due"
+    }
+   ],
+   "cause": [
+    "unclear",
+    "event risk: doubts about the cell therapy anito-cel ahead of the FDA decision (target date 23 December 2026)",
+    "open: people doubt its new cancer therapy anito-cel, and the US drug regulator's decision is due by 23 December 2026",
+    "https://www.gilead.com/news/news-details/2026/gilead-and-kite-advance-leadership-with-new-data-across-pipeline-and-portfolio-at-ash-2026"
+   ],
+   "block": [
+    "the FDA decision on the cell therapy anito-cel is due by 23 December 2026 (binary event)",
+    "the US drug regulator decides on its new cancer therapy anito-cel by 23 December 2026: a yes or a no can move the price sharply overnight"
+   ]
+  },
+  "US:TRV": {
+   "items": [
+    {
+     "date": "2026-12-11",
+     "source": "Defense World (MarketBeat)",
+     "url": "https://www.defenseworld.net/2026/12/13/travelers-companies-nysetrv-rating-lowered-to-underweight-at-wells-fargo-company.html",
+     "title": "Wells Fargo downgraded Travelers to Underweight (a negative view) with a $374 target, because insurance prices are easing",
+     "effect": -3,
+     "why": "Wells Fargo downgraded it"
+    }
+   ],
+   "cause": [
+    "mixed",
+    "mixed: the Wells Fargo downgrade of 11 December 2026, and a decline of the whole group (10 trading days to 21 December: Travelers -7.3%, Chubb -6.1%, Hartford -6.5%)",
+    "mixed: Wells Fargo lowered its rating on 11 December 2026, and all big insurers fell (10 trading days to 21 December: Travelers -7.3%, Chubb -6.1%, Hartford -6.5%)",
+    "https://www.defenseworld.net/2026/12/13/travelers-companies-nysetrv-rating-lowered-to-underweight-at-wells-fargo-company.html"
+   ]
+  },
+  "US:COST": {
+   "items": [
+    {
+     "date": "2026-12-10",
+     "source": "Company results, GlobeNewswire",
+     "url": "https://www.globenewswire.com/news-release/2026/12/10/3419636/0/en/index.html",
+     "title": "Quarterly results: sales at comparable stores +11.0%, profit $5.66 a share after $4.50 a year before. Sources disagree whether that beat the forecasts; the shares fell on the next three days",
+     "effect": 0,
+     "why": "mixed results"
+    }
+   ],
+   "cause": [
+    "unclear",
+    "unclear: the shares declined on the three days after the 10 December 2026 results; no article giving the reason was found",
+    "not clear: the shares fell on the three days after the results of 10 December 2026; no article gives the reason",
+    null
+   ]
+  },
+  "US:CSX": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 12 to 22 December 2026 was found that would move CSX",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:CAH": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 12 to 22 December 2026 was found that would move Cardinal Health",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:BDX": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 12 to 22 December 2026 was found that would move Becton Dickinson",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:RVMD": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 12 to 22 December 2026 was found. The US approval of its cancer drug dates from August 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "HK:0006": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No company news found that explains the fall of the Hong Kong utilities from 11 to 17 December 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ],
+   "cause": [
+    "unclear",
+    "unclear: no company announcement; Hong Kong utilities declined together from 11 to 17 December 2026 (Power Assets -7.3%, CLP -5.9%, CKI -3.8%), possibly on US interest-rate expectations",
+    "not clear: no company news; Hong Kong's power companies fell together from 11 to 17 December 2026 (Power Assets -7.3%, CLP -5.9%, CKI -3.8%), perhaps because US interest rates may rise",
+    null
+   ]
+  },
+  "HK:1038": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No company news found that explains the fall of the Hong Kong utilities from 11 to 17 December 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ],
+   "cause": [
+    "unclear",
+    "unclear: no company announcement; Hong Kong utilities declined together from 11 to 17 December 2026 (Power Assets -7.3%, CLP -5.9%, CKI -3.8%), possibly on US interest-rate expectations",
+    "not clear: no company news; Hong Kong's power companies fell together from 11 to 17 December 2026 (Power Assets -7.3%, CLP -5.9%, CKI -3.8%), perhaps because US interest rates may rise",
+    null
+   ]
+  },
+  "HK:0002": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No company news found that explains the fall of the Hong Kong utilities from 11 to 17 December 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ],
+   "cause": [
+    "unclear",
+    "unclear: no company announcement; Hong Kong utilities declined together from 11 to 17 December 2026 (Power Assets -7.3%, CLP -5.9%, CKI -3.8%), possibly on US interest-rate expectations",
+    "not clear: no company news; Hong Kong's power companies fell together from 11 to 17 December 2026 (Power Assets -7.3%, CLP -5.9%, CKI -3.8%), perhaps because US interest rates may rise",
+    null
+   ]
+  },
+  "HK:0019": {
+   "items": [
+    {
+     "date": "2026-12-13",
+     "source": "HKEXnews",
+     "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1213/2026121300003.pdf",
+     "title": "Swire Pacific sold 4.15% of Cathay Pacific at HK$14.23 a share (known since 23 November). It keeps about 35.00% and says it does not intend to sell more",
+     "effect": 0,
+     "why": "known since November"
+    }
+   ],
+   "cause": [
+    "unclear",
+    "unclear: no company announcement explains the decline of the A shares by 4.0% in the 10 trading days to 22 December 2026",
+    "not clear: no company news explains why the A shares fell 4.0% in the 10 trading days to 22 December 2026",
+    null
+   ]
+  },
+  "HK:0087": {
+   "items": [
+    {
+     "date": "2026-12-13",
+     "source": "HKEXnews",
+     "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1213/2026121300003.pdf",
+     "title": "Swire Pacific sold 4.15% of Cathay Pacific at HK$14.23 a share (known since 23 November). It keeps about 35.00% and says it does not intend to sell more",
+     "effect": 0,
+     "why": "known since November"
+    }
+   ]
+  },
+  "HK:0293": {
+   "items": [
+    {
+     "date": "2026-12-13",
+     "source": "HKEXnews",
+     "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1213/2026121300003.pdf",
+     "title": "Swire Pacific sold 4.15% of Cathay Pacific at HK$14.23 a share (known since 23 November). It keeps about 35.00% and says it does not intend to sell more",
+     "effect": 0,
+     "why": "known since November"
+    },
+    {
+     "date": "2026-12-18",
+     "source": "HKEXnews",
+     "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1218/2026121800502.pdf",
+     "title": "November traffic: more than 3.2 million passengers, 4% more than a year before; cargo at a similar level to the year before",
+     "effect": 0,
+     "why": "about as expected"
+    }
+   ]
+  },
+  "HK:0116": {
+   "items": [
+    {
+     "date": "2026-12-14",
+     "source": "Eastmoney (in Chinese)",
+     "url": "https://wap.eastmoney.com/a/202612143954640773.html",
+     "title": "The shares jumped on 14 December when gold jewellery prices rose; the later fall gave that jump back",
+     "effect": 0,
+     "why": "the price move"
+    }
+   ],
+   "cause": [
+    "mixed",
+    "mixed: the decline of 4.1% in 5 trading days reverses the one-day jump of 14 December 2026; the gold fund 2840 lost 3.1% in the same days. A data breach reported on 12 November is still being investigated",
+    "mixed: the fall of 4.1% in 5 trading days only gives back the jump of 14 December 2026; the gold fund 2840 lost 3.1% in the same days. A theft of customer data reported on 12 November is still being investigated",
+    "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1112/2026111201492.pdf"
+   ]
+  },
+  "HK:0622": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No news found for the jump of 18 December and the fall of 21 December 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ],
+   "note": [
+    [
+     "a pending acquisition will be paid with 1,180,000,000 new shares at HK$2.70 (announced 21 September 2026)",
+     "it plans to pay for a purchase with 1,180,000,000 new shares at HK$2.70 each (announced 21 September 2026)",
+     "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/0921/2026092100021.pdf"
+    ]
+   ]
+  },
+  "HK:6160": {
+   "items": [
+    {
+     "date": "2026-12-14",
+     "source": "MT Newswires, on Yahoo Finance",
+     "url": "https://finance.yahoo.com/healthcare/articles/beone-says-phase-3-trial-105349197.html",
+     "title": "Good trial data for its cancer drug Brukinsa: 43% less risk that the disease gets worse. The share was already near its highest price in a year",
+     "effect": 0,
+     "why": "already in the price"
+    }
+   ]
+  },
+  "HK:1113": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "Only a routine renewal of leasing limits with CK Hutchison (18 December 2026) was found",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "HK:1398": {
+   "items": [
+    {
+     "date": "2026-12-18",
+     "source": "HKEXnews",
+     "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1218/2026121801292.pdf",
+     "title": "The bank will put RMB10 billion into a state-backed internet investment fund",
+     "effect": 0,
+     "why": "small for a bank of this size"
+    },
+    {
+     "date": "2026-12-09",
+     "source": "HKEXnews",
+     "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1209/2026120901288.pdf",
+     "title": "China's market regulator approved the bank's plan to issue new A shares within 12 months; no date yet",
+     "effect": 0,
+     "why": "known since September"
+    }
+   ]
+  },
+  "HK:0300": {
+   "items": [
+    {
+     "date": "2026-12-11",
+     "source": "HKEXnews (in Chinese)",
+     "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1211/2026121101053_c.pdf",
+     "title": "Midea cancelled the shares it had bought back; the buyback itself has ended",
+     "effect": 0,
+     "why": "buyback"
+    }
+   ]
+  },
+  "HK:1788": {
+   "items": [
+    {
+     "date": "2026-12-10",
+     "source": "HKEXnews",
+     "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1210/2026121000658.pdf",
+     "title": "An employee was charged with laundering crime money; the company calls it personal conduct that has nothing to do with its business",
+     "effect": 0,
+     "why": "doesn't change the takeover price"
+    }
+   ],
+   "note": [
+    [
+     "the parent group's buy-out at HK$3.00 cash was approved on 30 November 2026 and the price will not be increased; indicative dates: last trading day 5 January 2027, court hearing 21 January, delisting 1 February",
+     "its parent group buys the company for HK$3.00 cash a share: approved on 30 November 2026, and the price will not be raised. Planned dates: last trading day 5 January 2027, court hearing 21 January, off the exchange on 1 February",
+     "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1130/2026113001303.pdf"
+    ]
    ]
   }
  }

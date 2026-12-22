@@ -2,14 +2,15 @@
 // trades page and the stock pages. Run after the data is in place: node scripts/quick_grades.js build/data
 //
 // It adds what one security alone can't know: the market's own last 5 days and the time of year, how much a fund moves with
-// its index, which Hong Kong shares were last year's winners, the official company news and the ex-dividend dates ahead
-// (filings.json) and the history tables (scripts/quick_stats.json, made by scripts/research/quick_stats.py). Uses the site's default trading costs, so
+// its index, how strong each security was over 12 months against all stocks of its market, the official company news and the
+// ex-dividend dates ahead (filings.json) and the history tables (scripts/quick_stats.json, made by scripts/research/quick_stats.py). Uses the site's default trading costs, so
 // every reader sees the same ranking; a stock page prices it again with the reader's own costs.
 const fs = require("fs");
 const path = require("path");
 const QG = require(path.join(__dirname, "../site/quickgrade.js"));
 const isNum = (x) => typeof x === "number" && isFinite(x);
 const INDEX = { US: "US_SPY", HK: "HK_2800" };               // the fund that stands for each market
+const MIN_PEERS = 50;                                        // strength is a place among at least this many stocks
 const WINDOW = 4;                                            // the year-end rebound: signals with 4 or fewer trading days left in the year
 
 // dividends the price source has missed (seen when the ex-dividend day itself had no price): added from the exchange's forms,
@@ -37,14 +38,19 @@ function load(dir, statsFile) {
     if (P && P.d) paidDividends(P, ((items.filings || {}).dividends || {})[it.id]);
     items.push({ it, r, P });
   }
-  // Hong Kong shares in the top third of the last year's gains (the last month left out)
-  const mom = items.map(({ r, P }) => {
-    if (!r || r.market !== "HK" || r.is_etf || !P || !P.d || P.d.c.length < 253) return null;
-    const c = QG.adjust(P.d, P.div).c, k = c.length - 1;
-    return c[k - 252] > 0 && c[k - 21] > 0 ? c[k - 21] / c[k - 252] - 1 : null;
+  // strength: the share of the market's stocks with a lower 12-month return (the last month left out, ties count half). Only
+  // stocks that can be traded are counted; funds get their place among the stocks
+  const X = items.map(({ r, P }) => (r && P && P.d ? QG.facts(P) : null));
+  const usual = (r, x) => { const usd = r.currency === "HKD" ? x.turnover / QG.PEG : x.turnover; return !((r.stale_days || 0) > 1) && usd >= QG.MIN_TURNOVER_USD && x.atrPct >= 0.001 && x.atrPct <= 0.10; };
+  const peers = {};
+  items.forEach(({ r }, i) => { const x = X[i]; if (x && isNum(x.mom) && !r.is_etf && usual(r, x)) (peers[r.market] = peers[r.market] || []).push(x.mom); });
+  for (const m of Object.keys(peers)) peers[m].sort((a, b) => a - b);
+  const place = (v, xs) => { let lo = 0, eq = 0; for (const q of xs) { if (q < v) lo++; else if (q === v) eq++; else break; } return (lo + eq / 2) / xs.length; };
+  items.forEach((x, i) => {
+    const xs = x.r ? peers[x.r.market] : null;
+    x.rs = X[i] && isNum(X[i].mom) && xs && xs.length >= MIN_PEERS ? place(X[i].mom, xs) : null;
+    x.beta = x.r && x.r.is_etf ? QG.beta(x.P, items.ix[x.r.market]) : null;
   });
-  const sorted = mom.filter(isNum).sort((a, b) => a - b), cut = sorted.length ? sorted[Math.ceil(sorted.length * 2 / 3) - 1] : Infinity;
-  items.forEach((x, i) => { x.winner = isNum(mom[i]) && mom[i] >= cut; x.beta = x.r && x.r.is_etf ? QG.beta(x.P, items.ix[x.r.market]) : null; });
   return items;
 }
 
@@ -55,14 +61,14 @@ function build(items, opts) {
     if (!x.r || !x.P) return null;
     const m = x.r.market;
     try {
-      return QG.grade(x.r, x.P, { stats: items.stats, market: items.market[m], left, beta: x.beta, winner: x.winner, filings: (F.securities || {})[x.r.id], checked: checked.has(x.r.id), dividends: (F.dividends || {})[x.r.id], web: o.web && o.web[x.r.id] });
+      return QG.grade(x.r, x.P, { stats: items.stats, market: items.market[m], left, beta: x.beta, rs: x.rs, filings: (F.securities || {})[x.r.id], checked: checked.has(x.r.id), dividends: (F.dividends || {})[x.r.id], web: o.web && o.web[x.r.id] });
     } catch (e) { return null; }
   };
   const rows = items.map((x) => {
     const m = x.r && x.r.market, mk = m && items.market[m];
     const left = o.left && isNum(o.left[m]) ? o.left[m] : undefined, g = one(x, left);
     if (!g) return null;
-    // the year's losers in the US, before their window opens: the score they would have on that day at today's price
+    // the year's losers in the US, before their year-end days: the score they would have when those days start, at today's price
     const n = isNum(left) ? left : mk.left;
     let ahead = null;
     if (m === "US" && !g.core.fund && g.core.x.r250 <= -0.20 && n > WINDOW && n <= 9) {
@@ -86,24 +92,34 @@ const exd = (q) => ({ x: q.x, a: isNum(q.a) ? r6(q.a) : null, raw: q.raw || null
 function row(x) {
   const g = x.g, c = g.core, f = c.x, p = g.plan, d = c.odds, nw = c.news, s = f.support;
   const out = {
-    pts: { low: r2(c.low.score), rise: null, news: r2(nw.score), risk: r2(c.risk.score) }, low: map(c.low.parts, r2), rise: null, risk: map(c.risk.parts, r2),
+    pts: { moment: r2(c.moment.score), strength: r2(c.strength.score), odds: null, news: r2(nw.score), safety: r2(c.safety.score) },
+    mo: map(c.moment.parts, r2), lift: c.moment.lift ? [c.moment.lift[0], r2(c.moment.lift[1])] : undefined, st: map(c.strength.parts, r2), rise: null, sf: map(c.safety.parts, r2),
+    kind: c.kind, lp: r2(c.low.score),                        // what is going on now; how low (0-30; the pages show it as 0-10)
     // e: the price the plan is measured from; c: the last close, when a dividend lies in between (ex)
     plan: { e: r6(p.entry), c: p.close !== p.entry ? r6(p.close) : undefined, s: r6(p.stop), t1: r6(p.t1), t: r6(p.target), ks: r4(p.ks), rr: r2(p.rr) },
     ex: c.ex ? { next: c.ex.next.map(exd), later: c.ex.later.map(exd), off: r6(c.ex.off) } : undefined,
     f: { atr: r6(f.atr), atrp: r5(f.atrPct), r1: r5(f.r1), r5: r5(f.r5), r20: r5(f.r20), r250: r5(f.r250), s20: r6(f.s20), s50: r6(f.s50), s200: r6(f.s200), d20: r5(f.d20), d50: r5(f.d50), d200: r5(f.d200),
-         rsi: r1(f.rsi), sup: s ? [r6(s.p), r2(s.gap), s.w, QG.iso(s.t)] : null, hi: r6(f.high), dd: r5(f.dd), to: Math.round(f.turnover || 0), usd: Math.round(c.usd || 0), dv: f.div20 > 0 ? r6(f.div20) : null },
+         rsi: r1(f.rsi), rsi2: r1(f.rsi2), rs: r4(c.rs), mom: r5(f.mom), a200: f.above200 ? 1 : 0, o200: f.trend50 ? 1 : 0, vr: r2(f.brk.vr), sup: s ? [r6(s.p), r2(s.gap), s.w, QG.iso(s.t)] : null, hi: r6(f.high), dd: r5(f.dd), to: Math.round(f.turnover || 0), usd: Math.round(c.usd || 0), dv: f.div20 > 0 ? r6(f.div20) : null },
     od: { sit: c.sit, n: d.n, days: d.days, p1: r4(d.p1), pt: r4(d.pt), ps: r4(d.ps), pn: r4(d.pn), rt: r5(d.rt), rs: r5(d.rs), rn: r5(d.rn), up: r4(d.up), dn: r4(d.down), gain: d.gain.map(r4) },
-    ev: { g: r5(c.ev.gross), se: r5(c.ev.se), st: c.ev.steps.map(([k, v]) => [k, r6(v)]) },
-    nw: { pts: nw.pts, cause: nw.cause, why: nw.why, items: nw.items, ch: nw.checked, person: nw.person ? 1 : 0 },
+    ev: { g: r5(c.ev.gross), se: r5(c.ev.se), u: c.ev.usual ? c.ev.usual.map(r5) : undefined, st: c.ev.steps.map(([k, v]) => [k, r6(v)]) },
+    nw: { pts: nw.pts, cause: nw.cause, why: nw.why, note: nw.note.length ? nw.note : undefined, items: nw.items, ch: nw.checked, person: nw.person ? 1 : 0 },
     due: c.due, state: c.state, isLow: c.isLow ? 1 : 0, beta: c.fund ? r2(c.beta) : undefined,
     cost: { b: r6(g.cost.buy), s: r6(g.cost.sell), rt: r6(g.cost.roundTrip) },
     gates: c.gates, hard: c.hard, lev: c.lev ? 1 : 0, d: c.asOf,
     ahead: x.ahead ? { day: x.ahead.day, g: x.ahead.score, v: x.ahead.label, net: r5(x.ahead.net), win: r4(x.ahead.win), p1: r4(x.ahead.p1), pt: r4(x.ahead.pt), ps: r4(x.ahead.ps) } : undefined,
   };
   const q = QG.finish(QG.fromRow(out), { roundTrip: out.cost.rt });
-  out.pts.rise = r2(q.points.rise); out.rise = map(q.rise, r2);
+  out.pts.odds = r2(q.points.odds); out.rise = map(q.rise, r2);
   Object.assign(out.ev, { net: r5(q.net), conf: r4(q.conf), win: r4(q.win) });
   return Object.assign({ g: q.score, v: q.label, raw: q.raw, cap: q.cap }, out);
+}
+
+// the place in its market today, best first: by the score, then by the sum of the parts before a limit, then by the average result
+const best = (g) => g.g + g.raw / 1000 + g.ev.net / 10;
+function places(rows) {
+  const by = {};
+  for (const [id, g] of Object.entries(rows)) (by[id.split(":")[0]] = by[id.split(":")[0]] || []).push(g);
+  for (const xs of Object.values(by)) xs.sort((a, b) => best(b) - best(a)).forEach((g, i) => { g.rk = [i + 1, xs.length]; });
 }
 
 // news checked by a person (scripts/news_checks.json): applied for 7 days after the check, then dropped.
@@ -119,7 +135,7 @@ function handChecked(items, file) {
       const w = (web[id] = web[id] || { items: [] });
       w.items.push(...(g.items || []));
       if (g.cause && !w.cause) w.cause = g.cause;
-      if (g.why) w.why = (w.why || []).concat(g.why);
+      for (const k of ["why", "note"]) if (g[k]) w[k] = (w[k] || []).concat(g[k]);
     }
   } catch (e) { /* none */ }
   return web;
@@ -130,13 +146,14 @@ if (require.main === module) {
   const B = build(items, { web });
   const rows = {}, counts = { Buy: 0, Watch: 0, Avoid: 0, none: 0 };
   B.rows.forEach((x, i) => { if (!x) { counts.none++; return; } const q = row(x); rows[items[i].it.id] = q; counts[q.v]++; });
+  places(rows);
   const bad = QG.monotonic(Object.values(rows).map((x) => ({ score: x.g, label: x.v })));
   if (bad.length) { console.error("label order check failed", bad.slice(0, 3)); process.exit(1); }
   if (!Object.keys(rows).length) { console.error("no security could be scored"); process.exit(1); }
   const F = items.filings || {};
   const out = {
-    generated: new Date().toISOString(), version: 3, horizon_days: QG.H, parts: QG.PARTS, ranges: { Buy: [QG.BUY, 100], Watch: [QG.WATCH, QG.BUY - 1], Avoid: [0, QG.WATCH - 1] },
-    caps: { gate: QG.CAP_GATE, hard: QG.CAP_HARD }, sure: QG.P_SURE, low_min: QG.LOW_MIN, market: items.market,
+    generated: new Date().toISOString(), version: 4, horizon_days: QG.H, parts: QG.PARTS, ranges: { Buy: [QG.BUY, 100], Watch: [QG.WATCH, QG.BUY - 1], Avoid: [0, QG.WATCH - 1] },
+    caps: { gate: QG.CAP_GATE, hard: QG.CAP_HARD }, sure: QG.P_SURE, market: items.market,
     history: { made: items.stats.made, markets: map(items.stats.markets, ({ situations, ...m }) => m) },
     filings: { read_utc: F.generated_utc || null, read: F.read || {}, checked: (F.checked || []).length, dividends_read: F.dividends_read || null },
     costs: "the site's default trading costs (spread estimate, fees and stamp duty)", news_checked: Object.keys(web).length, counts, rows,
@@ -145,4 +162,4 @@ if (require.main === module) {
   console.log(`quick-trade scores: ${Object.keys(rows).length} securities in ${((Date.now() - t0) / 1000).toFixed(1)}s`, JSON.stringify(counts), JSON.stringify(items.market), "official news read:", JSON.stringify(F.read || {}));
 }
 
-module.exports = { load, build, row, handChecked };
+module.exports = { load, build, row, places, handChecked };
