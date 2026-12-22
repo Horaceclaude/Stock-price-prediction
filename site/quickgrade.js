@@ -225,25 +225,41 @@
   const trendScore = (edgePool) => (isNum(edgePool) ? clamp(50 + 250 * edgePool, 0, 100) : 50);
 
   // the short-term model's rank (the site's nightly forecast models, Eq 90: 0-100 against the rest of the market, 50 =
-  // average). It is not a rating of its own: it counts for half of the trend-and-momentum part, and only where that
-  // market's model beat the average security after costs out of sample with at least 80% confidence (modelOk).
+  // average) is not a rating of its own. Where that market's model beat the average share after costs in years it had
+  // not seen, with at least 80% confidence, the rank is turned into the chart record's unit (expected edge over the
+  // average share, in units of this trade's risk, before costs) and the two edges are averaged half and half:
+  //   model edge = c × (rank / 100 − ½),   c = g ÷ (0.45 × the market's median risk as a share of the price)
+  // g: the model's out-of-sample result for its top 10% against the average share, before costs (weighted over its
+  // holding periods); 0.45: how far the top 10%'s average rank sits above the middle, so a straight line through the
+  // middle gives the top 10% exactly g. The same rank gives the same edge in risk units, so in % of the price it grows
+  // with each share's own swings (alpha = volatility × IC × score, Grinold 1994). Costs are left out here because the
+  // reward part already counts them (the pass test itself is after costs).
+  const TOP_MID = 0.45;
   const modelRank = (r) => { const q = ((r || {}).short_term || {}).quick_score; return q && isNum(q.score) ? q.score : null; };
-  function trendParts(edgePool, rank, modelOk) {
-    const chart = trendScore(edgePool), use = !!modelOk && isNum(rank);
-    return { chart, rank: isNum(rank) ? rank : null, used: use, score: use ? 0.5 * chart + 0.5 * rank : chart };
+  const modelScale = (g, medianRisk) => (isNum(g) && g > 0 && medianRisk > 0 ? g / (TOP_MID * medianRisk) : null);
+  // model: { ok, c } for the security's market (from the nightly build), or null
+  function trendParts(edgePool, rank, model) {
+    const chart = trendScore(edgePool), ec = isNum(edgePool) ? edgePool : 0;
+    const use = !!(model && model.ok && isNum(model.c)) && isNum(rank);
+    const em = use ? model.c * (rank / 100 - 0.5) : null;
+    return { chart, rank: isNum(rank) ? rank : null, used: use, edgeChart: isNum(edgePool) ? edgePool : null, edgeModel: em,
+             score: use ? clamp(50 + 250 * (0.5 * ec + 0.5 * em), 0, 100) : chart };
   }
   // does a market's model pass? q: quick.json "quick"[market] (horizon weights and the out-of-sample test of buying its
-  // top 10% against the average security, after costs). Passes when the weight-averaged z of the net result >= 0.8416.
+  // top 10% against the average share). Passes when the weighted average of the z-scores of the after-cost result
+  // (result ÷ its standard error) is at least 0.8416 (80% one-sided confidence). g: the weighted result before costs.
   function modelEvidence(q) {
     const w = (q && q.weights) || {}, tests = (q && q.tests) || {};
-    let zs = 0, ws = 0;
+    let zs = 0, zg = 0, gs = 0, ws = 0;
     for (const [h, wh] of Object.entries(w)) {
       const t = (tests[h] || {}).top_decile;
       if (!(wh > 0) || !t || !isNum(t.net_mean) || !(t.net_se > 0)) continue;
       zs += wh * t.net_mean / t.net_se; ws += wh;
+      if (isNum(t.gross_mean) && t.gross_se > 0) { zg += wh * t.gross_mean / t.gross_se; gs += wh * t.gross_mean; }
     }
-    const z = ws > 0 ? zs / ws : null;
-    return { z, confidence: isNum(z) ? Phi(z) : null, ok: isNum(z) && z >= 0.8416, status: q && q.status };
+    const z = ws > 0 ? zs / ws : null, zGross = ws > 0 ? zg / ws : null;
+    return { z, confidence: isNum(z) ? Phi(z) : null, ok: isNum(z) && z >= 0.8416, zGross, confidenceGross: isNum(zGross) ? Phi(zGross) : null,
+             g: ws > 0 ? gs / ws : null, status: q && q.status };
   }
 
   // ------------------------------------------------------------------ news and events
@@ -390,7 +406,7 @@
     if (!c) return null;
     const cost = costs(r, o.fees), p = c.plan;
     const nw = news(r, P, c.x.day, o.web || { checked: "site", items: [] });
-    const tr = trendParts(o.est && o.est.edge ? o.est.edge.poolMean : null, modelRank(r), o.modelOk);
+    const tr = trendParts(o.est && o.est.edge ? o.est.edge.poolMean : null, modelRank(r), o.model);
     const f = finish({ E: p.entry, S: p.stop, T: p.target, atrPct: c.x.atrPct, L: c.L, Tr: tr.score, lev: c.lev, hard: c.hard }, o.est || null, nw, cost);
     return Object.assign({ id: r.id, plan: p, cost, news: nw, est: o.est || null, core: c, trend: tr }, f);
   }
@@ -424,7 +440,7 @@
              oneLotRisk: lot * perShare, cashCapped: byCash < byRisk, accountLocal, currency: r.currency };
   }
 
-  const API = { grade, core, finish, news, plan, facts, costs, trials, play, result, newTally, summary, blend, blendMean, trendScore, trendParts, modelRank, modelEvidence, size, monotonic, label, Phi,
+  const API = { grade, core, finish, news, plan, facts, costs, trials, play, result, newTally, summary, blend, blendMean, trendScore, trendParts, modelRank, modelEvidence, modelScale, TOP_MID, size, monotonic, label, Phi,
                 trendAt, bucketOf, zoneOf, stateOf, stateText, series, BUCKET_TEXT, ZONE_TEXT, H, STEP, PEG, W, NAMES, BUY, WATCH, CAP_GATE, CAP_HARD, RR_MIN, P_EDGE, MIN_TURNOVER_USD, RANK };
   if (node) module.exports = API;
   if (root && typeof window !== "undefined") root.QUICKGRADE = API;

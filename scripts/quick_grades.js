@@ -27,6 +27,14 @@ function load(dir) {
     try { c = r && P ? QG.core(r, P, I) : null; } catch (e) { c = null; }
     items.push({ it, r, P, c });
   }
+  // where the model counts, the size of its edge: c = g ÷ (0.45 × the median risk share of the market's company shares)
+  for (const [m, ev] of Object.entries(items.model)) {
+    const risks = items.filter((x) => x.c && x.r && x.r.market === m && QG.modelRank(x.r) != null && x.c.plan && x.c.plan.entry > x.c.plan.stop)
+      .map((x) => (x.c.plan.entry - x.c.plan.stop) / x.c.plan.entry).sort((a, b) => a - b);
+    const n = risks.length;
+    ev.medianRisk = n ? (n % 2 ? risks[(n - 1) / 2] : (risks[n / 2 - 1] + risks[n / 2]) / 2) : null;
+    ev.c = ev.ok ? QG.modelScale(ev.g, ev.medianRisk) : null;
+  }
   return items;
 }
 
@@ -144,8 +152,8 @@ function build(items, opts) {
     let est = x.pool ? QG.blend(x.own, x.pool, tau2[r.market + ":result"] || 0, x.sePool) : null;
     if (est) { est.edge = QG.blendMean(x.ownEdge, x.poolEdge, tau2[r.market + ":edge"] || 0, x.seEdge, x.regimeVar); est.zse = x.zse; }
     let g = null;
-    const mOk = o.modelOk ? !!o.modelOk[r.market] : !!((items.model || {})[r.market] || {}).ok;
-    try { g = QG.grade(r, P, null, { core: c, est, web: o.web && o.web[r.id], modelOk: mOk }); } catch (e) { g = null; }
+    const model = ((o.model || items.model || {})[r.market]) || null;
+    try { g = QG.grade(r, P, null, { core: c, est, web: o.web && o.web[r.id], model }); } catch (e) { g = null; }
     return g ? { id: r.id, it, r, c, g, own: x.own, pool: x.pool, ownEdge: x.ownEdge, poolEdge: x.poolEdge, sePool: x.sePool, seEdge: x.seEdge, weeks: x.weeks, regimeVar: x.regimeVar, years: x.years, zse: x.zse, zMean: x.zMean, zN: x.zN } : null;
   });
   return { rows, tau2, tauInfo, groups: Object.fromEntries(Object.entries(G).map(([k, g]) => [k, g.n])), states: Object.keys(states) };
@@ -160,7 +168,7 @@ function row(x) {
   const g = x.g, c = x.c, p = g.plan, f = c.x, e = g.est || {};
   return {
     g: g.score, v: g.label, raw: g.raw, cap: g.cap,
-    sub: Object.fromEntries(Object.entries(g.subs).map(([k, v]) => [k, r1(v)])),
+    sub: Object.fromEntries(Object.entries(g.subs).map(([k, v]) => [k, r4(v)])),   // the stock page re-prices from these: keep the precision
     plan: { e: r6(p.entry), lo: r6(p.entryLo), s: r6(p.stop), t: r6(p.target), rr: r4(p.rr), ks: r4(p.ks), kt: r4(p.kt), sw: p.stopWhy, tw: p.targetWhy },
     est: g.est ? { n: e.n, np: e.nPool, w: r4(e.w), pt: r4(e.pt), ps: r4(e.ps), pn: r4(e.pn), rt: r4(e.Rt), rs: r4(e.Rs), rn: r4(e.Rn), m: r4(e.mean), sd: r4(e.sd), om: r4(e.ownMean), pm: r4(e.poolMean), zse: r6(e.zse),
                    edge: e.edge ? { m: r4(e.edge.mean), sd: r4(e.edge.sd), w: r4(e.edge.w), om: r4(e.edge.ownMean), pm: r4(e.edge.poolMean), se: r4(e.edge.sePool),
@@ -172,6 +180,7 @@ function row(x) {
          cr: r4(g.costRatio), sig5: r4(c.sig5), tn: r1(c.Tn), sps: r1(c.Sp) },
     tr: { pts: c.trend.points, b: c.bucket, st: c.state, up: c.trend.up, ob: c.trend.overbought,
           cs: r1(g.trend && g.trend.chart), mr: g.trend ? g.trend.rank : null, mu: !!(g.trend && g.trend.used),
+          ec: g.trend ? r6(g.trend.edgeChart) : null, me: g.trend ? r6(g.trend.edgeModel) : null,
           md: ((((x.r.short_term || {}).quick_score) || {}).drivers || []).map((d) => [d.text, d.up ? 1 : 0]).slice(0, 3) },
     news: { s: g.news.score, rw: g.news.resultsInWindow, ch: g.news.checked, items: g.news.items },
     cost: { b: r6(g.cost.buy), s: r6(g.cost.sell), rt: r6(g.cost.roundTrip) },

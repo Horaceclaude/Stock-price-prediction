@@ -72,9 +72,10 @@
     if (q.status !== "ok") return `<li><b>${name}:</b> no short-term signal passed its test on years it had not seen, so the model gives no rank tonight and the quick-trade score's trend part uses the chart record alone.</li>`;
     const used = ["1", "3", "5"].filter((h) => (q.weights || {})[h] > 0);
     const ev = window.QUICKGRADE && window.QUICKGRADE.modelEvidence ? window.QUICKGRADE.modelEvidence(q) : null;
+    const conf = (p) => (p < 0.005 ? "under 1" : p > 0.995 ? "over 99" : String(Math.round(100 * p)));
     const verdict = ev && window.SITE.isNum(ev.confidence)
-      ? (ev.ok ? ` <b>Counts in the quick-trade score here</b> (${Math.round(100 * ev.confidence)}% confidence that its top 10% beat the average after costs).`
-               : ` <b>Does not count in the quick-trade score here</b>: its top 10% lost to the average after costs (only ${Math.round(100 * ev.confidence)}% confidence of a gain; 80% needed).`) : "";
+      ? (ev.ok ? ` <b>Counts in the quick-trade score here</b> (${conf(ev.confidence)}% confidence that its top 10% beat the average after costs).`
+               : ` <b>Does not count in the quick-trade score here</b>: in years it had not seen, its top 10% did not clearly beat the average after costs (${conf(ev.confidence)}% confidence; 80% needed).`) : "";
     return `<li><b>${name}:</b> built from the ${used.map((h) => HLABEL[h]).join(", ")} model${used.length > 1 ? "s" : ""}.${verdict}
       <div class="track-box">${backtestTable(q)}</div><div class="track-box live">${liveTable(q)}</div></li>`;
   }
@@ -128,7 +129,7 @@
         <p>For every stock and ETF, the site works out what usually happens if you buy now and sell after the next trading day, 3 trading days or a week:
         the <b>expected result after trading costs</b>, the <b>chance of a gain</b> and how much the price <b>typically moves</b>. These are the same numbers as the
         “Short-term outlook” table on each stock's page.</p>
-        <div class="notice small" style="margin:10px 0 0"><b>One rating for a quick trade: the quick-trade score.</b> The site's nightly short-term models (re-trained every night on last day's, week's and month's moves, unusual volume, overnight and daytime returns, recent results...) used to show their own rank as a separate “Quick score”. It is now one input of the quick-trade score: it makes up half of the trend-and-momentum part, only in a market where buying the model's top 10% beat the average security after costs in years it had not seen (with at least 80% confidence). Company shares only (ETFs have no model rank). How that test came out:
+        <div class="notice small" style="margin:10px 0 0"><b>One rating for a quick trade: the quick-trade score.</b> The site's nightly short-term models (re-trained every night on last day's, week's and month's moves, unusual volume, overnight and daytime returns, recent results...) used to show their own rank as a separate “Quick score”. It is now one input of the quick-trade score: in a market where buying the model's top 10% beat the average share after costs in years it had not seen (with at least 80% confidence), its forecast is turned into an expected edge over the average share and averaged half and half with the chart record in the trend-and-momentum part. Company shares only (ETFs have no model forecast). How that test came out:
           <ul style="margin:6px 0">${reliability((d.quick || {}).US, "United States")}${reliability((d.quick || {}).HK, "Hong Kong")}</ul></div>
         <div class="notice small" style="margin:10px 0 0"><b>Read this first.</b> Over a day or a week, prices move mostly at random. In tests on ${esc2(((d.accuracy.US || {})[H] || {}).years || "recent years")} the site's short-term model:
           <ul style="margin:6px 0">${accuracyText(d, H)}</ul>
@@ -179,7 +180,7 @@
           <li><b>Typical move:</b> how far the price usually swings up or down over the period.</li>
           <li><b>Edge vs noise:</b> the expected gain as a share of the typical move. “1/40” means the random swing is about 40 times bigger than the expected gain.</li>
           <li><b>1-in-20 loss:</b> a bad case: about 1 trade in 20 loses this much or more.</li>
-          <li><b>Quick-trade score:</b> out of 100 for buying now and selling within a week (at a stop, at a target, or after 5 trading days), higher is better: liquidity 15%, volatility 15%, trend and momentum 20%, news and events 15%, reward for the risk 35%. The chances come from what really happened in about 5 years of past weeks in the same situation. Labels come only from the score (Buy 70–100, Watch 50–69, Avoid 0–49), so a higher score never has a worse label. Trend and momentum is half this chart state's record and half the nightly short-term model's rank where that model has proven itself (US shares now). Point at a score for its main reason.</li>
+          <li><b>Quick-trade score:</b> out of 100 for buying now and selling within a week (at a stop, at a target, or after 5 trading days), higher is better: liquidity 15%, volatility 15%, trend and momentum 20%, news and events 15%, reward for the risk 35%. The chances come from what really happened in about 5 years of past weeks in the same situation. Labels come only from the score (Buy 70–100, Watch 50–69, Avoid 0–49), so a higher score never has a worse label. Trend and momentum averages this chart state's record with the nightly short-term model's forecast (both as an edge over the average share) where that model has proven itself after costs; elsewhere it is the chart record alone. Point at a score for its main reason.</li>
           <li><b>Cost to buy and sell:</b> the estimated price gap plus fees for one round trip. 📅 = a results announcement is expected during the period.</li>
         </ul></details>
         <p class="muted small">Not investment advice. The ranking changes every night. How accurate each holding period has been: <a href="#/track">Track record</a>.</p>
