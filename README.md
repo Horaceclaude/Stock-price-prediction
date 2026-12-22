@@ -32,7 +32,7 @@ or ETF it gives:
   passed), with a live track record from a nightly archive (`store/quick_scores` on the data branch). Since 22 Dec 2026 it
   is not shown as a rating of its own: it is turned into an expected edge and averaged with the chart record in the
   quick-trade score's trend part, only in a market where the model's top 10% beat the average share after costs out of
-  sample with at least 80% confidence (the US at the last check, not Hong Kong). How it works and its limits: `docs/QUICK_SCORE_AND_LIVE_PRICES.md`;
+  sample with at least 80% confidence (checked every night; on 21 Dec 2026: the US, not Hong Kong). How it works and its limits: `docs/QUICK_SCORE_AND_LIVE_PRICES.md`;
 - **live prices every 5 minutes in trading hours**, US pre-market and after hours included (`.github/workflows/live.yml`,
   `scripts/live_keeper.py`, `scripts/live_prices.py`): every security's latest price and today's 5-minute bars go to
   the branch `live`, which charts, stock pages, the rankings and Quick trades read straight from GitHub and refresh
