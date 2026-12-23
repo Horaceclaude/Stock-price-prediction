@@ -1969,6 +1969,90 @@
      "why": "nothing found"
     }
    ]
+  },
+  "US:PSA": {
+   "items": [
+    {
+     "date": "2026-12-21",
+     "source": "GuruFocus",
+     "url": "https://www.gurufocus.com/news/9265792/psa-maintained-by-mizuho-at-neutral-pt-raised-to-340",
+     "title": "Mizuho raised its price target from $319 to $340 and kept its neutral rating",
+     "effect": 0,
+     "why": "an analyst's view, not company news"
+    }
+   ]
+  },
+  "US:ED": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from December 2026 was found that would move Consolidated Edison",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:DE": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from December 2026 was found that would move Deere",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:SPG": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from December 2026 was found that would move Simon Property",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:MCK": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from December 2026 was found that would move McKesson",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:DGX": {
+   "items": [
+    {
+     "date": "2026-12-09",
+     "source": "Investing.com",
+     "url": "https://www.investing.com/news/analyst-ratings/quest-diagnostics-stock-gets-equal-weight-rating-275-target-from-wells-fargo-93CH-5075780",
+     "title": "Wells Fargo started to cover the share with a neutral rating (Equal Weight) and a target of $275. Still open: whether the US Congress delays lower Medicare prices for lab tests again",
+     "effect": 0,
+     "why": "can go either way"
+    }
+   ]
+  },
+  "US:LH": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from December 2026 was found. Still open: whether the US Congress delays lower Medicare prices for lab tests again",
+     "effect": 0,
+     "why": "nothing found; the Medicare prices can go either way"
+    }
+   ]
   }
  }
 }
