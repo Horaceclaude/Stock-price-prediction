@@ -1,7 +1,8 @@
 name: Update YouTube & news
 
 # Refreshes the "YouTube & news" page several times a day, weekends included, without re-running the model:
-# reads the YouTube channels' and newsrooms' public feeds, updates the mention archive and republishes the site.
+# reads the YouTube channels' and newsrooms' public feeds, updates the mention archive, reads the official company news
+# again (SEC, HKEXnews; the quick-trade score uses it) and republishes the site.
 on:
   schedule:
     - cron: "41 5,11,17 * * *"   # 05:41, 11:41, 17:41 UTC every day (the weekday nightly runs from about 23:30)
@@ -21,8 +22,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      busy: ${{ steps.gate.outputs.busy }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      SEC_CONTACT_EMAIL: ${{ vars.SEC_CONTACT_EMAIL }}   # the SEC asks automated readers for a contact address
     steps:
       - uses: actions/checkout@v4
 
@@ -44,7 +48,7 @@ jobs:
         if: steps.gate.outputs.busy == '0'
         run: pip install -r requirements.txt
 
-      - name: Read the feeds and update the YouTube & news data
+      - name: Read the feeds and the official company news
         if: steps.gate.outputs.busy == '0'
         id: read
         run: |
@@ -85,7 +89,7 @@ jobs:
 
   deploy:
     needs: build
-    if: needs.build.result == 'success'
+    if: needs.build.result == 'success' && needs.build.outputs.busy == '0'      # nothing was built when the refresh was skipped
     runs-on: ubuntu-latest
     concurrency:
       group: pages-deploy

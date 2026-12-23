@@ -1,50 +1,64 @@
-/* Quick-trade score: is this security a good trade for 1 day to 1 week? Long trades only (buy, then sell).
+/* Quick-trade score: is now a good moment for a trade of up to one week (5 trading days)? What professionals look for is not
+   "a low price that must rise" but a good moment in a strong stock, with odds that pay for the costs, a reason, and a loss
+   that is limited beforehand. Long trades only: buy at the next open, sell at the target, at the stop, or after 5 trading days.
 
-   One score out of 100 (higher is always better), the weighted total of five scores out of 100:
-   - liquidity 15%: the typical day's value traded and the estimated gap between buyers' and sellers' prices;
-   - volatility 15%: the typical day's range (ATR 14) as a share of the price: enough to beat costs, not reckless;
-   - trend and momentum 20%: price against its 20- and 50-day averages, their direction, the last month, overbought;
-   - news and events 15%: results due within the week, a likely ex-dividend, news checked for the past 7 days;
-   - reward for the risk 35%: the lower of two scores, the reward-to-risk ratio after costs and the expected result per
-     unit of risk (the lower of the two expected values).
-   The label comes only from the score: Buy 70-100, Watch 50-69, Avoid 0-49. Two caps are part of the score:
-   at most 69 (so never a Buy) unless the expected value after costs is positive both ways it is measured, the
-   reward-to-risk ratio after costs is at least 1.5, no results are due within the week, the news was checked and
-   is not clearly negative; at most 49 for a stale price, no trading, too thin, too jumpy (ATR above 10%) or a
-   leveraged or inverse fund.
+   Score (0-100, higher is always better): five parts that only add points, and the most points add up to exactly 100:
+     moment   0-30  is now a good moment? 10 is an ordinary day. A short dip in a strong rising stock, a breakout on heavy
+                    volume, good results (Hong Kong) and the year-end rebound of the year's losers (US) earn more; a price
+                    that has just run away earns less
+     strength 0-20  its 12-month return against all stocks of its market, and its trend
+     odds     0-25  chance of a gain after costs, average result after costs, chance of a rise of 8% or more
+     news     0-10  5 is neutral
+     safety   0-15  chance of a fall of 8% or more, support below the price, results due, turnover
+   The label comes only from the score: Buy 70-100, Watch 60-69, Avoid 0-59. Two limits are part of the score:
+   - at most 49 when it can't be traded sensibly (old price, thin trading, very jumpy, hardly moves, leveraged or inverse fund,
+     price pinned to a takeover offer);
+   - at most 69 (so never a Buy) unless we are at least 95% sure that the average result after costs is above zero (at the turn
+     of the year, with that time's market average or an ordinary week's, whichever is surer), the whole market isn't falling, the
+     next results date is known and not within the week, a fall didn't come with results, there is no bad official news, new
+     shares or takeover, the official company news could be read, and this kind of moment has earned the Buy label: trades
+     that scored 70 or more made money after costs, and not by luck, in both history tests (so far in the US, not in Hong Kong).
 
-   The chances come from real price history, not from a model. Each past week (about 5 years; a new test trade every
-   5 trading days, so test weeks never overlap) starting in the same kind of trend as today plays out the same trade:
-   stop and target the same number of typical day's ranges from the entry as today's plan. A gap through a level
-   fills at the open; a day that touched both levels counts as the stop (we can't tell which came first, so the
-   worse is assumed). The security's own weeks are blended with every other security's weeks from the same market
-   in the same kind of trend; the weight on its own history is set by how much securities really differ, measured
-   from the data (empirical Bayes).
+   The chances come from history, not from a feeling: scripts/research/quick_stats.py replayed this same trade on every
+   stock and fund of the site since 2015 and stored how it ended after each kind of moment (scripts/quick_stats.json).
+   Price changes are measured with dividends added back, so a dividend day doesn't look like a fall.
 
-   Pure functions. The nightly build (scripts/quick_grades.js) grades every security; the stock page shows that row
-   and prices it again with the reader's own trading costs (finish). */
+   Pure functions. The nightly build (scripts/quick_grades.js) works out every security from closing prices, and
+   scripts/live_grades.js does it again every 5 minutes while a market trades, with the day so far as today's bar (P.partial);
+   the stock page shows that row and prices it again with the reader's own trading costs (finish). */
 (function (root) {
   "use strict";
   const node = typeof module !== "undefined" && module.exports;
   const M = node ? require("./metrics.js") : root.METRICS;
   const IND = node ? require("./indicators.js") : root.IND;
+  const CAL = node ? require("./calendar.js") : root.CALENDAR;
   // every reason is written in both wordings, Pro and Plain, joined in one string (site/lang.js: L.join; L.dual shows it)
   const J = (node ? require("./lang.js") : root.L).join;
   const isNum = (x) => typeof x === "number" && isFinite(x);
   const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const part = (x, w) => (isNum(x) ? w[0] * clamp((x - w[1]) / (w[2] - w[1]), 0, 1) : 0);     // 0 points at w[1], all w[0] points at w[2]
+  const pct = (x, d = 1, sign = false) => (isNum(x) ? (sign && x > 0 ? "+" : "") + (100 * x).toFixed(d).replace(/^-(0(\.0*)?)$/, "$1").replace("-", "−") + "%" : "–");
 
-  const H = 5;                        // one week of trading days
-  const STEP = 5;                     // a new test trade every 5 trading days: test weeks never overlap
-  const PEG = 7.8;                    // HK dollars per US dollar (the peg: 7.75-7.85), to compare turnover across markets
-  const W = { liquidity: 0.15, volatility: 0.15, trend: 0.20, news: 0.15, reward: 0.35 };
-  const NAMES = { liquidity: J("Liquidity", "Easy to buy and sell? (liquidity)"), volatility: J("Volatility", "How much it moves (volatility)"), trend: J("Trend and momentum", "Which way it is heading (trend and momentum)"),
-    news: J("News and events", "News and events"), reward: J("Reward for the risk", "Reward for the risk") };
-  const BUY = 70, WATCH = 50;         // Buy 70-100, Watch 50-69, Avoid 0-49
-  const CAP_GATE = 69, CAP_HARD = 49;
-  const RR_MIN = 1.5;                 // the least reward-to-risk ratio, after costs, for a Buy
-  const P_EDGE = 0.80;                // a Buy needs at least this confidence that each expected value, and the average edge over
-                                      // the average stock, is really above zero after costs (one-sided, about 0.84 standard errors)
-  const MIN_TURNOVER_USD = 2e5;       // below US$200,000 traded on a typical day: too thin
+  const H = 5;                         // the longest holding time: one week of trading days
+  const K1 = 1, KT = 2;                // the target range: 1 and 2 typical days (ATR) above the last close
+  const SHARP = 0.08;                  // a sharp rise: 8% or more
+  const PEG = 7.8;                     // HK dollars per US dollar (the peg: 7.75-7.85), to compare turnover across markets
+  const PARTS = { moment: 30, strength: 20, odds: 25, news: 10, safety: 15 };        // the most points of each part: 100 together
+  const NAMES = { moment: J("Entry timing", "Is now a good moment?"), strength: J("Relative strength and trend", "Is it one of the strong ones?"),
+    odds: J("Probability and size of the gain", "How likely and how big is a gain?"), news: J("News", "News"), safety: J("Downside protection", "How safe is it if things go wrong?") };
+  // the points, the same numbers as in scripts/research/quick_stats.py (tests/test_quick_grade.py compares them)
+  // how low the price is: points (30 in all), and the value that earns all of them; it counts for up to 5 points of the moment
+  const LOW = { drop5: [10, 0.10], drop20: [5, 0.20], avg20: [5, 0.10], rsi: [5, 25], support: [5] };
+  const MOMENT = { usual: 10, dip: 20, depth: [20, 5], strong: [0.5, 0.9], rebound: 5, breakout: [15, 5, 1.5, 3], good: { HK: 28 }, run: [10, 0.05, 0.15, 70, 85], loser: 30 };
+  const STRENGTH = { rank: 14, above200: 3, trend50: 3 };
+  const ODDS = { win: [10, 0.44, 0.56], avg: [10, -0.003, 0.004], big: [5, 0.03, 0.25] };             // points, the value that earns none, the value that earns all
+  const NEWS = { neutral: 5, market: 1, results: -2, bad: -4, hand: 5 };
+  const SAFETY = { down: [7, 0.30, 0.02], support: 2, due: 3, turnover: 3 };
+  const BUY = 70, WATCH = 60, CAP_GATE = 69, CAP_HARD = 49;
+  const P_SURE = 0.95;                 // a Buy needs this confidence that the average result after costs is above zero
+  const CALM = 0.6;                    // the average result is never taken to be more than 0.6 of a typical day's move
+  const EXPLAIN = 12;                  // from this many of the 30 "how low" points on, the page explains why the price is low
+  const MIN_TURNOVER_USD = 2e5;        // below US$200,000 traded on a typical day: too thin
   const label = (s) => (!isNum(s) ? null : s >= BUY ? "Buy" : s >= WATCH ? "Watch" : "Avoid");
   const RANK = { Buy: 2, Watch: 1, Avoid: 0 };
 
@@ -56,42 +70,302 @@
     return z >= 0 ? 0.5 * (1 + y) : 0.5 * (1 - y);
   }
 
-  // ------------------------------------------------------------------ indicators over the whole history
-  function series(d) {
-    return { atr: IND.atr(d.h, d.l, d.c, 14), s20: IND.sma(d.c, 20), s50: IND.sma(d.c, 50), rsi: IND.rsi(d.c, 14) };
+  // ------------------------------------------------------------------ days
+  const DAY = 86400000;
+  const iso = (t) => new Date(t * DAY).toISOString().slice(0, 10);
+  const dayOf = (s) => { const t = Date.parse(String(s || "").slice(0, 10) + "T00:00:00Z"); return isFinite(t) ? Math.round(t / DAY) : null; };
+  const dow = (t) => (((t + 4) % 7) + 7) % 7;                          // 0 = Sunday (day 0, 1 Jan 1970, was a Thursday)
+  // no trading on day t: the exchanges' own list (site/calendar.js), and by rule around the turn of any year (the score's past tests)
+  function closed(t, market) {
+    if (dow(t) === 0 || dow(t) === 6 || CAL.holiday(iso(t), market)) return true;
+    const x = iso(t), y = +x.slice(0, 4), md = x.slice(5), xmas = dow(dayOf(`${y}-12-25`)), ny = dow(dayOf(`${y}-01-01`));
+    if (md === "12-25" || md === "01-01") return true;
+    if (market === "HK") return (md === "12-26") || (md === "12-27" && (xmas === 0 || xmas === 6)) || (md === "01-02" && ny === 0);
+    return (md === "12-24" && xmas === 6) || (md === "12-26" && xmas === 0) || (md === "01-02" && ny === 0);
   }
-  // trend points for a buyer on day k: 25 for each of four signs of an up-trend, minus 30 when overbought (RSI > 75)
-  function trendAt(c, z, k) {
-    const up = { above50: c[k] > z.s50[k], s20over50: z.s20[k] > z.s50[k], rising20: isNum(z.s20[k - 5]) && z.s20[k] > z.s20[k - 5], month: k >= 20 && c[k] > c[k - 20] };
-    let pts = 0;
-    for (const b of Object.values(up)) if (b) pts += 25;
-    const overbought = isNum(z.rsi[k]) && z.rsi[k] > 75;
-    if (overbought) pts -= 30;
-    return { points: clamp(pts, 0, 100), up, overbought };
+  // trading days left in the year after day t (0 on the last one)
+  function leftInYear(t, market) {
+    const end = dayOf(iso(t).slice(0, 4) + "-12-31");
+    let n = 0;
+    for (let q = t + 1; q <= end; q++) if (!closed(q, market)) n++;
+    return n;
   }
-  const bucketOf = (pts) => (pts >= 75 ? "up" : pts >= 40 ? "mixed" : "down");
-  const zoneOf = (rsi) => (!isNum(rsi) ? "normal" : rsi < 30 ? "oversold" : rsi > 70 ? "overbought" : "normal");
-  // the short-term state a test week starts in: kind of trend and RSI zone (9 states)
-  const stateOf = (pts, rsi) => bucketOf(pts) + "/" + zoneOf(rsi);
-  // (two different RSI limits: above 75 takes points off the trend's signs; the RSI zone calls above 70 overbought)
-  const BUCKET_TEXT = { up: ["up-trend (3 or 4 of the 4 trend signs, RSI not above 75)", "a rising trend (3 or 4 of 4 signs point up, and it hasn't been bought too fast)"],
-    mixed: ["mixed trend (2 signs, or RSI above 75)", "no clear trend (2 of 4 signs point up, or it has been bought very fast lately)"], down: ["down-trend (0 or 1 sign)", "a falling trend (at most 1 of 4 signs points up)"] };
-  const ZONE_TEXT = { oversold: ["RSI below 30 (oversold)", "sold heavily lately (RSI below 30)"], overbought: ["RSI above 70 (overbought)", "bought heavily lately (RSI above 70)"], normal: ["RSI between 30 and 70 (neutral)", "neither sold nor bought unusually heavily (RSI between 30 and 70)"] };
-  const st2 = (st, k) => { const [b, z] = String(st || "").split("/"); return `${(BUCKET_TEXT[b] || [b, b])[k]}, ${(ZONE_TEXT[z] || [z, z])[k]}`; };
-  const stateText = (st) => J(st2(st, 0), st2(st, 1));
+  function tradingDay(t, k, market) { let q = t; while (k > 0) { q++; if (!closed(q, market)) k--; } return q; }
 
-  // ------------------------------------------------------------------ chart facts on the last day
-  function facts(d) {
-    if (!d || !d.c || d.c.length < 80) return null;
-    const z = series(d), c = d.c, v = d.v || [], n = c.length, k = n - 1;
-    const tv = [];
-    for (let i = Math.max(0, n - 20); i < n; i++) if (isNum(c[i]) && isNum(v[i])) tv.push(c[i] * v[i]);
-    const tr = trendAt(c, z, k);
-    return {
-      close: c[k], atr: z.atr[k], atrPct: z.atr[k] / c[k], sma20: z.s20[k], sma20prev: z.s20[k - 5], sma50: z.s50[k], rsi: z.rsi[k],
-      ret5: c[k] / c[k - 5] - 1, ret20: c[k] / c[k - 20] - 1, low10: Math.min(...d.l.slice(n - 10)), high20: Math.max(...d.h.slice(n - 20)),
-      turnover: M.median(tv), day: d.t[k], trend: tr, bucket: bucketOf(tr.points), state: stateOf(tr.points, z.rsi[k]), z,
-    };
+  // ------------------------------------------------------------------ prices with dividends added back
+  // every price before an ex-dividend day is lowered by that dividend's share of the price, so the last price stays as it is
+  function adjust(d, div) {
+    const n = d.c.length, f = new Float64Array(n).fill(1);
+    for (const [t, amt] of div || []) {
+      let k = 0;
+      while (k < n && d.t[k] < t) k++;
+      if (k <= 0 || k >= n || !(amt > 0) || !(d.c[k - 1] > 0) || amt / d.c[k - 1] > 0.5) continue;
+      f[k - 1] *= 1 - amt / d.c[k - 1];
+    }
+    for (let k = n - 2; k >= 0; k--) f[k] *= f[k + 1];
+    const m = (xs) => xs.map((v, i) => (isNum(v) ? v * f[i] : v));
+    return { t: d.t, o: m(d.o || d.c), h: m(d.h), l: m(d.l), c: m(d.c), v: d.v || [] };
+  }
+
+  // ------------------------------------------------------------------ how low: chart facts on the last day
+  // P.partial: the last bar is a day that is still trading, so its volume doesn't count for the usual turnover
+  function facts(P) {
+    const d = P && P.d;
+    if (!d || !d.c || d.c.length < 60) return null;
+    const a = adjust(d, P.div), c = a.c, n = c.length, k = n - 1;
+    const avg = (w) => { if (n < w) return null; let s = 0; for (let i = n - w; i < n; i++) s += c[i]; return s / w; };
+    const ret = (w) => (n > w && c[k - w] > 0 ? c[k] / c[k - w] - 1 : null);
+    const atr = IND.atr(a.h, a.l, c, 14)[k], rsi = IND.rsi(c, 14)[k];
+    if (!isNum(atr) || !(c[k] > 0)) return null;
+    const lowest = (w) => { let j = n - w; for (let i = n - w; i < n; i++) if (a.l[i] <= a.l[j]) j = i; return { p: a.l[j], t: a.t[j], w }; };
+    // support: the nearest of the 10-, 20-, 60- and 250-day lows that is at least a quarter of a typical day below the price
+    let sup = null;
+    for (const w of [10, 20, 60, 250]) {
+      if (n < w) continue;
+      const s = lowest(w), gap = (c[k] - s.p) / atr;
+      if (gap >= 0.25 && (!sup || gap < sup.gap - 1e-12)) sup = Object.assign(s, { gap });
+    }
+    let hi = -Infinity;
+    for (let i = Math.max(0, n - 250); i < n; i++) hi = Math.max(hi, a.h[i]);
+    const tv = [], whole = P.partial ? n - 1 : n;
+    for (let i = Math.max(0, whole - 20); i < whole; i++) if (isNum(d.c[i]) && isNum(d.v && d.v[i])) tv.push(d.c[i] * d.v[i]);
+    const paid = (w) => (P.div || []).reduce((s, [t, amt]) => s + (t > d.t[Math.max(0, k - w)] && t <= d.t[k] && amt > 0 ? amt : 0), 0);
+    const s20 = avg(20), s50 = avg(50), s200 = avg(200), rel = (s) => (isNum(s) ? c[k] / s - 1 : null);
+    return { close: c[k], atr, atrPct: atr / c[k], rsi, r1: ret(1), r5: ret(5), r20: ret(20), r250: ret(250), s20, s50, s200, d20: rel(s20), d50: rel(s50), d200: rel(s200),
+             rsi2: IND.rsi(c, 2)[k], above200: isNum(s200) && c[k] > s200, trend50: isNum(s50) && isNum(s200) && s50 > s200, brk: breakout(a, k), top: n >= 250 && c[k] >= 0.97 * hi,
+             mom: n > 252 && c[k - 252] > 0 && c[k - 21] > 0 ? c[k - 21] / c[k - 252] - 1 : null,        // 12 months without the last one
+             support: sup, high: hi, dd: c[k] / hi - 1, div5: paid(5), div20: paid(20), turnover: M.median(tv), idle: [tv.filter((v) => !(v > 0)).length, tv.length], day: d.t[k], days: d.t };
+  }
+
+  // a breakout: the close is above every high of the 50 days before, on at least 1.5 times their average volume, out of a quiet
+  // spell (yesterday the closes of the last 20 days were spread about as little as at any time in 120 days)
+  function breakout(a, k) {
+    const v = (a.v || []).slice(k - 50, k), vr = k >= 50 && isNum(a.v[k]) && v.every(isNum) ? a.v[k] / (v.reduce((p, q) => p + q, 0) / 50) : null;
+    if (k < 139 || !isNum(vr)) return { on: false, vr };
+    const width = (j) => { let m = 0, q = 0; for (let i = j - 19; i <= j; i++) m += a.c[i] / 20; for (let i = j - 19; i <= j; i++) q += (a.c[i] - m) ** 2 / 20; return Math.sqrt(q) / m; };
+    let top = -Infinity, calm = Infinity;
+    for (let i = k - 50; i < k; i++) top = Math.max(top, a.h[i]);
+    for (let j = k - 120; j < k; j++) calm = Math.min(calm, width(j));
+    return { on: a.c[k] >= top && vr >= MOMENT.breakout[2] && width(k - 1) <= 1.25 * calm, vr };
+  }
+
+  // how low: 0-30 points
+  function lowPoints(x) {
+    const fall = (v, w) => (isNum(v) ? w[0] * clamp(-v / w[1], 0, 1) : 0);
+    const p = { drop5: fall(x.r5, LOW.drop5), drop20: fall(x.r20, LOW.drop20), avg20: fall(x.d20, LOW.avg20), rsi: isNum(x.rsi) ? LOW.rsi[0] * clamp((50 - x.rsi) / LOW.rsi[1], 0, 1) : 0,
+                support: x.support ? LOW.support[0] * clamp((3 - x.support.gap) / 2, 0, 1) : 0 };
+    return { score: Object.values(p).reduce((a, b) => a + b, 0), parts: p };
+  }
+  // "low": the kind of fall the history tables look at
+  const isLow = (x, fund) => (fund ? x.r5 <= -0.04 || x.rsi < 30 || x.r20 <= -0.10 : x.r5 <= -0.05 || x.rsi < 30 || x.r20 <= -0.15);
+  // stop: a quarter of a typical day under the nearest support, never closer than 1 or further than 2 typical days; 1.5 without one
+  const stopDist = (x) => clamp(x.support && x.support.gap <= 1.75 ? x.support.gap + 0.25 : 1.5, 1, 2);
+
+  // the market's own last 5 days and the time of year: which kind of week it is
+  function marketNow(P, market) {
+    const x = facts(P);
+    if (!x) return null;
+    const left = leftInYear(x.day, market);
+    return { day: iso(x.day), r5: x.r5, left, state: stateOf(x.r5, left) };
+  }
+  const stateOf = (r5, left) => (r5 <= -0.05 ? "fall5" : r5 <= -0.03 ? "fall3" : left <= 9 ? "yearend" : "normal");
+  // the moments professionals trade. rs: the share of the market's stocks with a lower 12-month return (scripts/quick_grades.js)
+  function setups(x, o) {
+    const { fund, market, left, rs, news } = o, trend = !!(x.above200 && x.trend50), bad = !fund && !!(news.bad || news.shares);
+    const good = !fund && !!news.results && x.r5 >= 0.05 && !bad, brk = !fund && !!(x.brk && x.brk.on);
+    return { trend, bad, good, brk, dip: trend && x.rsi2 < 5 && isNum(rs) && rs >= (fund ? 0.5 : 0.7), loser: market === "US" && !fund && left <= 4 && x.r250 <= -0.20,
+             hot: !fund && (x.r5 >= 0.08 || x.rsi > 75) && !good && !brk, high: !fund && !!x.top && trend && !brk };
+  }
+
+  // what is going on now, in a few words, for the card and the list
+  const SETUP = {
+    due: J("Results due within 5 trading days", "Its results come out within a week"), sell: J("Market-wide sell-off", "The whole market is falling"),
+    results: J("Decline on results", "It fell after its results"), newshares: J("Decline on bad news or new shares", "It fell after bad news or a sale of new shares"),
+    loser: J("Year-end rebound candidate", "One of the year's losers, in the days when they often bounce"), good: J("Strong reaction to results", "It jumped after good results"),
+    break: J("Breakout on high volume", "It broke out to a new high with heavy trading"), dip: J("Pullback in a strong uptrend", "Short dip in a strong, rising price"),
+    dipping: J("Pullback developing in a strong uptrend", "Starting to dip in a strong, rising price"),
+    own10: J("Down 10% or more in 5 trading days", "It fell 10% or more in 5 trading days"), own5: J("Down 5–10% in 5 trading days", "It fell 5–10% in 5 trading days"), slide: J("Low after a decline", "Low after a fall"),
+    hot: J("Extended after a sharp rise", "It has just run up: late to buy"), high: J("Near its 250-day high in an uptrend", "Near its highest price in 250 trading days, and rising"),
+    strong: J("Strong uptrend, no entry signal", "Strong and rising, but no special moment"), none: J("No set-up", "Nothing special now"),
+  };
+  function setupKind(x, o, dip) {        // dip: the points earned for a short dip (0-20)
+    const s = o.set, k = { sell10: "sell", f_sell: "sell", f_dip: "dip", f_low: "slide", f_none: "none" }[o.sit] || o.sit;
+    if (k === "due" || k === "sell") return k;
+    if (s.loser) return "loser";
+    if (k !== "none") return k;
+    if (dip >= MOMENT.dip / 4) return "dipping";
+    if (x.r5 >= 0.08 || x.rsi > 75) return "hot";
+    if (x.top && s.trend) return "high";
+    return s.trend && isNum(o.rs) && o.rs >= 0.7 ? "strong" : "none";
+  }
+
+  // is now a good moment? (0-30, 10 is an ordinary day)
+  function momentPart(x, o, low) {
+    const Q = MOMENT, s = o.set, over = (v, a, b) => (isNum(v) ? clamp((v - a) / (b - a), 0, 1) : 0);
+    const p = { usual: Q.usual, dip: Q.dip * over(x.rsi2, ...Q.depth) * over(o.rs, ...Q.strong) * (s.trend ? 1 : 0), low: Q.rebound * low / 30 };
+    const good = s.good && isNum(Q.good[o.market]);
+    p.run = good || s.brk ? 0 : -Q.run[0] * Math.max(over(x.r5, Q.run[1], Q.run[2]), over(x.rsi, Q.run[3], Q.run[4]));
+    p[p.dip > p.low ? "low" : "dip"] = 0;                              // the larger of the two counts
+    let score = p.usual + p.dip + p.low + p.run, lift = null;
+    const least = (k, v) => { if (v > score) { score = v; lift = [k, v]; } };        // at least this many points
+    if (s.brk) least("break", Q.breakout[0] + Q.breakout[1] * over(x.brk.vr, Q.breakout[2], Q.breakout[3]));
+    if (good) least("good", Q.good[o.market]);
+    if (s.loser) least("loser", Q.loser);
+    return { score: clamp(score, 0, PARTS.moment), parts: p, lift };
+  }
+
+  // is it one of the strong ones? (0-20)
+  function strengthPart(x, rs) {
+    const p = { rank: STRENGTH.rank * (isNum(rs) ? rs : 0), above200: x.above200 ? STRENGTH.above200 : 0, trend50: x.trend50 ? STRENGTH.trend50 : 0 };
+    return { score: p.rank + p.above200 + p.trend50, parts: p };
+  }
+
+  // how much a fund moves with its market's index: slope over the last 250 days, held between 0 and 1
+  function beta(P, IX) {
+    if (!P || !P.d || !IX || !IX.d) return null;
+    const a = adjust(P.d, P.div), b = adjust(IX.d, IX.div), at = new Map(b.t.map((t, i) => [t, i]));
+    const xs = [], ys = [];
+    for (let i = Math.max(1, a.t.length - 250); i < a.t.length; i++) {
+      const j = at.get(a.t[i]), j0 = at.get(a.t[i - 1]);
+      if (j === undefined || j0 === undefined || !(a.c[i - 1] > 0) || !(b.c[j0] > 0)) continue;
+      ys.push(Math.log(a.c[i] / a.c[i - 1])); xs.push(Math.log(b.c[j] / b.c[j0]));
+    }
+    const n = xs.length;
+    if (n < 60) return null;
+    const mx = xs.reduce((s, v) => s + v, 0) / n, my = ys.reduce((s, v) => s + v, 0) / n;
+    let sxy = 0, sxx = 0;
+    for (let i = 0; i < n; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; }
+    return sxx > 0 ? clamp(sxy / sxx, 0, 1) : null;
+  }
+
+  // ------------------------------------------------------------------ official company news of the last 5 trading days
+  const BAD = new Set(["bankrupt", "restate", "delist", "default", "impair", "cyber", "late", "legal"]), SHARES = new Set(["dilute", "offer"]);
+  const KIND = {
+    bankrupt: J("bankruptcy filing", "it filed for bankruptcy"), restate: J("past accounts can no longer be relied on", "its past accounts can't be relied on"),
+    delist: J("exchange listing notice (delisting risk)", "the exchange warned it could lose its listing"), default: J("debt default or acceleration", "it broke a loan agreement or must repay a loan early"),
+    impair: J("material impairment", "it wrote down the value of something it owns"), cyber: J("material cybersecurity incident", "a serious computer attack"),
+    late: J("late financial report", "its financial report is late"), legal: J("investigation or legal action", "an investigation or court case"),
+    results: J("financial results", "its results"), warn: J("profit warning", "a warning that profit will be lower"), good: J("positive profit alert", "a notice that profit will be higher"),
+    dilute: J("new shares (placing, rights issue or convertible)", "it is selling new shares, so each old share owns less"), offer: J("prospectus for new securities (shares or bonds)", "it is selling new shares or bonds"),
+    control: J("change of control", "it has new owners in charge"), restruct: J("restructuring", "it is reorganising (often closures or job cuts)"), deal: J("material agreement or transaction", "it signed or closed a big deal"),
+    endeal: J("termination of a material agreement", "a big contract ended"), auditor: J("change of auditor", "it changed the firm that checks its accounts"), people: J("management or board change", "a change of bosses or directors"),
+    debt: J("new debt", "it borrowed money"), update: J("business update", "a business update"), report6k: J("Form 6-K report", "a report to the SEC (Form 6-K)"), takeover: J("takeover or privatisation", "a takeover offer"),
+    unusual: J("statement on unusual price or volume movements", "a statement about unusual price moves"), halt: J("trading halt or suspension", "trading was paused"), inside: J("inside information", "important company news (\"inside information\")"),
+    buyback: J("share buyback", "it bought back its own shares"),
+  };
+  // rows: the security's filings (filings.json); t: its trading days. A filing after 16:00 belongs to the next trading day.
+  function official(rows, t, checked, resultDays) {
+    const k = t.length - 1, from = t[Math.max(0, k - H)], out = { checked: !!checked, results: null, bad: null, shares: null, other: [], pending: null, buyback: null, good: null, takeover: null, older: null };
+    const from20 = t[Math.max(0, k - 20)];
+    for (const r of rows || []) {
+      const d = dayOf(r.d), q = d === null ? null : d + (String(r.t || "") >= "16:00" ? 1 : 0);
+      if (q === null || q <= from) {                                 // older than 5 trading days: no points; only a takeover, and what a 20-day fall began with
+        if (r.k === "takeover" && !out.takeover) out.takeover = r;
+        if (q !== null && q > from20 && !out.older && (r.k === "results" || BAD.has(r.k) || SHARES.has(r.k))) out.older = r;
+        continue;
+      }
+      if (r.k === "results" && (q > t[k] || r.after)) out.pending = out.pending || r;            // published after this price (r.after: later on the same day): not in it yet
+      else if (r.k === "results") out.results = out.results || r;
+      else if (BAD.has(r.k)) out.bad = out.bad || r;
+      else if (SHARES.has(r.k)) out.shares = out.shares || r;
+      else if (r.k === "takeover") out.takeover = out.takeover || r;
+      else if (r.k === "buyback") out.buyback = out.buyback || r;
+      else if (r.k === "good") { out.good = out.good || r; out.other.push(r); }
+      else out.other.push(r);
+    }
+    const past = (a, b) => (resultDays || []).filter((x) => x > a && x <= b).pop();      // the results calendar knows days the lists may miss
+    if (!out.results) { const q = past(from, t[k]); if (q !== undefined) out.results = { d: iso(q), k: "results", u: null }; }
+    if (!out.older) { const q = past(from20, from); if (q !== undefined) out.older = { d: iso(q), k: "results", u: null }; }
+    return out;
+  }
+
+  // the kind of moment: the first that applies, as in the history tables
+  function situation(o) {
+    const { x, fund, state, due, news, set } = o, sell = state === "fall3" || state === "fall5", low = isLow(x, fund);
+    if (fund) return sell ? "f_sell" : set.dip ? "f_dip" : low ? "f_low" : "f_none";
+    if (due) return "due";
+    if (sell) return x.r5 <= -0.10 ? "sell10" : "sell";
+    if (low && news.results) return "results";
+    if (low && set.bad) return "newshares";
+    if (set.good) return "good";
+    if (set.brk) return "break";
+    if (set.dip) return "dip";
+    if (x.r5 <= -0.10) return "own10";
+    if (x.r5 <= -0.05) return "own5";
+    return low ? "slide" : "none";
+  }
+
+  // ------------------------------------------------------------------ the average result, step by step
+  // S: one market's part of quick_stats.json. Every step is a measured average, shrunk by its own uncertainty; the standard error
+  // is the one before shrinking, plus that of the trade against its index (gap_se). A sign's effect is measured in typical days
+  // (ATR), so it moves a jumpy stock's average more than a calm one's.
+  // usual: the same with an ordinary week's market average; at the turn of the year it is enough to be sure with that one (few
+  // year-ends exist, so their average is the less certain of the two)
+  function expected(S, o) {
+    const { x, fund, state, sit, rank, rs, set } = o, low = isLow(x, fund), b = fund ? (isNum(o.beta) ? o.beta : 0) : 1;
+    const B = S.base[state], steps = [["market", B[0] * b]];
+    let v = (B[1] * b) ** 2 + (S.gap_se || 0) ** 2;
+    if (!fund && S.gap) steps.push(["gap", S.gap]);
+    const sign = (k, on) => { const e = S.effects[k]; if (on && e) { steps.push([k, e[0] * x.atrPct]); v += (e[1] * x.atrPct) ** 2; } };
+    if (!fund) {
+      for (const k of ["own5", "own10", "slide", "results", "sell10"]) sign(k, sit === k);
+      sign("newshares", low && set.bad && sit !== "due");
+      for (const k of ["dip", "good", "hot", "high", "loser"]) sign(k, set[k]);
+      sign("break", set.brk);
+      sign("strong", isNum(rs) && rs >= 0.9);
+      sign("weak", isNum(rs) && rs <= 0.1);
+      sign("rank_low", low && isNum(rank) && rank < 0.5);
+      sign("rank_high", isNum(rank) && rank > 0.9);
+    }
+    steps.push(["plan", S.plan]);
+    let gross = steps.reduce((s, q) => s + q[1], 0);
+    const most = CALM * x.atrPct;
+    if (gross > most) { steps.push(["calm", most - gross]); gross = most; }
+    const u = state === "yearend" ? expected(S, Object.assign({}, o, { state: "normal" })) : null;
+    return { gross, se: Math.sqrt(v), steps, usual: u && [u.gross, u.se] };
+  }
+
+  // the past results of this trade after this kind of moment, re-weighted (exponential tilting) so that their average is the
+  // expected result; the chances then belong to that average. rows: [share, result, first target, target, stop] per result
+  // band, results in typical days
+  function tilt(rows, n, ev) {
+    let th = 0, w = null;
+    for (let i = 0; i < 60; i++) {
+      let s = 0, m = 0, q = 0;
+      w = rows.map((r) => { const y = r[1] * n, u = r[0] * Math.exp(th * y); s += u; m += u * y; q += u * y * y; return u; });
+      m /= s;
+      w = w.map((u) => u / s);
+      if (Math.abs(m - ev) < 1e-8) break;
+      th += clamp((ev - m) / Math.max(q / s - m * m, 1e-9), -60, 60);
+    }
+    return w;
+  }
+  const CURVE = [0, 0.0005, 0.001, 0.002, 0.003, 0.004, 0.006, 0.01, 0.015, 0.02, 0.03];       // costs at which the chance of a gain is stored
+  function curveAt(grid, y, x) {
+    if (x <= grid[0]) return y[0];
+    for (let i = 1; i < grid.length; i++) if (x <= grid[i]) return y[i - 1] + (y[i] - y[i - 1]) * (x - grid[i - 1]) / (grid[i] - grid[i - 1]);
+    return y[y.length - 1];
+  }
+  // stats: quick_stats.json; sit: the kind of moment; ks: stop distance and n: ATR / price; ev: average result before costs
+  function odds(stats, market, sit, ks, n, ev) {
+    const T = stats.markets[market].situations, t = T[sit] || T[String(sit).startsWith("f_") ? "f_none" : "none"], S = stats.stops, m = clamp(n, 1e-3, 1);
+    let j = 0;
+    while (j < S.length - 2 && ks > S[j + 1]) j++;
+    const g = clamp((ks - S[j]) / (S[j + 1] - S[j]), 0, 1), o = { p1: 0, pt: 0, ps: 0, pn: 0, rt: 0, rs: 0, rn: 0, gain: CURVE.map(() => 0) };
+    for (const [s, share] of [[S[j], 1 - g], [S[j + 1], g]]) {
+      if (!(share > 0)) continue;
+      const rows = t.h[s.toFixed(1)], w = tilt(rows, m, ev);
+      rows.forEach((r, i) => {
+        const u = share * w[i], y = r[1] * m, pn = 1 - r[3] - r[4];
+        o.p1 += u * r[2]; o.pt += u * r[3]; o.ps += u * r[4]; o.pn += u * pn; o.rt += u * r[3] * y; o.rs += u * r[4] * y; o.rn += u * pn * y;
+        // the share of the band above each cost (bands are 0.2 typical days wide, evenly filled)
+        const lo = Math.floor(r[1] * 5 + 1e-9) / 5;
+        CURVE.forEach((c, q) => { o.gain[q] += u * (Math.abs(r[1]) < 3.4 ? clamp((lo + 0.2 - c / m) / 0.2, 0, 1) : y > c ? 1 : 0); });
+      });
+    }
+    o.rt = o.pt > 0 ? o.rt / o.pt : null; o.rs = o.ps > 0 ? o.rs / o.ps : null; o.rn = o.pn > 0 ? o.rn / o.pn : null;
+    const x = SHARP / m, beyond = x > stats.grid[stats.grid.length - 1];
+    return Object.assign(o, { up: beyond ? 0 : curveAt(stats.grid, t.up, x), down: beyond ? 0 : curveAt(stats.grid, t.dn, x), n: t.n, days: t.days, sit });
   }
 
   // ------------------------------------------------------------------ costs: half the spread + fees, each way
@@ -107,314 +381,211 @@
     return { buy: half + fee, sell: half + fee, roundTrip: 2 * (half + fee) };
   }
 
-  // ------------------------------------------------------------------ the plan: entry, stop, target
-  function plan(r, x) {
-    const A = x.atr, E = M.snap(r.price, M.step(r));
-    let S = x.low10 - 0.25 * A, stopWhy = J("0.25 × ATR(14) below the 10-day low, where buying interest last appeared", "a quarter (0.25) of a typical day's range under the lowest price of the last 10 trading days, where buyers last stepped in");
-    if (E - S < 0.75 * A) { S = E - A; stopWhy = J("1 × ATR(14) below the entry: the 10-day low is too close, within normal daily noise", "1 typical day's range under the entry: the recent low is too close to use, because a normal day's wobble would hit it"); }
-    else if (E - S > 2.5 * A) { S = E - 1.5 * A; stopWhy = J("1.5 × ATR(14) below the entry: the 10-day low is too distant for a 1-week trade", "1.5 typical day's ranges under the entry: the recent low is too far away for a week's trade"); }
-    S = M.roundToStep(r, S, -1);
-    const risk = E - S;
-    let T, targetWhy;
-    const top = x.high20 - 0.1 * A;
-    if (top - E >= 2 * risk) { T = E + 2 * risk; targetWhy = J("2 × the risk above the entry, below the 20-day high", "2 times as far above the entry as the stop is below it, and still under the highest price of the last 20 trading days"); }
-    else if (top - E >= 1.5 * risk) { T = top; targetWhy = J("just below the 20-day high, the most recent resistance", "just under the highest price of the last 20 trading days, where sellers last appeared"); }
-    else if (E >= x.high20 - 0.25 * A) { T = E + 2 * risk; targetWhy = J("2 × the risk above the entry: the price is at its 20-day high, so no recent resistance stands above it", "2 times as far above the entry as the stop is below it: the price is at its highest of the last 20 trading days, so no recent selling level stands above it"); }
-    else { T = top; targetWhy = J("just below the 20-day high, less than 1.5 × the risk away: the price is testing resistance", "just under the highest price of the last 20 trading days, less than 1.5 times the risk away: the price is pushing against it"); }
-    T = M.roundToStep(r, T, -1);
-    if (!(T > E)) T = M.roundToStep(r, E + M.step(r), +1);
-    const entryLo = M.roundToStep(r, Math.max(E - 0.25 * A, S + 0.5 * risk), +1);
-    return { entry: E, entryLo: Math.min(entryLo, E), stop: S, target: T, rr: (T - E) / (E - S), ks: (E - S) / A, kt: (T - E) / A, stopWhy, targetWhy };
+  // ------------------------------------------------------------------ the plan: entry, stop, target range
+  // levels sit on prices the exchange accepts at that price: Hong Kong's table of price steps, whole US cents
+  const at = (r, x) => ({ market: r.market, price: x, is_etf: !!r.is_etf });
+  const level = (r, x, dir) => M.roundToStep(at(r, x), x, dir);
+  const show = (r, x) => M.price(at(r, x), x);
+  // off: a dividend the next buyer no longer gets. The price opens lower by about that much, so everything is measured from there.
+  function plan(r, x, off) {
+    const C = M.snap(r.price, M.step(r)), E = off > 0 && off < C / 2 ? C - off : C, A = x.atr, ks = stopDist(x), step = M.step(at(r, E));
+    const S = Math.min(level(r, E - ks * A, -1), level(r, E - step, -1)), T1 = Math.max(level(r, E + K1 * A, -1), level(r, E + step, 1)), T2 = Math.max(level(r, E + KT * A, -1), level(r, T1 + step, 1));
+    return { entry: E, close: C, stop: S, t1: T1, target: T2, ks, rr: (T2 - E) / (E - S) };
   }
 
-  // ------------------------------------------------------------------ past weeks as test trades
-  // every past week this security offers: entry at a day's close, then the next 5 trading days' open, high, low and
-  // close, measured from the entry in typical day's ranges (ATR on the entry day), so securities and years compare
-  function trials(d, z) {
-    const out = [];
-    if (!d || !d.c || d.c.length < 80) return out;
-    z = z || series(d);
-    const n = d.c.length, o = d.o || [];
-    for (let k = n - 1 - H; k >= 60; k -= STEP) {
-      const A = z.atr[k], E = d.c[k];
-      if (!(A > 0) || !(E > 0) || !(A / E >= 1e-4) || !isNum(z.s50[k])) continue;
-      const path = new Float64Array(4 * H);
-      let ok = true;
-      for (let j = 1; j <= H && ok; j++) {
-        const hi = d.h[k + j], lo = d.l[k + j], cl = d.c[k + j];
-        if (!isNum(hi) || !isNum(lo) || !isNum(cl) || !(hi >= lo) || !(lo > 0)) { ok = false; break; }
-        let op = o[k + j];
-        if (!isNum(op) || !(op > 0)) op = d.c[k + j - 1];     // no open on file: the previous close
-        op = clamp(op, lo, hi);
-        path[4 * j - 4] = (op - E) / A; path[4 * j - 3] = (hi - E) / A; path[4 * j - 2] = (lo - E) / A; path[4 * j - 1] = (cl - E) / A;
-        if (Math.abs(path[4 * j - 3]) > 40 || Math.abs(path[4 * j - 2]) > 40) ok = false;   // a data error (an unadjusted split)
-      }
-      if (!ok) continue;
-      out.push({ t: d.t[k], b: stateOf(trendAt(d.c, z, k).points, z.rsi[k]), path });
-    }
-    return out;
+  // ex-dividend dates inside the trade (filings.json: { x date, a HK dollars per share or null, raw as announced, u }).
+  // next: on the day we would buy; later: while we would hold it (then we get the dividend, and the price falls by about as much)
+  // today: we would buy now, during day t, not at the next open
+  function exDividend(rows, t, market, today) {
+    const day1 = today ? t : tradingDay(t, 1, market), end = tradingDay(t, H, market), next = [], later = [];
+    for (const q of rows || []) { const d = dayOf(q.x); if (d === null || d <= t || d > end) continue; (d <= day1 ? next : later).push(q); }
+    const known = next.filter((q) => isNum(q.a) && q.a > 0);
+    return next.length || later.length ? { next, later, off: known.reduce((a, q) => a + q.a, 0), unknown: next.length > known.length } : null;
   }
 
-  // one test trade with the stop ks and the target kt typical day's ranges from the entry; adds it to the tally S and
-  // returns its result in units of the risk (a stop is -1, a target kt/ks; a gap through either fills at the open)
-  function newTally() { return { n: 0, nt: 0, ns: 0, nn: 0, rt: 0, rs: 0, rn: 0, r2: 0 }; }
-  // the result alone (no tally), for the market-average pass
-  function result(path, ks, kt, off) {
-    const b = off || 0;
-    for (let j = 0; j < H; j++) {
-      const op = path[b + 4 * j], hi = path[b + 4 * j + 1], lo = path[b + 4 * j + 2];
-      if (op <= -ks) return op / ks;
-      if (op >= kt) return op / ks;
-      if (lo <= -ks) return -1;
-      if (hi >= kt) return kt / ks;
-    }
-    return path[b + 4 * H - 1] / ks;
-  }
-  function play(S, path, ks, kt, off) {
-    const b = off || 0;
-    let code = 0, R = path[b + 4 * H - 1] / ks;
-    for (let j = 0; j < H; j++) {
-      const op = path[b + 4 * j], hi = path[b + 4 * j + 1], lo = path[b + 4 * j + 2];
-      if (op <= -ks) { code = 2; R = op / ks; break; }       // opened below the stop: sold at the open
-      if (op >= kt) { code = 1; R = op / ks; break; }        // opened above the target: sold at the open
-      if (lo <= -ks) { code = 2; R = -1; break; }           // touched the stop (also when the target was touched the same day)
-      if (hi >= kt) { code = 1; R = kt / ks; break; }
-    }
-    S.n++; S.r2 += R * R;
-    if (code === 1) { S.nt++; S.rt += R; } else if (code === 2) { S.ns++; S.rs += R; } else { S.nn++; S.rn += R; }
-    return R;
-  }
-  function summary(S) {
-    if (!S || !S.n) return null;
-    const mean = (S.rt + S.rs + S.rn) / S.n, v = S.n > 1 ? Math.max(0, (S.r2 - S.n * mean * mean) / (S.n - 1)) : null;
-    return { n: S.n, pt: S.nt / S.n, ps: S.ns / S.n, pn: S.nn / S.n, Rt: S.nt ? S.rt / S.nt : null, Rs: S.ns ? S.rs / S.ns : null,
-             Rn: S.nn ? S.rn / S.nn : null, mean, sd: isNum(v) ? Math.sqrt(v) : null };
+  // the year-end rebound of the year's losers in the US, one number per December: how much better they did than comparable stocks
+  // on average (a year counts by its number of cases, 50 at most), and in how many years they did
+  function losersEdge(S) {
+    const years = (S || {}).losers || [], w = years.map((q) => Math.min(q.n, 50)), sum = w.reduce((a, q) => a + q, 0);
+    return { avg: sum ? years.reduce((a, q, i) => a + q.extra * w[i], 0) / sum : null, up: years.filter((q) => q.extra > 0).length, years };
   }
 
-  // ------------------------------------------------------------------ own history blended with the market's
-  // own, pool: summaries; tau2: how much securities' true average results really differ (between-security variance,
-  // from the data); sePool: the pool's own uncertainty (its weekly averages move together with the market).
-  // The weight on its own history is w = n / (n + sd^2 / tau2): more weeks and bigger true differences, more weight.
-  function blend(own, pool, tau2, sePool) {
-    if (!pool) return null;
-    const n = own ? own.n : 0, sd = own && isNum(own.sd) ? own.sd : null;
-    const w = n > 1 && sd > 0 && tau2 > 0 ? n / (n + (sd * sd) / tau2) : 0;
-    const mix = (a, b) => w * (isNum(a) ? a : 0) + (1 - w) * (isNum(b) ? b : 0);
-    const avg = (po, ro, pp, rp) => {
-      const a = w * (isNum(po) ? po : 0), b = (1 - w) * (isNum(pp) ? pp : 0);
-      return a + b > 0 ? (a * (isNum(ro) ? ro : 0) + b * (isNum(rp) ? rp : 0)) / (a + b) : null;
+  // ------------------------------------------------------------------ news (0-10, neutral 5), why it is low, and what could make it rise
+  // o: { r, x, fund, market, state, left, low, news: official(), due, web }. web: news checked by a person (scripts/news_checks.json)
+  function newsPart(S, o) {
+    const { x, fund, market, state, left, low, news, web } = o, pts = [], why = [], us = market === "US";
+    const add = (text, p, link) => pts.push([text, p, link || null]);
+    const kind = (q) => KIND[q.k] || J(q.k, q.k), two = (s) => { const i = s.indexOf("\u2063"); return i < 0 ? [s, s] : [s.slice(0, i), s.slice(i + 1)]; };
+    const src = us ? "SEC" : "HKEXnews", said = (q) => two(kind(q)), sell = state === "fall3" || state === "fall5", loser = us && !fund && x.r250 <= -0.20, set = o.set || {};
+    let cause = null;                                                 // why it is low: [kind, text, link]
+    if (low || set.dip || o.lowScore >= EXPLAIN) {
+      if (news.bad) { const [a, b] = said(news.bad); cause = ["lasting", J(`company-specific bad news: ${a} (${src}, ${news.bad.d})`, `probably lasting: bad company news, ${b} (${src}, ${news.bad.d})`), news.bad.u]; }
+      else if (news.shares) { const [a, b] = said(news.shares); cause = ["lasting", J(`supply of new securities: ${a} (${src}, ${news.shares.d})`, `probably lasting: ${b} (${src}, ${news.shares.d})`), news.shares.u]; }
+      else if (news.results) cause = ["lasting", J(`new fundamental information: results published ${news.results.d}`, `probably lasting: the company reported results on ${news.results.d}, so the price moved on real news`), news.results.u];
+      else if (sell) cause = ["temporary", J(`market-wide decline (index ${pct(o.mk, 1, true)} over 5 trading days)`, `more likely temporary: the whole market fell (${pct(o.mk, 1, true)} in 5 trading days)`), null];
+      else if (news.older && !fund && x.r20 <= -0.08) { const q = news.older, [a, b] = said(q); cause = ["mixed", J(`partly fundamental: the ${pct(x.r20, 1, true)} over 20 trading days includes the reaction to ${a} (${q.d})`, `partly lasting: the ${pct(x.r20, 1, true)} over 20 trading days includes the days after ${q.k === "results" ? "its results came out" : "this news: " + b} (${q.d})`), q.u]; }
+      else if (news.other.length) { const q = news.other[0], [a, b] = said(q); cause = ["unclear", J(`unclear: company announcement within 5 trading days (${a}, ${src}, ${q.d}); read it`, `not clear: the company published something in the last 5 trading days (${b}, ${src}, ${q.d}), so read it`), q.u]; }
+      else if (fund) cause = ["unclear", J("the fall of what the fund holds; no company filings apply to a fund", "not clear: a fund falls because the things it holds fall; funds have no company news of their own"), null];
+      else if (news.checked && us) cause = ["temporary", J(`no official company news within 5 trading days (${src})`, `more likely temporary: no official company news in the last 5 trading days (${src})`), null];
+      else if (news.checked) cause = ["unclear", J(`no official company news within 5 trading days (${src}); in the Hong Kong test data such declines did not rebound more than other stocks`, `not clear: no official company news in the last 5 trading days (${src}), but in our Hong Kong tests such falls didn't bounce more than other shares`), null];
+      else cause = ["unknown", J("unknown: official filings could not be read", "unknown: the official company news could not be read"), null];
+      if (loser && left <= 9 && cause[0] === "temporary") cause[1] = J(two(cause[1])[0] + "; year-end tax-loss selling is a likely extra cause", two(cause[1])[1] + "; people selling losers before the year ends, to pay less tax, probably adds to it");
+    }
+    if (web && web.cause) cause = [web.cause[0], J(web.cause[1], web.cause[2] || web.cause[1]), web.cause[3] || null];
+    // points, each one a measured effect on the next 5 days (a fall without company news did not matter enough to earn any)
+    if (low && sell) add(J("the fall is market-wide", "the whole market fell, not just this one"), NEWS.market);
+    if (low && !fund && news.results) add(J(`the fall came with results (${news.results.d})`, `the fall came with its results (${news.results.d})`), NEWS.results, news.results.u);
+    if (low && !fund && (news.bad || news.shares)) { const q = news.bad || news.shares, [a, b] = said(q); add(J(`${a} (${q.d})`, `${b} (${q.d})`), NEWS.bad, q.u); }
+    let sum = 0;                                                      // news checked by a person: −5 to +5 for all items together
+    for (const it of (web && web.items) || []) if (isNum(it.effect) && it.effect !== 0) {
+      const next = clamp(sum + it.effect, -NEWS.hand, NEWS.hand);
+      if (next !== sum) add(J(`${it.date}: ${it.why}`, `${it.date}: ${it.why}`), next - sum, it.url || null);
+      sum = next;
+    }
+    // what could make it rise: first the kind of moment, with its own record
+    const rec = (k) => ((S.tested || {})[k] || {}).all, seen = (k, pro, plain) => {
+      const q = rec(k);
+      if (!q || !q.net || !q.extra) return;
+      const n = q.n.toLocaleString("en-US"), a = pct(q.net[0], 2, true), e = pct(q.extra[0], 2, true), g = pct(q.gain, 0);
+      why.push([J(`${pro}: ${n} past cases in this market since 2015 returned ${a} on average after costs within 5 trading days, ${e} against the average stock on the same days; ${g} ended with a gain`,
+        `${plain}: since 2015 this happened ${n} times in this market. Within 5 trading days it made ${a} on average after costs, ${e} compared with the average share on the same days; ${g} of them ended with a gain`), null]);
     };
-    const O = own || {};
-    const out = {
-      w, n, nPool: pool.n, pt: mix(O.pt, pool.pt), ps: mix(O.ps, pool.ps), pn: mix(O.pn, pool.pn),
-      Rt: avg(O.pt, O.Rt, pool.pt, pool.Rt), Rs: avg(O.ps, O.Rs, pool.ps, pool.Rs), Rn: avg(O.pn, O.Rn, pool.pn, pool.Rn),
-      mean: mix(O.mean, pool.mean), ownMean: isNum(O.mean) ? O.mean : null, poolMean: pool.mean,
-    };
-    const v = (w > 0 ? 1 / (1 / tau2 + n / (sd * sd)) : 0) + (1 - w) * (1 - w) * (isNum(sePool) ? sePool * sePool : 0);
-    out.sd = Math.sqrt(v);
-    return out;
+    if (set.dip && !fund) seen("dip", "Short pullback in a strong uptrend", "A short dip in a strong, rising share");
+    if (set.brk) seen("break", "Breakout from a quiet range on high volume", "It broke out of a quiet spell with heavy trading");
+    if (set.good) seen("good", "Good reaction to results", "Its price jumped after its results");
+    if (state === "yearend") { const Y = S.base.yearend_raw, y = Y.all[0] <= Y.since2003[0] ? Y.all : Y.since2003, z = us ? ["S&P 500", "the US market (S&P 500)"] : ["Hang Seng Index", "the Hong Kong market (Hang Seng Index)"];
+      why.push([J(`Turn of the year: signals in the last 10 sessions of the year were followed by an average ${z[0]} return of ${pct(y[0], 2, true)} over 5 trading days (${y[2]} years, positive in ${y[3]}), against ${pct(y[4], 2, true)} in ordinary weeks of the same years`, `The turn of the year: bought in the last 10 trading days of a year, ${z[1]} made ${pct(y[0], 2, true)} on average in 5 trading days (${y[2]} years, a gain in ${y[3]} of them), against ${pct(y[4], 2, true)} in ordinary weeks of the same years`), null]); }
+    if (sell) why.push([J(`Rebound after a market-wide decline: after index falls of this size the next 5 trading days averaged ${pct(S.base[state][3], 2, true)}, with large losses in crashes`, `A bounce after the whole market fell: after falls this big, the next 5 trading days made ${pct(S.base[state][3], 2, true)} on average, but with big losses in crashes`), null]);
+    if (loser && left <= 9) { const { avg: edge, up, years: L } = losersEdge(S);
+      why.push([J(`Year-end rebound of the year's losers (${pct(x.r250, 0, true)} over 12 months): bought in the last 5 trading days of the year, they beat comparable stocks by ${pct(edge, 1)} on average, in ${up} of ${L.length} years${left > 4 ? `; the window opens at the close of ${iso(tradingDay(x.day, left - 4, market))}` : "; the window is open"}`,
+        `The year's losers often bounce at the turn of the year (this one: ${pct(x.r250, 0, true)} in 12 months): bought in the last 5 trading days of the year, they did ${pct(edge, 1)} better than similar shares on average, in ${up} of ${L.length} years${left > 4 ? `; those days start at the close of ${iso(tradingDay(x.day, left - 4, market))}` : "; those days are now"}`), null]); }
+    if (news.good) why.push([J(`Positive profit alert (${news.good.d})`, `It said its profit will be higher (${news.good.d})`), news.good.u]);
+    if (news.buyback) why.push([J(`The company is buying back its own shares (${news.buyback.d})`, `The company is buying back its own shares (${news.buyback.d})`), news.buyback.u]);
+    for (const it of (web && web.why) || []) why.push([J(it[0], it[1] || it[0]), it[2] || null]);
+    if (!why.length) why.push([J("No specific catalyst found; a rise would have to come from an ordinary rebound", "No special reason found: a rise would have to be an ordinary bounce"), null]);
+    const note = ((web && web.note) || []).map((it) => [J(it[0], it[1] || it[0]), it[2] || null]);     // facts to know that are no reason to rise
+    return { score: clamp(NEWS.neutral + pts.reduce((s, q) => s + q[1], 0), 0, PARTS.news), pts, cause, why, note, items: (web && web.items) || [], checked: fund ? "fund" : news.checked ? "official" : "no", person: !!(web && web.items && web.items.length) };
   }
 
-  // the same blend for a plain average (the edge over the average stock in the same weeks): own, pool { n, mean, sd }
-  // regimeVar: how much the edge itself moves from year to year (it is next week's edge that matters, not the average)
-  function blendMean(own, pool, tau2, sePool, regimeVar) {
-    if (!pool || !isNum(pool.mean)) return null;
-    const n = own ? own.n : 0, sd = own && isNum(own.sd) ? own.sd : null;
-    const w = n > 1 && sd > 0 && tau2 > 0 ? n / (n + (sd * sd) / tau2) : 0;
-    const mean = w * (own && isNum(own.mean) ? own.mean : 0) + (1 - w) * pool.mean;
-    const rv = isNum(regimeVar) && regimeVar > 0 ? regimeVar : 0;
-    const v = (w > 0 ? 1 / (1 / tau2 + n / (sd * sd)) : 0) + (1 - w) * (1 - w) * (isNum(sePool) ? sePool * sePool : 0) + rv;
-    return { w, n, nPool: pool.n, mean, sd: Math.sqrt(v), ownMean: own && isNum(own.mean) ? own.mean : null, poolMean: pool.mean, sePool, regimeVar: rv };
+  // results due within the next 5 trading days: a date checked by a person first, else the site's estimate
+  function resultsDue(r, x, news, web) {
+    const st = r.short_term || {};
+    if (news.pending) return { date: news.pending.d + (news.pending.after && news.pending.t ? " " + news.pending.t : ""), sure: true, after: true };
+    if (web && web.results) { const d = dayOf(web.results); return d !== null && d > x.day && d <= x.day + 7 ? { date: web.results, sure: true } : null; }
+    const n = st.results_in_trading_days;
+    return !news.results && st.next_results_date && isNum(n) && n >= 1 && n <= H && !r.is_etf ? { date: st.next_results_date, sure: false } : null;
   }
-  // the trend-and-momentum score: how this short-term state did in the next week against the average stock of its
-  // market in the same weeks (0.1 x the risk better = 75, the same = 50, 0.1 x the risk worse = 25)
-  const trendScore = (edgePool) => (isNum(edgePool) ? clamp(50 + 250 * edgePool, 0, 100) : 50);
 
-  // the short-term model's rank (the site's nightly forecast models, Eq 90: 0-100 against the rest of the market, 50 =
-  // average) is not a rating of its own. Where that market's model beat the average share after costs in years it had
-  // not seen, with at least 80% confidence, the rank is turned into the chart record's unit (expected edge over the
-  // average share, in units of this trade's risk, before costs) and the two edges are averaged half and half:
-  //   model edge = c × (rank / 100 − ½),   c = g ÷ (0.45 × the market's median risk as a share of the price)
-  // g: the model's out-of-sample result for its top 10% against the average share, before costs (weighted over its
-  // holding periods); 0.45: how far the top 10%'s average rank sits above the middle, so a straight line through the
-  // middle gives the top 10% exactly g. The same rank gives the same edge in risk units, so in % of the price it grows
-  // with each share's own swings (alpha = volatility × IC × score, Grinold 1994). Costs are left out here because the
-  // reward part already counts them (the pass test itself is after costs).
-  const TOP_MID = 0.45;
-  const modelRank = (r) => { const q = ((r || {}).short_term || {}).quick_score; return q && isNum(q.score) ? q.score : null; };
-  const modelScale = (g, medianRisk) => (isNum(g) && g > 0 && medianRisk > 0 ? g / (TOP_MID * medianRisk) : null);
-  // model: { ok, c } for the security's market (from the nightly build), or null
-  function trendParts(edgePool, rank, model) {
-    const chart = trendScore(edgePool), ec = isNum(edgePool) ? edgePool : 0;
-    const use = !!(model && model.ok && isNum(model.c)) && isNum(rank);
-    const em = use ? model.c * (rank / 100 - 0.5) : null;
-    return { chart, rank: isNum(rank) ? rank : null, used: use, edgeChart: isNum(edgePool) ? edgePool : null, edgeModel: em,
-             score: use ? clamp(50 + 250 * (0.5 * ec + 0.5 * em), 0, 100) : chart };
+  // is the day of its next results known? A person's check, the site's estimate and results that have just come out all count.
+  // It isn't for most foreign companies on US exchanges: their filings (Form 6-K) don't say which report holds results
+  const dateKnown = (r, news, web) => !!(r.is_etf || news.pending || news.results || (web && web.results) || (r.short_term || {}).next_results_date);
+
+  // ------------------------------------------------------------------ how safe is it if things go wrong? (0-15, more is safer)
+  function safetyPart(o) {
+    const { x, down, due, known, usd } = o;
+    const p = { down: part(down, SAFETY.down), support: x.support ? SAFETY.support : 0, due: due || !known ? 0 : SAFETY.due,
+                turnover: isNum(usd) && usd > 0 ? SAFETY.turnover * clamp(Math.log(Math.max(usd, MIN_TURNOVER_USD) / MIN_TURNOVER_USD) / Math.log(25), 0, 1) : 0 };
+    return { score: p.down + p.support + p.due + p.turnover, parts: p };
   }
-  // does a market's model pass? q: quick.json "quick"[market] (horizon weights and the out-of-sample test of buying its
-  // top 10% against the average share). Passes when the weighted average of the z-scores of the after-cost result
-  // (result ÷ its standard error) is at least 0.8416 (80% one-sided confidence). g: the weighted result before costs.
+
+  // ------------------------------------------------------------------ everything about one security that doesn't depend on costs
+  // ctx: { stats, market: marketNow(), beta, rs (strength: share of the market's stocks with a lower 12-month return), filings: [rows],
+  //        checked, dividends: [ex-dividend dates], web }
+  function core(r, P, ctx) {
+    const x = facts(P), mk = ctx.market, S = ctx.stats && ctx.stats.markets[r.market];
+    if (!x || !mk || !S || !(r.price > 0) || !(x.atr > 0)) return null;
+    const fund = !!r.is_etf, lev = !!(r.etf && r.etf.leveraged_inverse), stale = (r.stale_days || 0) > 1;
+    const usd = r.currency === "HKD" ? x.turnover / PEG : x.turnover, left = isNum(ctx.left) ? ctx.left : mk.left, state = stateOf(mk.r5, left);
+    const news = official(ctx.filings, x.days, ctx.checked, (P.results || [])), web = ctx.web || null, due = resultsDue(r, x, news, web), known = dateKnown(r, news, web);
+    const q = ((r.short_term || {}).quick_score || {}).score, rank = isNum(q) ? q / 100 : null, low = isLow(x, fund);
+    const lo = lowPoints(x), rs = isNum(ctx.rs) ? ctx.rs : null;
+    const o = { r, x, fund, market: r.market, state, left, low, lowScore: lo.score, news, due, web, mk: mk.r5, rank, rs, beta: ctx.beta };
+    o.set = setups(x, o);
+    o.sit = situation(o);
+    const ex = exDividend(ctx.dividends, x.day, r.market, !!P.partial);
+    const mo = momentPart(x, o, lo.score), pl = plan(r, x, ex ? ex.off : 0), ev = expected(S, o), od = odds(ctx.stats, r.market, o.sit, pl.ks, x.atrPct, ev.gross);
+    const hard = [];
+    if (stale) hard.push(J(`stale price: no trades for ${r.stale_days} days`, `nobody has traded it for ${r.stale_days} days, so its price is old`));
+    if (!(x.turnover > 0)) {
+      const [none, all] = x.idle || [0, 0];
+      hard.push(none < all ? J(`illiquid: no trade on ${none} of the last ${all} days`, `too little traded: on ${none} of the last ${all} days nobody traded it`)
+        : J(`no trading in the last ${all || 20} days`, `nobody traded it in the last ${all || 20} days`));
+    }
+    else if (!(usd >= MIN_TURNOVER_USD)) { const t = `US$${Math.round(usd || 0).toLocaleString("en-US")}`; hard.push(J(`illiquid: typical daily turnover about ${t}, minimum US$200,000`, `too little traded: on a typical day about ${t} changes hands; at least US$200,000 is needed`)); }
+    if (x.atrPct > 0.10) hard.push(J(`too volatile for a 1-week trade (ATR ${pct(x.atrPct)} of the price; maximum 10%)`, `too jumpy for a week's trade: it moves about ${pct(x.atrPct)} on a typical day (10% at most)`));
+    if (!(x.atrPct >= 0.001)) hard.push(J("negligible price movement (ATR below 0.1% of the price)", "the price hardly moves (less than 0.1% on a typical day), so there is nothing to gain"));
+    if (news.takeover && x.atrPct < 0.01) hard.push(J(`takeover offer (announced ${news.takeover.d}): the price is pinned to the offer (ATR ${pct(x.atrPct)} of the price)`, `a takeover offer (announced ${news.takeover.d}) holds the price almost still (it moves about ${pct(x.atrPct)} on a typical day), so there is little left to gain`));
+    if (lev) hard.push(J("leveraged or inverse fund: daily resets multiply gains and losses, so over a week its return diverges from the index multiple (regulators warn these products are for experienced traders, typically for one day)", "a fund that multiplies or reverses an index's moves (leveraged or inverse): its gains and losses are multiplied and it starts again every day, so over a week it drifts away from the index (regulators warn these are for experienced traders, usually for one day)"));
+    // what stands in the way of a Buy, whatever the costs
+    const gates = [];
+    if (state === "fall3" || state === "fall5") gates.push(J(`market-wide decline (index ${pct(mk.r5, 1, true)} over 5 trading days, limit −3%): rebounds are positive on average but not reliable, and losses cluster in crashes`, `the whole market is falling (${pct(mk.r5, 1, true)} in 5 trading days; the limit is −3%): bounces make money on average, but not reliably, and in crashes many of them lose at once`));
+    if (due) gates.push(due.after ? J(`results published after this price (${due.date}): it has not reacted yet`, `its results came out after this price (${due.date}), so the price doesn't include them yet`)
+      : due.sure ? J(`results due on ${due.date} (verified): the price can gap through the stop`, `results are due on ${due.date} (checked): the price can jump past the stop when they come out`)
+        : J(`results expected around ${due.date} (estimated from past announcement dates, unconfirmed): the price can gap through the stop`, `results may come out around ${due.date} (our guess from past dates, not confirmed): the price can jump past the stop`));
+    if (!known) gates.push(J("next results date unknown to our sources: check it first, because the price can gap through the stop on that day", "we don't know when its next results come out, so check the date first: the price can jump past the stop on that day"));
+    if (!fund && low && news.results) gates.push(J(`the fall came with results (${news.results.d}): such falls rebound less than others`, `the fall came with its results (${news.results.d}): such falls bounce less than others`));
+    if (!fund && (news.bad || news.shares)) { const w = news.bad || news.shares, i = KIND[w.k].split("\u2063"); gates.push(J(`official news: ${i[0]} (${w.d})`, `official company news: ${i[1] || i[0]} (${w.d})`)); }
+    if (news.takeover && x.atrPct >= 0.01) gates.push(J(`takeover or privatisation announced (${news.takeover.d}): the price follows the offer`, `a takeover offer was announced (${news.takeover.d}), so the price now follows the offer`));
+    if (!fund && !news.checked) gates.push(J("official company filings could not be read", "the official company news could not be read"));
+    if (ex && ex.unknown) gates.push(J(`ex-dividend on ${ex.next[0].x}, amount not announced: the price levels can't be adjusted for it`, `from ${ex.next[0].x} a buyer no longer gets its dividend, and the amount isn't announced yet, so the price levels here may be too high`));
+    if (web && web.cause && web.cause[0] === "lasting" && !news.bad && !news.shares) gates.push(J("the news checked by a person points to a lasting cause of the decline", "the news a person checked says the reason for the fall will probably last"));
+    if (web && web.block) gates.push(J(web.block[0], web.block[1] || web.block[0]));
+    const rec = (S.kinds || {})[(o.set || {}).loser ? "yearend" : "other"];                      // the record of this kind of Buy
+    if (rec && !rec.ok) {
+      const q = rec.all || {}, z = rec.oos || {}, a = pct(q.net, 2, true), b = pct(z.net, 2, true), y = String(S.last || "").slice(0, 4);
+      gates.push(q.n && z.n ? J(`no Buy label for this kind of moment in this market: its scores of 70 or more returned ${a} on average after costs over all years since 2015 and ${b} in the unseen years 2020–${y}, not reliably above zero`,
+        `no Buy for this kind of moment in this market for now: its scores of 70 or more made ${a} on average after costs over all years since 2015, and ${b} in 2020–${y}, years the score had not seen. That is not reliably above zero`)
+        : J("no Buy label for this kind of moment in this market: too few past cases with a score of 70 or more", "no Buy for this kind of moment in this market for now: too few past cases scored 70 or more"));
+    }
+    return { id: r.id, x, fund, lev, stale, hard, gates, usd, ex, plan: pl, ev, odds: od, low: lo, isLow: low, sit: o.sit, kind: setupKind(x, o, mo.parts.dip), state, left, due, known, news: newsPart(S, o), set: o.set, moment: mo, strength: strengthPart(x, rs),
+             safety: safetyPart({ x, down: od.down, due, known, usd }), rank, rs, beta: ctx.beta, asOf: r.price_date };
+  }
+
+  // ------------------------------------------------------------------ the score, with costs (default or the reader's)
+  // c: { moment, strength, news, safety (points), gross, se, usual ([average, standard error] with an ordinary week's odds, or null),
+  //      gain (curve), up, hard[], gates[] }
+  function finish(c, cost) {
+    const net = c.gross - cost.roundTrip, sure = (g, se) => (se > 0 ? Phi((g - cost.roundTrip) / se) : g > cost.roundTrip ? 1 : 0);
+    const now = sure(c.gross, c.se), usual = c.usual ? sure(c.usual[0], c.usual[1]) : 0, conf = Math.max(now, usual), win = curveAt(CURVE, c.gain, Math.max(0, cost.roundTrip));
+    const odds = { win: part(win, ODDS.win), avg: part(net, ODDS.avg), big: part(c.up, ODDS.big) };
+    // points with two decimals, as the card shows them: whoever adds them up gets the same score
+    const two = (x) => Math.round(x * 100) / 100;
+    const points = { moment: two(c.moment), strength: two(c.strength), odds: two(odds.win + odds.avg + odds.big), news: two(c.news), safety: two(c.safety) };
+    const sum = two(points.moment + points.strength + points.odds + points.news + points.safety), raw = Math.round(sum);
+    const hard = c.hard.slice(), gates = [];
+    if (!(net > 0)) gates.push(J(`negative expected value: ${pct(net, 2, true)} on average after costs of ${pct(cost.roundTrip, 2)}`, `on average this trade loses money: ${pct(net, 2, true)} after costs of ${pct(cost.roundTrip, 2)}`));
+    else if (!(conf >= P_SURE)) gates.push(J(`expected value after costs ${pct(net, 2, true)}, with only ${Math.floor(100 * conf)}% confidence that it is above zero (${Math.round(100 * P_SURE)}% required)`, `the average result after costs is ${pct(net, 2, true)}, but we are only ${Math.floor(100 * conf)}% sure that it is really above zero (${Math.round(100 * P_SURE)}% is needed)`));
+    gates.push(...c.gates);
+    let score = raw, cap = null;
+    if (hard.length) { if (score > CAP_HARD) { score = CAP_HARD; cap = CAP_HARD; } } else if (gates.length && score > CAP_GATE) { score = CAP_GATE; cap = CAP_GATE; }
+    if (!hard.length && score < BUY && !cap) gates.unshift(J(`score ${raw}: at least ${BUY} is required`, `it scores ${raw}; at least ${BUY} is needed`));
+    return { score, raw, sum, cap, label: label(score), points, rise: odds, net, conf, seasonal: usual > now, win, hard, gates };
+  }
+
+  // the whole grade for one security
+  function grade(r, P, ctx, fees) {
+    const c = core(r, P, ctx);
+    if (!c) return null;
+    const cost = costs(r, fees);
+    return Object.assign({ id: r.id, core: c, plan: c.plan, cost }, finish({ moment: c.moment.score, strength: c.strength.score, news: c.news.score, safety: c.safety.score, gross: c.ev.gross, se: c.ev.se, usual: c.ev.usual, gain: c.odds.gain, up: c.odds.up, hard: c.hard, gates: c.gates }, cost));
+  }
+
+  // the numbers finish() needs, from a row of quick_grades.json
+  const fromRow = (row) => ({ moment: row.pts.moment, strength: row.pts.strength, news: row.pts.news, safety: row.pts.safety, gross: row.ev.g, se: row.ev.se, usual: row.ev.u || null, gain: row.od.gain, up: row.od.up, hard: row.hard || [], gates: row.gates || [] });
+
+  // does a market's short-term model (Eq 90) pass its own test? q: quick.json "quick"[market] (horizon weights and the
+  // out-of-sample test of buying its top 10% against the average share). Passes when the weighted average of the z-scores of
+  // the after-cost result (result ÷ its standard error) is at least 0.8416 (80% one-sided confidence).
   function modelEvidence(q) {
     const w = (q && q.weights) || {}, tests = (q && q.tests) || {};
-    let zs = 0, zg = 0, gs = 0, ws = 0;
+    let zs = 0, ws = 0;
     for (const [h, wh] of Object.entries(w)) {
       const t = (tests[h] || {}).top_decile;
       if (!(wh > 0) || !t || !isNum(t.net_mean) || !(t.net_se > 0)) continue;
       zs += wh * t.net_mean / t.net_se; ws += wh;
-      if (isNum(t.gross_mean) && t.gross_se > 0) { zg += wh * t.gross_mean / t.gross_se; gs += wh * t.gross_mean; }
     }
-    const z = ws > 0 ? zs / ws : null, zGross = ws > 0 ? zg / ws : null;
-    return { z, confidence: isNum(z) ? Phi(z) : null, ok: isNum(z) && z >= 0.8416, zGross, confidenceGross: isNum(zGross) ? Phi(zGross) : null,
-             g: ws > 0 ? gs / ws : null, status: q && q.status };
-  }
-
-  // ------------------------------------------------------------------ news and events
-  const dayISO = (t) => new Date(t * 86400000).toISOString().slice(0, 10);
-  // starts neutral at 50. Checked results within the week: 10 and no Buy (a jump can skip the stop); checked results
-  // 6-10 days away: -10; an estimated results date is shown (inside the week it blocks a Buy) but not scored. A checked
-  // ex-dividend date in the coming week: -5 (one guessed from earlier years is shown, not scored).
-  // web: { checked: "web" | "site", items: [{ date, source, title, url, effect, why }] }, each effect added.
-  function news(r, P, day, web) {
-    const st = r.short_term || {}, items = [];
-    let score = 50, resultsInWindow = false;
-    // results dates: one checked by hand (web.results) is scored; one the site estimates from past report dates is shown,
-    // and inside the week it still blocks a Buy as a precaution, but it doesn't lower the score (estimates can be wrong)
-    const n = st.results_in_trading_days;
-    if (web && web.results) {
-      const rd = Math.round(Date.parse(web.results + "T00:00:00Z") / 86400000);
-      if (isFinite(rd) && rd >= day && rd <= day + 7) { resultsInWindow = true; items.push({ kind: "results", date: web.results, effect: null, why: J(`results due on ${web.results} (verified): the price can gap through the stop`, `results are due on ${web.results} (checked): the price can jump past the stop when they come out`) }); }
-      else if (isFinite(rd) && rd > day + 7 && rd <= day + 14) { score -= 10; items.push({ kind: "results", date: web.results, effect: -10, why: J(`results due on ${web.results} (verified), shortly after the week`, `results are due on ${web.results} (checked), just after the week`) }); }
-    } else if (st.next_results_date && isNum(n) && n >= 0) {
-      if (n <= H) {
-        resultsInWindow = true;
-        items.push({ kind: "results", date: st.next_results_date, effect: 0, why: J(`results possibly around ${st.next_results_date} (estimated from past announcement dates, unconfirmed): blocks a Buy until verified; not scored`, `results may come out around ${st.next_results_date} (our guess from past dates, not confirmed): no Buy until someone checks; it doesn't change the score`) });
-      } else if (n <= 2 * H) {
-        items.push({ kind: "results", date: st.next_results_date, effect: 0, why: J(`results possibly around ${st.next_results_date}, shortly after the week (estimated from past announcement dates, unconfirmed; not scored)`, `results may come out around ${st.next_results_date}, just after the week (our guess from past dates, not confirmed; it doesn't change the score)`) });
-      }
-    }
-    const divs = ((P && P.div) || []).filter((d) => d && d[1] > 0);
-    if (web && web.exdiv) {
-      // an ex-dividend date checked by hand: only one inside the next 7 calendar days counts
-      const xd = Math.round(Date.parse(web.exdiv + "T00:00:00Z") / 86400000);
-      if (isFinite(xd) && xd > day && xd <= day + 7) { score -= 5; items.push({ kind: "dividend", date: web.exdiv, effect: -5, why: J(`ex-dividend on ${web.exdiv} (verified): the price falls by the dividend on that day`, `from ${web.exdiv} (checked), new buyers no longer get the next dividend, so the price drops by about that amount that day (it goes "ex-dividend")`) }); }
-    } else {
-      // a dividend that went ex in this same week of an earlier year (a pattern, not a confirmed date), unless this
-      // period's dividend has already gone ex (the last one is more recent than about half the usual gap)
-      const gaps = divs.slice(-5).map((d, i, a) => (i ? d[0] - a[i - 1][0] : null)).filter((g) => g > 0).sort((a, b) => a - b);
-      const gap = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 365;
-      const last = divs.length ? divs[divs.length - 1][0] : -1e9;
-      const already = gap >= 60 && last <= day && last >= day - 0.6 * gap;
-      let past = null;
-      if (!already) for (const [t] of divs) for (let y = 1; y <= 3; y++) { const s = t + Math.round(365.25 * y); if (s >= day - 2 && s <= day + 9) past = t; }
-      // a guess from earlier years is shown but not scored (around year-end many funds go ex a few days early or late)
-      if (past !== null) items.push({ kind: "dividend", date: dayISO(past), effect: 0, why: J(`possible ex-dividend date this week: it went ex-dividend on ${dayISO(past)}, the same week of an earlier year (unconfirmed, not scored); the price falls by the dividend on that day`, `it may go "ex-dividend" this week (from that day, new buyers no longer get the next dividend and the price drops by about that amount): it did on ${dayISO(past)}, the same week of an earlier year. A guess, not a confirmed date, so it doesn't change the score`) });
-    }
-    for (const it of (web && web.items) || []) { if (isNum(it.effect)) score += it.effect; items.push(Object.assign({ kind: "news" }, it)); }
-    if (resultsInWindow && web && web.results) score = Math.min(score, 10);
-    return { score: clamp(score, 0, 100), items, resultsInWindow, checked: (web && web.checked) || null };
-  }
-
-  // ------------------------------------------------------------------ the security's own part (no other security needed)
-  function core(r, P, I) {
-    const x = P && P.d ? facts(P.d) : null;
-    if (!r || !x || !isNum(x.atr) || !(x.atr > 0) || !isNum(x.sma50) || !(r.price > 0)) return null;
-    const st = r.short_term || {};
-    const lev = !!(r.etf && r.etf.leveraged_inverse), stale = (r.stale_days || 0) > 1;
-    const usd = r.currency === "HKD" ? x.turnover / PEG : x.turnover;
-    const liq = M.liquidity(r, P.d, I);
-    // liquidity: turnover on a log scale (US$100K = 0 ... US$100M = 100) and the spread (0 = 100 ... 1% = 0)
-    const Tn = isNum(usd) && usd > 0 ? clamp((Math.log10(usd) - 5) * 100 / 3, 0, 100) : 0;
-    const Sp = clamp(100 * (1 - (st.spread || 0) / 0.01), 0, 100);
-    let L = 0.5 * Tn + 0.5 * Sp - (isNum(liq.empty) && liq.empty >= 0.2 ? 20 : 0);
-    if (stale) L = Math.min(L, 20);
-    L = clamp(L, 0, 100);
-    const p = plan(r, x);
-    const hard = [];
-    const pct = (z, dd = 1) => (isNum(z) ? (100 * z).toFixed(dd) + "%" : "–");
-    if (stale) hard.push(J(`stale price: no trades for ${r.stale_days} days`, `nobody has traded it for ${r.stale_days} days, so its price is old`));
-    if (!(x.turnover > 0)) hard.push(J("no trading in the last 20 days", "nobody traded it in the last 20 days"));
-    else if (L < 30 || !(usd >= MIN_TURNOVER_USD)) { const q = `US$${Math.round(usd || 0).toLocaleString("en-US")}`; hard.push(J(`illiquid (liquidity score ${Math.round(L)} of 100, minimum 30; typical daily turnover about ${q}, minimum US$200,000; spread ${pct(st.spread, 2)})`, `too little traded (liquidity score ${Math.round(L)} of 100, at least 30 needed; on a typical day about ${q} changes hands, at least US$200,000 needed; gap between buying and selling price ${pct(st.spread, 2)})`)); }
-    if (x.atrPct > 0.10) hard.push(J(`too volatile for a 1-week trade (ATR ${pct(x.atrPct)} of the price)`, `too jumpy for a week's trade (it moves about ${pct(x.atrPct)} on a typical day)`));
-    if (!(x.atrPct >= 1e-4)) hard.push(J("negligible price movement (ATR below 0.01% of the price)", "the price hardly moves (less than 0.01% on a typical day)"));
-    if (lev) hard.push(J("leveraged or inverse fund: daily resets multiply gains and losses, so over a week its return diverges from the index multiple (regulators warn these products are for experienced traders, typically for one day)", "a fund that multiplies or reverses an index's moves (leveraged or inverse): its gains and losses are multiplied and it starts again every day, so over a week it drifts away from the index (regulators warn these are for experienced traders, usually for one day)"));
-    const sig5 = st.horizons && st.horizons["5"] && isNum(st.horizons["5"].sigma) ? st.horizons["5"].sigma : null;
-    return {
-      id: r.id, x, plan: p, L, Tn, Sp, empty: liq.empty, usd, lev, stale, hard, sig5,
-      trend: x.trend, bucket: x.bucket, state: x.state, trials: x.atrPct >= 1e-4 && p.ks > 0 && p.kt > 0 ? trials(P.d, x.z) : [], asOf: r.price_date,
-    };
-  }
-
-  // ------------------------------------------------------------------ the score, with costs (default or the reader's)
-  // c: { E, S, T, atrPct, L, Tr, lev, hard[] }; est: blend(); nw: news(); cost: costs()
-  function finish(c, est, nw, cost) {
-    const E = c.E, S = c.S, T = c.T, risk = E - S, reward = T - E;
-    const rr = reward / risk;
-    const outlay = E * (1 + cost.buy), tCash = T * (1 - cost.sell), sCash = S * (1 - cost.sell);
-    const rrNet = (tCash - outlay) / (outlay - sCash);
-    const costPS = E * cost.roundTrip;                       // trading costs per share, buying and selling
-    // volatility: the typical day's range in a sweet spot (1.5-4%), and at least 5 times the round-trip cost
-    const a = c.atrPct, k = a / cost.roundTrip;
-    const sweet = a <= 0.005 ? 0 : a < 0.015 ? (a - 0.005) / 0.01 * 100 : a <= 0.04 ? 100 : a < 0.10 ? (0.10 - a) / 0.06 * 100 : 0;
-    let V = Math.min(sweet, clamp((k - 1) * 25, 0, 100));
-    if (c.lev) V = Math.min(V, 50);
-    const out = { rr, rrNet, costPS, costRatio: k, risk, reward };
-    if (est) {
-      out.costR = costPS / risk;
-      out.evR = est.mean - out.costR;                          // whole plan: target, stop, or sold after 5 days
-      out.evPS = est.mean * risk - costPS;                     // the same, per share
-      out.p = est.pt + est.ps > 0 ? est.pt / (est.pt + est.ps) : null;   // target before stop, when one is hit
-      out.evUserGross = isNum(out.p) ? out.p * reward - (1 - out.p) * risk : null;
-      out.evUser = isNum(out.evUserGross) ? out.evUserGross - costPS : null;
-      out.pBreak = (risk + costPS) / (reward + risk);         // the p at which that formula breaks even after costs
-      out.p0 = risk / (reward + risk);                          // p with no edge at all (a fair coin-flip market)
-      out.probPos = est.sd > 0 ? Phi(out.evR / est.sd) : out.evR > 0 ? 1 : 0;   // confidence the true result after costs is above 0
-      out.evUserR = isNum(out.evUser) ? out.evUser / risk : null;
-      // confidence that p is above the break-even p (that formula's EV after costs above 0): z = (target first) - p* x
-      // (target or stop first), averaged; its standard error clustered by week (est.zse, from the nightly build)
-      if (isNum(est.zse) && est.zse > 0 && isNum(out.p)) out.probUser = Phi((est.pt - out.pBreak * (est.pt + est.ps)) / est.zse);
-      else out.probUser = isNum(out.evUser) ? (out.evUser > 0 ? 1 : 0) : null;
-      if (est.edge) {
-        out.edgeNet = est.edge.mean - out.costR;               // better than the average stock in the same weeks, after costs
-        out.probEdge = est.edge.sd > 0 ? Phi(out.edgeNet / est.edge.sd) : out.edgeNet > 0 ? 1 : 0;
-      }
-    }
-    const rwRR = clamp((rrNet - 0.5) * 50, 0, 100);                         // 0.5 : 1 = 0, 1.5 : 1 = 50, 2.5 : 1 = 100
-    // the lower of the two expected values (both must hold for a Buy): -0.25 x risk = 0, 0 = 50, +0.25 x risk = 100
-    const evLow = est ? Math.min(out.evR, isNum(out.evUserR) ? out.evUserR : out.evR) : null;
-    const rwEV = est ? clamp(50 + 200 * evLow, 0, 100) : 0;
-    // the weaker of the two counts: a far target is worth nothing if the trade loses on average, and a positive average
-    // is worth little if the target is barely above the entry
-    const Rw = Math.min(rwRR, rwEV);
-    const subs = { liquidity: c.L, volatility: V, trend: c.Tr, news: nw.score, reward: Rw };
-    const raw = Math.round(Object.entries(W).reduce((t, [key, w]) => t + w * subs[key], 0));
-    const gates = [];
-    if (!est) gates.push(J("no price history to estimate the probabilities", "not enough past prices to measure the chances"));
-    else {
-      const pc = (z) => (isNum(z) ? Math.round(100 * z) + "%" : "–"), need = Math.round(100 * P_EDGE) + "%", R = (v) => (isNum(v) ? (v >= 0 ? "+" : "") + v.toFixed(3) : "–");
-      if (!(out.probPos >= P_EDGE)) gates.push(J(`expected value of the whole plan after costs (${R(out.evR)} × the risk) not clearly above zero: ${pc(out.probPos)} confidence, ${need} required`, `the average result of the whole plan after costs (${R(out.evR)} × the risk) isn't clearly above zero: we are ${pc(out.probPos)} sure, and need ${need}`));
-      if (!(out.probUser >= P_EDGE)) gates.push(J(`expected value by p × reward − (1 − p) × risk after costs (${R(out.evUserR)} × the risk) not clearly above zero: ${pc(out.probUser)} confidence, ${need} required`, `the formula "chance of winning × gain − chance of losing × loss", after costs, gives ${R(out.evUserR)} × the risk, which isn't clearly above zero: we are ${pc(out.probUser)} sure, and need ${need}`));
-      if (!(out.probEdge >= P_EDGE)) gates.push(J(`not clearly better than the average stock: ${pc(out.probEdge)} confidence that the average edge after costs is above zero, ${need} required`, `not clearly better than an average share: we are ${pc(out.probEdge)} sure that on average it does better after costs, and need ${need}`));
-    }
-    if (!(rrNet >= RR_MIN)) { const rr = isNum(rrNet) ? rrNet.toFixed(2) : "–"; gates.push(J(`reward-to-risk after costs ${rr} : 1, below the ${RR_MIN} : 1 minimum`, `for every 1 you risk you could gain only ${rr} after costs; at least ${RR_MIN} is needed (${RR_MIN} : 1)`)); }
-    if (nw.resultsInWindow) gates.push(J("results are (or may be) due within the week", "the company reports results within the week, or may do: the price can jump that day"));
-    if (nw.checked !== "web") gates.push(J("news not yet checked by a person: read the latest headlines first", "no person has checked the news yet: read the latest headlines first"));
-    if (nw.score < 40) gates.push(J("negative news", "the news about it is bad"));
-    let score = raw, cap = null;
-    if (c.hard.length) { if (score > CAP_HARD) { score = CAP_HARD; cap = CAP_HARD; } }
-    else if (gates.length) { if (score > CAP_GATE) { score = CAP_GATE; cap = CAP_GATE; } }
-    return Object.assign(out, { score, raw, cap, label: label(score), subs, rwRR, rwEV, evLow, gates, hard: c.hard.slice() });
-  }
-
-  // the whole grade for one security, given the market's numbers for its trade (from the nightly build)
-  function grade(r, P, I, ctx) {
-    const o = ctx || {};
-    const c = o.core || core(r, P, I);
-    if (!c) return null;
-    const cost = costs(r, o.fees), p = c.plan;
-    const nw = news(r, P, c.x.day, o.web || { checked: "site", items: [] });
-    const tr = trendParts(o.est && o.est.edge ? o.est.edge.poolMean : null, modelRank(r), o.model);
-    const f = finish({ E: p.entry, S: p.stop, T: p.target, atrPct: c.x.atrPct, L: c.L, Tr: tr.score, lev: c.lev, hard: c.hard }, o.est || null, nw, cost);
-    return Object.assign({ id: r.id, plan: p, cost, news: nw, est: o.est || null, core: c, trend: tr }, f);
+    const z = ws > 0 ? zs / ws : null;
+    return { z, confidence: isNum(z) ? Phi(z) : null, ok: isNum(z) && z >= 0.8416, status: q && q.status };
   }
 
   // check that no security has a worse label than one with a lower score: rows [{ score, label }]
@@ -446,8 +617,9 @@
              oneLotRisk: lot * perShare, cashCapped: byCash < byRisk, accountLocal, currency: r.currency };
   }
 
-  const API = { grade, core, finish, news, plan, facts, costs, trials, play, result, newTally, summary, blend, blendMean, trendScore, trendParts, modelRank, modelEvidence, modelScale, TOP_MID, size, monotonic, label, Phi,
-                trendAt, bucketOf, zoneOf, stateOf, stateText, series, BUCKET_TEXT, ZONE_TEXT, H, STEP, PEG, W, NAMES, BUY, WATCH, CAP_GATE, CAP_HARD, RR_MIN, P_EDGE, MIN_TURNOVER_USD, RANK };
+  const API = { grade, core, finish, fromRow, modelEvidence, facts, adjust, breakout, lowPoints, isLow, stopDist, marketNow, stateOf, beta, official, setups, setupKind, SETUP, momentPart, strengthPart, situation, expected, tilt, odds, curveAt, newsPart,
+                resultsDue, dateKnown, losersEdge, safetyPart, exDividend, plan, show, costs, size, monotonic, label, Phi, leftInYear, tradingDay, closed, iso, dayOf, part, pct, KIND, CURVE, H, K1, KT, SHARP, PEG, PARTS, NAMES, LOW, MOMENT, STRENGTH, ODDS,
+                NEWS, SAFETY, BUY, WATCH, CAP_GATE, CAP_HARD, P_SURE, CALM, MIN_TURNOVER_USD, RANK };
   if (node) module.exports = API;
   if (root && typeof window !== "undefined") root.QUICKGRADE = API;
 })(typeof window !== "undefined" ? window : globalThis);

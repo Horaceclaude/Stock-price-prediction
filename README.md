@@ -23,16 +23,16 @@ or ETF it gives:
   - every function of the website, one slide each, including the When-to-sell tool;
   - a full worked example and a checklist;
   - a dictionary of 125 professional terms, each with an example, why it confuses people and the usual mistake, and an A-Z index;
-- a **"Quick trades" ranking** for holding a day to a week: every stock and ETF ranked by its expected result after
-  trading costs for the next trading day, 3 trading days or 1 week, with the chance of a gain, the typical move, the
-  1-in-20 loss and the round-trip cost, next to how close to a coin flip the short-term model was in its own
-  out-of-sample tests (built nightly into `data/quick.json`; leveraged and inverse ETFs only if you tick them);
+- a **"Quick trades" page**: is now a good moment to buy for up to a week? Every stock and ETF ranked by one score, with its price,
+  what is happening now, how low it is, a target price range, the chance of reaching it before the stop-loss, reward-to-risk, the
+  average result after costs and one label. It also shows how past scores really did, and which famous signals worked in 11 years
+  of prices and which didn't. A second view keeps the older 1-day, 3-day and 1-week outlook (built nightly into `data/quick.json`),
+  next to how close to a coin flip that model was in its own out-of-sample tests;
 - a **short-term model rank (0-100, Eq 90) that changes every trading day**: each night the next-day, 3-day and 1-week
   models are re-trained, tested on years they had not seen, and blended with weights from that test (no rank when none
-  passed), with a live track record from a nightly archive (`store/quick_scores` on the data branch). Since 22 Dec 2026 it
-  is not shown as a rating of its own: it is turned into an expected edge and averaged with the chart record in the
-  quick-trade score's trend part, only in a market where the model's top 10% beat the average share after costs out of
-  sample with at least 80% confidence (checked every night; on 21 Dec 2026: the US, not Hong Kong). How it works and its limits: `docs/QUICK_SCORE_AND_LIVE_PRICES.md`;
+  passed), with a live track record from a nightly archive (`store/quick_scores` on the data branch). It is
+  not a rating of its own: the quick-trade score uses it only as a small correction of its average result (under 0.1%). How
+  it works and its limits: `docs/QUICK_SCORE_AND_LIVE_PRICES.md`;
 - **every text in two wordings, Pro and Plain**: one switch at the top of every page (remembered in the browser). *Pro* uses
   the exact trading and finance terms; *Plain* says the same in everyday words, with small examples. Numbers, scores,
   labels and formulas are the same in both. `site/lang.js` is the switch, `site/words.js` puts the nightly engine's own
@@ -44,7 +44,7 @@ or ETF it gives:
   by themselves (delayed; Hong Kong by at least 15 minutes). The same job starts the full update right after each
   market closes (16:40 HKT, 16:25 New York time): scores, tables and charts first (about an hour), then that market's
   company data;
-- a **backtest of the Quick trades ranking** (research, not on the site): `docs/QUICK_TRADES_BACKTEST.md`, made by
+- a **backtest of the older Quick trades ranking** (research, not on the site): `docs/QUICK_TRADES_BACKTEST.md`, made by
   `scripts/backtest_quick.py` on GitHub ("Backtest quick trades" workflow) with the nightly run's saved prices;
 - a **"YouTube & news" page**: about four times a day, weekends included (with the nightly run and by itself at
   05:41, 11:41 and 17:41 UTC, plus weekend evenings, in `.github/workflows/news.yml`; no AI involved), the site reads the public feeds of 9 financial-news feeds (MarketWatch, the Wall
@@ -107,16 +107,18 @@ or ETF it gives:
   stop, of touching either along the way, which comes first, the "expected move", the worst drop along the way and
   the result on an amount after costs, with a volatility box for what-ifs. Which features were taken from 120 charting
   and 118 simulation platforms, one by one, is in `docs/CHARTS_AND_SIMULATION_RESEARCH.md`;
-- **Quick-trade score** for every stock and ETF: out of 100 (higher is always better) for buying and selling within a
-  week, from five weighted parts (liquidity 15%, volatility 15%, trend and momentum 20%, news and events 15%, reward
-  for the risk 35%). The chances come from what really happened in about 5 years of past weeks that started in the same
-  short-term state, for the security and for its whole market (blended by empirical Bayes), averaged with the nightly
-  short-term model's forecast (as the same kind of edge) where that model has proven itself after costs. It is the only
-  quick-trade rating. The label comes only from
-  the score: Buy 70-100, Watch 50-69, Avoid 0-49; the score is held at 69 unless there is 80% confidence that both
-  expected values after costs and the edge over the average stock are positive, the reward is at least 1.5 times the
-  risk, no results are due and a person has checked the news, and at 49 for red flags. With the levels, a position size from your account and risk, and what would need
-  to change. It never forces a pick (docs/QUICK_TRADE_GRADE.md).
+- **Quick-trade score** for every stock and ETF, out of 100 (higher is always better): is now a good moment for a trade of up to a
+  week? Five parts that only add points: the moment (30: a short dip in a strong rising stock, a breakout, good results), strength
+  against the whole market (20), chance and size of a gain after costs (25), news (10) and safety (15). The chances come
+  from replaying the same trade (buy at the next open, a stop just under the nearest support, a target 1 to 2 typical days up,
+  5 trading days at most) on every stock and fund since 2015. The label comes only from the score: Buy 70-100, Watch 60-69,
+  Avoid 0-59 ("no quick trade now"). A Buy also needs 95% confidence that the average result after costs is above zero, no results
+  due, no bad company news, and a market where past Buys really made money: at the moment the US, not Hong Kong. It is never forced.
+  Method, tests and limits: `docs/QUICK_TRADE_GRADE.md`; how 116 other websites rank: `docs/RANKING_100_SITES.md`.
+- **Official company news, read every night and three times a day** for every stock: SEC filings and HKEXnews announcements
+  (results, new shares, investigations, takeovers, buybacks) and Hong Kong ex-dividend dates from the exchange's dividend forms.
+- **Hong Kong prices that don't get lost**: the free price source drops days of Hong Kong funds it already had; the nightly update
+  keeps them. The wrong fund prices of 18 and 21 December 2026 were replaced by the exchange's official ones.
 - **Your own trading costs**: position size, minimum commission per order, brokerage rate, and exchange fees with
   stamp duty, in the Short-term outlook and the Price simulator. The expected result after costs, the chance of a gain,
   the exact break-even sell price and the minimum gain needed are worked out again in whole board lots. The defaults are the
@@ -125,7 +127,7 @@ or ETF it gives:
   - Prices are shown to each stock's price step (HK$0.005 steps: 2.205), with the official close or delayed quote named.
   - Moving averages carry their bar ("SMA 50 (5m)").
   - Volatility is called total and given a period.
-  - One quick-trade rating only (score and Buy/Watch/Avoid label); the short-term model rank is an input of it, not a
+  - One quick-trade rating only (score and Buy/Watch/Avoid label); the short-term model rank is a small input of it, not a
     second rating.
   - Low-liquidity stocks get a badge.
   - Checklist items with missing figures are never ticked.
@@ -270,5 +272,7 @@ site/               the static website (reads build/data/*.json); chart.js, indi
                     draw the price chart and run the simulator in the browser; sell.js and sellcore.js are the
                     "When to sell" tool; quickgrade.js and quicktrade.js the quick-trade score; metrics.js (price steps, volatility, liquidity) and fees.js (trading
                     costs, break-even) are shared by every card; vendor/ holds Lightweight Charts
+scripts/            quick_grades.js scores every security at each deploy; quick_stats.json holds its history tables, made by
+                    scripts/research/; news_checks.json is the news checked by a person
 .github/workflows/  full update (after each close), live prices (every 5 minutes, keeps itself running), news, tests
 ```

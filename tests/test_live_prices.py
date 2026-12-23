@@ -2,8 +2,16 @@
 answers only; nothing is downloaded)."""
 import importlib.util
 import json
+import shutil
+import subprocess
+from concurrent.futures import Future
 from datetime import datetime, timezone
 from pathlib import Path
+
+import pytest
+
+from engine.data import filings as FIL
+from engine.data import http as HT
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("live_prices", ROOT / "scripts" / "live_prices.py")
@@ -79,7 +87,10 @@ def test_run_writes_quotes_and_bars_only_for_securities_with_prices(tmp_path):
     res = LP.run(tmp_path, "HK", rows, FakeHttp(ans), now=now)
     assert res["ok"] == 1 and res["failed"] == 2                          # HSBC had no prices; the index had no answer
     q = json.loads((tmp_path / "HK" / "quotes.json").read_text())
-    assert list(q["q"]) == ["HK:0700"] and q["q"]["HK:0700"] == [356.0, 347.2, t[-1], 356.0, "regular"]
+    assert list(q["q"]) == ["HK:0700"] and q["q"]["HK:0700"][:5] == [356.0, 347.2, t[-1], 356.0, "regular"]
+    # prices only (no exchange numbers in this answer): the day's range is the bars' own, the volume is unknown, never made up
+    assert q["q"]["HK:0700"][5:] == [350.0, 356.0, 350.0, None, int(now.timestamp())]
+    assert q["missing"] == ["HK:0005", "_HSI"] and q["hours"] is None
     assert q["session"] == "regular" and q["day"] == "2026-12-14" == q["today"]
     b = json.loads((tmp_path / "HK" / "bars" / "HK_0700.json").read_text())
     assert b["tz_offset"] == 8 * 3600 and len(b["bars"]) == 2 and b["bars"][-1][4] == 356.0 and b["t_last"] == t[-1]
@@ -122,6 +133,7 @@ def test_us_extended_hours_keep_the_fine_regular_bars(tmp_path):
 spec_k = importlib.util.spec_from_file_location("live_keeper", ROOT / "scripts" / "live_keeper.py")
 LK = importlib.util.module_from_spec(spec_k)
 spec_k.loader.exec_module(LK)
+LN = LK.LN                                               # scripts/live_news.py
 
 
 def test_keeper_starts_each_full_update_once_after_the_close():
@@ -191,7 +203,7 @@ def test_extended_hours_use_the_endpoint_that_answers_them_and_the_close_stays_r
             "timestamp": [et(15, 55), et(16, 0), et(16, 5)], "indicators": {"quote": [{"close": [233.9, 233.8, 233.7]}]}}]}]}}
     http.answers = {"ACN,^GSPC": post}
     LP.run(tmp_path, "US", rows, http, now=datetime.fromtimestamp(et(16, 6), timezone.utc), sess="post")
-    assert http.urls[0] == (LP.SPARK, "false") and http.urls[1] == (LP.SPARK_EXTENDED, "true")
+    assert http.urls == [(LP.SPARK, "false"), (LP.SPARK, "true")]
     b = json.loads((tmp_path / "US" / "bars" / "US_ACN.json").read_text())
     assert [x[4] for x in b["bars"]] == [233.84, 233.8, 233.7]          # the 15:55 bar keeps the official close
     q = json.loads((tmp_path / "US" / "quotes.json").read_text())["q"]["US:ACN"]
@@ -220,3 +232,173 @@ def test_a_new_days_previous_close_comes_from_the_last_session_not_an_old_one(tm
     http.answers = {"NVDA,^GSPC": {"NVDA": reg_tue}}
     LP.run(tmp_path, "US", rows, http, now=datetime.fromtimestamp(et(tue, 9, 31), timezone.utc), sess="regular")
     assert json.loads((tmp_path / "US" / "quotes.json").read_text())["q"]["US:NVDA"][1] == 123.62
+
+
+def v7(sym, t, c, off, prev, meta=None):
+    return {"symbol": sym, "response": [{"meta": {"chartPreviousClose": prev, "previousClose": prev, "gmtoffset": off, **(meta or {})},
+                                         "timestamp": t, "indicators": {"quote": [{"close": c}]}}]}
+
+
+def test_the_days_own_numbers_come_from_the_exchange(tmp_path):
+    """The v7 answer also has the day's real high, low and volume and the last trade, which the 1-minute prices miss."""
+    day = 1797206400                                                                    # 14 Dec 2026, 00:00 UTC
+    et = lambda h, m, s=0: day + (h + 5) * 3600 + m * 60 + s   # noqa: E731
+    hours = {"currentTradingPeriod": {"regular": {"start": et(9, 30), "end": et(16, 0)}}}
+    meta = {"regularMarketTime": et(9, 42, 31), "regularMarketPrice": 101.7, "regularMarketDayHigh": 103.9, "regularMarketDayLow": 99.1, "regularMarketVolume": 1234567, **hours}
+    rows = [{"id": "US:ACN", "m": "US", "s": "ACN"}, {"id": "US:TME", "m": "US", "s": "TME"}]
+    late = {**meta, "regularMarketTime": et(9, 42) - 86400}                                 # its last trade was yesterday
+    http = UrlHttp({"ACN,TME,^GSPC": {"spark": {"result": [v7("ACN", [et(9, 30), et(9, 40)], [100.0, 101.0], -18000, 98.0, meta), v7("TME", [et(9, 30) - 86400], [8.0], -18000, 7.9, late)]}}})
+    now = datetime.fromtimestamp(et(9, 43), timezone.utc)
+    LP.run(tmp_path, "US", rows, http, now=now, sess="regular")
+    doc = json.loads((tmp_path / "US" / "quotes.json").read_text())
+    assert doc["q"]["US:ACN"] == [101.7, 98.0, et(9, 42, 31), 101.7, "regular", 100.0, 103.9, 99.1, 1234567, int(now.timestamp())]
+    assert doc["hours"] == [et(9, 30), et(16, 0)] and doc["missing"] == ["_GSPC"] and http.urls == [(LP.SPARK, "false")]
+    # no answer at the next refresh: the numbers stay, and so does the time they were read
+    http.answers = {}
+    LP.run(tmp_path, "US", rows, http, now=datetime.fromtimestamp(et(9, 48), timezone.utc), sess="regular")
+    q = json.loads((tmp_path / "US" / "quotes.json").read_text())["q"]
+    assert q["US:ACN"][5:] == [100.0, 103.9, 99.1, 1234567, int(now.timestamp())]
+    assert http.urls[1:] == [(LP.SPARK, "false"), (LP.SPARK_PRICES, "false")]              # it asked the second endpoint before giving up
+
+
+def test_half_days_and_holidays():
+    """24 December 2026: Hong Kong trades the morning only, New York closes at 13:00; 25 December: no trading."""
+    z = lambda d, h, m=0: datetime(2026, 12, d, h, m, tzinfo=timezone.utc)   # noqa: E731
+    assert LP.phase("HK", z(24, 4, 20)) == ("regular", 300) and LP.phase("HK", z(24, 5, 30))[0] == "closed"
+    assert LP.phase("US", z(24, 17, 59))[0] == "regular" and LP.phase("US", z(24, 18, 10)) == ("post", 600) and LP.phase("US", z(24, 22, 30))[0] == "closed"
+    assert LP.phase("US", z(25, 15))[0] == LP.phase("HK", z(25, 3))[0] == "closed"
+    assert LP.next_window("HK", z(24, 5)) == z(28, 1, 35) and LP.next_window("US", z(24, 23)) == z(28, 9)
+    noon = 1797206400 + 10 * 86400                                                        # 24 Dec on the exchange's clock
+    assert LP.session_of("US", noon + 13 * 3600) == "post" and LP.session_of("US", noon - 86400 + 13 * 3600) == "regular"
+    assert LP.session_of("HK", noon + 12 * 3600 + 540) == "regular" and LP.session_of("HK", noon + 13 * 3600) == "post"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js not installed")
+def test_the_page_and_the_job_use_the_same_trading_days():
+    js = "const C = require('./site/calendar.js'), D = []; for (let t = Date.UTC(2026, 11, 1); t < Date.UTC(2028, 0, 1); t += 864e5) D.push(new Date(t).toISOString().slice(0, 10));" \
+         "console.log(JSON.stringify(Object.fromEntries(['HK', 'US'].map((m) => [m, { h: D.filter((d) => C.holiday(d, m)), x: D.filter((d) => C.half(d, m)) }]))))"
+    out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True, cwd=ROOT).stdout)
+    for m in ("HK", "US"):
+        assert set(out[m]["h"]) == LP.DAYS["HOLIDAYS"][m] and set(out[m]["x"]) == LP.DAYS["HALF"][m]
+        for d in LP.DAYS["HOLIDAYS"][m] | LP.DAYS["HALF"][m]:
+            assert datetime.fromisoformat(d).weekday() < 5
+
+
+# ---------------------------------------------------------------------- the day's official news
+ATOM = """<?xml version="1.0" encoding="ISO-8859-1" ?><feed xmlns="http://www.w3.org/2005/Atom">{}</feed>"""
+ENTRY = """<entry><title>{form} - {name} ({cik}) ({role})</title><link rel="alternate" type="text/html" href="https://www.sec.gov/Archives/edgar/data/{n}/{flat}/{acc}-index.htm"/>
+<summary type="html"> &lt;b&gt;Filed:&lt;/b&gt; 2026-12-23 &lt;b&gt;AccNo:&lt;/b&gt; {acc} &lt;b&gt;Size:&lt;/b&gt; 1 MB{items}</summary><updated>{when}</updated><category scheme="https://www.sec.gov/" label="form type" term="{form}"/>
+<id>urn:tag:sec.gov,2008:accession-number={acc}</id></entry>"""
+
+
+def entry(form, cik, acc, when, items=(), role="Filer"):
+    return ENTRY.format(form=form, name="X &amp; CO", cik=f"{cik:010d}", n=cik, acc=acc, flat=acc.replace("-", ""), when=when, role=role,
+                        items="".join(f" &lt;br&gt;Item {i}: x" for i in items))
+
+
+class NewsHttp:
+    def __init__(self, feeds, tickers=None, days=None):
+        self.feeds, self.tickers, self.days, self.asked = feeds, tickers, days or {}, []
+
+    def get_text(self, url, params, **kw):
+        assert kw["cache"] is False and url == FIL.SEC_LATEST
+        self.asked.append((params["type"], int(params["start"])))
+        pages = self.feeds.get(params["type"], [""])
+        n = int(params["start"]) // 100
+        return None if pages is None else ATOM.format(pages[n] if n < len(pages) else "")
+
+    def get_json(self, url, params=None, **kw):
+        if "sec.gov" in url:
+            return self.tickers
+        self.asked.append((params["fromDate"], kw.get("cache", True)))
+        rows = self.days.get(params["fromDate"], [])
+        return None if rows is None else {"result": json.dumps(rows)}
+
+
+def test_us_news_of_the_day_is_read_back_to_what_was_known(tmp_path):
+    index = [{"id": "US:ACN", "m": "US", "s": "ACN", "t": "S"}, {"id": "US:SPY", "m": "US", "s": "SPY", "t": "ETF"}]
+    tickers = {"fields": ["cik", "name", "ticker", "exchange"], "data": [[1467373, "Accenture", "ACN", "NYSE"], [5, "Other", "ZZZ", "NYSE"], [884394, "SPDR", "SPY", "NYSE"]]}
+    a = entry("8-K", 1467373, "0001467373-26-000001", "2026-12-23T11:02:03-05:00", ("2.02", "9.01"))
+    b = entry("8-K", 5, "0000000005-26-000002", "2026-12-23T10:30:00-05:00", ("4.02",))                   # not on the site
+    c = entry("8-K", 1467373, "0001467373-26-000003", "2026-12-23T10:00:00-05:00", ("9.01",))              # exhibits only: no news
+    d = entry("424B5", 1467373, "0001467373-26-000004", "2026-12-22T17:30:00-05:00")
+    http = NewsHttp({"8-K": [a + b + c], "424B5": [d]}, tickers)
+    now = datetime(2026, 12, 23, 16, 5, tzinfo=timezone.utc)
+    r = LN.refresh(tmp_path, "US", index, http, "2026-12-23T02:36+00:00", now)
+    doc = json.loads((tmp_path / "US" / "news.json").read_text())
+    assert r["news_ok"] and r["news_new"] == 1 and doc["read_utc"] == "2026-12-23T16:05:00Z" and {f for f, _ in http.asked} == set(FIL.LATEST_FORMS)
+    (x,) = doc["securities"]["US:ACN"]                                 # the share sale of 17:30 on the 22nd is older than the last full reading
+    assert (x["d"], x["t"], x["k"], x["i"]) == ("2026-12-23", "11:02", "results", "2.02") and x["seen"] == int(now.timestamp())
+    # one form can't be read: the news stays, the reading isn't complete, and the time of the last complete one stays
+    http.feeds["6-K"] = None
+    http.feeds["8-K"] = [entry("8-K", 1467373, "0001467373-26-000009", "2026-12-23T11:09:00-05:00", ("4.02",)) + a + b + c]
+    r = LN.refresh(tmp_path, "US", index, http, "2026-12-23T02:36+00:00", now.replace(minute=10))
+    doc = json.loads((tmp_path / "US" / "news.json").read_text())
+    assert not r["news_ok"] and r["missed"] == ["6-K"] and r["news_new"] == 1 and doc["read_utc"] == "2026-12-23T16:05:00Z" and not doc["ok"]
+    assert [y["k"] for y in doc["securities"]["US:ACN"]] == ["restate", "results"] and doc["securities"]["US:ACN"][1]["seen"] == int(now.timestamp())
+
+
+def test_hong_kong_news_of_the_day_is_asked_for_anew(tmp_path):
+    index = [{"id": "HK:0700", "m": "HK", "s": "0700", "t": "S"}, {"id": "HK:2800", "m": "HK", "s": "2800", "t": "ETF"}]
+    row = lambda t, code, title, cat, link: {"DATE_TIME": t, "STOCK_CODE": code, "TITLE": title, "LONG_TEXT": "Announcements and Notices - [" + cat + "]", "FILE_LINK": link}   # noqa: E731
+    days = {"20261223": [row("23/12/2026 12:31", "00700", "PROFIT WARNING", "Inside Information / Profit Warning", "/a.pdf"), row("23/12/2026 12:20", "09999", "PROFIT WARNING", "Profit Warning", "/b.pdf"),
+                         {"DATE_TIME": "23/12/2026 08:40", "STOCK_CODE": "00700", "TITLE": "NEXT DAY DISCLOSURE RETURN", "LONG_TEXT": "Next Day Disclosure Returns - [Share Buyback]", "FILE_LINK": "/c.pdf"}]}
+    http = NewsHttp({}, days=days)
+    now = datetime(2026, 12, 23, 4, 40, tzinfo=timezone.utc)
+    r = LN.refresh(tmp_path, "HK", index, http, "2026-12-23T02:36+00:00", now)
+    doc = json.loads((tmp_path / "HK" / "news.json").read_text())
+    assert r["news_ok"] and list(doc["securities"]) == ["HK:0700"] and [x["k"] for x in doc["securities"]["HK:0700"]] == ["warn"] and http.asked == [("20261223", False)]
+    http.days = {"20261223": None}                                      # no answer: an earlier list is never passed off as today's
+    r = LN.refresh(tmp_path, "HK", index, http, "2026-12-23T02:36+00:00", now.replace(minute=45))
+    doc = json.loads((tmp_path / "HK" / "news.json").read_text())
+    assert not r["news_ok"] and doc["read_utc"] == "2026-12-23T04:40:00Z" and doc["tried_utc"] == "2026-12-23T04:45:00Z" and len(doc["securities"]["HK:0700"]) == 1
+
+
+# ---------------------------------------------------------------------- the scores after each refresh
+def repo_with_data(folder: Path, n: int) -> Path:
+    git = lambda *a: subprocess.run(["git", "-C", str(folder), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True)   # noqa: E731
+    if not folder.exists():
+        folder.mkdir()
+        subprocess.run(["git", "init", "-q", "-b", "data", str(folder)], check=True, capture_output=True)
+        git("config", "uploadpack.allowFilter", "true")
+        git("config", "uploadpack.allowAnySHA1InWant", "true")
+    for f, x in (("index.json", []), ("filings.json", {"generated_utc": f"2026-12-23T0{n}:36+00:00"}), ("stocks/US_A.json", {"n": n}), ("prices/US_A.json", {}), ("intraday/US_A.json", {}), ("quick.json", {})):
+        p = folder / "site_data" / f
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(x))
+    git("add", "-A")
+    git("commit", "-q", "-m", str(n))
+    return folder
+
+
+def test_the_job_fetches_only_the_closing_data_it_needs_and_only_when_it_changed(tmp_path):
+    src = repo_with_data(tmp_path / "src", 1)
+    s = LK.SiteData(tmp_path / "copy", "o/r", "token")
+    s.url = "file://" + str(src)
+    site = s.refresh()
+    assert json.loads((site / "stocks" / "US_A.json").read_text()) == {"n": 1} and s.read_utc == "2026-12-23T01:36+00:00"
+    assert not (site / "intraday").exists() and not (site / "quick.json").exists()
+    sha = s.sha
+    assert s.refresh() == site and s.sha == sha
+    repo_with_data(src, 2)
+    s.refresh()
+    assert s.sha != sha and json.loads((site / "stocks" / "US_A.json").read_text()) == {"n": 2} and s.read_utc == "2026-12-23T02:36+00:00"
+    shutil.rmtree(src)                                                # GitHub doesn't answer: the copy already there is used
+    assert s.refresh() == site
+    with pytest.raises(Exception):
+        t = LK.SiteData(tmp_path / "none", "o/r", "token")
+        t.url = "file://" + str(src)
+        t.refresh()
+
+
+def test_a_failed_score_run_is_reported_and_does_not_stop_the_prices(tmp_path):
+    class NoData:
+        read_utc = None
+
+        def refresh(self):
+            raise RuntimeError("git fetch: no route")
+    now, reading = datetime(2026, 12, 23, 16, 5, tzinfo=timezone.utc), Future()
+    with pytest.raises(RuntimeError) as e:
+        LK.read_news(tmp_path, "US", [], HT.Http(cache_dir=tmp_path / "c"), NoData(), now)
+    reading.set_exception(e.value)
+    assert LK.score(tmp_path, "US", reading, now) == {"ok": False, "updated": "2026-12-23T16:05:00Z", "why": "failed"} and not (tmp_path / "US" / "grades.json").exists()

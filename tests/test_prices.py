@@ -77,3 +77,131 @@ def test_clean_prices_removes_duplicated_distribution():
     df.iloc[160, df.columns.get_loc("dividend")] = 0.65   # next quarter: a real one
     out, info = clean_prices(df, "etf")
     assert info["duplicate_dividends_removed"] == 1 and out["dividend"].sum() == pytest.approx(1.30)
+
+
+# rows copied from HKEX's Daily Quotations of 21 December 2026 (shortened)
+QUOTES = """<html><pre>
+                                 QUOTATIONS
+
+ CODE  NAME OF STOCK    CUR PRV.CLO./    ASK/    HIGH/      SHARES TRADED/
+                            CLOSING      BID     LOW        TURNOVER ($)
+
+     3 HK &amp; CHINA GAS   HKD    7.04     7.045    7.09           15,865,636
+                               7.045    7.04     6.995         111,592,681
+   853 MICROPORT        HKD TRADING SUSPENDED
+  2096 SIMCERE PHARMA   HKD   10.39     9.275    9.565          33,933,527
+                               9.265    9.265    8.90          316,481,052
+  2822 CSOP A50 ETF     HKD   13.11    13.08    13.18            1,296,300
+                              13.02    13.00    13.00           16,936,520
+  4333 CISCO-T          HKD     N/A      -        -                      -
+                                N/A   250.00      -                      -
+  9638 FERRETTI         HKD   23.00    23.00      -                      -
+                              23.00    20.00      -                      -
+ 55290 MS#HSI  RC2809L  HKD    0.050    0.058    0.058         211,875,720
+                               0.050    0.050    0.035       3,897,030,000
+                            SALES RECORDS FOR ALL STOCKS
+ 2096 SIMCERE PHARMA   [ 
+                       D400-9.00 X4,000-9.30 4,000-9.55 13,000-9.56 1,000-9.565 14,000-9.55 
+ 2822 CSOP A50 ETF     [ 600-13.17 209,800-13.15 76,000-13.16 5,000-13.17 
+                            SALES RECORDS OVER $500,000
+ 2822 CSOP A50 ETF     [ 209,800-13.15 ]
+</pre></html>"""
+
+
+def test_official_daily_quotations_are_read():
+    from engine.data.hkex import parse_daily_quotations
+    q = parse_daily_quotations(QUOTES)
+    assert set(q) == {3, 2096, 2822, 4333, 9638}                                             # suspended shares and warrants: no row
+    assert q[2822] == {"ccy": "HKD", "p": 13.11, "h": 13.18, "v": 1296300.0, "c": 13.02, "l": 13.0, "o": 13.17}
+    assert q[2096]["o"] == 9.55 and q[2096]["c"] == 9.265 and q[2096]["v"] == 33933527       # odd lots and manual trades don't open the day
+    assert q[9638]["c"] == 23.0 and q[9638]["v"] is None and q[4333]["c"] is None            # nominal price without a trade; no price at all
+
+
+def test_hong_kong_prices_are_repaired_from_the_exchange_file():
+    """18 Dec 2026: the price source gave 2822.HK a bar at 11.1966 without volume (the exchange: 13.11), and no bar for 21 Dec."""
+    from datetime import date
+    from engine.data.prices import repair_from_exchange
+    days = pd.to_datetime(["2026-12-16", "2026-12-17", "2026-12-18", "2026-12-22"])
+    df = pd.DataFrame({"open": [13.31, 13.41, 11.1966, 12.98], "high": [13.45, 13.47, 11.1966, 13.01], "low": [13.27, 13.40, 11.1966, 12.94],
+                       "close": [13.41, 13.42, 11.1966, 12.98], "volume": [973961.0, 2858014.0, 0.0, 2340926.0], "dividend": [0.0, 0, 0, 0]}, index=days)
+    df["adjclose"] = df["close"] * [0.99, 0.99, 0.99, 1.0]
+    df.attrs["dividends_without_price"] = {"2026-12-21": 0.13}
+    rows = {date(2026, 12, 17): {"c": 13.42, "h": 13.47, "l": 13.40, "v": 2858014.0, "o": 13.41},
+            date(2026, 12, 18): {"c": 13.11, "h": 13.13, "l": 13.06, "v": 2335606.0, "o": 13.07},
+            date(2026, 12, 21): {"c": 13.02, "h": 13.18, "l": 13.00, "v": 1296300.0, "o": 13.17},
+            date(2026, 12, 22): {"c": 12.98, "h": 13.01, "l": 12.94, "v": 2337326.0, "o": 12.98}, date(2026, 12, 23): None}
+    out, info = repair_from_exchange(df, rows)
+    assert info == {"equal": 2, "corrected": 1, "added": 1, "unclear": 0}
+    assert list(out["close"]) == [13.41, 13.42, 13.11, 13.02, 12.98] and list(out.index[-3:].day) == [18, 21, 22]
+    assert out.loc["2026-12-18", ["open", "high", "low", "volume"]].tolist() == [13.07, 13.13, 13.06, 2335606.0]
+    assert out.loc["2026-12-18", "adjclose"] == pytest.approx(13.11 * 0.99)                  # its dividend adjustment stays
+    assert out.loc["2026-12-21", "adjclose"] == pytest.approx(13.02) and out.loc["2026-12-21", "dividend"] == 0.13      # the lost dividend is back
+    assert df.loc["2026-12-18", "close"] == 11.1966                                          # the input is not changed
+    # a day without a trade is left alone; a day with volume that differs by more than 2% means another scale (a split): no change
+    same, info = repair_from_exchange(df, {date(2026, 12, 21): {"c": 13.02, "h": None, "l": None, "v": None}})
+    assert same is df and info["added"] == 0
+    split, info = repair_from_exchange(df, {**rows, date(2026, 12, 17): {"c": 26.84, "h": 27, "l": 26, "v": 1e6}})
+    assert split is df and info["unclear"] == 1
+
+
+def test_nightly_check_of_hong_kong_prices(monkeypatch):
+    from datetime import date
+    from engine.pipeline import collect as COL
+    q = {date(2026, 12, 21): {2822: {"c": 13.02, "h": 13.18, "l": 13.0, "v": 1296300.0, "o": 13.17}}, date(2026, 12, 22): {2822: {"c": 12.98, "h": 13.0, "l": 12.9, "v": 5.0}}}
+    asked = []
+    monkeypatch.setattr(COL.hkex, "daily_quotations", lambda http, d: asked.append(d) or q.get(d))
+    monkeypatch.setattr(COL.hkex, "saved_quotations", lambda: {})
+    px = pd.DataFrame({c: [13.0, 12.98] for c in ("open", "high", "low", "close", "adjclose")} | {"volume": [1.0, 1.0], "dividend": [0.0, 0.0]},
+                      index=pd.to_datetime(["2026-12-18", "2026-12-22"]))
+    b = [{"meta": {"id": "HK:2822", "market": "HK", "hk_code": 2822}, "prices": px}, {"meta": {"id": "US:SPY", "market": "US"}, "prices": px}]
+    out = COL.check_hk_prices(None, b, today=date(2026, 12, 22), days=5)
+    assert out["days"] == ["2026-12-21", "2026-12-22"] and out["added"] == 1 and out["repaired"] == ["HK:2822"]
+    assert all(d.weekday() < 5 for d in asked) and len(b[0]["prices"]) == 3 and b[1]["prices"] is px
+    assert asked[0] == date(2026, 12, 22) and asked == sorted(asked, reverse=True)           # the newest day first
+    # a site that hangs costs a limited time: after the budget no further day is asked for
+    asked.clear()
+    assert COL.check_hk_prices(None, b, today=date(2026, 12, 22), days=5, budget=-1)["days"] == [] and not asked
+
+
+def test_exchange_that_does_not_answer_is_left_alone_and_the_saved_days_are_used(monkeypatch):
+    """HKEX refuses GitHub's computers for the daily file: after four days without an answer no more are asked for, and
+    the official prices of 18 and 21 Dec 2026 kept with the code still repair the funds."""
+    from datetime import date
+    from engine.data import hkex
+    from engine.pipeline import collect as COL
+    saved = hkex.saved_quotations()
+    assert set(saved) >= {date(2026, 12, 18), date(2026, 12, 21)}
+    assert saved[date(2026, 12, 18)][2822] == {"c": 13.11, "h": 13.13, "l": 13.06, "v": 2335606, "o": 13.07}
+    assert saved[date(2026, 12, 21)][2822] == {"c": 13.02, "h": 13.18, "l": 13, "v": 1296300, "o": 13.17}
+    # (a fund's official close can lie outside the day's trades: it follows the last bid and ask prices; a day with odd
+    # lots only has no high and low)
+    assert all(len(t) > 150 and all(r["c"] > 0 and r["v"] > 0 and (r["h"] is None or 0 < r["l"] <= r["h"]) for r in t.values()) for t in saved.values())
+    asked = []
+    monkeypatch.setattr(COL.hkex, "daily_quotations", lambda http, d: asked.append(d))
+    px = pd.DataFrame({c: [13.42, 11.1966, 12.98] for c in ("open", "high", "low", "close", "adjclose")} | {"volume": [5.0, 0.0, 5.0], "dividend": [0.0, 0.0, 0.0]},
+                      index=pd.to_datetime(["2026-12-17", "2026-12-18", "2026-12-22"]))
+    b = [{"meta": {"id": "HK:2822", "market": "HK", "hk_code": 2822}, "prices": px}]
+    out = COL.check_hk_prices(None, b, today=date(2026, 12, 22))
+    assert asked == [date(2026, 12, 22), date(2026, 12, 17), date(2026, 12, 16), date(2026, 12, 15)] and out["asked"] == 4
+    assert out["corrected"] == 1 and out["added"] == 1 and list(b[0]["prices"]["close"]) == [13.42, 13.11, 13.02, 12.98]
+
+
+def test_days_the_price_source_loses_are_kept_from_the_previous_download():
+    from engine.data.prices import keep_known_days
+
+    def frame(rows):
+        df = pd.DataFrame([{"open": c, "high": c + .1, "low": c - .1, "close": c, "volume": v, "adjclose": c, "dividend": 0.0} for _, c, v in rows],
+                          index=pd.to_datetime([d for d, _, _ in rows]))
+        df.attrs["currency"] = "HKD"
+        return df
+    old = frame([("2026-12-17", 13.42, 9e5), ("2026-12-18", 13.11, 2e6), ("2026-12-21", 13.02, 1e6), ("2026-12-22", 12.98, 2e6)])
+    # a day later: 18 Dec is a made-up bar without volume, 21 Dec is missing, 22 Dec is there with a slightly different close
+    new = frame([("2026-12-17", 13.42, 9e5), ("2026-12-18", 11.1966, 0.0), ("2026-12-22", 12.99, 2e6), ("2026-12-23", 13.05, 1e6)])
+    out, kept = keep_known_days(new, old)
+    assert kept == 2 and list(out["close"]) == [13.42, 13.11, 13.02, 12.99, 13.05] and out.loc["2026-12-21", "high"] == pytest.approx(13.12)
+    assert out.attrs["currency"] == "HKD" and len(new) == 4 and new.loc["2026-12-18", "close"] == 11.1966
+    # a made-up bar in the previous copy (no volume) is never used; a share split between the two copies: nothing is kept
+    assert keep_known_days(new.drop(pd.Timestamp("2026-12-18")), frame([("2026-12-18", 11.1966, 0.0), ("2026-12-22", 12.98, 2e6)]))[1] == 0
+    half = frame([("2026-12-17", 6.71, 9e5), ("2026-12-22", 6.49, 2e6)])
+    assert keep_known_days(half, old)[1] == 0 and keep_known_days(half, old)[0] is half
+    assert keep_known_days(new, None)[1] == 0

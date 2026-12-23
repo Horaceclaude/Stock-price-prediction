@@ -1,6 +1,8 @@
 # A score that changes every day, and fresher prices
 
-> **Update (22 Dec 2026):** the Quick score is no longer shown as a rating of its own. It is now an input of the one quick-trade score (turned into an expected edge and averaged half and half with the chart record in its trend-and-momentum part, only in a market where the model's top 10% beat the average share after costs out of sample with at least 80% confidence); see docs/QUICK_TRADE_GRADE.md.
+> **Update (22 Dec 2026):** the Quick score is no longer shown as a rating of its own. It is the "short-term model rank", a small
+> input of the one quick-trade score: since 2015, low US stocks with a weak rank did about 0.1% worse over 5 days, and Hong
+> Kong stocks with a rank above 90 about 0.1% better. See docs/QUICK_TRADE_GRADE.md.
 
 *December 2026. How the site's short-term side works now, what it can and cannot do, and why. Not investment advice.*
 

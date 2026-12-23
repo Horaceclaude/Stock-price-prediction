@@ -5,7 +5,7 @@ name: Update website design
 on:
   push:
     branches: [main]
-    paths: ["site/**", "scripts/quick_grades.js"]
+    paths: ["site/**", "scripts/quick_grades.js", "scripts/quick_stats.json", "scripts/news_checks.json"]
   workflow_dispatch:
 
 permissions:
@@ -33,8 +33,8 @@ jobs:
             echo "Using the data saved by the last nightly run."
             # data saved before the Quick trades page existed: build its ranking from the stored stock pages
             [ -f build/data/quick.json ] || python scripts/quick_from_site_data.py build/data
-            # quick-trade grades with this design's grading code (site/quickgrade.js)
-            node scripts/quick_grades.js build/data || echo "quick-trade grades failed (the site works without them)"
+            # quick-trade scores with this design's code (site/quickgrade.js)
+            node scripts/quick_grades.js build/data || echo "quick-trade scores failed (the site works without them)"
           else
             pip install -q requests
             python scripts/fetch_live_data.py build/data

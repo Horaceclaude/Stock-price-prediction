@@ -1,15 +1,20 @@
-"""Keeps the website's live prices fresh all trading day, and starts the full update right after each market closes.
+"""Keeps the website's live prices and quick-trade scores fresh all trading day, and starts the full update right after
+each market closes.
 
 Why a long-running job instead of a timer: GitHub's scheduler starts this repository's timed jobs late, by 1 to 7
 hours, and sometimes not at all (measured in December 2026: the YouTube & news refresh set for 05:41 UTC ran at
 10:59; the nightly update set for 22:17 UTC starts about 23:30). Runs started by a workflow_dispatch event begin
 within seconds, so one run of .github/workflows/live.yml loops for up to about 5 h 45 min, refreshing whichever
-market is trading (scripts/live_prices.py), and before it stops it starts its successor. Timed runs remain only as a
+market is trading, and before it stops it starts its successor. A refresh has three steps: the prices
+(scripts/live_prices.py), the day's official company news (scripts/live_news.py) and the quick-trade scores from both
+(scripts/live_grades.js); one commit publishes them together, so a page never mixes two updates. Timed runs remain only as a
 watchdog: one that finds a live run already working ends at once.
 
 What it does, every few minutes on weekdays:
   * Hong Kong 09:35-12:25 and 13:10-16:35 HKT (prices delayed 15 minutes): every 5 minutes;
   * US pre-market 04:00-09:30 and after hours 16:00-20:15 New York time: every 10 minutes; regular session every 5;
+  * the scores move with the prices of the regular session only; the refreshes at the Hong Kong lunch break (the last one
+    before 13:00) and at noon in New York are kept as marked updates of the day;
   * pushes the files to the branch "live" (one commit, replaced each time), which the website reads;
   * at 16:40 HKT and 16:25 New York time starts the full update (nightly.yml) for the market that has just
     closed, in two steps: prices, scores and charts first (ready about an hour after the close), then that market's
@@ -18,7 +23,7 @@ What it does, every few minutes on weekdays:
     python scripts/live_keeper.py --out live [--minutes 345] [--after RUN_ID]
 
 Environment: GH_TOKEN (the workflow's GITHUB_TOKEN), GITHUB_REPOSITORY, GITHUB_RUN_ID, SPP_PHASE (coverage passed to
-the full update).
+the full update), SEC_CONTACT_EMAIL (the SEC asks automated readers for a contact address).
 """
 from __future__ import annotations
 
@@ -28,6 +33,7 @@ import os
 import subprocess
 import sys
 import time
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -36,6 +42,7 @@ import requests
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from engine.data.http import Http  # noqa: E402
+import live_news as LN  # noqa: E402
 import live_prices as LP  # noqa: E402
 
 API = "https://api.github.com"
@@ -179,6 +186,79 @@ class Branch:
         return False
 
 
+class SiteData:
+    """The closing data the scores are built on: the parts of the branch "data" that scripts/live_grades.js reads, fetched
+    again when that branch has changed (after each full update)."""
+    PARTS = ("/site_data/index.json", "/site_data/filings.json", "/site_data/stocks/", "/site_data/prices/")
+
+    def __init__(self, folder: Path, repo: str, token: str):
+        self.folder, self.url, self.sha, self.read_utc = folder, f"https://x-access-token:{token}@github.com/{repo}.git", "", None
+
+    def git(self, *args, timeout=300):
+        r = subprocess.run(["git", "-C", str(self.folder), *args], capture_output=True, text=True, timeout=timeout,
+                           env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+        if r.returncode != 0:
+            raise RuntimeError(f"git {args[0]}: {r.stderr[-300:]}".replace(self.url, "<repo>"))
+        return r.stdout
+
+    def refresh(self) -> Path:
+        """The folder with the site's data. Raises when there is none; an older copy is used when only the check fails."""
+        site = self.folder / "site_data"
+        try:
+            if not (self.folder / ".git").exists():
+                self.folder.mkdir(parents=True, exist_ok=True)
+                self.git("init", "-q")
+                self.git("remote", "add", "origin", self.url)
+                self.git("config", "remote.origin.promisor", "true")               # only these files are downloaded, in one go
+                self.git("config", "remote.origin.partialclonefilter", "blob:none")
+                self.git("sparse-checkout", "set", "--no-cone", *self.PARTS)
+            head = self.git("ls-remote", "origin", "refs/heads/data", timeout=60).split("\t")[0].strip()
+            if head and head != self.sha:
+                self.git("fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", "data")
+                self.git("checkout", "-q", "--detach", "FETCH_HEAD")
+                head = self.git("rev-parse", "HEAD").strip()
+                self.sha = head
+                try:
+                    self.read_utc = json.loads((site / "filings.json").read_text()).get("generated_utc")
+                except (OSError, ValueError):
+                    self.read_utc = None
+                print(f"closing data of the site: {head[:9]}, official news read until {self.read_utc}", flush=True)
+        except (RuntimeError, subprocess.SubprocessError) as exc:
+            if not self.sha:
+                raise
+            print("checking the site's data:", exc, flush=True)
+        return site
+
+
+def read_news(out: Path, market: str, index_rows: list[dict], http: Http, site: SiteData, now: datetime) -> Path:
+    """The site's closing data (fetched again when it changed) and the day's official company news. Runs while the prices are
+    downloaded, so it doesn't delay them."""
+    http.open_circuit.clear()
+    http.failures.clear()
+    data = site.refresh()
+    print(json.dumps(LN.refresh(out, market, index_rows, http, site.read_utc, now)), flush=True)
+    return data
+
+
+def score(out: Path, market: str, reading: Future, now: datetime) -> dict:
+    """The quick-trade scores of one market from the prices just fetched and the news just read. A failure leaves the last
+    scores as they are (the website shows their age) and is written to status.json."""
+    t0, stamp = time.time(), now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        data = reading.result(timeout=120)
+        r = subprocess.run(["node", str(Path(__file__).with_name("live_grades.js")), str(data), str(out), market, str(int(now.timestamp()))],
+                           capture_output=True, text=True, timeout=120)
+        if r.returncode != 0:
+            raise RuntimeError(f"live_grades.js: {(r.stderr or r.stdout)[-300:]}")
+        res = json.loads(r.stdout.strip().splitlines()[-1])
+        print(json.dumps(res), flush=True)
+        return {"ok": not res["off"], "updated": stamp, "why": res["off"], "live": res["live"], "waiting": res["waiting"], "done": res["done"],
+                "not_updated": res["not_updated"], "counts": res["counts"], "news_ok": res["news_ok"], "seconds": round(time.time() - t0)}
+    except Exception as exc:  # noqa: BLE001  (whatever went wrong with the scores, the prices go out)
+        print(f"scores of {market} not updated: {type(exc).__name__} {exc}", flush=True)
+        return {"ok": False, "updated": stamp, "why": "failed"}
+
+
 # ------------------------------------------------------------------ main loop
 def main(argv=None):
     ap = argparse.ArgumentParser()
@@ -214,7 +294,10 @@ def main(argv=None):
     markets = status.get("markets") or {}
     src = a.index or LP.site_data_url()
     index_rows, index_at = LP.load_index(src), time.time()
-    http = Http(cache_dir=Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "live_cache")
+    temp = Path(os.environ.get("RUNNER_TEMP", "/tmp"))
+    http, news_http = Http(cache_dir=temp / "live_cache"), Http(cache_dir=temp / "live_cache")
+    site = SiteData(temp / "live_site_data", repo, token)
+    pool = ThreadPoolExecutor(1)                         # reads the news while the prices are downloaded
     due: dict[str, float] = {}
     slow: dict[str, int] = {}
     tried: dict[str, tuple[int, float]] = {}
@@ -245,6 +328,7 @@ def main(argv=None):
             every = max(every, slow.get(m, 0))
             http.open_circuit.clear()
             http.failures.clear()
+            reading = pool.submit(read_news, Path(a.out), m, index_rows, news_http, site, now)
             res = LP.run(Path(a.out), m, index_rows, http, budget_s=240, now=now, sess=sess)
             total = res["ok"] + res["failed"]
             # Yahoo refusing most requests: ask half as often (up to every 30 minutes) until it answers again
@@ -260,6 +344,7 @@ def main(argv=None):
                           "next": datetime.fromtimestamp(due[m], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                           "no_trading_today": no_trading}
             print(json.dumps(res), flush=True)
+            markets[m]["scores"] = score(Path(a.out), m, reading, now)
             changed.append(m)
         for key, inputs in due_updates(now, held(done, tried, now), phase_name):
             try:
@@ -276,8 +361,9 @@ def main(argv=None):
         if changed:
             status = {"generated": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "run": me, "markets": markets,
                       "updates_started": done,
-                      "note": "Live prices from Yahoo Finance (delayed; Hong Kong at least 15 minutes), every 5 minutes "
-                              "in regular trading and every 10 in the US pre-market and after hours."}
+                      "note": "Prices from Yahoo Finance (Hong Kong delayed by at least 15 minutes) and the quick-trade scores "
+                              "worked out from them, every 5 minutes in regular trading and every 10 in the US pre-market "
+                              "and after hours."}
             status_path.write_text(json.dumps(status, separators=(",", ":")))
             branch.publish(f"Live prices {now:%Y-%m-%dT%H:%MZ}")
         # sleep until the next refresh, window, full update or the end of this run

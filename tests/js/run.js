@@ -156,27 +156,49 @@ if (mode === "indicators") {
   if (d.rank) out.rank = d.rank.map((s) => M.rankText(s));
   if (d.liq) out.liq = d.liq.map(([r, dd, I]) => M.liquidity(r, dd, I));
 } else if (mode === "quickgrade") {
-  // the quick-trade grade (site/quickgrade.js) on hand-made securities, and position sizes
+  // the quick-trade score (site/quickgrade.js) on hand-made securities, and position sizes; the history tables are the
+  // real ones (scripts/quick_stats.json)
   const QG = require(path.join(__dirname, "../../site/quickgrade.js"));
+  const stats = JSON.parse(fs.readFileSync(path.join(__dirname, "../../scripts/quick_stats.json"), "utf8"));
   out = d.cases.map((c) => {
-    const g = QG.grade(c.r, c.P, c.I || null, c.opt || {});
-    return { g, size: g && c.account ? QG.size(g, c.r, c.account) : null };
+    const g = QG.grade(c.r, c.P, Object.assign({ stats }, c.ctx), c.fees);
+    return { g, size: g && c.account ? QG.size(g, c.r, c.account, c.gap) : null };
   });
 } else if (mode === "qgcall") {
-  // one call of a site/quickgrade.js function: { calls: [{ fn, args }] }; typed arrays are passed as plain lists
+  // calls of site/quickgrade.js functions: { calls: [{ fn, args }] }; "@stats", "@US" and "@HK" stand for the history
+  // tables and for one market's part of them; a name that isn't a function gives that constant
   const QG = require(path.join(__dirname, "../../site/quickgrade.js"));
-  out = d.calls.map((c) => {
-    const args = (c.args || []).map((a) => (a && a.__f64 ? Float64Array.from(a.__f64) : a));
-    const result = QG[c.fn](...args);
-    return { result, args: args.map((a) => (a instanceof Float64Array ? Array.from(a) : a)) };
-  });
+  const stats = JSON.parse(fs.readFileSync(path.join(__dirname, "../../scripts/quick_stats.json"), "utf8"));
+  const named = { "@stats": stats, "@US": stats.markets.US, "@HK": stats.markets.HK };
+  out = d.calls.map((c) => (typeof QG[c.fn] !== "function" ? QG[c.fn] : QG[c.fn](...(c.args || []).map((a) => (typeof a === "string" && a in named ? named[a] : a)))));
 } else if (mode === "qgbuild") {
   // the nightly build (scripts/quick_grades.js) on a folder of hand-made securities
   const B = require(path.join(__dirname, "../../scripts/quick_grades.js"));
   const QG = require(path.join(__dirname, "../../site/quickgrade.js"));
   const items = B.load(d.dir), res = B.build(items, d.opts || {});
-  out = { tau2: res.tau2, rows: res.rows.map((x) => (x ? { id: x.id, row: B.row(x), own: x.own, pool: x.pool, ownEdge: x.ownEdge, poolEdge: x.poolEdge } : null)) };
+  out = { market: items.market, rows: res.rows.map((x, i) => {
+    if (!x) return null;
+    // what a page does with a stored row: price it again with the same costs
+    const row = JSON.parse(JSON.stringify(B.row(x))), again = QG.finish(QG.fromRow(row), { roundTrip: row.cost.rt });
+    return { id: x.id, row, direct: x.g.score, again: { score: again.score, label: again.label }, rs: items[i].rs, beta: items[i].beta };
+  }) };
+  // the place of each security in its market today
+  const placed = Object.fromEntries(out.rows.filter(Boolean).map((x) => [x.id, x.row]));
+  B.places(placed);
   out.monotonic = QG.monotonic(out.rows.filter(Boolean).map((x) => ({ score: x.row.g, label: x.row.v }))).length;
+} else if (mode === "livecall") {
+  // calls of scripts/live_grades.js functions: { calls: [{ fn, args }] }
+  const G = require(path.join(__dirname, "../../scripts/live_grades.js"));
+  out = d.calls.map((c) => G[c.fn](...c.args));
+} else if (mode === "liveday") {
+  // the updates of one trading day: { dir, market, steps: [{ now, quotes, news, dir }] }; every step reads the closing data again and
+  // gets the file of the step before, as the 5-minute job does
+  const A = require(path.join(__dirname, "../../scripts/quick_grades.js")), G = require(path.join(__dirname, "../../scripts/live_grades.js"));
+  let old = null;
+  out = d.steps.map((s) => { old = JSON.stringify(G.live(A.load(s.dir || d.dir, null, { market: d.market }), d.market, s.quotes, s.news, old && JSON.parse(old), s.now)); return JSON.parse(old); });
+} else if (mode === "handchecked") {
+  // news checked by a person (scripts/news_checks.json): { market, file }
+  out = require(path.join(__dirname, "../../scripts/quick_grades.js")).handChecked({ market: d.market }, d.file);
 } else if (mode === "rng") {
   const R = SIM.makeRng(d.seed), u = [], z = [], t = [], p = [];
   for (let i = 0; i < d.n; i++) { u.push(R()); z.push(R.normal()); t.push(R.t(d.nu)); p.push(R.poisson(d.lam)); }

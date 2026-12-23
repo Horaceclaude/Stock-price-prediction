@@ -1,261 +1,1003 @@
 {
- "checked_on": "2026-12-21",
- "window": "company news from 14 to 21 December 2026 (and what started a fall within 30 days), events due 22 to 29 December 2026; found by web search on 21 December 2026",
- "rubric": [
-  "past 7 days: rating downgrade -10, upgrade +10 (Womack 1996); price-target change of 10% or more, or one that crosses the share price, -5 / +5 (Brav and Lehavy 2003), smaller changes 0; confirmed guidance raise or major positive company event +10, profit warning, guidance cut or legal/regulatory blow -20; routine insider sales and unconfirmed reports 0",
-  "past 30 days: a sharp fall that began with company-specific bad news -10, one driven by sector-wide news -5 (Chan 2003: after news, prices tend to keep drifting; the bounce this trade counts on is mainly a no-news effect)",
-  "next 7 days: results checked by hand -> score 10 and no Buy (6-10 trading days away -10); a results date only estimated from past report dates is shown and, inside the week, blocks a Buy, but is not scored; a checked ex-dividend date -5 (a date guessed from earlier years is shown but not scored)",
-  "market-wide events (economic data, holiday hours, index changes) 0 for single securities; index-inclusion effects have largely disappeared since 2010 (Greenwood and Sammon 2025)"
+ "checked_on": "2026-12-22",
+ "applies_days": 7,
+ "window": "news from 8 to 22 December 2026 and events up to 30 December 2026, found by web search on 22 December 2026. Pages were read as search extracts, not opened one by one; HKEXnews documents were read in full.",
+ "who": "Names near the top of the list, and every security the same sector news touches. A name that isn't listed here was not checked by a person: it gets 0 points for this part.",
+ "rules": [
+  "analyst downgrade: -3",
+  "analyst target price cut, rating kept: -2",
+  "weak sales update that isn't a results announcement: -2",
+  "sector or market news that explains a fall and is still open (a law, interest rates, a commodity price): -2",
+  "news that directly hurts the company's own business (for example a law aimed at it): -4",
+  "results or guidance worse than expected, if the official-news part hasn't already taken points: -4",
+  "new good company news that isn't in the price yet: +3",
+  "share buyback, an event that can go either way, or nothing found: 0",
+  "all items together count for -5 to +5",
+  "a cause marked lasting: no Buy"
  ],
- "securities": {
-  "US:CRM": {
-   "items": [
-    {
-     "date": "2026-12-16",
-     "source": "247 Wall St.",
-     "url": "https://247wallst.com/investing/2026/12/17/salesforce-stock-is-down-57-and-just-got-a-sell-rating/",
-     "title": "KeyBanc downgraded Salesforce to Underweight (a sell rating) with a $145 target, the lowest on the Street; the shares fell 2.69% that Wednesday",
-     "effect": -10,
-     "why": "rating downgrade"
-    },
-    {
-     "date": "2026-12-14",
-     "source": "TIKR",
-     "url": "https://www.tikr.com/blog/canaccord-has-cut-its-salesforce-target-twice-this-month-at-225-it-still-says-the-selloff-went-too-far",
-     "title": "Canaccord Genuity cut its Salesforce price target to $225 from $260 (13.5%, its second cut this month) and kept a Buy rating",
-     "effect": -5,
-     "why": "price-target cut of 10% or more"
-    },
-    {
-     "date": "2026-12-03",
-     "source": "Zacks",
-     "url": "https://www.zacks.com/commentary/3039790/salesforce-crm-stock-slides-after-q3-earnings-buy-the-dip",
-     "title": "† (older than 7 days: counted by the 30-day rule for what started the fall) Shares slid after the quarterly results (2 Dec): a soft fourth-quarter outlook overshadowed the earnings beat; this news started the fall",
-     "effect": -10,
-     "why": "fall that began with company news"
-    }
-   ]
-  },
-  "US:OTIS": {
-   "items": [
-    {
-     "date": "2026-12-15",
-     "source": "MarketBeat (via search)",
-     "url": "https://www.marketbeat.com/instant-alerts/analyst-otis-worldwide-nyse-otis-stock-gets-price-target-cut-from-wells-fargo-company-2026-12-15/",
-     "title": "Wells Fargo cut its Otis price target to $74 from $75 (1.3%, still above the price) and kept Underweight",
-     "effect": 0,
-     "why": "small target change"
-    },
-    {
-     "date": "2026-12-08",
-     "source": "GuruFocus",
-     "url": "https://www.gurufocus.com/news/9245998/otis-worldwide-otis-shares-slide-54-as-service-margin-pressure-persists",
-     "title": "† (older than 7 days: counted by the 30-day rule for what started the fall) Shares fell 5.4% after the CEO warned that productivity and customer-retention problems will keep pressuring service margins in the fourth quarter; this news started the fall",
-     "effect": -10,
-     "why": "fall that began with company news"
-    }
-   ]
-  },
-  "US:ADM": {
-   "items": [
-    {
-     "date": "2026-12-17",
-     "source": "Trefis (via search)",
-     "url": "https://www.trefis.com/stock/adm/articles/635702/archer-daniels-midland-stock-11-straight-red-days-down-10/2026-12-17",
-     "title": "Eleven straight down days, about −10%; no company news found that started it (searches on 21 Dec)",
-     "effect": 0,
-     "why": "price move, no news"
-    }
-   ]
-  },
-  "US:HLT": {
+ "groups": [
+  {
+   "name": "Hang Seng Tech funds",
+   "ids": [
+    "HK:3033",
+    "HK:3032",
+    "HK:3067",
+    "HK:3088"
+   ],
    "items": [
     {
      "date": "2026-12-21",
-     "source": "Nasdaq (via Morningstar)",
-     "url": "https://www.morningstar.com/news/globe-newswire/9894784/nasdaq-announces-annual-reconstitution-of-the-nasdaq-100-index",
-     "title": "Hilton joined the Nasdaq-100 before the open on 21 Dec (announced 11 Dec); the inclusion effect has largely disappeared since 2010",
-     "effect": 0,
-     "why": "index change"
-    },
-    {
-     "date": "2026-12-15",
-     "source": "MarketBeat / alphai (via search)",
-     "url": "https://www.marketbeat.com/stocks/NASDAQ/HLT/",
-     "title": "An executive vice president sold 5,500 shares at $362.94 under a pre-set 10b5-1 plan",
-     "effect": 0,
-     "why": "routine insider sale"
-    },
-    {
-     "date": "2026-12-15",
-     "source": "FinExus (low-profile, not confirmed elsewhere)",
-     "url": "https://api.finexus.net/api/news/earnings/138508/html",
-     "title": "Report of a $3.5 billion buyback expansion and raised targets; Hilton's own releases show $3.5 billion increases in Jan 2026 and Nov 2024, not December 2026",
-     "effect": 0,
-     "why": "unconfirmed report, not scored"
+     "source": "NBC News",
+     "url": "https://www.nbcnews.com/business/economy/house-passes-ai-chip-export-limits-trump-nvidia-rcna615847",
+     "title": "The US House passed a package of chip export controls, one day after the Senate; it now goes to the President (no report of a signature was found on 22 December). Hong Kong chip shares fell the next day",
+     "effect": -2,
+     "why": "Chinese chip shares are falling after the US Congress passed new export limits"
     }
    ]
   },
-  "US:BAP": {
+  {
+   "name": "Asian chip shares",
+   "ids": [
+    "US:EWY",
+    "HK:3119"
+   ],
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "MLQ.ai",
+     "url": "https://mlq.ai/news/kospi-closes-down-22-as-chip-stocks-slide-toyota-hits-9-month-high",
+     "title": "South Korea's Kospi index closed 2.2% lower as chip shares slid, after the US House passed chip export controls",
+     "effect": -2,
+     "why": "Asian chip shares fell after the US Congress passed new chip export limits"
+    }
+   ]
+  },
+  {
+   "name": "Gold funds and gold miners",
+   "ids": [
+    "HK:3081",
+    "HK:2840",
+    "US:GLD",
+    "US:IAU",
+    "US:AEM",
+    "US:NEM",
+    "US:AU",
+    "US:B",
+    "US:GFI",
+    "US:FNV",
+    "US:WPM",
+    "HK:6693",
+    "HK:2099",
+    "HK:3330",
+    "HK:1818",
+    "HK:2259",
+    "HK:3939",
+    "HK:0340",
+    "HK:1787"
+   ],
+   "items": [
+    {
+     "date": "2026-12-21",
+     "source": "Kitco",
+     "url": "https://www.kitco.com/news/off-the-wire/2026-12-21/gold-falls-hawkish-fed-rate-outlook-ahead-us-inflation-data",
+     "title": "Gold fell because traders expect the US central bank to raise interest rates again; US inflation data (PCE) is due on Wednesday 23 December",
+     "effect": -2,
+     "why": "gold is falling because US interest rates may rise again"
+    }
+   ],
+   "note": [
+    [
+     "US PCE inflation data due 23 Dec 2026: a reading below expectations would support gold, one above would weigh on it",
+     "US inflation data comes out on 23 Dec 2026: a low number would help gold, a high one would hurt it",
+     "https://www.kitco.com/news/off-the-wire/2026-12-21/gold-falls-hawkish-fed-rate-outlook-ahead-us-inflation-data"
+    ]
+   ]
+  },
+  {
+   "name": "Bitcoin funds",
+   "ids": [
+    "HK:3042",
+    "US:IBIT"
+   ],
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "Yahoo Finance",
+     "url": "https://finance.yahoo.com/markets/crypto/articles/bitcoin-slides-below-45-000-064534286.html",
+     "title": "Bitcoin slid below US$45,000 while investors kept taking money out of US bitcoin funds",
+     "effect": -2,
+     "why": "investors are taking money out of bitcoin funds"
+    }
+   ],
+   "cause": [
+    "mixed",
+    "partly structural: persistent outflows from US spot bitcoin ETFs and a price below US$45,000 (22 Dec 2026)",
+    "partly lasting: investors keep taking money out of US bitcoin funds, and bitcoin fell below US$45,000 (22 Dec 2026)",
+    "https://finance.yahoo.com/markets/crypto/articles/bitcoin-slides-below-45-000-064534286.html"
+   ]
+  },
+  {
+   "name": "Macau casinos",
+   "ids": [
+    "HK:1128",
+    "HK:1928",
+    "HK:2282",
+    "HK:0027"
+   ],
+   "items": [
+    {
+     "date": "2026-12-14",
+     "source": "GGRAsia",
+     "url": "https://www.ggrasia.com/morgan-stanley-now-cautious-on-macau-gaming-sees-ggr-down-3pct-and-capex-rising-in-2027",
+     "title": "Morgan Stanley turned cautious on Macau casinos and expects their revenue to fall 3% in 2027; November revenue fell 11%, the sixth monthly fall in a row",
+     "effect": -2,
+     "why": "Macau casino revenue is falling and Morgan Stanley turned cautious"
+    }
+   ],
+   "cause": [
+    "lasting",
+    "fundamental: Macau gaming revenue fell 11% year on year in November 2026, the sixth consecutive monthly decline",
+    "probably lasting: Macau's casinos took 11% less in November 2026 than a year earlier, the sixth monthly fall in a row",
+    "https://www.casino.org/news/macau-losing-streak-hits-six-months-november-revenue-drops-11/"
+   ]
+  },
+  {
+   "name": "Hong Kong property trusts (REITs)",
+   "ids": [
+    "HK:0823",
+    "HK:0778",
+    "HK:2778"
+   ],
+   "items": [
+    {
+     "date": "2026-12-18",
+     "source": "Longbridge",
+     "url": "https://longbridge.com/en/news/309263493",
+     "title": "Hong Kong property trusts slipped as interest rates stay high (weekly recap; Link REIT -1.73% for the week)",
+     "effect": -2,
+     "why": "high interest rates weigh on property trusts"
+    }
+   ]
+  },
+  {
+   "name": "US regional banks",
+   "ids": [
+    "US:MTB",
+    "US:KRE",
+    "US:TFC",
+    "US:HBAN",
+    "US:FITB"
+   ],
+   "items": [
+    {
+     "date": "2026-12-16",
+     "source": "Kalkine",
+     "url": "https://kalkine.com/news/financial/why-did-the-regional-bank-etf-kre-fall-for-a-record-11-straight-sessions-shedding-125",
+     "title": "The US regional-bank fund KRE fell on 11 trading days in a row, a record, and lost 12.5%: higher rates squeeze what these banks earn on loans",
+     "effect": -2,
+     "why": "US regional banks are falling together on interest-rate worries"
+    }
+   ]
+  },
+  {
+   "name": "US natural gas",
+   "ids": [
+    "US:EQT",
+    "US:UNG"
+   ],
+   "items": [
+    {
+     "date": "2026-12-21",
+     "source": "Zacks",
+     "url": "https://www.zacks.com/stock/news/3048243/natural-gas-falls-10-weekly-but-multi-month-rally-offers-hope",
+     "title": "US natural gas fell 10% in a week: mild weather forecasts and record output",
+     "effect": -2,
+     "why": "the price of natural gas is falling"
+    }
+   ],
+   "cause": [
+    "mixed",
+    "commodity-driven: US natural gas fell 10% in a week on mild forecasts and record output (21 Dec 2026)",
+    "partly lasting: the price of US natural gas fell 10% in a week, because of mild weather forecasts and record output (21 Dec 2026)",
+    "https://www.zacks.com/stock/news/3048243/natural-gas-falls-10-weekly-but-multi-month-rally-offers-hope"
+   ]
+  }
+ ],
+ "securities": {
+  "HK:1913": {
+   "items": [
+    {
+     "date": "2026-12-16",
+     "source": "Futu News",
+     "url": "https://news.futunn.com/en/post/1007480020/major-banks-morgan-stanley-cuts-prada-s-01913-hk-target",
+     "title": "Morgan Stanley cut its Prada price target from HK$40 to HK$34 and kept its Equal-weight (neutral) rating: weaker demand for luxury goods",
+     "effect": -2,
+     "why": "Morgan Stanley cut its price target"
+    },
+    {
+     "date": "2026-12-16",
+     "source": "Futu News",
+     "url": "https://news.futunn.com/en/post/1007483960/hong-kong-stock-market-alert-prada-01913-drops-over-4",
+     "title": "Prada dropped over 4% on the day: Morgan Stanley expects sales growth at Miu Miu, its fastest-growing brand, to slow",
+     "effect": 0,
+     "why": "the reason given for the fall"
+    }
+   ],
+   "cause": [
+    "mixed",
+    "partly fundamental: weaker luxury demand and slowing growth at Miu Miu (Morgan Stanley, 16 Dec 2026); no official company news within 5 trading days",
+    "partly lasting: people buy fewer luxury goods and its brand Miu Miu is slowing (Morgan Stanley, 16 Dec 2026); the company itself announced nothing in the last 5 trading days",
+    "https://longbridge.com/en/news/308877626"
+   ]
+  },
+  "HK:2096": {
+   "items": [
+    {
+     "date": "2026-12-18",
+     "source": "HKEXnews",
+     "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1218/2026121800421.pdf",
+     "title": "The company says its chairman and chief executive is cooperating in an investigation by an authority in mainland China; it says the matter does not directly relate to the group's affairs. An acting chairman took over on 18 December",
+     "effect": 0,
+     "why": "counted in the official-news part"
+    },
+    {
+     "date": "2026-12-21",
+     "source": "Futu News",
+     "url": "https://news.futunn.com/en/post/1007973543/share-buybacks-on-december-21-han-tian-tiancheng-simcere-pharmaceutical",
+     "title": "Simcere bought back 6.012 million of its own shares for HK$56.5 million on 21 December",
+     "effect": 0,
+     "why": "buyback"
+    }
+   ],
+   "cause": [
+    "lasting",
+    "company-specific: the chairman and CEO is cooperating in an investigation by an authority in mainland China (HKEXnews, 18 Dec 2026); the company states that it does not directly relate to the group's affairs",
+    "probably lasting: its chairman and chief executive is part of an investigation by an authority in mainland China (company notice, 18 Dec 2026); the company says this isn't directly about its business",
+    "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1218/2026121800421.pdf"
+   ]
+  },
+  "HK:1112": {
+   "items": [
+    {
+     "date": "2026-12-15",
+     "source": "HKEXnews",
+     "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1215/2026121500785.pdf",
+     "title": "Special dividend of HK$0.44 a share: from 23 December 2026 a buyer no longer gets it (paid 11 January 2027)",
+     "effect": 0,
+     "why": "dividend"
+    },
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No news found that explains the fall since late November 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ],
+   "cause": [
+    "unclear",
+    "unclear: no company news found that explains the decline since late November 2026",
+    "not clear: no company news was found that explains the fall since late November 2026",
+    null
+   ]
+  },
+  "HK:0023": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No news found that explains the fall; Hong Kong bank shares have been weak in December 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ],
+   "cause": [
+    "unclear",
+    "unclear: no company-specific trigger found",
+    "not clear: no company news was found that explains the fall",
+    null
+   ]
+  },
+  "HK:0981": {
+   "items": [
+    {
+     "date": "2026-12-21",
+     "source": "NBC News",
+     "url": "https://www.nbcnews.com/business/economy/house-passes-ai-chip-export-limits-trump-nvidia-rcna615847",
+     "title": "The US House passed a package of chip export controls, one day after the Senate; it now goes to the President (no report of a signature was found on 22 December). It limits sales of chip-making machines to China",
+     "effect": -4,
+     "why": "the US Congress passed new limits on chip-making machines for China"
+    },
+    {
+     "date": "2026-12-22",
+     "source": "Chip Dispatch",
+     "url": "https://chipdispatch.com/articles/smic-hua-hong-slide-as-house-passes-chip-export-crackdown",
+     "title": "SMIC closed 6.6% lower on 22 December after the vote",
+     "effect": 0,
+     "why": "the price move"
+    }
+   ],
+   "cause": [
+    "lasting",
+    "regulatory: the US Congress passed export controls on chipmaking equipment (20-21 Dec 2026, sent to the President), and memory-chip prices fell sharply",
+    "probably lasting: the US Congress passed limits on selling chip-making machines to China (20-21 Dec 2026, sent to the President), and prices of memory chips fell sharply",
+    "https://chipdispatch.com/articles/smic-hua-hong-slide-as-house-passes-chip-export-crackdown"
+   ]
+  },
+  "HK:1347": {
+   "items": [
+    {
+     "date": "2026-12-21",
+     "source": "NBC News",
+     "url": "https://www.nbcnews.com/business/economy/house-passes-ai-chip-export-limits-trump-nvidia-rcna615847",
+     "title": "The US House passed a package of chip export controls, one day after the Senate; it now goes to the President (no report of a signature was found on 22 December). It limits sales of chip-making machines to China",
+     "effect": -4,
+     "why": "the US Congress passed new limits on chip-making machines for China"
+    },
+    {
+     "date": "2026-12-22",
+     "source": "Chip Dispatch",
+     "url": "https://chipdispatch.com/articles/smic-hua-hong-slide-as-house-passes-chip-export-crackdown",
+     "title": "Hua Hong closed 8.1% lower on 22 December after the vote",
+     "effect": 0,
+     "why": "the price move"
+    }
+   ],
+   "cause": [
+    "lasting",
+    "regulatory: the US Congress passed export controls on chipmaking equipment (20-21 Dec 2026, sent to the President), and memory-chip prices fell sharply",
+    "probably lasting: the US Congress passed limits on selling chip-making machines to China (20-21 Dec 2026, sent to the President), and prices of memory chips fell sharply",
+    "https://chipdispatch.com/articles/smic-hua-hong-slide-as-house-passes-chip-export-crackdown"
+   ]
+  },
+  "HK:6693": {
+   "items": [
+    {
+     "date": "2026-12-21",
+     "source": "AASTOCKS",
+     "url": "https://www.aastocks.com/en/stocks/news/aamm-content/aad2612211092/price-dropped",
+     "title": "Chifeng Gold dropped 8.1% on the morning of 21 December as gold prices fell",
+     "effect": 0,
+     "why": "the price move"
+    }
+   ],
+   "cause": [
+    "mixed",
+    "commodity-driven: gold fell on expectations of further US rate increases and a strong dollar (21-22 Dec 2026)",
+    "partly lasting: gold fell because US interest rates may rise again and the dollar is strong (21-22 Dec 2026)",
+    "https://www.kitco.com/news/off-the-wire/2026-12-21/gold-falls-hawkish-fed-rate-outlook-ahead-us-inflation-data"
+   ]
+  },
+  "HK:3081": {
+   "cause": [
+    "mixed",
+    "commodity-driven: gold fell on expectations of further US rate increases and a strong dollar (21-22 Dec 2026)",
+    "partly lasting: gold fell because US interest rates may rise again and the dollar is strong (21-22 Dec 2026)",
+    "https://www.kitco.com/news/off-the-wire/2026-12-21/gold-falls-hawkish-fed-rate-outlook-ahead-us-inflation-data"
+   ],
+   "items": []
+  },
+  "HK:2840": {
+   "cause": [
+    "mixed",
+    "commodity-driven: gold fell on expectations of further US rate increases and a strong dollar (21-22 Dec 2026)",
+    "partly lasting: gold fell because US interest rates may rise again and the dollar is strong (21-22 Dec 2026)",
+    "https://www.kitco.com/news/off-the-wire/2026-12-21/gold-falls-hawkish-fed-rate-outlook-ahead-us-inflation-data"
+   ],
+   "items": []
+  },
+  "HK:1128": {
    "items": [
     {
      "date": "2026-12-17",
-     "source": "Credicorp Form 6-K, as reported by TickerSpark (filing itself not opened)",
-     "url": "https://tickerspark.ai/market/credicorp-ltd-bap-climbs-10-5-on-prima-afp-shift-1797631282655",
-     "title": "Prima AFP (pension fund manager) moves to the Investment Management segment from 1 Jan 2027 (a reporting change); the report's '+10.5% after hours' is not in the price data (18 Dec close +1.42%)",
+     "source": "Longbridge",
+     "url": "https://longbridge.com/en/news/308994251",
+     "title": "Citi cut Wynn Macau to Neutral and now expects Macau casino revenue to fall 1% in 2027",
+     "effect": -3,
+     "why": "Citi downgraded it to Neutral"
+    }
+   ]
+  },
+  "HK:9911": {
+   "items": [
+    {
+     "date": "2026-12-11",
+     "source": "TipRanks",
+     "url": "https://www.tipranks.com/news/company-announcements/newborn-town-cancels-2-724-million-repurchased-shares",
+     "title": "The company cancelled 2.724 million shares it had bought back",
      "effect": 0,
-     "why": "administrative"
+     "why": "buyback"
     },
     {
-     "date": "December 2026 (exact date not confirmed)",
-     "source": "Finviz",
-     "url": "https://finviz.com/news/433909/credicorp-ltd-credicorps-2027-quarterly-earnings-releases",
-     "title": "Credicorp published its 2027 quarterly results dates (none in the coming week)",
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No news found that explains the fall",
      "effect": 0,
-     "why": "calendar notice"
+     "why": "nothing found"
+    }
+   ]
+  },
+  "HK:9896": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No news found that explains the fall; the company bought back shares on 8, 17 and 18 December 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "HK:6823": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No company news found for December 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "HK:1310": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No company news found for December 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "HK:1888": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No company news found for December 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "HK:0053": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No company news found for December 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "HK:3692": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No company news found for December 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "HK:6616": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No company news found for December 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "HK:9927": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No news found that explains the fall in December 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "HK:0551": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No news found that explains the fall in December 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "HK:1109": {
+   "items": [
+    {
+     "date": "2026-12-14",
+     "source": "Tiger Brokers",
+     "url": "https://www.itiger.com/news/1185741473",
+     "title": "November contracted sales fell 26.1% from a year earlier to about RMB17.0 billion; the first eleven months are up 2.4%",
+     "effect": -2,
+     "why": "its November sales fell 26.1%"
+    }
+   ]
+  },
+  "US:DHI": {
+   "items": [
+    {
+     "date": "2026-12-21",
+     "source": "24/7 Wall St.",
+     "url": "https://247wallst.com/investing/2026/12/21/lennar-stock-just-had-its-worst-week-since-april-2020-is-berkshire-early-or-wrong",
+     "title": "A rival, Lennar, reported a collapse in quarterly profit on 16 December and home builders fell together",
+     "effect": -2,
+     "why": "home builders are falling together after Lennar's weak results"
+    },
+    {
+     "date": "2026-12-19",
+     "source": "Journalarta",
+     "url": "https://journalarta.com/en/2026/12/19/d-r-hortons-11-dividend-increase-meets-falling-orders-and-a-new-low/",
+     "title": "D.R. Horton raised its dividend by 11% while its orders fell; the shares closed at a 52-week low",
+     "effect": 0,
+     "why": "company background"
+    }
+   ],
+   "cause": [
+    "mixed",
+    "sector-wide fundamental news: Lennar's weak quarter (16 Dec 2026) and high mortgage rates; no D.R. Horton filing within 5 trading days",
+    "partly lasting: a rival, Lennar, had a very weak quarter (16 Dec 2026) and home loans are expensive; D.R. Horton itself announced nothing in the last 5 trading days",
+    "https://kalkine.com/news/real-estate/why-homebuilders-remain-under-pressure-after-lennars-warning"
+   ]
+  },
+  "US:FISV": {
+   "items": [
+    {
+     "date": "2026-12-18",
+     "source": "Defense World",
+     "url": "https://www.defenseworld.net/2026/12/20/fiserv-nasdaqfisv-stock-price-target-cut-by-truist-financial.html",
+     "title": "Truist cut its price target from $65 to $53 and kept its Hold rating; 7 analysts say Buy, 23 Hold and 3 Sell",
+     "effect": -2,
+     "why": "Truist cut its price target"
+    }
+   ]
+  },
+  "US:CRM": {
+   "items": [
+    {
+     "date": "2026-12-15",
+     "source": "24/7 Wall St.",
+     "url": "https://247wallst.com/investing/2026/12/17/salesforce-stock-is-down-57-and-just-got-a-sell-rating/",
+     "title": "KeyBanc downgraded Salesforce to Underweight (a sell rating) with a $145 target",
+     "effect": -3,
+     "why": "KeyBanc downgraded it to a sell rating"
+    },
+    {
+     "date": "2026-12-17",
+     "source": "MarketBeat",
+     "url": "https://www.marketbeat.com/instant-alerts/analyst-salesforce-nyse-crm-stock-price-target-lowered-at-morgan-stanley-2026-12-17/",
+     "title": "Morgan Stanley cut its price target",
+     "effect": -2,
+     "why": "Morgan Stanley cut its price target"
+    }
+   ]
+  },
+  "US:PFE": {
+   "items": [
+    {
+     "date": "2026-12-15",
+     "source": "Stock Analysis",
+     "url": "https://stockanalysis.com/news/pfizer-2027-guidance-sales-decline-patent-losses/",
+     "title": "Pfizer expects adjusted earnings of $2.70 to $2.90 a share in 2027; analysts had expected about $2.94",
+     "effect": -4,
+     "why": "its 2027 outlook was below expectations"
     }
    ]
   },
   "US:ADSK": {
    "items": [
     {
-     "date": "2026-12-08",
-     "source": "Trefis / aktiencheck (via search)",
-     "url": "https://www.trefis.com/data/companies/ADSK?from=home_trending",
-     "title": "† (older than 7 days: counted by the 30-day rule for what started the fall) Strong quarter and a raised annual forecast, but a software-sector sell-off weighs on the shares (−7.1% since 31 Aug, from a lower P/E)",
-     "effect": -5,
-     "why": "fall driven by sector-wide news"
+     "date": "2026-12-21",
+     "source": "Nacionale",
+     "url": "https://www.nacionale.com/en/articles/will-claude-3d-builds-replace-cad-why-autodesk-stock-fell",
+     "title": "Autodesk fell about 3% on the day a new AI tool for 3D design was announced",
+     "effect": -2,
+     "why": "worries about new AI competitors"
     }
    ]
   },
-  "US:KRE": {
+  "US:TRI": {
    "items": [
     {
-     "date": "2026-12-15",
-     "source": "Stock Analysis (CNBC report)",
-     "url": "https://stockanalysis.com/news/bank-stocks-bear-market-record-losing-streak/",
-     "title": "US bank stocks fell 12 sessions in a row (a record) into a bear market; KRE closed 22.7% below its 52-week high on 15 Dec",
-     "effect": -5,
-     "why": "fall driven by sector-wide news"
-    },
+     "date": "2026-12-17",
+     "source": "Technewsreel",
+     "url": "https://technewsreel.com/software-and-development/thomson-reuters-stock-slumps-as-ai-competition-threatens-legal-dominance",
+     "title": "Thomson Reuters slumped on worries about new AI tools for lawyers",
+     "effect": -2,
+     "why": "worries about new AI competitors"
+    }
+   ]
+  },
+  "US:CCEP": {
+   "items": [
     {
      "date": "2026-12-21",
-     "source": "Market Chameleon (21 Dec) and Benzinga (22 Dec) differ; site prices: 18 Dec close 61.19, 21 Dec open 60.80",
-     "url": "https://marketchameleon.com/Overview/KRE/Dividends/",
-     "title": "Ex-dividend about US$0.41, taken as 21 Dec (the opening gap matches the dividend), so not in the coming week",
+     "source": "US SEC (company filing)",
+     "url": "https://www.sec.gov/Archives/edgar/data/1650107/000165010726000167/a20261221form6-kcompletion.htm",
+     "title": "The company finished its share buyback of up to €1 billion: 11,129,761 of its own shares since February 2026. A regular buyer is gone until a new programme starts",
      "effect": 0,
-     "why": "ex-dividend already passed"
+     "why": "the end of a buyback can go either way"
     },
     {
-     "date": "2026-12-16",
-     "source": "FinanceFeeds",
-     "url": "https://financefeeds.com/bank-stocks-end-a-record-12-day-losing-streak-but-the-bear-market-is-still-on/",
-     "title": "Bank stocks ended the record losing streak about 16 Dec, but remain in a bear market",
+     "date": "2026-12-17",
+     "source": "Company announcement, carried by Finviz",
+     "url": "https://finviz.com/news/434522/coca-cola-europacific-partners-plc-proposed-denmark-and-finland-franchise-transition",
+     "title": "A non-binding letter of intent to take over the bottling of Coca-Cola in Denmark and Finland from 1 January 2029; not certain yet, and not a reason for a move this week",
      "effect": 0,
-     "why": "context"
+     "why": "too far away to matter this week"
     }
    ],
-   "exdiv": "2026-12-21"
+   "cause": [
+    "temporary",
+    "sector rotation, judged from prices: from 14 to 21 December 2026 the consumer-staples fund XLP lost 2.0% and CCEP 2.4% while the S&P 500 fund SPY gained 4.9%; no adverse company news was found",
+    "probably temporary, judged from prices: from 14 to 21 December 2026 the fund of everyday-goods companies (XLP) lost 2.0% and CCEP 2.4% while the S&P 500 fund (SPY) gained 4.9%; no bad news about the company was found",
+    null
+   ]
   },
-  "US:BMO": {
+  "US:LLY": {
    "items": [
     {
-     "date": "2026-12-15",
-     "source": "Stock Analysis (CNBC report)",
-     "url": "https://stockanalysis.com/news/bank-stocks-bear-market-record-losing-streak/",
-     "title": "Part of the bank-stock bear market (record 12-day losing streak to 15 Dec)",
-     "effect": -5,
-     "why": "fall driven by sector-wide news"
+     "date": "2026-12-17",
+     "source": "Stock Analysis",
+     "url": "https://stockanalysis.com/news/fda-approves-novo-glemway-obesity-shot/",
+     "title": "The US drug regulator approved Novo Nordisk's new weight-loss injection Glemway, a rival to Lilly's Zepbound. In a direct comparison it missed its goal against Zepbound",
+     "effect": -2,
+     "why": "a rival's new weight-loss drug was approved"
+    }
+   ],
+   "cause": [
+    "mixed",
+    "mixed: large drug makers declined together (14 to 21 December 2026: Pfizer -6.6%, Merck -2.1%, Lilly -3.6%), and a rival obesity drug (Novo Nordisk's Glemway) was approved on 17 December",
+    "mixed: big drug makers fell together (14 to 21 December 2026: Pfizer -6.6%, Merck -2.1%, Lilly -3.6%), which often passes; and a rival's weight-loss drug (Glemway by Novo Nordisk) was approved on 17 December, which stays",
+    "https://stockanalysis.com/news/fda-approves-novo-glemway-obesity-shot/"
+   ]
+  },
+  "US:GILD": {
+   "items": [
+    {
+     "date": "2026-12-14",
+     "source": "TradingKey",
+     "url": "https://www.tradingkey.com/news/market-movers/262348205-market-movers-gild-20261214",
+     "title": "The shares fell 4.0% on doubts whether its new blood-cancer therapy anito-cel is better than a rival treatment",
+     "effect": 0,
+     "why": "counted under the decision that is due"
+    }
+   ],
+   "cause": [
+    "unclear",
+    "event risk: doubts about the cell therapy anito-cel ahead of the FDA decision (target date 23 December 2026)",
+    "open: people doubt its new cancer therapy anito-cel, and the US drug regulator's decision is due by 23 December 2026",
+    "https://www.gilead.com/news/news-details/2026/gilead-and-kite-advance-leadership-with-new-data-across-pipeline-and-portfolio-at-ash-2026"
+   ],
+   "block": [
+    "the FDA decision on the cell therapy anito-cel is due by 23 December 2026 (binary event)",
+    "the US drug regulator decides on its new cancer therapy anito-cel by 23 December 2026: a yes or a no can move the price sharply overnight"
+   ]
+  },
+  "US:TRV": {
+   "items": [
+    {
+     "date": "2026-12-11",
+     "source": "Defense World (MarketBeat)",
+     "url": "https://www.defenseworld.net/2026/12/13/travelers-companies-nysetrv-rating-lowered-to-underweight-at-wells-fargo-company.html",
+     "title": "Wells Fargo downgraded Travelers to Underweight (a negative view) with a $374 target, because insurance prices are easing",
+     "effect": -3,
+     "why": "Wells Fargo downgraded it"
+    }
+   ],
+   "cause": [
+    "mixed",
+    "mixed: the Wells Fargo downgrade of 11 December 2026, and a decline of the whole group (10 trading days to 21 December: Travelers -7.3%, Chubb -6.1%, Hartford -6.5%)",
+    "mixed: Wells Fargo lowered its rating on 11 December 2026, and all big insurers fell (10 trading days to 21 December: Travelers -7.3%, Chubb -6.1%, Hartford -6.5%)",
+    "https://www.defenseworld.net/2026/12/13/travelers-companies-nysetrv-rating-lowered-to-underweight-at-wells-fargo-company.html"
+   ]
+  },
+  "US:COST": {
+   "items": [
+    {
+     "date": "2026-12-10",
+     "source": "Company results, GlobeNewswire",
+     "url": "https://www.globenewswire.com/news-release/2026/12/10/3419636/0/en/index.html",
+     "title": "Quarterly results: sales at comparable stores +11.0%, profit $5.66 a share after $4.50 a year before. Sources disagree whether that beat the forecasts; the shares fell on the next three days",
+     "effect": 0,
+     "why": "mixed results"
+    }
+   ],
+   "cause": [
+    "unclear",
+    "unclear: the shares declined on the three days after the 10 December 2026 results; no article giving the reason was found",
+    "not clear: the shares fell on the three days after the results of 10 December 2026; no article gives the reason",
+    null
+   ]
+  },
+  "US:CSX": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 12 to 22 December 2026 was found that would move CSX",
+     "effect": 0,
+     "why": "nothing found"
     }
    ]
   },
-  "US:MTB": {
+  "US:CAH": {
    "items": [
     {
-     "date": "2026-12-15",
-     "source": "Stock Analysis (CNBC report)",
-     "url": "https://stockanalysis.com/news/bank-stocks-bear-market-record-losing-streak/",
-     "title": "Part of the bank-stock bear market (record 12-day losing streak to 15 Dec)",
-     "effect": -5,
-     "why": "fall driven by sector-wide news"
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 12 to 22 December 2026 was found that would move Cardinal Health",
+     "effect": 0,
+     "why": "nothing found"
     }
    ]
   },
-  "US:SPY": {
-   "exdiv": "2026-12-18",
+  "US:BDX": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 12 to 22 December 2026 was found that would move Becton Dickinson",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:RVMD": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 12 to 22 December 2026 was found. The US approval of its cancer drug dates from August 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "HK:0006": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No company news found that explains the fall of the Hong Kong utilities from 11 to 17 December 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ],
+   "cause": [
+    "unclear",
+    "unclear: no company announcement; Hong Kong utilities declined together from 11 to 17 December 2026 (Power Assets -7.3%, CLP -5.9%, CKI -3.8%), possibly on US interest-rate expectations",
+    "not clear: no company news; Hong Kong's power companies fell together from 11 to 17 December 2026 (Power Assets -7.3%, CLP -5.9%, CKI -3.8%), perhaps because US interest rates may rise",
+    null
+   ]
+  },
+  "HK:1038": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No company news found that explains the fall of the Hong Kong utilities from 11 to 17 December 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ],
+   "cause": [
+    "unclear",
+    "unclear: no company announcement; Hong Kong utilities declined together from 11 to 17 December 2026 (Power Assets -7.3%, CLP -5.9%, CKI -3.8%), possibly on US interest-rate expectations",
+    "not clear: no company news; Hong Kong's power companies fell together from 11 to 17 December 2026 (Power Assets -7.3%, CLP -5.9%, CKI -3.8%), perhaps because US interest rates may rise",
+    null
+   ]
+  },
+  "HK:0002": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No company news found that explains the fall of the Hong Kong utilities from 11 to 17 December 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ],
+   "cause": [
+    "unclear",
+    "unclear: no company announcement; Hong Kong utilities declined together from 11 to 17 December 2026 (Power Assets -7.3%, CLP -5.9%, CKI -3.8%), possibly on US interest-rate expectations",
+    "not clear: no company news; Hong Kong's power companies fell together from 11 to 17 December 2026 (Power Assets -7.3%, CLP -5.9%, CKI -3.8%), perhaps because US interest rates may rise",
+    null
+   ]
+  },
+  "HK:0019": {
+   "items": [
+    {
+     "date": "2026-12-13",
+     "source": "HKEXnews",
+     "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1213/2026121300003.pdf",
+     "title": "Swire Pacific sold 4.15% of Cathay Pacific at HK$14.23 a share (known since 23 November). It keeps about 35.00% and says it does not intend to sell more",
+     "effect": 0,
+     "why": "known since November"
+    }
+   ],
+   "cause": [
+    "unclear",
+    "unclear: no company announcement explains the decline of the A shares by 4.0% in the 10 trading days to 22 December 2026",
+    "not clear: no company news explains why the A shares fell 4.0% in the 10 trading days to 22 December 2026",
+    null
+   ]
+  },
+  "HK:0087": {
+   "items": [
+    {
+     "date": "2026-12-13",
+     "source": "HKEXnews",
+     "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1213/2026121300003.pdf",
+     "title": "Swire Pacific sold 4.15% of Cathay Pacific at HK$14.23 a share (known since 23 November). It keeps about 35.00% and says it does not intend to sell more",
+     "effect": 0,
+     "why": "known since November"
+    }
+   ]
+  },
+  "HK:0293": {
+   "items": [
+    {
+     "date": "2026-12-13",
+     "source": "HKEXnews",
+     "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1213/2026121300003.pdf",
+     "title": "Swire Pacific sold 4.15% of Cathay Pacific at HK$14.23 a share (known since 23 November). It keeps about 35.00% and says it does not intend to sell more",
+     "effect": 0,
+     "why": "known since November"
+    },
+    {
+     "date": "2026-12-18",
+     "source": "HKEXnews",
+     "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1218/2026121800502.pdf",
+     "title": "November traffic: more than 3.2 million passengers, 4% more than a year before; cargo at a similar level to the year before",
+     "effect": 0,
+     "why": "about as expected"
+    }
+   ]
+  },
+  "HK:0116": {
+   "items": [
+    {
+     "date": "2026-12-14",
+     "source": "Eastmoney (in Chinese)",
+     "url": "https://wap.eastmoney.com/a/202612143954640773.html",
+     "title": "The shares jumped on 14 December when gold jewellery prices rose; the later fall gave that jump back",
+     "effect": 0,
+     "why": "the price move"
+    }
+   ],
+   "cause": [
+    "mixed",
+    "mixed: the decline of 4.1% in 5 trading days reverses the one-day jump of 14 December 2026; the gold fund 2840 lost 3.1% in the same days. A data breach reported on 12 November is still being investigated",
+    "mixed: the fall of 4.1% in 5 trading days only gives back the jump of 14 December 2026; the gold fund 2840 lost 3.1% in the same days. A theft of customer data reported on 12 November is still being investigated",
+    "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1112/2026111201492.pdf"
+   ]
+  },
+  "HK:0622": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "No news found for the jump of 18 December and the fall of 21 December 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ],
+   "note": [
+    [
+     "a pending acquisition will be paid with 1,180,000,000 new shares at HK$2.70 (announced 21 September 2026)",
+     "it plans to pay for a purchase with 1,180,000,000 new shares at HK$2.70 each (announced 21 September 2026)",
+     "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/0921/2026092100021.pdf"
+    ]
+   ]
+  },
+  "HK:6160": {
+   "items": [
+    {
+     "date": "2026-12-14",
+     "source": "MT Newswires, on Yahoo Finance",
+     "url": "https://finance.yahoo.com/healthcare/articles/beone-says-phase-3-trial-105349197.html",
+     "title": "Good trial data for its cancer drug Brukinsa: 43% less risk that the disease gets worse. The share was already near its highest price in a year",
+     "effect": 0,
+     "why": "already in the price"
+    }
+   ]
+  },
+  "HK:1113": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "web search",
+     "url": "",
+     "title": "Only a routine renewal of leasing limits with CK Hutchison (18 December 2026) was found",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "HK:1398": {
    "items": [
     {
      "date": "2026-12-18",
-     "source": "site data (dividend of $2.337 recorded)",
-     "url": "",
-     "title": "Went ex-dividend on 18 Dec, before this week",
+     "source": "HKEXnews",
+     "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1218/2026121801292.pdf",
+     "title": "The bank will put RMB10 billion into a state-backed internet investment fund",
      "effect": 0,
-     "why": "no ex-dividend in the coming week"
+     "why": "small for a bank of this size"
+    },
+    {
+     "date": "2026-12-09",
+     "source": "HKEXnews",
+     "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1209/2026120901288.pdf",
+     "title": "China's market regulator approved the bank's plan to issue new A shares within 12 months; no date yet",
+     "effect": 0,
+     "why": "known since September"
     }
    ]
   },
-  "US:VOO": {
-   "exdiv": "2026-12-21",
+  "HK:0300": {
    "items": [
     {
-     "date": "2026-12-21",
-     "source": "site live quotes (previous close adjusted from 670.70 to 668.656 on 21 Dec)",
-     "url": "",
-     "title": "Went ex-dividend on 21 Dec (about $2.04), already in today's close",
+     "date": "2026-12-11",
+     "source": "HKEXnews (in Chinese)",
+     "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1211/2026121101053_c.pdf",
+     "title": "Midea cancelled the shares it had bought back; the buyback itself has ended",
      "effect": 0,
-     "why": "no ex-dividend in the coming week"
+     "why": "buyback"
     }
    ]
   },
-  "US:QQQ": {
-   "exdiv": "2026-12-21",
+  "HK:1788": {
    "items": [
     {
-     "date": "2026-12-21",
-     "source": "site live quotes (previous close adjusted from 677.90 to 676.72 on 21 Dec)",
-     "url": "",
-     "title": "Went ex-dividend on 21 Dec (about $1.18), already in today's close; Nasdaq-100 reconstitution took effect the same morning",
+     "date": "2026-12-10",
+     "source": "HKEXnews",
+     "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1210/2026121000658.pdf",
+     "title": "An employee was charged with laundering crime money; the company calls it personal conduct that has nothing to do with its business",
      "effect": 0,
-     "why": "no ex-dividend in the coming week"
+     "why": "doesn't change the takeover price"
     }
-   ]
-  },
-  "US:TQQQ": {
-   "exdiv": "2026-12-23",
-   "items": [
-    {
-     "date": "2026-12-23",
-     "source": "ProShares 2026 ETF announcements",
-     "url": "https://www.proshares.com/etf-announcements/2026-etf-announcements",
-     "title": "Distribution ex-date 23 Dec",
-     "effect": 0,
-     "why": "ex-dividend in the window (scored by the ex-dividend rule)"
-    }
-   ]
-  },
-  "US:SQQQ": {
-   "exdiv": "2026-12-23",
-   "items": [
-    {
-     "date": "2026-12-23",
-     "source": "ProShares 2026 ETF announcements",
-     "url": "https://www.proshares.com/etf-announcements/2026-etf-announcements",
-     "title": "Distribution ex-date 23 Dec",
-     "effect": 0,
-     "why": "ex-dividend in the window (scored by the ex-dividend rule)"
-    }
-   ]
-  },
-  "HK:7226": {
-   "items": [
-    {
-     "date": "—",
-     "source": "site data",
-     "url": "",
-     "title": "A 2x daily-leveraged fund: held at 49 by the leveraged-fund rule whatever the news",
-     "effect": 0,
-     "why": "rule"
-    }
+   ],
+   "note": [
+    [
+     "the parent group's buy-out at HK$3.00 cash was approved on 30 November 2026 and the price will not be increased; indicative dates: last trading day 5 January 2027, court hearing 21 January, delisting 1 February",
+     "its parent group buys the company for HK$3.00 cash a share: approved on 30 November 2026, and the price will not be raised. Planned dates: last trading day 5 January 2027, court hearing 21 January, off the exchange on 1 February",
+     "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1130/2026113001303.pdf"
+    ]
    ]
   }
  }
