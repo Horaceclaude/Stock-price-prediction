@@ -406,11 +406,12 @@
     return next.length || later.length ? { next, later, off: known.reduce((a, q) => a + q.a, 0), unknown: next.length > known.length } : null;
   }
 
-  // the year-end rebound of the year's losers in the US, one number per December: how much better they did than comparable stocks
-  // on average (a year counts by its number of cases, 50 at most), and in how many years they did
+  // the year-end rebound of the year's losers in the US: how much better they did than comparable stocks on average (the number of
+  // the test table; without it, every year counts by its number of cases, 50 at most), and in how many years they did
   function losersEdge(S) {
     const years = (S || {}).losers || [], w = years.map((q) => Math.min(q.n, 50)), sum = w.reduce((a, q) => a + q, 0);
-    return { avg: sum ? years.reduce((a, q, i) => a + q.extra * w[i], 0) / sum : null, up: years.filter((q) => q.extra > 0).length, years };
+    const all = ((((S || {}).tested || {}).loser || {}).all || {}).alike;
+    return { avg: all ? all[0] : sum ? years.reduce((a, q, i) => a + q.extra * w[i], 0) / sum : null, up: years.filter((q) => q.extra > 0).length, years };
   }
 
   // ------------------------------------------------------------------ news (0-10, neutral 5), why it is low, and what could make it rise
@@ -460,8 +461,8 @@
       why.push([J(`Turn of the year: signals in the last 10 sessions of the year were followed by an average ${z[0]} return of ${pct(y[0], 2, true)} over 5 trading days (${y[2]} years, positive in ${y[3]}), against ${pct(y[4], 2, true)} in ordinary weeks of the same years`, `The turn of the year: bought in the last 10 trading days of a year, ${z[1]} made ${pct(y[0], 2, true)} on average in 5 trading days (${y[2]} years, a gain in ${y[3]} of them), against ${pct(y[4], 2, true)} in ordinary weeks of the same years`), null]); }
     if (sell) why.push([J(`Rebound after a market-wide decline: after index falls of this size the next 5 trading days averaged ${pct(S.base[state][3], 2, true)}, with large losses in crashes`, `A bounce after the whole market fell: after falls this big, the next 5 trading days made ${pct(S.base[state][3], 2, true)} on average, but with big losses in crashes`), null]);
     if (loser && left <= 9) { const { avg: edge, up, years: L } = losersEdge(S);
-      why.push([J(`Year-end rebound of the year's losers (${pct(x.r250, 0, true)} over 12 months): bought in the last 5 trading days of the year, they beat comparable stocks by ${pct(edge, 1)} on average, in ${up} of ${L.length} years${left > 4 ? `; the window opens at the close of ${iso(tradingDay(x.day, left - 4, market))}` : "; the window is open"}`,
-        `The year's losers often bounce at the turn of the year (this one: ${pct(x.r250, 0, true)} in 12 months): bought in the last 5 trading days of the year, they did ${pct(edge, 1)} better than similar shares on average, in ${up} of ${L.length} years${left > 4 ? `; those days start at the close of ${iso(tradingDay(x.day, left - 4, market))}` : "; those days are now"}`), null]); }
+      why.push([J(`Year-end rebound of the year's losers (${pct(x.r250, 0, true)} over 12 months): bought in the last 5 trading days of the year, they beat comparable stocks by ${pct(edge, 2)} on average, in ${up} of ${L.length} years${left > 4 ? `; the window opens at the close of ${iso(tradingDay(x.day, left - 4, market))}` : "; the window is open"}`,
+        `The year's losers often bounce at the turn of the year (this one: ${pct(x.r250, 0, true)} in 12 months): bought in the last 5 trading days of the year, they did ${pct(edge, 2)} better than similar shares on average, in ${up} of ${L.length} years${left > 4 ? `; those days start at the close of ${iso(tradingDay(x.day, left - 4, market))}` : "; those days are now"}`), null]); }
     if (news.good) why.push([J(`Positive profit alert (${news.good.d})`, `It said its profit will be higher (${news.good.d})`), news.good.u]);
     if (news.buyback) why.push([J(`The company is buying back its own shares (${news.buyback.d})`, `The company is buying back its own shares (${news.buyback.d})`), news.buyback.u]);
     for (const it of (web && web.why) || []) why.push([J(it[0], it[1] || it[0]), it[2] || null]);
