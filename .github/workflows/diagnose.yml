@@ -82,4 +82,4 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install requests==2.34.2
-      - run: python scripts/diagnose_newsfeeds.py
+      - run: python scripts/diagnose_newsfeeds.py ${{ contains(github.event.inputs.symbols, '-') && github.event.inputs.symbols || '' }}
