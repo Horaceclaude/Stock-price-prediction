@@ -517,3 +517,17 @@ def test_kalman_filter_equals_the_textbook_steps_in_numpy():
         B.append(b)
     al, be, lik = timeseries._kalman_run(y, x, qa, qb, r)
     assert np.array_equal(al, np.array(A)) and np.array_equal(be, np.array(B)) and lik == ll
+
+
+def test_a_share_that_hardly_trades_gets_no_volatility_model_but_its_recent_livelier_years_may():
+    rng = np.random.default_rng(3)
+    r = rng.standard_t(5, 1500) * .01
+    thin = np.where(rng.random(1500) < .5, 0.0, r)
+    m = volatility.fit_garch(thin, "gjr", "t")
+    assert not m["ok"] and m["reason"].startswith("the price did not move on ") and m["reason"].endswith("% of the days") and not m.get("too_short")
+    assert volatility.ewma_filtered(thin)["ok"]                    # what is used instead
+    m = volatility.fit_garch(np.where(rng.random(1500) < .05, 0.0, r), "gjr", "t")
+    assert m["ok"] and m["window_days"] == 1500
+    later = np.concatenate([np.where(rng.random(900) < .9, 0.0, r[:900]), r[900:]])      # traded properly only since it was listed on a big exchange
+    m = volatility.fit_garch(later, "gjr", "t")
+    assert m["ok"] and m["window_days"] in (500, 750)

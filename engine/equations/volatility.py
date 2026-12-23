@@ -129,8 +129,18 @@ def fit_garch(returns, kind: str = "gjr", dist: str = "t", horizon: int = TRADIN
     return last
 
 
+STILL = 0.20     # a share whose close was unchanged on more days than this hardly trades
+
+
 def _fit_garch_window(r, kind: str, dist: str, horizon: int) -> dict:
     from arch import arch_model
+
+    # With many days without a trade the search has no clear answer: a change of the input by one part in 10^12 moved the forecast for
+    # such shares from 0.6% to 2.6% a day (23 December 2026; other shares: not at all). The exponential average, which is used instead, forecast
+    # the 250 days held back as well as this model did, and gives the same answer every time.
+    still = float(np.mean(r.values == 0))
+    if still > STILL:
+        return {"ok": False, "reason": f"the price did not move on {100 * still:.0f}% of the days"}
 
     # In percent for numerical stability. A cash-like fund (Treasury bills) moves less than 0.1% a day: its returns are
     # scaled up further, to a standard deviation of 1, or the optimiser stops at meaningless parameters.
