@@ -1,8 +1,9 @@
 /* The "Quick-trade check" card on a stock's page: is now a good moment for a trade of up to a week (5 trading days)? The score
-   and its numbers come from the nightly build (scripts/quick_grades.js with site/quickgrade.js, the same as the Quick trades
-   page); this file shows them, prices the trade again with the reader's own trading costs when they set some, sizes a position
-   from the reader's account and risk, and updates the summary's "Is it good for a quick trade?" row. Nothing is sent anywhere;
-   the account settings stay in this browser. */
+   and its numbers are worked out with site/quickgrade.js, the same as on the Quick trades page: every 5 minutes while the market
+   trades (scripts/live_grades.js) and from the official closing prices after each close (scripts/quick_grades.js);
+   site/livescore.js picks the current one. This file shows them, prices the trade again with the reader's own trading costs when
+   they set some, sizes a position from the reader's account and risk, and updates the summary's "Is it good for a quick trade?"
+   row. Nothing is sent anywhere; the account settings stay in this browser. */
 (function () {
   "use strict";
   const L = window.L;      // both wordings of every text (site/lang.js)
@@ -15,7 +16,8 @@
   const KEY = "qtAccount";
   const LABEL = { Buy: ["pill-total", "good"], Watch: ["pill-warn", "warn"], Avoid: ["pill-na", "bad"] };
   const LIGHT = { good: "🟢", warn: "🟠", bad: "🔴" };
-  let GRADES = null;
+  const LS = window.LIVESCORE;
+  let GRADES = null;                                    // the closing scores' file: also the test results and the market's state
 
   function account() {
     let a = {};
@@ -24,11 +26,8 @@
              riskPct: isNum(a.riskPct) && a.riskPct > 0 && a.riskPct <= 0.05 ? a.riskPct : 0.01 };
   }
   function saveAccount(a) { try { localStorage.setItem(KEY, JSON.stringify(a)); } catch (e) { /* private mode */ } }
-  async function grades() {
-    if (GRADES) return GRADES;
-    try { const x = await fetch("data/quick_grades.json", { cache: "no-cache" }); GRADES = x.ok ? await x.json() : null; } catch (e) { GRADES = null; }
-    return GRADES;
-  }
+  // the closing scores and one market's live ones (or both markets')
+  async function grades(m, fresh) { GRADES = await LS.load(m ? [m] : ["US", "HK"], fresh); return GRADES; }
 
   // the nightly row, priced with a set of costs (the site's defaults, or the reader's)
   function priced(row, cost) {
@@ -106,7 +105,7 @@
   }
 
   // the one quick-trade rating in the page header: score, label, and the question it answers
-  function ringHTML(g) {
+  function ringHTML(g, when) {
     const LAB = { Buy: "var(--good)", Watch: "#E3A72F", Avoid: "#9AA5A3" }, col = LAB[g.label] || "var(--bar)";
     const rr = 50, c = 2 * Math.PI * rr, f = Math.max(0, Math.min(1, g.score / 100));
     return `<a href="#qt-card"${L.attr("title", "Quick-trade score (0-100, higher is better): entry timing, relative strength, odds after costs, news and downside protection for a trade of up to 5 trading days. The label is set only by the score: Buy 70-100, Watch 60-69, Avoid 0-59. Avoid means no quick trade now; it is not a view on holding for years.", "Quick-trade score (0-100, higher is better): is now a good moment to buy it for up to a week (5 trading days)? The label comes only from the score: Buy 70-100, Watch 60-69, Avoid 0-59. Avoid means no quick trade now; it says nothing about keeping it for years.")}>
@@ -115,7 +114,8 @@
         <circle cx="60" cy="60" r="${rr}" fill="none" stroke="${col}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 60 60)"/>
         <text x="60" y="68" text-anchor="middle" font-size="28" font-weight="700" fill="var(--text-primary)">${g.score}</text></svg></a>
       <div class="muted small">${L("Quick trade (up to 5 trading days)", "Quick trade: a good moment to buy it for a week?")}</div>
-      <div class="small"><span class="pill ${(LABEL[g.label] || ["pill-na"])[0]}">${esc(g.label)}</span></div>`;
+      <div class="small"><span class="pill ${(LABEL[g.label] || ["pill-na"])[0]}">${esc(g.label)}</span></div>
+      <div class="muted small">${when || ""}</div>`;
   }
 
   // "Thu 24 Dec" from 2026-12-24 (the year is added when it isn't this one's)
@@ -174,7 +174,10 @@
     const lv = (x) => (x === p.entry || x === p.close ? M.price(r, x) : QG.show(r, x)), P = (x) => `${esc(c)} ${lv(x)}`, up1 = p.t1 / p.entry - 1, up2 = p.target / p.entry - 1, dnS = p.stop / p.entry - 1;
     const bar = (v, m) => `<span class="qt-bar"><span style="width:${Math.round(100 * Math.max(0, Math.min(1, v / m)))}%"></span></span>`;
     const rrNet = (p.target * (1 - g.cost.sell) - p.entry * (1 + g.cost.buy)) / (p.entry * (1 + g.cost.buy) - p.stop * (1 - g.cost.sell));
-    const exit = QG.iso(QG.tradingDay(QG.dayOf(row.d), QG.H, r.market)), mk = (GRADES.market || {})[r.market] || {};
+    const exit = QG.iso(QG.tradingDay(QG.dayOf(row.d), QG.H, r.market)), doc = LS.current(r.market), mk = (doc && doc.index) || (GRADES.market || {})[r.market] || {};
+    // during the trading day: the price is that of the last trade, and the trade would start now instead of at the next opening
+    const zone = window.LIVE.CITY[r.market], now = LS.state(r.market), tr0 = row.lv && row.lv.t && window.LIVE.day(row.lv.t, r.market) === row.d ? LS.hm(LS.minuteOf(row.lv.t, r.market)) : null;
+    const nowOn = !!(tr0 && doc && !doc.over && (now.ses === "regular" || now.ses === "lunch"));
     const pc = (x) => pct(x, 0), sure = sureTxt(g.conf), since = String((((GRADES.history || {}).markets || {})[r.market] || {}).first || "2015").slice(0, 4), mkt = market(r.market);
     const tile = (label, value, sub) => `<div class="stat"><div class="label">${label}</div><div class="value">${value}</div><div class="muted small">${sub}</div></div>`;
     const tr = (...cells) => `<tr>${cells.map((x, i) => `<td${i ? ' class="num"' : ""}>${x}</td>`).join("")}</tr>`;
@@ -254,16 +257,18 @@
       s ? L(`Nearest support: <b>${P(s[0])}</b>, ${s[1].toFixed(1)} ATR below the price (${s[2]}-day low, ${s[3]}). A close below it would signal that a decline is continuing`, `The nearest price where buyers stepped in before (support) is <b>${P(s[0])}</b>, ${s[1].toFixed(1)} typical days' moves below (its lowest price in ${s[2]} days, on ${s[3]}). A close below it is a sign that a fall goes on`)
         : L("<b>No support below</b>: the price is at its lowest of the past 250 trading days, so there is no earlier low to stop a fall", "<b>No earlier low below it</b>: the price is at its lowest of the past 250 trading days, so there is no old floor (support) that could stop a fall"),
       isNum(f.d50) && isNum(f.d200) && f.d50 < 0 && f.d200 < 0 ? L(`Below its 50-day (${pct(f.d50, 1, true)}) and 200-day (${pct(f.d200, 1, true)}) moving averages: the longer trend is down`, `It is below its average price of the last 50 days (${pct(f.d50, 1, true)}) and of the last 200 days (${pct(f.d200, 1, true)}): the longer trend points down`) : "",
-      row.due ? (row.due.after ? L(`<b>Results came out after the last close</b> (${row.due.date}): the next price can jump`, `<b>Its results came out after the last close</b> (${row.due.date}), so the next price can jump`)
+      row.due ? (row.due.after ? L(`<b>Results came out after this price</b> (${row.due.date}): the next price can jump`, `<b>Its results came out after this price</b> (${row.due.date}), so the next price can jump`)
         : L(`<b>Results due ${row.due.sure ? "on" : "around"} ${row.due.date}</b>${row.due.sure ? "" : " (estimated)"}: the price can gap through the stop`, `<b>Its results come out ${row.due.sure ? "on" : "around"} ${row.due.date}</b>${row.due.sure ? "" : " (our estimate)"}: the price can jump past the stop`)) : "",
       row.sf.turnover < 0.97 * SF.turnover ? L(`Typical daily turnover of only about US$${num(f.usd)}: orders can move the price`, `Only about US$${num(f.usd)} of it is traded on a typical day, so your own order can move the price`) : "",
       row.nodate ? L("<b>Next results date unknown</b> to our sources: look it up before trading, because the price can gap through the stop on that day", "<b>We don't know when its next results come out</b>: look the date up before you trade, because the price can jump past the stop on that day") : "",
     ].filter(Boolean);
     return `<div class="card qt"><h2>⚡ ${L("Quick-trade check: a trade of up to 5 trading days", "Quick-trade check: is now a good moment to buy it for up to a week (5 trading days)?")}</h2>
       <p><span class="pill ${pill}" style="font-size:13px">${esc(g.label)}</span> <b style="font-size:18px">${g.score}/100</b> <span class="small">${headline(g, S, r.market, row)}</span></p>
+      ${LS.boxHTML(r, row, (x) => M.price(r, x))}
       <p class="small"><b>${L("Set-up", "What is happening now")}:</b> ${kind}${place ? ` · ${place}` : ""}${g.label === "Avoid" ? `<br><span class="muted">${L("“Avoid” means no quick trade now. It is not a view on holding this for years; see the long-term rating for that.", "\"Avoid\" means: no quick trade now. It says nothing about keeping it for years; the long-term rating on this page is for that.")}</span>` : ""}</p>
       <div class="grid g4 qt-tiles">
-        ${tile(L("Last close", "Price now"), P(p.close), L(`close of ${day(row.d)}`, `closing price of ${day(row.d)}`))}
+        ${tr0 ? tile(L("Last trade", "Price now"), P(p.close), L(`${day(row.d)}, ${tr0} ${zone}`, `price of ${day(row.d)}, ${tr0} ${zone}`))
+          : tile(L("Last close", "Price now"), P(p.close), L(`close of ${day(row.d)}`, `closing price of ${day(row.d)}`))}
         ${tile(L("How low", "How low it is now"), `${low}<span class="muted small"> / 10</span>`, lowBits(f).slice(0, 3).map((x) => `<span class="nw">${both(x)}</span>`).join(" · "))}
         ${tile(L("Target range", "Target price range"), `${lv(p.t1)} – ${lv(p.target)}`, L(`<b>${pct(up1, 1, true)} to ${pct(up2, 1, true)}</b> within 5 trading days`, `a rise of <b>${pct(up1, 1, true)} to ${pct(up2, 1, true)}</b>, within 5 trading days`))}
         ${tile(L("P(target before stop)", "Chance to get there before the stop"), `${pc(od.p1)} / ${pc(od.pt)}`, L("first target / second target", "lower target / higher target"))}
@@ -313,7 +318,8 @@
 
       <h3>${L("Trade plan", "The trade it would be")}</h3>
       <ol class="small">
-        ${L.li(`<b>Entry:</b> at the next open, near ${P(p.entry)}; no trade if it opens below the stop or above the second target.`, `<b>Buy</b> when the market opens next, near ${P(p.entry)}. Don't buy if it opens below the stop or above the higher target.`)}
+        ${nowOn ? L.li(`<b>Entry:</b> ${now.ses === "lunch" ? "when trading resumes at 13:00" : "now"}, near ${P(p.entry)} (the trade of ${tr0} ${zone}); check the current quote first; no trade below the stop or above the second target.`, `<b>Buy</b> ${now.ses === "lunch" ? "when trading starts again at 13:00" : "now"}, near ${P(p.entry)} (the price of ${tr0} ${zone}). Look at the current price in your broker's app first. Don't buy if it is already below the stop or above the higher target.`)
+          : L.li(`<b>Entry:</b> at the next open, near ${P(p.entry)}; no trade if it opens below the stop or above the second target.`, `<b>Buy</b> when the market opens next, near ${P(p.entry)}. Don't buy if it opens below the stop or above the higher target.`)}
         ${L.li(`<b>Stop-loss:</b> ${P(p.stop)} (${pct(dnS, 1, true)}), ${s && s[1] <= 1.75 ? "just below the nearest support, 1 to 2 ATR away" : "1.5 ATR below the price"}. A close below it invalidates the idea.`, `<b>Stop:</b> sell if it falls to ${P(p.stop)} (${pct(dnS, 1, true)}), ${s && s[1] <= 1.75 ? "just under the nearest earlier low, 1 to 2 typical days' moves away" : "1.5 typical days' moves below the price"}. A close below it means the idea was wrong.`)}
         ${L.li(`<b>Take profit:</b> ${P(p.t1)} (first target) to ${P(p.target)} (second target). The probabilities above assume selling at the second.`, `<b>Take the gain</b> between ${P(p.t1)} (lower target) and ${P(p.target)} (higher target). The average result above assumes you wait for the higher one.`)}
         ${L.li(`<b>Time limit:</b> sell at the close of the 5th trading day (around ${day(exit)}).`, `<b>Time limit:</b> if neither has happened, sell at the end of the 5th trading day (around ${day(exit)}).`)}
@@ -325,14 +331,14 @@
       <h3>${L("Position size", "How much to buy")}${g.label === "Buy" ? "" : L(" (if it qualifies)", " (if it became a Buy)")}</h3>
       <div class="qt-size">${sizeHTML(g, r, row)}</div>
       <details class="small"><summary>${L("Scoring methodology", "How this score works")}</summary>${methodHTML(GRADES)}
-        ${L.p(`Prices: close of ${esc(row.d)}${mk.day ? `; index 5-day return ${pct(mk.r5, 1, true)}` : ""}. Not investment advice.`, `Prices are the closing prices of ${esc(row.d)}${mk.day ? `; the whole market moved ${pct(mk.r5, 1, true)} in 5 trading days` : ""}. This is not advice on what to buy.`)}</details>
+        ${L.p(`Prices: ${tr0 ? `last trade of ${esc(row.d)}, ${tr0} ${zone}` : `close of ${esc(row.d)}`}${mk.day ? `; index 5-day return ${pct(mk.r5, 1, true)}` : ""}. Not investment advice.`, `${tr0 ? `The price is the last trade of ${esc(row.d)}, ${tr0} ${zone}` : `Prices are the closing prices of ${esc(row.d)}`}${mk.day ? `; the whole market moved ${pct(mk.r5, 1, true)} in 5 trading days` : ""}. This is not advice on what to buy.`)}</details>
     </div>`;
   }
 
   // the method, shared by the stock page and the Quick trades page. G: quick_grades.json (for the test results)
   function methodHTML(G) {
     const i = (a, b) => L.li(a, b), T = (m) => ((((G || {}).history || {}).markets || {})[m] || {}), al = (m, k) => { const q = ((T(m).tested || {})[k] || {}).all; return q ? pct(q.alike[0], 2, true) : "–"; };
-    const K = (m, k, t) => (((T(m).kinds || {})[k] || {})[t]) || {}, ye = K("US", "yearend", "oos"), ya = K("US", "yearend", "all"), ot = K("US", "other", "oos"), oa = K("US", "other", "all"), ho = K("HK", "other", "oos"), ha = K("HK", "other", "all"), y1 = String(T("US").last || "").slice(0, 4), nn = (q) => (q.n || 0).toLocaleString("en-US");
+    const K = (m, k, t) => (((T(m).kinds || {})[k] || {})[t]) || {}, ye = K("US", "yearend", "oos"), ya = K("US", "yearend", "all"), ot = K("US", "other", "oos"), oa = K("US", "other", "all"), ho = K("HK", "other", "oos"), ha = K("HK", "other", "all"), y1 = String(T("US").last || "").slice(0, 4), nn = (q) => (q.n || 0).toLocaleString("en-US"), md = (((G || {}).history || {}).midday || {}).US || {};
     return `<ul>
       ${i(`<b>Definition.</b> A professional quick trade is not “a low price that must rise”. It is a strong security at a good moment (a short pullback, a breakout, a strong reaction to results) with a reason, a planned exit, a limited loss, enough liquidity and a small positive expected value after costs, repeated many times at small size. In this site's own history since 2015, stocks that had merely fallen 5% or more in 5 trading days did no better than equally volatile stocks (US ${al("US", "fell5")}, Hong Kong ${al("HK", "fell5")} within 5 trading days); short pullbacks in strong stocks did (US ${al("US", "dip")}, Hong Kong ${al("HK", "dip")}). Long positions only.`,
         `<b>What a professional quick trade is.</b> Not "a low price that must go up". It is a strong share at a good moment (a short dip, a breakout, a jump after good results), with a reason, a planned exit, a limited loss, enough trading to get out again, and a small gain on average after costs, done many times with small amounts. In our own history since 2015, shares that had simply fallen 5% or more in 5 trading days did no better than other shares that jump around as much (US ${al("US", "fell5")}, Hong Kong ${al("HK", "fell5")} within 5 trading days). Short dips in strong shares did do better (US ${al("US", "dip")}, Hong Kong ${al("HK", "dip")}). Only for buying, not for betting on falls.`)}
@@ -346,6 +352,8 @@
       ${i("<b>Limits.</b> At most 49 when the security can't sensibly be traded (stale price, turnover under US$200,000 a day, ATR above 10% or below 0.1%, leveraged or inverse fund, price pinned to a takeover offer). At most 69 unless: 95% confidence that the expected value after costs is positive, an index above −3% over 5 trading days, a known results date that is not within the period, no decline on results, no bad official news, new shares or takeover, no lasting cause found when a person checked the news, official filings read, and a kind of moment that has earned the label: its scores of 70 or more made money after costs, reliably (t of at least 2), in both history tests of that market.", "<b>Limits.</b> At most 49 when it can't sensibly be traded (old price, under US$200,000 traded a day, a typical day's move above 10% or below 0.1%, a leveraged or inverse fund, or a price held still by a takeover offer). At most 69 unless all of this is true: we are 95% sure the average result after costs is above zero, the whole market hasn't fallen 3% or more in 5 trading days, we know when its next results come out and it isn't within those days, it didn't fall after its results, there is no bad official news, sale of new shares or takeover, a person who checked the news found no lasting reason for a fall, the official company news could be read, and this kind of moment has earned the label: its scores of 70 or more made money after costs, reliably (a t-value of at least 2, so probably not luck), in both of our history tests of that market.")}
       ${ye.n && ot.n && ho.n ? i(`<b>Test results</b> of scores of 70 or more, mean per trade after costs. Unseen years 2020–${y1} (each year scored only with what the years before it showed), then all years since 2015. US, the year's losers in its last 5 trading days: ${pct(ye.net, 2, true)} (${nn(ye)} trades, ${pct(ye.gain, 0)} gains), ${pct(ya.net, 2, true)}. US, all other moments, almost all of them pullbacks in strong stocks: ${pct(ot.net, 2, true)} (${nn(ot)} trades, ${pct(ot.gain, 0)} gains), ${pct(oa.net, 2, true)}. Hong Kong: ${pct(ho.net, 2, true)} (${nn(ho)} trades, ${pct(ho.gain, 0)} gains), ${pct(ha.net, 2, true)}, so no Buy label there. Below 70, a higher US score did not reliably mean a better result.`,
         `<b>How scores of 70 or more did in our tests</b>, on average per trade after costs. First in 2020–${y1}, years the score had not seen (each year was scored only with what the years before it showed), then in all years since 2015. US, shares that lost a lot in the year, bought in its last 5 trading days: ${pct(ye.net, 2, true)} (${nn(ye)} trades, ${pct(ye.gain, 0)} of them gains), ${pct(ya.net, 2, true)}. US, all other moments, almost all of them short dips in strong shares: ${pct(ot.net, 2, true)} (${nn(ot)} trades, ${pct(ot.gain, 0)} of them gains), ${pct(oa.net, 2, true)}. Hong Kong: ${pct(ho.net, 2, true)} (${nn(ho)} trades, ${pct(ho.gain, 0)} of them gains), ${pct(ha.net, 2, true)}, so there is no Buy label there. Under 70, a higher US score did not reliably mean a better result.`) : ""}
+      ${md.first && md.first.n ? i(`<b>During the trading day.</b> Every 5 minutes the day so far is taken as today's bar, and score, target range and stop are recalculated by the same rules from the latest prices and the official filings of the day (scripts/live_grades.js). A breakout needs 1.5 times a whole day's average volume before the close too; relative volume by time of day is shown for information and earns no points. Replayed on hourly prices since ${md.first_day.slice(0, 4)}, US scores of 70 or more bought during the day made ${pct(md.first.net, 2, true)} on average after costs (${nn(md.first)} trades), against ${pct(md.close.net, 2, true)} (${nn(md.close)} trades) for closing scores bought at the next open; ${pct(md.first.kept, 0)} of them were still a Buy at the close. Scores before 10:30 are untested.`,
+        `<b>During the trading day.</b> Every 5 minutes the day so far counts as today's price bar, and the score, the target prices and the stop are worked out again by the same rules from the latest prices and the official company news of the day. A breakout needs 1.5 times a whole day's usual trading before the close too. How much a share is traded for the time of day is shown only as information and earns no points. We replayed this on hourly prices since ${md.first_day.slice(0, 4)}: US scores of 70 or more bought during the day made ${pct(md.first.net, 2, true)} on average after costs (${nn(md.first)} trades), compared with ${pct(md.close.net, 2, true)} (${nn(md.close)} trades) for closing scores bought at the next opening; ${pct(md.first.kept, 0)} of them were still a Buy at the close. We could not test scores from before 10:30.`) : ""}
       ${i("<b>Probabilities and expected value</b> come from replaying this trade on every stock and fund on the site since 2015 (scripts/research/quick_stats.py). Index averages use the S&P 500 and the Hang Seng: the smaller of the average since 1970 (Hang Seng: 1986) and the average since 2003. Effects are measured in typical days' moves (ATR), so the same signal moves a volatile stock's average more than a calm one's; each is shrunk by its own uncertainty, while its full standard error counts in the confidence. A gap through a level fills at the open; a day touching both levels counts as the stop. The point scales were chosen after seeing all years, and only securities listed today are included; both flatter the averages.", "<b>The chances and the average result</b> come from replaying this trade on every share and fund on the site since 2015. For the whole market we use the S&P 500 and the Hang Seng: the smaller of the average since 1970 (Hang Seng: 1986) and the average since 2003. Every effect is measured in typical days' moves (ATR), so the same sign counts more for a jumpy share than for a calm one. The less certain an effect is, the less it counts, and all of its uncertainty goes into how sure we say we are. If the price jumps past a level overnight, we use the opening price; a day that touches both levels counts as the stop. We chose the point scales after seeing all the years, and companies that no longer exist are missing; both make the averages look a little too good.")}
     </ul>`;
   }
@@ -354,9 +362,13 @@
     if (!el || !window.QUICKGRADE || !r || r.is_etf === undefined) return;
     const QG = window.QUICKGRADE, FE = window.FEES, title = `<h2>⚡ ${L("Quick-trade check", "Quick-trade check")}</h2>`;
     el.innerHTML = `<div class="card">${title}<p class="small muted">${L("Computing…", "Working it out…")}</p></div>`;
-    const G = await grades(), row = G && G.version >= 4 && G.rows ? G.rows[r.id] : null;
+    const G = await grades(r.market);
+    const when = (row) => { const O = LS.state(r.market), t = O.d && O.upd ? LS.hm(LS.minuteOf(O.upd, r.market)) + " " + window.LIVE.CITY[r.market] : "", lv = O.d && row.lv;
+      if (O.missing || O.kind === "off" || (lv && lv.s === "off")) return L("not updated: data unavailable", "not updated: data unavailable");
+      return lv && lv.s === "live" ? L(`updated ${t}`, `updated ${t}`) : L(`close of ${day(row.d)}`, `closing price of ${day(row.d)}`); };
     const draw = () => {
       if (!document.body.contains(el)) return false;
+      const row = G && G.version >= 4 && G.rows ? LS.row(r.id) : null;
       if (!row || !row.plan || !row.f) { el.innerHTML = `<div class="card">${title}<p class="small muted">${L("Insufficient price history for this security.", "Not enough price history for this one yet.")}</p></div>`; return true; }
       const user = FE && !FE.isDefault(r, FE.get(r)) ? FE.get(r) : null;
       let g0 = null, g = null;
@@ -367,7 +379,7 @@
       if (!g) { el.innerHTML = `<div class="card">${title}<p class="small muted">${L("Insufficient data for this security.", "Not enough data for this one yet.")}</p></div>`; return true; }
       el.innerHTML = cardHTML(g, g0, row, r);
       const ringEl = document.getElementById("qt-ring");
-      if (ringEl) ringEl.innerHTML = ringHTML(g);
+      if (ringEl) ringEl.innerHTML = ringHTML(g, when(row));
       const rowEl = document.getElementById("qt-row");
       if (rowEl) {
         const lt = rowEl.querySelector(".light"), ans = rowEl.querySelector(".answer");
@@ -388,7 +400,22 @@
       bindAcc();
       return true;
     };
+    // drawn again with new scores: what the reader has opened stays open, and nothing changes under their fingers
+    const again = () => {
+      const a = document.activeElement;
+      if (a && el.contains(a) && a.matches("input, select")) { a.addEventListener("blur", () => setTimeout(again, 0), { once: true }); return; }
+      const key = (x) => ((x.querySelector("summary") || {}).textContent || "").trim(), open = new Set([...el.querySelectorAll("details")].filter((x) => x.open).map(key));
+      draw();
+      el.querySelectorAll("details").forEach((x) => { if (open.has(key(x))) x.open = true; });
+    };
     draw();
+    if (el._qtLive) el._qtLive();
+    el._qtLive = window.LIVE.watch(async (ch) => {
+      if (!document.body.contains(el)) { el._qtLive(); return; }
+      if (!ch[r.market]) return;
+      GRADES = (await LS.load([r.market], true)) || GRADES;
+      if (document.body.contains(el)) again();
+    });
     // the reader's trading costs (Short-term outlook) change the score: redraw
     if (el._qtFees) document.removeEventListener("fees:change", el._qtFees);
     el._qtFees = (e) => { if (!e.detail || e.detail.market === r.market) { if (!draw()) document.removeEventListener("fees:change", el._qtFees); } };

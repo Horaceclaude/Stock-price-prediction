@@ -5,7 +5,7 @@ name: Update website design
 on:
   push:
     branches: [main]
-    paths: ["site/**", "scripts/quick_grades.js", "scripts/quick_stats.json", "scripts/news_checks.json"]
+    paths: ["site/**", "scripts/quick_grades.js", "scripts/quick_stats.json", "scripts/quick_midday.json", "scripts/news_checks.json"]
   workflow_dispatch:
 
 permissions:

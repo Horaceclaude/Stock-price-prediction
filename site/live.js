@@ -19,8 +19,14 @@
     if (market === "HK") return h.half ? [[570, h.end, "regular"]] : [[570, 720, "regular"], [720, 780, "lunch"], [780, h.end, "regular"]];
     return [[240, 570, "pre"], [570, h.close, "regular"], [h.close, h.half ? 1020 : 1200, "post"]];
   }
-  const POLL_MS = 90 * 1000;
+  const POLL_MS = 90 * 1000, TICK_MS = 15 * 1000;
+  const PUBLISH_MS = 25 * 1000;               // an update is on GitHub about this long after it starts
+  const TRIES = 3, GAP_MS = 20 * 1000;        // how often to ask for one expected update, and the wait in between
+  const REF_MS = 100 * 1000;                  // how long the version GitHub named counts as the newest
+  const KEEP = 8;                             // questions left for the reader's own "Refresh now" (GitHub answers 60 an hour)
+  const MARKETS = ["HK", "US"];
   const store = {};
+  let ref = null, refAt = 0, left = null;      // the newest version, when GitHub named it, and how many questions are left this hour
 
   function repo() {
     const meta = (W.SITE && W.SITE.meta && W.SITE.meta()) || {};
@@ -28,18 +34,31 @@
     const h = location.hostname, seg = location.pathname.split("/").filter(Boolean)[0];
     return h.endsWith(".github.io") && seg ? h.split(".")[0] + "/" + seg : "Horaceclaude/Stock-price-prediction";
   }
-  // one request per file per poll interval, shared by every part of the page; a failed poll keeps the last answer
-  function get(path, maxAgeMs = POLL_MS - 5000) {
-    const c = store[path];
-    if (c && Date.now() - c.at < maxAgeMs) return c.p;
-    const url = "https://raw.githubusercontent.com/" + repo() + "/live/" + path;
-    const prev = c ? c.p : Promise.resolve(null);
-    const p = Promise.race([
-      fetch(url, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      new Promise((res) => setTimeout(() => res(null), 8000)),
-    ]).then((v) => (v === null ? prev : v));
-    store[path] = { at: Date.now(), p };
-    return p;
+  const within = (p, ms) => Promise.race([p, new Promise((res) => setTimeout(() => res(null), ms))]);
+  const version = () => (ref && Date.now() - refAt < REF_MS ? ref : null);
+  // of two versions of a file, the newer one (GitHub may answer with one that is up to 5 minutes old)
+  const stamp = (d) => (d && (d.generated || d.t_last)) || 0;
+  const newer = (a, b) => (a === null ? b : b === null ? a : stamp(a) > stamp(b) ? a : b);
+  // one request per file per poll interval, shared by every part of the page; a failed one keeps the last answer
+  function get(path, maxAgeMs = POLL_MS - 5000, ms = 8000) {
+    const c = store[path], v = version();
+    if (c && (Date.now() - c.at < maxAgeMs || (v && c.v === v))) return c.p;
+    const url = "https://raw.githubusercontent.com/" + repo() + "/" + (v || "live") + "/" + path;
+    const e = { at: Date.now(), v }, prev = c ? c.p : Promise.resolve(null);
+    const got = within(fetch(url, { cache: v ? "default" : "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null), ms);
+    e.p = Promise.all([got, prev]).then(([a, b]) => { if (a === null) e.v = null; return newer(a, b); });
+    store[path] = e;
+    return e.p;
+  }
+  // ask GitHub for the newest version of the branch "live"; false when it didn't answer (or this reader has asked 60 times this hour)
+  async function newest() {
+    const r = await within(fetch("https://api.github.com/repos/" + repo() + "/commits/live", { headers: { Accept: "application/vnd.github.sha" }, cache: "no-cache" }).catch(() => null), 8000);
+    if (!r) return false;
+    const n = r.headers.get("x-ratelimit-remaining"), t = r.ok ? (await r.text().catch(() => "")).trim() : "";
+    left = n === null ? left : +n;
+    if (!/^[0-9a-f]{40}$/.test(t)) return false;
+    ref = t; refAt = Date.now();
+    return true;
   }
 
   // ------------------------------------------------------------------ clocks and sessions
@@ -220,6 +239,12 @@
     return { made: doc.generated, session: doc.session, q: out };
   }
   async function status(fresh) { return get("status.json", fresh ? 0 : undefined); }
+  // the quick-trade scores worked out during the day (scripts/live_grades.js), or null
+  async function grades(market, fresh) {
+    const p = market + "/grades.json", d = await get(p, fresh ? 0 : undefined, 25000);
+    if (d && lastSeen[p] === undefined) lastSeen[p] = d.generated;
+    return d && d.live && d.version >= 4 && d.rows ? d : null;
+  }
   // today's 5-minute bars of one security: {day, prev, bars: [[exchange-clock seconds, o, h, l, c], ...]}; asked for
   // only when the quotes file lists the security (it lists exactly those with bars), so no request ends in "not found"
   async function bars(r, fresh) {
@@ -271,31 +296,47 @@
   }
 
   // ------------------------------------------------------------------ refresh while a page is open
-  const watchers = new Set();
-  let timer = null;
-  const lastSeen = {};
+  const watchers = new Set(), lastSeen = {}, asked = {};
+  let timer = null, polledAt = 0;
   function watch(fn) {
     watchers.add(fn);
-    if (!timer) timer = setInterval(poll, POLL_MS);
+    if (!timer) { timer = setInterval(tick, TICK_MS); setTimeout(tick, 400); }
     return () => watchers.delete(fn);
   }
+  // look at the prices (and the scores, once a page has used them) and tell every part of the page that watches what changed
   async function poll() {
+    polledAt = Date.now();
+    const paths = MARKETS.flatMap((m) => [m + "/quotes.json"].concat(store[m + "/grades.json"] ? [m + "/grades.json"] : []));
+    const docs = await Promise.all(paths.map((p) => get(p, 0, 25000))), changed = { HK: false, US: false };
+    docs.forEach((d, i) => { const g = d && d.generated, p = paths[i]; if (g && g !== lastSeen[p]) { changed[p.slice(0, 2)] = true; lastSeen[p] = g; } });
+    await get("status.json", 0);
+    if (changed.HK || changed.US) for (const fn of [...watchers]) { try { fn(changed); } catch (e) { /* a page that is gone */ } }
+    return changed;
+  }
+  // the newest version now: after each update is due, and when the reader asks. ok: GitHub named it; changed: per market
+  async function refresh() { const ok = await newest(); return { ok, changed: await poll() }; }
+  async function tick() {
     if ((typeof document !== "undefined" && document.hidden) || !watchers.size) return;
-    const docs = await Promise.all(["HK", "US"].map((m) => get(m + "/quotes.json", 0)));
-    const changed = {};
-    ["HK", "US"].forEach((m, i) => { const g = docs[i] && docs[i].generated; changed[m] = !!g && g !== lastSeen[m]; if (g) lastSeen[m] = g; });
-    if (!changed.HK && !changed.US) return;
-    get("status.json", 0);
-    for (const fn of [...watchers]) { try { fn(changed); } catch (e) { /* a page that is gone */ } }
+    const st = await get("status.json"), now = Date.now();
+    let due = false;
+    for (const m of MARKETS) {
+      const x = ((st && st.markets) || {})[m], n = x && x.session !== "closed" ? Date.parse(x.next) : NaN;
+      if (!(now >= n + PUBLISH_MS) || now > n + 15 * 60000) continue;        // nothing is due yet, or the updates have stopped
+      const q = asked[m] && asked[m].next === n ? asked[m] : (asked[m] = { next: n, n: 0, at: 0 });
+      if (q.n < TRIES && now - q.at >= GAP_MS) { q.n++; q.at = now; due = true; }
+    }
+    if (due && !(left !== null && left < KEEP)) await refresh();
+    else if (now - polledAt >= POLL_MS) await poll();
   }
   if (typeof document !== "undefined") {
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
     // what the first loads saw, so the first poll reports only real changes
-    ["HK", "US"].forEach((m) => get(m + "/quotes.json").then((d) => { if (d && lastSeen[m] === undefined) lastSeen[m] = d.generated; }));
+    polledAt = Date.now();
+    MARKETS.forEach((m) => get(m + "/quotes.json").then((d) => { const p = m + "/quotes.json"; if (d && lastSeen[p] === undefined) lastSeen[p] = d.generated; }));
   }
 
-  W.LIVE = { quote, quotes, bars, status, merge, watch, day, clock, repo, session, nextOpen, marketLine, marketLineHTML, sessionOfBar, offsetMin,
-             zone, barUTC, yourTimeOfBar, nextUpdate, whenText, _poll: poll };
-  if (node) module.exports = { merge, session, nextOpen, marketLine, sessionOfBar, offsetMin, parts, withBars, patchBars,
+  W.LIVE = { quote, quotes, bars, status, grades, merge, watch, refresh, day, clock, repo, session, parts, nextOpen, marketLine, marketLineHTML, sessionOfBar, offsetMin,
+             zone, barUTC, yourTimeOfBar, nextUpdate, whenText, CITY, _poll: poll, _tick: tick };
+  if (node) module.exports = { merge, session, clock, day, CITY, nextOpen, marketLine, sessionOfBar, offsetMin, parts, withBars, patchBars,
                                                          zone, barUTC, yourTimeOfBar, nextUpdate, whenText };
 })();

@@ -3,6 +3,10 @@
 > **Update (22 Dec 2026):** the Quick score is no longer shown as a rating of its own. It is the "short-term model rank", a small
 > input of the one quick-trade score: since 2015, low US stocks with a weak rank did about 0.1% worse over 5 days, and Hong
 > Kong stocks with a rank above 90 about 0.1% better. See docs/QUICK_TRADE_GRADE.md.
+>
+> **Update (23 Dec 2026):** the quick-trade score (score, label, target range, stop, chances) is now worked out again every 5 minutes
+> while a market trades. How, and how well a score from the middle of the day did in the past: "During the trading day" in
+> docs/QUICK_TRADE_GRADE.md. The other ratings and forecasts still change once a day, after the close.
 
 *December 2026. How the site's short-term side works now, what it can and cannot do, and why. Not investment advice.*
 
@@ -51,7 +55,7 @@ for years beats most short-term traders, professional or not.
 | 7. Change since yesterday and history | A score that moves should show how | Done: ▲/▼ change and a 20-day history from a nightly archive |
 | 8. Live track record of the score itself | Keep every day's scores and check them against what happened | Done: starts with the first archived day and fills in by itself |
 | 9. Fresher prices during the day | Prices between the full updates | Done: **live prices every 5 minutes in trading hours**, US pre-market and after hours included, on charts, stock pages, the rankings and the Quick trades list, which update by themselves while open |
-| 10. Recalculate the score during the day | A score from mid-session prices | Not done: the models are trained and tested on closing prices, so a mid-day score would be untested. Free intraday history is only about 60 days; once the site's own archive holds months of intraday data, an intraday model can be tested |
+| 10. Recalculate the score during the day | A score from mid-session prices | Done since 23 December 2026 for the **quick-trade score**, every 5 minutes, after a test on about three years of hourly prices (`scripts/research/midday.py`). Not done for the short-term models of this page: they are trained and tested on closing prices |
 | 11. Regime-dependent weights | Different weights in calm and stressed markets | Not yet: needs its own out-of-sample test first |
 | 12. Real-time data and order books | Tick data, depth, trade flow | Not possible for free: exchange licences |
 
@@ -72,8 +76,13 @@ for years beats most short-term traders, professional or not.
   Every 5 minutes in regular trading, every 10 in the extended hours. Hong Kong: 09:30-12:00 and 13:00-16:10
   (closing auction included), fetched until 16:35 because of the 15-minute delay.
 - **Where it goes.** Small files on the branch `live` (`<market>/quotes.json`, `<market>/bars/<id>.json`,
-  `status.json`), read by the website straight from GitHub (cached up to 5 minutes). Open pages ask again every
-  90 seconds, so prices, charts and the market's state change without reloading.
+  `<market>/news.json`, `<market>/grades.json`, `status.json`), read by the website straight from GitHub. GitHub keeps copies for up
+  to 5 minutes, so an open page asks every 90 seconds which version is the newest and then loads exactly that one: prices, charts,
+  scores and the market's state change without reloading. "Refresh now" does the same at once.
+- **What is worked out with it.** After every refresh `scripts/live_news.py` reads the newest official filings (SEC, HKEXnews) and
+  `scripts/live_grades.js` works out the quick-trade score of every security again. A test run on GitHub on 23 December 2026 took about
+  35 seconds per update: 551 of 560 Hong Kong securities got a new score each time; 9 had no answer from the price source and were
+  marked "not updated".
 - **What the pages show.** Each market's state (open, lunch break, pre-market, after hours, closed, with the next
   opening time in the exchange's and the reader's time zone); the stock page's live line (live price, pre-market,
   after hours, or a provisional close); today's 5-minute bars on the chart, with US pre-market and after-hours bars
@@ -82,10 +91,10 @@ for years beats most short-term traders, professional or not.
 - **Delays and limits.** Hong Kong prices are at least 15 minutes old (exchange rule for free data), US prices a few
   minutes. Live bars are built from 1-minute (or, in extended hours, 5-minute) prices, so their high and low can be
   slightly narrower than the true trading range, and they have no volume until the full update replaces them.
-  Exchange holidays are not known in advance: on one, the job notices that the prices stay on the last trading day
-  and asks only every 30 minutes.
-- **Scores and everything else after each close.** Scores are not recalculated from live prices (the models are
-  tested on closing prices). Instead the live job starts the full update right after each market closes: 16:40 HKT
+  Holidays and half days until the end of 2027 are in `site/calendar.js`. On a day it does not know, the job notices that the
+  prices stay on the last trading day and asks only every 30 minutes.
+- **Everything else after each close.** The other ratings and forecasts are not recalculated from live prices (their models are
+  tested on closing prices). For them the live job starts the full update right after each market closes: 16:40 HKT
   for Hong Kong and 16:25 New York time for the US, in two steps. First prices, scores, tables and charts, from the
   company data already saved: ready about an hour after the close. Then the market's company data again (accounts,
   filings, results; on 15 December this took 99 minutes for Hong Kong's 941 securities, paced for Yahoo), queued

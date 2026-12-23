@@ -41,7 +41,10 @@ or ETF it gives:
 - **live prices every 5 minutes in trading hours**, US pre-market and after hours included (`.github/workflows/live.yml`,
   `scripts/live_keeper.py`, `scripts/live_prices.py`): every security's latest price and today's 5-minute bars go to
   the branch `live`, which charts, stock pages, the rankings and Quick trades read straight from GitHub and refresh
-  by themselves (delayed; Hong Kong by at least 15 minutes). The same job starts the full update right after each
+  by themselves (delayed; Hong Kong by at least 15 minutes). After every refresh the same job reads the newest official
+  company news and works out **every quick-trade score again** (`scripts/live_news.py`, `scripts/live_grades.js`): score, label,
+  target range, stop, what changed since the update before, new and lost Buys, and a small chart of the day's scores, with snapshots at the Hong
+  Kong lunch break and at noon in New York. A security without a fresh price is marked "not updated", never guessed. It also starts the full update right after each
   market closes (16:40 HKT, 16:25 New York time): scores, tables and charts first (about an hour), then that market's
   company data;
 - a **backtest of the older Quick trades ranking** (research, not on the site): `docs/QUICK_TRADES_BACKTEST.md`, made by
@@ -112,8 +115,9 @@ or ETF it gives:
   against the whole market (20), chance and size of a gain after costs (25), news (10) and safety (15). The chances come
   from replaying the same trade (buy at the next open, a stop just under the nearest support, a target 1 to 2 typical days up,
   5 trading days at most) on every stock and fund since 2015. The label comes only from the score: Buy 70-100, Watch 60-69,
-  Avoid 0-59 ("no quick trade now"). A Buy also needs 95% confidence that the average result after costs is above zero, no results
-  due, no bad company news, and a market where past Buys really made money: at the moment the US, not Hong Kong. It is never forced.
+  Avoid 0-59 ("no quick trade now"). A Buy also needs 95% confidence that the average result after costs is above zero, a known date of
+  the next results that is not within the week, no bad company news, and a kind of moment whose past Buys really made money: at the
+  moment both kinds in the US, none in Hong Kong. It is never forced. The score follows the market every 5 minutes during the day.
   Method, tests and limits: `docs/QUICK_TRADE_GRADE.md`; how 116 other websites rank: `docs/RANKING_100_SITES.md`.
 - **Official company news, read every night and three times a day** for every stock: SEC filings and HKEXnews announcements
   (results, new shares, investigations, takeovers, buybacks) and Hong Kong ex-dividend dates from the exchange's dividend forms.
@@ -270,9 +274,11 @@ engine/pipeline/    collect → panel → models → analyze → score (charts.p
 engine/run.py       the nightly job
 site/               the static website (reads build/data/*.json); chart.js, indicators.js, sim.js and simcore.js
                     draw the price chart and run the simulator in the browser; sell.js and sellcore.js are the
-                    "When to sell" tool; quickgrade.js and quicktrade.js the quick-trade score; metrics.js (price steps, volatility, liquidity) and fees.js (trading
+                    "When to sell" tool; quickgrade.js and quicktrade.js the quick-trade score, livescore.js the scores during the day,
+                    calendar.js trading days and half days; metrics.js (price steps, volatility, liquidity) and fees.js (trading
                     costs, break-even) are shared by every card; vendor/ holds Lightweight Charts
-scripts/            quick_grades.js scores every security at each deploy; quick_stats.json holds its history tables, made by
+scripts/            quick_grades.js scores every security at each deploy, live_grades.js every 5 minutes during the day;
+                    quick_stats.json and quick_midday.json hold the history tests, made by
                     scripts/research/; news_checks.json is the news checked by a person
 .github/workflows/  full update (after each close), live prices (every 5 minutes, keeps itself running), news, tests
 ```

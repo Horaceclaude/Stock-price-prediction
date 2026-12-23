@@ -1,4 +1,4 @@
-# The quick-trade score (rebuilt 22 December 2026)
+# The quick-trade score (rebuilt 22 December 2026, corrected and working during the day since 23 December)
 
 *One score (0-100, higher is better) and one label for every stock and ETF on the site. Statistical estimates to help you
 decide, not advice and not a promise. You make the decision and place any trade yourself.*
@@ -39,11 +39,14 @@ shows the place in its market (for example "US no. 1 of 584"), as most ranking s
 **Limits on the score:**
 
 - **69 at most (so no Buy)** when one of these is true: the average result after costs is zero or less; less than 95% confidence
-  that it is above zero (at the turn of the year it is enough to be sure with an ordinary week's odds); the whole market is falling
-  (index down 3% or more in 5 days); results are due within the week; the fall came with results; official bad news, new shares or a
+  that it is above zero (at the turn of the year the higher of two confidences counts: with that week's average and with an ordinary
+  week's); the whole market is falling (index down 3% or more in 5 days); results are due within the week, **the date of the next
+  results is not known**, or results came out after the last price; the fall came with results; official bad news, new shares or a
   takeover offer; checked news says the cause is lasting or that a decision is due that can move the price sharply; the official
-  news could not be read; the share goes ex-dividend on the next trading day and the amount is not announced yet; **the market's
-  own test of scores of 70 or more did not clearly make money** (true for Hong Kong at the moment, so Hong Kong has no Buy label).
+  news could not be read; the share goes ex-dividend on the next trading day and the amount is not announced yet; **this kind of
+  moment has not earned the label**: trades of 70 or more points of the same kind (the year's losers around New Year, or all other
+  moments) must have made money after costs, and reliably (t of 2 or more), in both tests below. In the US both kinds pass; Hong
+  Kong fails, so Hong Kong has no Buy label.
 - **49 at most (so Avoid)** when it can't be traded sensibly: old price, turnover under US$200,000 a day, a typical day's move
   above 10% or below 0.1% of the price, a leveraged or inverse fund, or a price pinned to a takeover offer (typical day under 1%).
 
@@ -78,28 +81,30 @@ ending came first. The kinds, first match wins: results due, a market-wide fall,
 official news, good results, a breakout, a dip in a strong stock, a fall of 10% or 5% in 5 days on its own, a slower slide, and none
 of these; funds have their own. The website reads the finished tables from `scripts/quick_stats.json`.
 
-**The average result** is built in steps, each shown on the card:
+**The average result** is built in steps, each shown on the card. It follows a rule of thumb of portfolio managers (Richard
+Grinold, "Alpha Is Volatility Times IC Times Score", Journal of Portfolio Management 20(4), 1994, 9-16: expected extra return = volatility x skill
+x signal): the same sign is worth more in a jumpy stock than in a calm one.
 
 1. *The market's usual next 5 days*, by the index's own last 5 days and the time of the year (S&P 500 since 1970, Hang Seng
    since 1986). In % (standard error in points):
 
    | | normal | after -3% | after -5% | last 10 trading days of the year |
    |---|---|---|---|---|
-   | US | +0.13% (0.03) | +0.36% (0.12) | +0.59% (0.33) | +0.27% (0.13) |
-   | Hong Kong | +0.12% (0.07) | +0.07% (0.09) | +0.59% (0.29) | +0.83% (0.28) |
+   | US | +0.13% (0.03) | +0.36% (0.15) | +0.30% (0.69) | +0.27% (0.22) |
+   | Hong Kong | +0.04% (0.07) | +0.03% (0.20) | +0.60% (0.37) | +0.84% (0.31) |
 
-2. *What each sign added or took away*, measured against equally jumpy stocks on the same day (in %, already shrunk; t of the
-   measured effect in brackets).
-   US: the year's losers at the year's end +0.85 (4.5); fall with new shares or bad official news -0.26 (-2.7); short dip in a strong stock +0.11 (2.3); breakout +0.11 (1.6); just ran up -0.08 (-2.1); weak short-term model rank -0.08 (-1.9); fall on results -0.06 (-1.4); near its 250-day high in an uptrend -0.04 (-2.4).
-   Hong Kong: fall with new shares or bad official news -0.59 (-2.5); good results +0.36 (5.2); slow slide +0.16 (2.7); short dip in a strong stock +0.12 (2.2); strongest 10% +0.12 (2.6); high short-term model rank +0.09 (3.4); near its 250-day high in an uptrend +0.09 (2.3); just ran up -0.09 (-2.2); weakest 10% -0.06 (-2.0); fall on results -0.03 (-0.8); breakout +0.03 (0.7).
+2. *What each sign added or took away*, measured against equally jumpy stocks on the same day, in hundredths of a typical day's move
+   (already shrunk; t of the measured effect in brackets). For a stock that moves 3% on a typical day, +4 means +0.12%.
+   US: the year's losers at the year's end +25.44 (3.5); fall with new shares or bad official news -6.14 (-2.8); short dip in a strong stock +4.04 (2.5); breakout +3.09 (1.3); fall on results -2.24 (-1.7); just ran up -1.98 (-2.1); near its 250-day high in an uptrend -1.61 (-1.9); weak short-term model rank -1.12 (-1.2); fall of 10% on its own -0.55 (-0.8); weakest 10% -0.19 (-0.6); good results +0.07 (0.4); slow slide +0.03 (0.3); strongest 10% +0.03 (0.3).
+   Hong Kong: good results +9.10 (5.9); fall with new shares or bad official news -8.95 (-2.7); short dip in a strong stock +3.46 (2.8); slow slide +3.23 (3.0); strongest 10% +2.46 (2.6); just ran up -2.35 (-2.7); high short-term model rank +2.06 (3.4); fall on results -1.83 (-1.4); near its 250-day high in an uptrend +1.70 (1.6); weakest 10% -1.36 (-2.1); breakout +1.07 (0.8); fall of 10% on its own -0.48 (-0.9); weak short-term model rank -0.27 (-0.9).
 3. *What using a stop costs on average*: US -0.05%, Hong Kong -0.10% (and -0.05% because the average Hong Kong stock lags its index).
 4. *A limit for calm stocks*: the average is never taken to be more than 0.6 of a typical day's move. Without it, very calm
    shares and funds were credited with the whole market's year-end gain, which they never made.
 5. *Your costs*: spread, fees and stamp duty. You can change them on the page and the score follows.
 
-Every measured effect is shrunk by its own uncertainty (`effect x t^2 / (1 + t^2)`), so a shaky effect counts for little.
-The chances of the endings are then tilted so that their average equals the average result. *Confidence* is the chance that the
-true average is above zero, given the standard error.
+Every measured effect is shrunk by its own uncertainty (`effect x t^2 / (1 + t^2)`), so a shaky effect counts for little; its standard
+error is **not** shrunk with it. The chances of the endings are then tilted so that their average equals the average result.
+*Confidence* is the chance that the true average is above zero, given the standard error (index, trade and all signs together).
 
 ## News points
 
@@ -110,6 +115,10 @@ Official news is read every night and three times a day from the SEC (8-K, 6-K, 
 - -2 the fall came with results
 - -4 the fall came with bad official news (insolvency, restated accounts, delisting, default, impairment, cyber attack, late accounts,
   an investigation of a director) or new shares
+
+A Hong Kong **profit warning** is shown but costs no points. We checked 5,459 stock-days with a warning in the last 5 days since 2022: once the
+price had reacted, the next 5 days were no worse than those of equally jumpy stocks (+0.21%, t 1.6). News that is **newer than the price** on
+the page is another matter: the price has not reacted yet, so the page says so, and new results block a Buy.
 
 News a person checked is kept in `scripts/news_checks.json` with source, date and link. It counts for 7 days, with fixed points:
 downgrade -3; price target cut -2; weak sales update -2; sector or market news that explains the fall and is still open -2;
@@ -123,82 +132,142 @@ Prices are compared with past dividends added back, so an ex-dividend day does n
 reads the exchange's dividend forms: when a share goes ex-dividend on the next trading day, a buyer at the open does not get the
 dividend and the price should open lower by about that much, so the target range and the stop are measured from the price
 without it. Upcoming US ex-dividend dates are not read (the site has no official source for them); most US companies that pay do so every quarter, in smaller amounts.
-The market calendar here knows weekends, Christmas and New Year, but not every other holiday.
+The holidays and half days of both exchanges until the end of 2027 are in `site/calendar.js` (HKEX circular CT/077/26 and the NYSE
+Group's calendar).
 
 ## Does it work? The test
 
 Finished score, on every past stock-day, after costs, up to 5 trading days. "Extra" is the result above the average stock on
-the same days. t-values (in brackets) treat the stock-days of one day as one observation and allow for overlapping weeks; from about
-2 on, luck is an unlikely explanation. The last column: how often +8% / -8% was touched.
+the same days; "alike" above equally jumpy stocks on the same days. t-values (in brackets) treat the stock-days of one day as one
+observation and allow for overlapping weeks; from about 2 on, luck is an unlikely explanation.
 
-**United States**
+- **Unseen years, 2020-2026:** each year is scored only with averages and chances measured on the years before it.
+- **All years, 2015-2026:** measured on the same years. That describes the past; it is not a real test.
+
+**Which kinds of moment have earned the Buy label?** (trades of 70 points or more)
+
+| kind | years | trades | after costs | extra | alike | ended with a gain | label on |
+|---|---|---|---|---|---|---|---|
+| United States: the year's losers, last 5 trading days of the year | 2020-2026, unseen | 1,795 on 30 days | +1.57% (4.2) | +0.95% (4.3) | +0.75% (3.1) | 63% | yes |
+| United States: the year's losers, last 5 trading days of the year | all years | 2,220 on 54 days | +1.74% (3.8) | +1.08% (5.1) | +0.86% (4.6) | 64% | yes |
+| United States: all other moments (nearly all of them short dips in strong stocks) | 2020-2026, unseen | 2,292 on 537 days | +0.60% (2.1) | +0.38% (1.9) | +0.19% (1.4) | 51% | yes |
+| United States: all other moments (nearly all of them short dips in strong stocks) | all years | 6,648 on 1,638 days | +0.48% (3.1) | +0.34% (3.2) | +0.25% (3.0) | 51% | yes |
+| Hong Kong: all other moments (nearly all of them short dips in strong stocks) | 2020-2026, unseen | 301 on 136 days | -0.33% (-0.4) | -0.13% (-0.2) | +0.01% (0.0) | 47% | no |
+| Hong Kong: all other moments (nearly all of them short dips in strong stocks) | all years | 724 on 289 days | -0.04% (-0.1) | -0.02% (-0.1) | -0.04% (-0.1) | 49% | no |
+
+**United States** (last column: how often +8% / -8% was touched)
 
 | | trades | days | average after costs | extra | ended with a gain | touched +8% / -8% |
 |---|---|---|---|---|---|---|
-| *Learned from data up to 2019, tested on 2020-2026* | | | | | | |
-| Buy (70-100) | 6,081 | 1,007 | +1.09% (4.5) | +0.77% (5.9) | 57% | 20% / 9% |
-| Watch (60-69) | 92,510 | 1,748 | +0.21% (1.6) | +0.02% (0.5) | 49% | 13% / 12% |
-| Avoid (0-59) | 1,325,507 | 1,751 | +0.15% (2.1) | -0.01% (-3.2) | 49% | 10% / 9% |
-| Each day's 10 highest scores | 17,510 | 1,751 | +0.31% (3.0) | +0.14% (1.9) | 49% | 15% / 12% |
+| *Unseen years, 2020-2026* | | | | | | |
+| Buy (70-100) | 4,087 | 556 | +1.02% (3.5) | +0.63% (3.8) | 56% | 19% / 9% |
+| Watch (60-69) | 73,905 | 1,750 | +0.21% (1.9) | +0.05% (0.9) | 49% | 13% / 11% |
+| Avoid (0-59) | 1,346,106 | 1,751 | +0.15% (2.1) | -0.01% (-3.5) | 49% | 10% / 9% |
+| Each day's 10 highest scores | 17,510 | 1,751 | +0.28% (2.7) | +0.10% (1.4) | 49% | 14% / 12% |
 | Every stock, every day | 1,424,098 | 1,751 | +0.16% (2.2) | -0.01% (-3.5) | 49% | 10% / 9% |
-| *All years 2015-2026* | | | | | | |
-| Buy (70-100) | 18,396 | 2,268 | +0.59% (3.2) | +0.40% (4.8) | 52% | 12% / 8% |
-| Watch (60-69) | 136,663 | 3,006 | +0.22% (2.1) | +0.03% (0.9) | 49% | 11% / 10% |
-| Avoid (0-59) | 2,190,285 | 3,009 | +0.13% (2.6) | -0.01% (-4.6) | 49% | 8% / 7% |
-| Each day's 10 highest scores | 30,090 | 3,009 | +0.23% (3.3) | +0.07% (1.6) | 49% | 11% / 10% |
+| *All years, 2015-2026* | | | | | | |
+| Buy (70-100) | 8,868 | 1,662 | +0.80% (3.9) | +0.52% (4.9) | 54% | 14% / 8% |
+| Watch (60-69) | 114,161 | 3,001 | +0.24% (2.6) | +0.06% (1.7) | 49% | 10% / 9% |
+| Avoid (0-59) | 2,222,315 | 3,009 | +0.13% (2.6) | -0.01% (-5.0) | 49% | 8% / 7% |
+| Each day's 10 highest scores | 30,090 | 3,009 | +0.24% (3.4) | +0.08% (1.8) | 49% | 11% / 10% |
 | Every stock, every day | 2,345,344 | 3,009 | +0.14% (2.8) | -0.01% (-4.6) | 49% | 8% / 7% |
 
-**Hong Kong**
+**Hong Kong** (held at 69, so there are no Buys)
 
 | | trades | days | average after costs | extra | ended with a gain | touched +8% / -8% |
 |---|---|---|---|---|---|---|
-| *Learned from data up to 2019, tested on 2020-2026* | | | | | | |
-| Buy (70-100) | 43 | 24 | +0.10% (0.1) | -1.02% (-0.8) | 51% | 40% / 19% |
-| Watch (60-69) | 26,675 | 1,684 | -0.28% (-1.9) | +0.19% (2.6) | 44% | 24% / 19% |
-| Avoid (0-59) | 901,545 | 1,713 | -0.54% (-5.4) | -0.00% (-0.8) | 41% | 18% / 16% |
-| Each day's 10 highest scores | 17,072 | 1,713 | -0.43% (-3.7) | +0.09% (1.1) | 43% | 24% / 21% |
+| *Unseen years, 2020-2026* | | | | | | |
+| Buy (70-100) | 0 | | | | | |
+| Watch (60-69) | 28,156 | 1,683 | -0.20% (-1.3) | +0.19% (2.6) | 45% | 25% / 20% |
+| Avoid (0-59) | 900,107 | 1,712 | -0.54% (-5.5) | -0.00% (-0.8) | 41% | 18% / 16% |
+| Each day's 10 highest scores | 17,072 | 1,713 | -0.46% (-3.8) | +0.06% (0.7) | 43% | 25% / 22% |
 | Every stock, every day | 928,263 | 1,713 | -0.53% (-5.4) | +0.00% (1.0) | 41% | 18% / 16% |
-| *All years 2015-2026* | | | | | | |
-| Buy (70-100) | 496 | 166 | +0.50% (1.2) | +0.20% (0.7) | 51% | 26% / 13% |
-| Watch (60-69) | 45,999 | 2,859 | -0.10% (-0.8) | +0.22% (4.4) | 46% | 22% / 17% |
-| Avoid (0-59) | 1,351,765 | 2,943 | -0.53% (-7.1) | -0.01% (-2.0) | 41% | 16% / 14% |
-| Each day's 10 highest scores | 29,372 | 2,943 | -0.38% (-4.4) | +0.12% (2.3) | 44% | 21% / 18% |
+| *All years, 2015-2026* | | | | | | |
+| Buy (70-100) | 0 | | | | | |
+| Watch (60-69) | 45,121 | 2,852 | -0.08% (-0.6) | +0.22% (4.1) | 46% | 23% / 17% |
+| Avoid (0-59) | 1,353,139 | 2,942 | -0.53% (-7.1) | -0.00% (-1.9) | 41% | 16% / 14% |
+| Each day's 10 highest scores | 29,372 | 2,943 | -0.37% (-4.3) | +0.13% (2.4) | 43% | 22% / 19% |
 | Every stock, every day | 1,398,260 | 2,943 | -0.51% (-6.9) | +0.00% (1.2) | 42% | 17% / 14% |
 
 **By range of the score, all years**
 
 | US score | trades | average after costs | extra |
 |---|---|---|---|
-| 70-100 | 18,396 | +0.59% (3.2) | +0.40% (4.8) |
-| 60-69 | 136,663 | +0.22% (2.1) | +0.03% (0.9) |
-| 50-59 | 1,041,143 | +0.09% (2.0) | -0.04% (-2.7) |
-| 40-49 | 946,213 | +0.16% (3.0) | +0.00% (0.4) |
-| 30-39 | 194,104 | +0.21% (2.2) | +0.06% (1.3) |
-| 0-29 | 8,825 | -0.22% (-0.5) | -0.21% (-0.7) |
+| 70-100 | 8,868 | +0.80% (3.9) | +0.52% (4.9) |
+| 60-69 | 114,161 | +0.24% (2.6) | +0.06% (1.7) |
+| 50-59 | 956,039 | +0.09% (1.9) | -0.04% (-2.3) |
+| 40-49 | 966,151 | +0.16% (3.0) | +0.00% (0.0) |
+| 30-39 | 286,428 | +0.19% (2.3) | +0.04% (1.0) |
+| 0-29 | 13,697 | -0.09% (-0.2) | -0.16% (-0.6) |
 
 | Hong Kong score | trades | average after costs | extra |
 |---|---|---|---|
-| 70-100 | 496 | +0.50% (1.2) | +0.20% (0.7) |
-| 60-69 | 45,999 | -0.10% (-0.8) | +0.22% (4.4) |
-| 50-59 | 131,462 | -0.32% (-3.1) | +0.02% (0.6) |
-| 40-49 | 561,201 | -0.49% (-7.1) | +0.03% (2.1) |
-| 30-39 | 582,978 | -0.58% (-7.0) | -0.01% (-0.9) |
-| 0-29 | 76,124 | -0.73% (-4.8) | -0.25% (-4.0) |
+| 70-100 | 0 (held at 69) | | |
+| 60-69 | 45,121 | -0.08% (-0.6) | +0.22% (4.1) |
+| 50-59 | 122,832 | -0.32% (-3.1) | +0.01% (0.3) |
+| 40-49 | 559,391 | -0.49% (-7.1) | +0.03% (2.1) |
+| 30-39 | 585,779 | -0.57% (-7.0) | -0.01% (-0.5) |
+| 0-29 | 85,137 | -0.74% (-5.1) | -0.25% (-4.2) |
 
-**US Buys by year** (average after costs, number of trades): 2015: -0.89% (1,563), 2016: +0.44% (1,362), 2017: +0.53% (1,536), 2018: +1.14% (1,811), 2019: +0.68% (1,184), 2020: +1.22% (1,132), 2021: +0.75% (1,769), 2022: +1.23% (1,681), 2023: +0.58% (1,588), 2024: +0.72% (1,860), 2025: +0.45% (1,524), 2026: +0.18% (1,386).
+**US Buys by year**, unseen years (average after costs, number of trades): 2020: +2.35% (235), 2021: +1.50% (463), 2022: +1.74% (1,076), 2023: +1.31% (134), 2024: +0.45% (195), 2025: +0.40% (1,075), 2026: +0.41% (909).
 
 **How to read it**
 
-- **A US Buy was a little better than a coin flip:** 52% ended with a gain over all years, 57% in the unseen years. So even a Buy fails in
+- **A US Buy was a little better than a coin flip:** 56% ended with a gain in the unseen years, 54% over all years. So even a Buy fails in
   almost half of the cases. The advantage is in the average over many trades, not in any single one.
-- **Below 70 the US score hardly sorts.** Watch did about as well as the average stock. Only 70 or more stood out.
+- **The label is really two rules:** the year's losers around New Year (strong, but only a few days a year, and weaker in 2024 and 2025)
+  and short dips in very strong stocks. The second kind **passes only narrowly**: in the unseen years it beat the average stock by +0.38%
+  a trade (t 1.9), but equally jumpy stocks by only +0.19% (t 1.4), which can be luck. It lost money in 2022, and in 2020, 2023 and 2024 no trade of this kind reached 70 points with 95% confidence.
+- **Below 70 the US score hardly sorts.** Watch did only slightly better than the average stock. Only 70 or more stood out.
 - **In Hong Kong the higher the score the better the result, but from a low level:** a week's trade lost about 0.5% on average after
-  costs, mostly because of stamp duty, fees and spreads. Scores of 70 or more were rare (496 trades) and their gain can be luck, so
-  Hong Kong gets no Buy label until its own test is convincing (average above zero, t of 2 or more over all years, and above zero in the unseen years).
-- **A large part comes from the turn of the year.** Without the last 9 trading days of the year the US Buys of 2020-2026 made +0.77% (t 3.4)
-  instead of +1.09%, and over all years +0.34% (t 3.0) instead of +0.59%. (Measured before the limit for calm stocks was added, on the same trades.)
-- **Costs matter:** with 0.30% costs a round trip instead of 0.05%, the US Buys of all years made +0.32% (t 1.8).
-- **A few big winners carry the average:** without the best 5% of the trades, the US Buys of all years made +0.08%.
+  costs, mostly because of stamp duty, fees and spreads. Trades of 70 or more points lost 0.33% on average in the unseen years.
+- **Stress test of the US Buys, unseen years:** held 5 days without stop and target +1.36%; bought one day later +1.35%; costs of 0.30% a round
+  trip instead of 0.05% +0.77%; without the best 1% of the trades +0.87%, without the best 5% +0.48%; only the 3 highest Buys of each day
+  +0.41% (t 1.9). The worst 5% of the trades lost 6.1% or more. Without the year's losers: costs of 0.30% +0.35% (t 1.2), bought one day later +0.45% (t 1.2).
+
+## During the trading day (since 23 December 2026)
+
+`scripts/live_grades.js` works the whole score out again after every price refresh: every 5 minutes while a market trades. The day so
+far is taken as today's price bar, and everything is recalculated by the same rules: how low the price is, RSI, averages, ATR, the market's
+own 5-day change, chances, target range, stop, score and label, with the official filings of the day. Fixed snapshots are kept at the Hong Kong lunch break and at noon
+in New York. After the close the official closing prices replace the live score.
+
+- **Prices** come from Yahoo Finance: Hong Kong at least 15 minutes late, the US nearly live. Each price carries the time of its last trade.
+- **A security is "not updated"** (and keeps its last closing score, marked as such) when the source gives no price of today, or when its previous
+  close does not fit ours and no dividend explains the gap. Nothing is guessed.
+- **Volume** is compared with the usual volume by that time of the day and shown as information. It earns no points: over three years of
+  hourly data, US Buys did about as well on light, normal and heavy volume.
+
+**Does a score from the middle of the day work?** We replayed it on hourly prices of 2024-01-26 to 2026-12-21 (729 trading days, 579 US and 535 Hong
+Kong securities; each year scored with the years before it only; bought at that hour's price, same stop and target, sold at the latest at
+the close of the 5th trading day after; `scripts/research/midday.py`):
+
+| | trades | after costs | extra | alike | ended with a gain | still 70+ at the close |
+|---|---|---|---|---|---|---|
+| US: closing score of 70+, bought at the next opening | 1,235 on 299 days | +0.54% (1.8) | +0.37% (1.5) | +0.20% (1.0) | 51% |  |
+| &nbsp;&nbsp;the year's losers | 235 on 10 days | -0.03% (-0.3) | -0.34% (-1.5) | -1.12% (-5.8) | 44% | |
+| &nbsp;&nbsp;all other moments | 1,000 on 292 days | +0.67% (1.8) | +0.54% (1.9) | +0.44% (2.5) | 53% | |
+| US: **during the day: bought at the first hour mark with 70+** | 1,843 on 367 days | +0.69% (2.1) | +0.47% (1.8) | +0.28% (1.4) | 52% | 59% |
+| &nbsp;&nbsp;the year's losers | 199 on 8 days | +0.12% (1.1) | -0.40% (-2.9) | -0.89% (-4.6) | 44% | |
+| &nbsp;&nbsp;all other moments | 1,644 on 362 days | +0.76% (2.1) | +0.58% (1.9) | +0.42% (2.1) | 53% | |
+| Hong Kong: closing score of 70+, bought at the next opening | 131 on 64 days | -0.83% (-0.6) | -0.35% (-0.4) | -0.14% (-0.2) | 40% |  |
+| Hong Kong: **during the day: bought at the first hour mark with 70+** | 180 on 78 days | -0.41% (-0.3) | -0.34% (-0.4) | -0.28% (-0.4) | 44% | 63% |
+
+| US, hour (New York) | Buys | average after costs | still a Buy at the close | same label as the close, all securities | average difference in points |
+|---|---|---|---|---|---|
+| 10:30 | 1,226 | +0.81% (2.1) | 63% | 96.7% | 1.38 |
+| 11:30 | 1,204 | +0.71% (1.9) | 68% | 97.1% | 1.22 |
+| 12:30 | 1,217 | +0.69% (2.0) | 71% | 97.4% | 1.09 |
+| 13:30 | 1,260 | +0.58% (1.7) | 73% | 97.7% | 0.95 |
+| 14:30 | 1,218 | +0.66% (2.0) | 78% | 98.1% | 0.81 |
+| 15:30 | 1,212 | +0.58% (1.8) | 83% | 98.5% | 0.62 |
+| 16:00 | 1,203 | +0.83% (2.4) | 92% | 99.5% | 0.18 |
+
+- In the US a Buy during the day did at least as well as a Buy at the close; the difference is within chance. In Hong Kong neither made
+  money, so there is no Buy label during the day either.
+- **About 4 in 10 US Buys of the day were no longer Buys at the close.** They did not do worse than the others, but expect the label to come and go.
+- **The year's losers did badly in the only two year ends of this test** (December 2024 and 2025), much worse than in the longer history.
+- Scores from before 10:30 could not be tested: the data has one price an hour.
 
 ## Which signals worked, and which did not
 
@@ -242,19 +311,18 @@ against equally jumpy stocks on the same day.
 | **The year's losers** (down 20% or more), bought in the last 5 trading days of the year | not there in this market | | | |
 
 - **"It fell a lot, so it must bounce" did not work** in either market: against equally jumpy stocks the big fallers were level (US) or
-  worse (Hong Kong). The famous "oversold" readings (RSI under 30, the lower Bollinger band) did nothing in the US.
+  slightly worse (Hong Kong). The famous "oversold" readings (RSI under 30, the lower Bollinger band) added nothing.
 - **The dip in a strong stock worked in both markets**, a small edge. The same dip without an uptrend did not.
 - **The year's losers around New Year** are the strongest pattern, in the US only: in 10 of 13 years they beat similar shares. The likely reason is
   tax: people sell losers in December to pay less tax, and that pressure ends with the year. Hong Kong has no capital-gains tax, and the effect is not there.
 
 ## Second check: the test repeated by a separate program
 
-A helper that had only the written rules, not our program, wrote its own program and ran the same history again (22 December 2026).
-On the last day of the data, 1,395 of 1,438 securities got exactly the same score in both programs, 42 differed by one point and one by
-13 (its price series has a missing day, which the two programs treat differently). The history gave nearly the same trades and results.
-Only the Hong Kong Buys of 2020-2026 differ visibly; they are so few that a handful of trades changes the average, one more reason not to trust them.
+A helper that had only the written rules, not our program, wrote its own program and ran the history of the **first version (22 December
+2026)** again. On the last day of the data, 1,395 of 1,438 securities got exactly the same score in both programs, 42 differed by one point and
+one by 13 (its price series has a missing day, which the two programs treat differently). The history gave nearly the same trades and results:
 
-| | trades, ours | trades, second program | average after costs, ours | second program | extra, ours | second program |
+| First version | trades, ours | trades, second program | average after costs, ours | second program | extra, ours | second program |
 |---|---|---|---|---|---|---|
 | United States, 2020-2026, unseen: Buy (70-100) | 6,081 | 6,070 | +1.09% | +1.09% | +0.77% | +0.77% |
 | United States, 2020-2026, unseen: Watch (60-69) | 92,510 | 92,107 | +0.21% | +0.20% | +0.02% | +0.02% |
@@ -269,17 +337,32 @@ Only the Hong Kong Buys of 2020-2026 differ visibly; they are so few that a hand
 | Hong Kong, all years: Watch (60-69) | 45,999 | 46,163 | -0.10% | -0.09% | +0.22% | +0.23% |
 | Hong Kong, all years: 10 highest of each day | 29,372 | 29,120 | -0.38% | -0.38% | +0.12% | +0.12% |
 
+So the program did what the rules said. But the helper also found **weaknesses in the rules**, and they were real. What was changed on 23 December:
+
+| Weakness found | What was wrong | Change |
+|---|---|---|
+| "95% sure" was not 95% | the standard error of each sign had been shrunk together with the sign | the full standard error counts; far fewer Buys (8,868 instead of 18,396 over all years) |
+| Hong Kong's promised average was too rosy | -0.36% promised in 2020-2026, -0.54% came true | the index average is now the smaller of two: its whole history, or the years since 2003; now about -0.42% promised, still about 0.1 points too rosy |
+| Unknown counted as good | no results date, or filings not read, counted as "none" | an unknown results date earns no safety points and blocks a Buy; filings not read block a Buy |
+| Hong Kong's Buy label | 42 Buys, worse than the average stock | no Buy label in Hong Kong |
+| One label for two different things | the year's losers carried the average, ordinary dips had to prove nothing | every kind of moment needs its own record |
+
+Our own stress test then showed one more: with the full standard errors, the ordinary dips of the first corrected version **lost money in the unseen years** (986 trades,
+-0.12% after costs), because every sign counted the same percentage for calm and for jumpy stocks. Measured in typical days' moves, the
+promised results fit calm, middle and jumpy stocks better in both markets (misfit US 33.9 instead of 44.2, Hong Kong 55.4 instead of 70.0; the test
+and its rule were fixed before looking). With that change the dips pass, narrowly. It is the second form of the model that was tried; a third attempt would be luck hunting.
+
 ## Limits you should know
 
-1. 24 kinds of moments were tried and the points were set after looking at all years. The 2020-2026 test uses only averages, effects and
-   chances measured up to 2019, but the rules themselves were chosen with everything in view, so expect less than the tables show.
+1. 24 kinds of moments and two forms of the model were tried, and the points were set after looking at all years. The unseen years use only averages, effects
+   and chances of the years before, but the rules themselves were chosen with everything in view, so expect less than the tables show.
 2. Only securities listed today are in the data. Companies that failed or were taken over are missing, which makes the results look a
-   little better than they were.
+   little better than they were (about 0.07% a week for US stocks).
 3. The history tables use closing prices without dividends added back (a small error, mostly for funds and high payers).
-4. News can move a price past the stop overnight: the loss can be larger than planned.
-5. The year-end averages in Hong Kong come from the index (39 years, a gain in 28).
-6. The site's prices are end-of-day closes; between two closes the score does not change.
-7. The score was written and tested by the site's own program. A second program, written only from the rules, repeated the test (see "Second check").
+4. News can move a price past the stop overnight: the loss can be larger than planned. A stop and a target also lower the average result (they limit single losses).
+5. Many of the best trades fall on a few days around New Year. The year's losers beat similar shares in 10 of 13 years, but by little in the last two.
+6. On an ex-dividend day the closing score counts the dividend as a small fall until the next day, because the source reports it a day late; the score during the day corrects for it.
+7. The score was written and tested by the site's own program. A second program, written only from the rules, repeated the first version (see "Second check").
 
 ## What the well-known signal sites do, and what the evidence says
 
@@ -332,4 +415,6 @@ the score, and few names at the top. What it does differently: it says how past 
   Yahoo's were wrong or missing. HKEX's own daily file is also asked for every night (`engine/data/hkex.py`), but its site refuses
   GitHub's computers (every request on 22 December 2026), so this check only works where the site answers
 - `tests/test_quick_grade.py`: the tests
+- `scripts/live_grades.js`, `scripts/live_keeper.py`, `scripts/live_prices.py`, `scripts/live_news.py`: the score during the day (prices, official news, scores) every 5 minutes; `site/livescore.js`: which score is the current one and everything the page says about it
+- `scripts/quick_midday.json`: the test of scores during the day; made by `scripts/research/midday.py`
 - `docs/RANKING_100_SITES.md`: how other websites rank stocks and funds

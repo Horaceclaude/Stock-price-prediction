@@ -301,7 +301,8 @@ button.linkish { background: none; border: 0; color: var(--accent); cursor: poin
 .qt-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 12px 0; }
 .qt-tiles .stat .value { font-size: 20px; }
 .slist td { vertical-align: top; }
-.slist .slow { min-width: 200px; }
+.slist .slow { min-width: 180px; }
+@media (min-width: 641px) { .slist td, .slist th { padding-left: 6px; padding-right: 6px; } }
 .slist .sx .tag { white-space: normal; display: inline-block; max-width: 118px; text-align: right; }
 .ml, .ml-in { display: none; }
 @media (max-width: 640px) {
@@ -327,3 +328,24 @@ html[data-wording="pro"] .ln, html[data-wording="plain"] .lp { display: none !im
 .wording .seg button + button { border-left: 1px solid var(--border); }
 .wording .seg button.on { background: var(--accent); color: #fff; }
 .eg { color: var(--text-secondary); }
+
+/* the quick-trade score during the trading day (site/livescore.js) */
+.tag.bad { border-color: var(--critical); color: var(--bad-text); }
+.ls-box { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 10px 0 12px; background: var(--surface-0); }
+.ls-top { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: flex-start; justify-content: space-between; }
+.ls-state { flex: 1 1 420px; min-width: 0; } .ls-state + .ls-state { margin-top: 4px; }
+.ls-bad { color: var(--bad-text); }
+.ls-refresh { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.ls-btn { border: 1px solid var(--accent); background: var(--surface-1); color: var(--accent); border-radius: 6px; padding: 5px 12px; font: inherit; font-weight: 650; cursor: pointer; }
+.ls-btn:disabled { opacity: 0.55; cursor: default; }
+.ls-note { border-left: 4px solid var(--border); border-radius: 6px; background: var(--surface-1); padding: 6px 10px; margin: 8px 0 0; font-size: 14px; }
+.ls-note.good { border-left-color: var(--good); } .ls-note.bad { border-left-color: var(--critical); }
+.ls-cols { display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); gap: 8px 24px; margin-top: 10px; } .ls-cols > :only-child { grid-column: 1 / -1; }
+.ls-items { margin: 0; padding-left: 18px; } .ls-items li { margin: 0 0 4px; }
+.ls-chart { position: relative; touch-action: pan-y; } .ls-chart svg { display: block; width: 100%; height: auto; } .ls-chart:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.ls-t { font-size: 11.5px; fill: var(--text-secondary); } .ls-v { font-size: 16px; font-weight: 700; fill: var(--text-primary); }
+.ls-tip { position: absolute; top: 0; padding: 2px 7px; border-radius: 5px; border: 1px solid var(--border); background: var(--surface-1); font-size: 12px; white-space: nowrap; pointer-events: none; }
+.ls-list td, .ls-list th { padding: 2px 10px 2px 0; }
+.ls-spark { display: inline-block; vertical-align: middle; margin-top: 2px; }
+.ls-tags { margin-top: 3px; line-height: 1.7; } .ls-tags .tag { white-space: normal; }
+@media (max-width: 760px) { .ls-cols { grid-template-columns: minmax(0, 1fr); } }

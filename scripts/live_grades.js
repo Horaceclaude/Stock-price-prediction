@@ -124,7 +124,7 @@ function live(items, market, quotes, news, old, now) {
   const same = old && old.day === at.date, was = (same && old.rows) || {}, paid = (items.filings || {}).dividends || {};
   const close = rowsOf(items);                                     // the score at the last close, with the same rules and data
   const doc = { version: 4, live: 1, market, generated: new Date(now * 1000).toISOString().slice(0, 19) + "Z", day: at.date, base: base === null ? null : QG.iso(base), min: at.min,
-                half: hours.half, asof: null, over: false, off: null };
+                half: hours.half, from: (same && old.from) || (base === null ? null : QG.iso(base)), asof: null, over: false, off: null };
   const done = base !== null && base >= today;                     // today's closing prices are in the site's data already
   const session = !done && !CAL.closed(at.date, market) && at.min >= hours.open;            // trading has begun, or has ended today
   const fresh = session && quotes && quotes.today === at.date;

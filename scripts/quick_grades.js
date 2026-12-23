@@ -3,7 +3,8 @@
 //
 // It adds what one security alone can't know: the market's own last 5 days and the time of year, how much a fund moves with
 // its index, how strong each security was over 12 months against all stocks of its market, the official company news and the
-// ex-dividend dates ahead (filings.json) and the history tables (scripts/quick_stats.json, made by scripts/research/quick_stats.py). Uses the site's default trading costs, so
+// ex-dividend dates ahead (filings.json) and the history tables (scripts/quick_stats.json, made by scripts/research/quick_stats.py;
+// scripts/quick_midday.json, made by scripts/research/midday.py: the same score worked out during the day). Uses the site's default trading costs, so
 // every reader sees the same ranking; a stock page prices it again with the reader's own costs.
 const fs = require("fs");
 const path = require("path");
@@ -163,7 +164,7 @@ if (require.main === module) {
   const out = {
     generated: new Date().toISOString(), version: 4, horizon_days: QG.H, parts: QG.PARTS, ranges: { Buy: [QG.BUY, 100], Watch: [QG.WATCH, QG.BUY - 1], Avoid: [0, QG.WATCH - 1] },
     caps: { gate: QG.CAP_GATE, hard: QG.CAP_HARD }, sure: QG.P_SURE, market: items.market,
-    history: { made: items.stats.made, markets: map(items.stats.markets, ({ situations, ...m }) => m) },
+    history: { made: items.stats.made, markets: map(items.stats.markets, ({ situations, ...m }) => m), midday: (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, "quick_midday.json"), "utf8")).markets; } catch (e) { return undefined; } })() },
     filings: { read_utc: F.generated_utc || null, read: F.read || {}, checked: (F.checked || []).length, dividends_read: F.dividends_read || null },
     costs: "the site's default trading costs (spread estimate, fees and stamp duty)", news_checked: Object.keys(web).length, counts, rows,
   };

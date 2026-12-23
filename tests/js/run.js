@@ -1,5 +1,5 @@
 // Runs the website's chart and simulator maths on inputs prepared by tests/test_site_js.py and writes the results.
-//   node tests/js/run.js indicators|chartdata|short|year|stars|livemerge|livemerge2|rng|sell in.json out.json
+//   node tests/js/run.js indicators|chartdata|short|year|stars|livemerge|livemerge2|rng|sell|liveday|livescore|... in.json out.json
 const fs = require("fs");
 const path = require("path");
 global.window = global.window || {};
@@ -196,6 +196,26 @@ if (mode === "indicators") {
   const A = require(path.join(__dirname, "../../scripts/quick_grades.js")), G = require(path.join(__dirname, "../../scripts/live_grades.js"));
   let old = null;
   out = d.steps.map((s) => { old = JSON.stringify(G.live(A.load(s.dir || d.dir, null, { market: d.market }), d.market, s.quotes, s.news, old && JSON.parse(old), s.now)); return JSON.parse(old); });
+} else if (mode === "livescore") {
+  // the page's view of the live scores (site/livescore.js): { views: [{ G, D, ST, now, ids }] } -> per market the state, its text in both
+  // wordings and its warnings; per security which row is the current one, how it changed, and what the list and the card show
+  const LS = require(path.join(__dirname, "../../site/livescore.js")), L = require(path.join(__dirname, "../../site/lang.js"));
+  out = d.views.map((v) => {
+    LS._set(v.G, Object.assign({ US: null, HK: null }, v.D), v.ST || null);
+    const now = v.now * 1000, real = Date.now;
+    Date.now = () => now;                                          // the page asks the clock itself in some places
+    try {
+      const m = {}, ids = {};
+      for (const k of ["US", "HK"]) { const o = LS.state(k, now); m[k] = Object.assign({}, o, { d: undefined, live: !!o.d, text: LS.stateText(o), warnings: LS.warnings(o), html: LS.stateHTML(k, now) }); }
+      for (const id of v.ids || []) {
+        const g = LS.row(id), t = LS.track(id);
+        ids[id] = { row: g, track: t && { day: t.day, hi: t.lv.hi }, move: LS.buyMove(id), marks: LS.marks(id, g), update: g && g.lv ? LS.change(g, g.lv, "update") : null, close: g && g.lv ? LS.change(g, g.lv, "close") : null,
+                    cell: LS.moveCell(id, g), price: LS.priceCell(id, g), spark: t ? LS.spark(t.lv, id.slice(0, 2), t.day) : "", chart: t ? LS.chart(t.lv, id.slice(0, 2), t.day) : "", list: t ? LS.listHTML(t.lv, id.slice(0, 2)) : "",
+                    box: LS.boxHTML({ id, market: id.slice(0, 2), currency: id[0] === "U" ? "USD" : "HKD", is_etf: false }, g, (x) => x.toFixed(2)) };
+      }
+      return { markets: m, ids, day: LS.dayHTML((id) => `<a>${id}</a>`) };
+    } finally { Date.now = real; }
+  });
 } else if (mode === "handchecked") {
   // news checked by a person (scripts/news_checks.json): { market, file }
   out = require(path.join(__dirname, "../../scripts/quick_grades.js")).handChecked({ market: d.market }, d.file);
