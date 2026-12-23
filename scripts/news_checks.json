@@ -838,6 +838,14 @@
   "US:BDX": {
    "items": [
     {
+     "date": "2026-12-14",
+     "source": "MarketBeat",
+     "url": "https://www.marketbeat.com/instant-alerts/analyst-becton-dickinson-and-company-nyse-bdx-stock-rated-equal-weight-in-new-coverage-at-morgan-stanley-2026-12-14/",
+     "title": "Morgan Stanley started to cover the share with a neutral rating (Equal Weight) and a price target of $222",
+     "effect": 0,
+     "why": "an analyst's view, not company news"
+    },
+    {
      "date": "2026-12-10",
      "source": "Benzinga",
      "url": "https://www.benzinga.com/node/64050142",
@@ -1385,12 +1393,12 @@
   "US:WDAY": {
    "items": [
     {
-     "date": "2026-12-23",
-     "source": "web search",
-     "url": "",
-     "title": "No company news from 8 to 23 December 2026 was found that would move Workday, also not in a second, more thorough search",
+     "date": "2026-12-21",
+     "source": "MarketBeat",
+     "url": "https://www.marketbeat.com/instant-alerts/insider-insider-selling-workday-nasdaq-wday-major-shareholder-sells-107500-shares-of-company-stock-2026-12-21/",
+     "title": "A big shareholder, David Duffield, sold 107,500 shares for about $17.3 million under a plan set up earlier. No other company news from 8 to 23 December was found, also not in a second, more thorough search",
      "effect": 0,
-     "why": "nothing found"
+     "why": "a planned sale"
     }
    ],
    "note": [
@@ -1424,12 +1432,12 @@
   "US:TEAM": {
    "items": [
     {
-     "date": "2026-12-23",
-     "source": "web search",
-     "url": "",
-     "title": "No company news from 8 to 23 December 2026 was found that would move Atlassian, also not in a second, more thorough search",
+     "date": "2026-12-10",
+     "source": "MarketBeat",
+     "url": "https://www.marketbeat.com/stocks/NASDAQ/TEAM/forecast/",
+     "title": "Its chief executive bought 13,400 more shares at about $131, under a plan to buy up to $250 million that was announced in August; the other founder is selling. No other company news from 8 to 23 December was found",
      "effect": 0,
-     "why": "nothing found"
+     "why": "known since August"
     }
    ],
    "note": [
@@ -2181,24 +2189,32 @@
   "US:DGX": {
    "items": [
     {
+     "date": "2026-12-21",
+     "source": "GenomeWeb",
+     "url": "https://www.genomeweb.com/clinical-labs/gnw-congress-one-year-pama-delay-20261221/",
+     "title": "The US Congress passed a bill on 20 December that delays lower Medicare prices for lab tests by one year; no proof was found that the President has signed it. Quest had put the cost at about 1% of its yearly sales",
+     "effect": 0,
+     "why": "expected (it is not the first delay), and the price hardly moved"
+    },
+    {
      "date": "2026-12-09",
      "source": "Investing.com",
      "url": "https://www.investing.com/news/analyst-ratings/quest-diagnostics-stock-gets-equal-weight-rating-275-target-from-wells-fargo-93CH-5075780",
-     "title": "Wells Fargo started to cover the share with a neutral rating (Equal Weight) and a target of $275. Still open: whether the US Congress delays lower Medicare prices for lab tests again",
+     "title": "Wells Fargo started to cover the share with a neutral rating (Equal Weight) and a price target of $275",
      "effect": 0,
-     "why": "can go either way"
+     "why": "an analyst's view, not company news"
     }
    ]
   },
   "US:LH": {
    "items": [
     {
-     "date": "2026-12-23",
-     "source": "web search",
-     "url": "",
-     "title": "No company news from December 2026 was found. Still open: whether the US Congress delays lower Medicare prices for lab tests again",
+     "date": "2026-12-21",
+     "source": "GenomeWeb",
+     "url": "https://www.genomeweb.com/clinical-labs/gnw-congress-one-year-pama-delay-20261221/",
+     "title": "The US Congress passed a bill on 20 December that delays lower Medicare prices for lab tests by one year; no proof was found that the President has signed it. Labcorp had put the cost at $125 million in 2027",
      "effect": 0,
-     "why": "nothing found; the Medicare prices can go either way"
+     "why": "expected (it is not the first delay), and the price hardly moved"
     }
    ]
   },
