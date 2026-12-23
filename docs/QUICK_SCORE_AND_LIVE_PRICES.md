@@ -101,7 +101,7 @@ for years beats most short-term traders, professional or not.
   Quick trades list.
 - **Delays and limits.** Hong Kong prices are at least 15 minutes old (exchange rule for free data). US prices are practically
   real-time when they are read (in the US session of 23 December 2026 the last trade was 6 seconds old at the median, 69 seconds at the 90th percentile)
-  and at most about 3 minutes older on an open page just before the next update. Live bars are built from 1-minute (or, in extended hours, 5-minute) prices, so their high and low can be
+  and normally at most about 6 minutes older on an open page just before the next update (11 when the job asks every 10 minutes). Live bars are built from 1-minute (or, in extended hours, 5-minute) prices, so their high and low can be
   slightly narrower than the true trading range, and they have no volume until the full update replaces them.
   Holidays and half days until 2045 are in `site/calendar.js` (until 2027 both exchanges' own calendars, after that
   worked out from their fixed rules by `scripts/make_calendar.js`, which gives every official day of 2022-2027 too; on a half day the volume is

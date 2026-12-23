@@ -38,7 +38,7 @@ or ETF it gives:
   labels and formulas are the same in both. `site/lang.js` is the switch, `site/words.js` puts the nightly engine's own
   sentences into both wordings, and `tests/test_wording.py` checks that no text is left with one version only and that
   both versions carry the same numbers;
-- **live prices every 5 minutes in trading hours**, US pre-market and after hours included (`.github/workflows/live.yml`,
+- **live prices every 5 minutes in trading hours**, every 10 in the US pre-market and after hours (`.github/workflows/live.yml`,
   `scripts/live_keeper.py`, `scripts/live_prices.py`): every security's latest price and today's 5-minute bars go to
   the branch `live`, which charts, stock pages, the rankings and Quick trades read straight from GitHub and refresh
   by themselves (delayed; Hong Kong by at least 15 minutes). After every refresh the same job reads the newest official

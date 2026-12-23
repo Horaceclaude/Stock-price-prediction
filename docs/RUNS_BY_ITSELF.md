@@ -41,8 +41,8 @@ prices stood still until 13:57 UTC. That fault is repaired; the restart and the 
 failures, not yet by a real one.
 
 A second one the same day: for two hours the job asked for prices every 2 minutes (about 1,950 requests), and from 17:08 UTC Yahoo refused every request (HTTP 429, "too many
-requests"). The website said "data unavailable" and kept the time of the last good prices, 17:06 UTC. At 17:29 UTC a newly started run, with the rhythm of 5 and 10
-minutes again, got all prices. The faster rhythm is the likely cause; that is not proven.
+requests"). The website said "data unavailable" and kept the time of the last good prices, 17:06 UTC. At 17:28 UTC the author stopped that run and started a new one by hand,
+with the rhythm of 5 and 10 minutes again; it got all prices at 17:29. Left alone, a refused run keeps asking (at most every 30 minutes) until its time is over, up to 5 h 45 min. The faster rhythm is the likely cause; that is not proven.
 
 ## What does not run by itself
 
