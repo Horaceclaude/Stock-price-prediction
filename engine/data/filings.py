@@ -150,11 +150,6 @@ def us_company(http: Http, cik: int, since: date, max_age: float = 5 * 3600) -> 
     return {"results": results, "recent": sorted(recent, key=lambda x: (x["d"], x["t"]), reverse=True)}
 
 
-<<<<<<< HEAD
-# ---------------------------------------------------------------------- Hong Kong
-def hk_day(http: Http, day: date, today: date) -> list[dict] | None:
-    """Every announcement published on one day (a past day is final and kept; today and yesterday are read again)."""
-=======
 SEC_LATEST = "https://www.sec.gov/cgi-bin/browse-edgar"
 LATEST_FORMS = ("8-K", "6-K", "424B5", "NT 10", "SC TO-T", "DEFM14A")      # what us_latest reads: the forms classify_us knows
 
@@ -201,16 +196,11 @@ def hk_day(http: Http, day: date, today: date, fresh: bool = False) -> list[dict
     """Every announcement published on one day (a past day is final and kept; today and yesterday are read again).
     fresh: ask for today's list anew and return None when that fails, instead of an earlier answer."""
     anew = {"cache": False, "retries": 1} if fresh and day == today else {}
->>>>>>> main
     s = day.strftime("%Y%m%d")
     j = http.get_json(HKEX_SEARCH, {
         "sortDir": "0", "sortByOptions": "DateTime", "category": "0", "market": "SEHK", "stockId": "-1", "documentType": "-1",
         "fromDate": s, "toDate": s, "title": "", "searchType": "0", "t1code": "-2", "t2Gcode": "-2", "t2code": "-2",
-<<<<<<< HEAD
-        "rowRange": "4000", "lang": "E"}, max_age=None if (today - day).days > 2 else 1800)
-=======
         "rowRange": "4000", "lang": "E"}, max_age=None if (today - day).days > 2 else 1800, **anew)
->>>>>>> main
     if not j:
         return None
     try:
@@ -223,21 +213,12 @@ def _hk_text(s: str) -> str:
     return re.sub(r"\s+", " ", unescape(re.sub(r"<br\s*/?>", " ", str(s or "")))).strip()
 
 
-<<<<<<< HEAD
-def hk_market(http: Http, since: date, today: date) -> tuple[dict, list[str]]:
-    """({stock code: [filings, newest first]}, days that could not be read)."""
-    by: dict[int, list[dict]] = {}
-    missed, d = [], today
-    while d >= since:
-        rows = hk_day(http, d, today)
-=======
 def hk_market(http: Http, since: date, today: date, fresh: bool = False) -> tuple[dict, list[str]]:
     """({stock code: [filings, newest first]}, days that could not be read). fresh: see hk_day."""
     by: dict[int, list[dict]] = {}
     missed, d = [], today
     while d >= since:
         rows = hk_day(http, d, today, fresh)
->>>>>>> main
         if rows is None:
             missed.append(d.isoformat())
         for r in rows or []:
