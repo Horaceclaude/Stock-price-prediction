@@ -152,10 +152,12 @@
    ]
   },
   {
-   "name": "Bitcoin funds",
+   "name": "Bitcoin funds and bitcoin companies",
    "ids": [
     "HK:3042",
-    "US:IBIT"
+    "US:IBIT",
+    "US:MSTR",
+    "US:COIN"
    ],
    "items": [
     {
@@ -1731,6 +1733,238 @@
      "source": "web search",
      "url": "",
      "title": "No company news or new analyst report found for December 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:AXON": {
+   "items": [
+    {
+     "date": "2026-12-11",
+     "source": "MarketBeat",
+     "url": "https://www.marketbeat.com/instant-alerts/analyst-axon-enterprise-nasdaq-axon-given-new-63000-price-target-at-bank-of-america-2026-12-11/",
+     "title": "Bank of America cut its price target from $700 to $630 and kept its Buy rating",
+     "effect": -2,
+     "why": "Bank of America cut its price target"
+    }
+   ]
+  },
+  "US:RKLB": {
+   "items": [
+    {
+     "date": "2026-12-16",
+     "source": "Yahoo Finance",
+     "url": "https://finance.yahoo.com/markets/stocks/articles/rocket-lab-stock-sinks-despite-170106234.html",
+     "title": "The shares fell although the last approval for its $8 billion purchase of Iridium had come: investors worry about how the company will pay for it. On 22 December they fell 8.0% more; no reason was found",
+     "effect": -2,
+     "why": "investors worry about the cost of its Iridium purchase"
+    }
+   ],
+   "cause": [
+    "unclear",
+    "company-specific and open: funding and execution risk of the US$8 billion Iridium purchase (16 December 2026); no published explanation for the decline of 8.0% on 22 December 2026",
+    "open: investors worry about how it will pay for its US$8 billion purchase of Iridium (16 December 2026); no reason was found for the fall of 8.0% on 22 December 2026",
+    "https://finance.yahoo.com/markets/stocks/articles/rocket-lab-stock-sinks-despite-170106234.html"
+   ]
+  },
+  "US:COIN": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "Benzinga",
+     "url": "https://www.benzinga.com/analyst-stock-ratings/downgrades/26/12/64370671/this-coinbase-analyst-is-no-longer-bullish-here-are-top-5-downgrades-for-tuesday-2",
+     "title": "KBW downgraded Coinbase from Outperform to Market Perform and cut its price target from $221 to $104",
+     "effect": -3,
+     "why": "KBW lowered its rating"
+    }
+   ]
+  },
+  "US:HOOD": {
+   "items": [
+    {
+     "date": "2026-12-14",
+     "source": "Yahoo Finance (Benzinga)",
+     "url": "https://finance.yahoo.com/markets/stocks/articles/coin-hood-blsh-wells-fargo-052632231.html",
+     "title": "Wells Fargo cut its price target from $100 to $78 and kept its neutral rating (Equal Weight)",
+     "effect": -2,
+     "why": "Wells Fargo cut its price target"
+    }
+   ]
+  },
+  "US:MSTR": {
+   "items": [
+    {
+     "date": "2026-12-21",
+     "source": "Crypto Times",
+     "url": "https://cryptotimes.io/2026/12/21/mstr-price-gains-as-strategy-adds-1500-bitcoin-after-629-5m-stock-sale",
+     "title": "It sold $629.5 million of new shares, used about half of the money to buy back preferred shares, and bought 1,500 bitcoin",
+     "effect": 0,
+     "why": "it does this again and again"
+    }
+   ]
+  },
+  "US:CRWV": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "Invezz",
+     "url": "https://invezz.com/news/2026/12/22/coreweave-shares-slide-after-stark-warning-company-could-go-bankrupt/",
+     "title": "The investor Steve Eisman said the company could go bankrupt one day. Reports speak of about $47.5 billion of debt, of which nearly $11 billion must be paid back in 2027",
+     "effect": -2,
+     "why": "worries about its high debt"
+    },
+    {
+     "date": "2026-12-07",
+     "source": "Invezz",
+     "url": "https://invezz.com/news/2026/12/07/why-coreweave-shares-are-down-over-5-on-monday/",
+     "title": "Bloomberg Intelligence cut its forecast of what companies like CoreWeave will spend from 2027 to 2030 by $515 billion",
+     "effect": -2,
+     "why": "weaker forecast for its branch"
+    }
+   ],
+   "cause": [
+    "lasting",
+    "structural: high leverage (about US$47.5 billion of debt, nearly US$11 billion of principal due in 2027) and lower forecasts for AI-cloud spending",
+    "lasting: the company has a lot of debt (about US$47.5 billion; nearly US$11 billion must be paid back in 2027), and forecasts for its branch were cut",
+    "https://invezz.com/news/2026/12/22/coreweave-shares-slide-after-stark-warning-company-could-go-bankrupt/"
+   ]
+  },
+  "US:ORCL": {
+   "items": [
+    {
+     "date": "2026-12-15",
+     "source": "GuruFocus",
+     "url": "https://www.gurufocus.com/news/9258916/orcl-maintained-by-keybanc-price-target-lowered-to-165",
+     "title": "After the quarterly results several banks cut their price targets (KeyBanc from $300 to $165, good rating kept), but the shares rose 9.9% that day",
+     "effect": 0,
+     "why": "the shares rose on the results"
+    }
+   ]
+  },
+  "US:NVO": {
+   "items": [
+    {
+     "date": "2026-12-17",
+     "source": "Stock Analysis",
+     "url": "https://stockanalysis.com/news/fda-approves-novo-glemway-obesity-shot/",
+     "title": "The US health regulator (FDA) approved its new weight-loss drug Glemway. The shares fell 4.3% the next day",
+     "effect": 0,
+     "why": "already in the price"
+    }
+   ]
+  },
+  "US:BABA": {
+   "items": [
+    {
+     "date": "2026-12-10",
+     "source": "GuruFocus",
+     "url": "https://www.gurufocus.com/news/9251721/baba-stock-citi-reiterates-buy-on-alibabas-enterprise-ai-push-160-target",
+     "title": "Citi kept its Buy rating and its price target of $160. No downgrade was found for December",
+     "effect": 0,
+     "why": "an analyst's view, not company news"
+    }
+   ]
+  },
+  "US:SE": {
+   "items": [
+    {
+     "date": "2026-12-14",
+     "source": "DBS",
+     "url": "https://www.dbs.com/insightsdirect/api/s3/dbs-buffer/article_attachment/20261214/18-25-39_SEA_14Dec2026_CU.pdf",
+     "title": "DBS raised its rating back to Buy with a price target of $100",
+     "effect": 0,
+     "why": "an analyst's view, not company news"
+    }
+   ]
+  },
+  "US:CCJ": {
+   "items": [
+    {
+     "date": "2026-12-10",
+     "source": "Yahoo Finance",
+     "url": "https://finance.yahoo.com/markets/stocks/articles/cameco-falls-4-uranium-stocks-163517066.html",
+     "title": "The shares fell together with other uranium shares and the whole market; there was no news from the company itself",
+     "effect": 0,
+     "why": "the price move"
+    }
+   ]
+  },
+  "US:VALE": {
+   "items": [
+    {
+     "date": "2026-12-15",
+     "source": "Defense World",
+     "url": "https://www.defenseworld.net/2026/12/15/vale-nysevale-stock-price-target-lowered-at-wells-fargo-company.html",
+     "title": "Wells Fargo cut its price target from $13 to $11 and kept its neutral rating",
+     "effect": 0,
+     "why": "analysts disagree"
+    },
+    {
+     "date": "2026-12-10",
+     "source": "GuruFocus",
+     "url": "https://www.gurufocus.com/news/9250182/vale-upgraded-to-outperform-by-rbc-capital-target-cut-to-1350",
+     "title": "RBC raised its rating to Outperform (a positive view), although it cut its price target from $16 to $13.50",
+     "effect": 0,
+     "why": "analysts disagree"
+    }
+   ]
+  },
+  "US:BBD": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "The Lincolnian Online",
+     "url": "https://www.thelincolnianonline.com/2026/12/22/banco-bradesco-sa-bbd-to-go-ex-dividend-on-december-30th.html",
+     "title": "From 30 December 2026 a buyer no longer gets the next dividend (another source says 29 December)",
+     "effect": 0,
+     "why": "dividend"
+    }
+   ]
+  },
+  "US:PUK": {
+   "items": [
+    {
+     "date": "2026-12-14",
+     "source": "Yahoo Finance UK",
+     "url": "https://uk.finance.yahoo.com/news/prudentials-profits-keep-growing-why-090000584.html",
+     "title": "The shares have lost a fifth since February. A reason that is still there: since August, China has been taxing what mainland savers earn on Hong Kong insurance policies",
+     "effect": 0,
+     "why": "known since August"
+    }
+   ]
+  },
+  "US:TCOM": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from December 2026 was found that would move Trip.com",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:FUTU": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from December 2026 was found that would move Futu",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:CX": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from December 2026 was found that would move Cemex",
      "effect": 0,
      "why": "nothing found"
     }
