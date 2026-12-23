@@ -136,7 +136,7 @@ def _fit_garch_window(r, kind: str, dist: str, horizon: int) -> dict:
     from arch import arch_model
 
     # With many days without a trade the search has no clear answer: a change of the input by one part in 10^12 moved the forecast for
-    # such shares from 0.6% to 2.6% a day (23 December 2026; other shares: not at all). The exponential average, which is used instead, forecast
+    # such shares from 0.6% to 2.6% a day (23 December 2026; of 17 other names tried only a bond fund moved, from 0.140% to 0.146%). The exponential average, which is used instead, forecast
     # the 250 days held back as well as this model did, and gives the same answer every time.
     still = float(np.mean(r.values == 0))
     if still > STILL:
