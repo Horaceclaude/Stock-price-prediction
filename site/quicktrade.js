@@ -273,7 +273,7 @@
       row.sf.turnover < 0.97 * SF.turnover ? L(`Typical daily turnover of only about US$${num(f.usd)}: orders can move the price`, `Only about US$${num(f.usd)} of it is traded on a typical day, so your own order can move the price`) : "",
       row.nodate ? L("<b>Next results date unknown</b> to our sources: look it up before trading, because the price can gap through the stop on that day", "<b>We don't know when its next results come out</b>: look the date up before you trade, because the price can jump past the stop on that day") : "",
     ].filter(Boolean);
-    return `<div class="card qt"><h2>⚡ ${L("Quick-trade check: a trade of up to 5 trading days", "Quick-trade check: is now a good moment to buy it for up to a week (5 trading days)?")}</h2>
+    return `<div class="card qt"><h2>⚡ ${L("Quick-trade check: up to 5 trading days", "Quick-trade check: a good moment to buy it for up to a week (5 trading days)?")}</h2>
       <p><span class="pill ${pill}" style="font-size:13px">${esc(g.label)}</span> <b style="font-size:18px">${g.score}/100</b> <span class="small">${headline(g, S, r.market, row)}</span></p>
       ${LS.boxHTML(r, row, (x) => M.price(r, x))}
       <p class="small"><b>${L("Set-up", "What is happening now")}:</b> ${kind}${place ? ` · ${place}` : ""}${g.label === "Avoid" ? `<br><span class="muted">${L("“Avoid” means no quick trade now. It is not a view on holding this for years; see the long-term rating for that.", "\"Avoid\" means: no quick trade now. It says nothing about keeping it for years; the long-term rating on this page is for that.")}</span>` : ""}</p>
@@ -290,7 +290,21 @@
       </div>
       ${L.p("The targets mark how far the price typically moves; they are not a prediction that it will get there. The average of all endings is the expected value, which is much smaller.", "The target range shows how far the price typically moves. It is not a promise that it gets there: many trades never do. That is why the average result is much smaller than the rise to the target.", "small muted")}
       ${exBits(row, r).map(([a, b]) => `<p class="notice small">${L(a, b)}</p>`).join("")}
+      ${g.label === "Buy" ? L.p(`<b>Invalidation:</b> a close below ${P(p.stop)}, new bad company news, or no progress within 5 trading days.`, `<b>What would prove it wrong:</b> a closing price below ${P(p.stop)}, new bad news from the company, or no progress within 5 trading days.`, "small")
+        : `<p class="small" style="margin-bottom:4px"><b>${L("Conditions still missing for a Buy", "What is still missing for a Buy")}</b></p><ul class="small">${g.hard.concat(g.gates).map((t) => `<li>${D(t)}</li>`).join("") || `<li>${L("a higher score (70 or more)", "a higher score (70 or more)")}</li>`}</ul>`}
+      ${g0 !== g ? L.p(`Uses your own trading costs; at the site's default costs it scores ${g0.score}/100 (${esc(g0.label)}), as on the Quick trades page.`, `This uses your own trading costs; with the site's usual costs it scores ${g0.score}/100 (${esc(g0.label)}), as on the Quick trades page.`, "small muted") : ""}
+      <details><summary>${L("Trade plan", "The trade it would be")}</summary>
+      <ol class="small">
+        ${nowOn ? L.li(`<b>Entry:</b> ${now.ses === "lunch" ? "when trading resumes at 13:00" : "now"}, near ${P(p.entry)} (the trade of ${tr0} ${zone}); check the current quote first; no trade below the stop or above the second target.`, `<b>Buy</b> ${now.ses === "lunch" ? "when trading starts again at 13:00" : "now"}, near ${P(p.entry)} (the price of ${tr0} ${zone}). Look at the current price in your broker's app first. Don't buy if it is already below the stop or above the higher target.`)
+          : L.li(`<b>Entry:</b> at the next open, near ${P(p.entry)}; no trade if it opens below the stop or above the second target.`, `<b>Buy</b> when the market opens next, near ${P(p.entry)}. Don't buy if it opens below the stop or above the higher target.`)}
+        ${L.li(`<b>Stop-loss:</b> ${P(p.stop)} (${pct(dnS, 1, true)}), ${s && s[1] <= 1.75 ? "just below the nearest support, 1 to 2 ATR away" : "1.5 ATR below the price"}. A close below it invalidates the idea.`, `<b>Stop:</b> sell if it falls to ${P(p.stop)} (${pct(dnS, 1, true)}), ${s && s[1] <= 1.75 ? "just under the nearest earlier low, 1 to 2 typical days' moves away" : "1.5 typical days' moves below the price"}. A close below it means the idea was wrong.`)}
+        ${L.li(`<b>Take profit:</b> ${P(p.t1)} (first target) to ${P(p.target)} (second target). The probabilities above assume selling at the second.`, `<b>Take the gain</b> between ${P(p.t1)} (lower target) and ${P(p.target)} (higher target). The average result above assumes you wait for the higher one.`)}
+        ${L.li(`<b>Time limit:</b> sell at the close of the 5th trading day (around ${day(exit)}).`, `<b>Time limit:</b> if neither has happened, sell at the end of the 5th trading day (around ${day(exit)}).`)}
+      </ol></details>
+      <details><summary>${L("Position size", "How much to buy")}${g.label === "Buy" ? "" : L(" (if it qualifies)", " (if it became a Buy)")}</summary>
+      <div class="qt-size">${sizeHTML(g, r, row)}</div></details>
       ${scoreTable}
+      <details class="qt-work"><summary>${L("The workings: how each part was scored", "The workings: where each part's points come from")}</summary>
 
       ${h3("moment", "Entry timing: is now a good moment?", "Is now a good moment?")}
       ${momentTable}
@@ -325,22 +339,8 @@
 
       ${h3("safety", "Downside protection (falling-knife check)", "How safe is it if things go wrong? (falling-knife check)")}
       ${safetyTable}
-      <ul class="small">${knife.map((x) => `<li>${x}.</li>`).join("")}</ul>
+      <ul class="small">${knife.map((x) => `<li>${x}.</li>`).join("")}</ul></details>
 
-      <h3>${L("Trade plan", "The trade it would be")}</h3>
-      <ol class="small">
-        ${nowOn ? L.li(`<b>Entry:</b> ${now.ses === "lunch" ? "when trading resumes at 13:00" : "now"}, near ${P(p.entry)} (the trade of ${tr0} ${zone}); check the current quote first; no trade below the stop or above the second target.`, `<b>Buy</b> ${now.ses === "lunch" ? "when trading starts again at 13:00" : "now"}, near ${P(p.entry)} (the price of ${tr0} ${zone}). Look at the current price in your broker's app first. Don't buy if it is already below the stop or above the higher target.`)
-          : L.li(`<b>Entry:</b> at the next open, near ${P(p.entry)}; no trade if it opens below the stop or above the second target.`, `<b>Buy</b> when the market opens next, near ${P(p.entry)}. Don't buy if it opens below the stop or above the higher target.`)}
-        ${L.li(`<b>Stop-loss:</b> ${P(p.stop)} (${pct(dnS, 1, true)}), ${s && s[1] <= 1.75 ? "just below the nearest support, 1 to 2 ATR away" : "1.5 ATR below the price"}. A close below it invalidates the idea.`, `<b>Stop:</b> sell if it falls to ${P(p.stop)} (${pct(dnS, 1, true)}), ${s && s[1] <= 1.75 ? "just under the nearest earlier low, 1 to 2 typical days' moves away" : "1.5 typical days' moves below the price"}. A close below it means the idea was wrong.`)}
-        ${L.li(`<b>Take profit:</b> ${P(p.t1)} (first target) to ${P(p.target)} (second target). The probabilities above assume selling at the second.`, `<b>Take the gain</b> between ${P(p.t1)} (lower target) and ${P(p.target)} (higher target). The average result above assumes you wait for the higher one.`)}
-        ${L.li(`<b>Time limit:</b> sell at the close of the 5th trading day (around ${day(exit)}).`, `<b>Time limit:</b> if neither has happened, sell at the end of the 5th trading day (around ${day(exit)}).`)}
-      </ol>
-      ${g.label === "Buy" ? L.p(`<b>Invalidation:</b> a close below ${P(p.stop)}, new bad company news, or no progress within 5 trading days.`, `<b>What would prove it wrong:</b> a closing price below ${P(p.stop)}, new bad news from the company, or no progress within 5 trading days.`, "small")
-        : `<p class="small" style="margin-bottom:4px"><b>${L("Conditions still missing for a Buy", "What is still missing for a Buy")}</b></p><ul class="small">${g.hard.concat(g.gates).map((t) => `<li>${D(t)}</li>`).join("") || `<li>${L("a higher score (70 or more)", "a higher score (70 or more)")}</li>`}</ul>`}
-
-      ${g0 !== g ? L.p(`Uses your own trading costs; at the site's default costs it scores ${g0.score}/100 (${esc(g0.label)}), as on the Quick trades page.`, `This uses your own trading costs; with the site's usual costs it scores ${g0.score}/100 (${esc(g0.label)}), as on the Quick trades page.`, "small muted") : ""}
-      <h3>${L("Position size", "How much to buy")}${g.label === "Buy" ? "" : L(" (if it qualifies)", " (if it became a Buy)")}</h3>
-      <div class="qt-size">${sizeHTML(g, r, row)}</div>
       <details class="small"><summary>${L("Scoring methodology", "How this score works")}</summary>${methodHTML(GRADES)}
         ${L.p(`Prices: ${tr0 ? `last trade of ${esc(row.d)}, ${tr0} ${zone}` : `close of ${esc(row.d)}`}${mk.day ? `; index 5-day return ${pct(mk.r5, 1, true)}` : ""}. Not investment advice.`, `${tr0 ? `The price is the last trade of ${esc(row.d)}, ${tr0} ${zone}` : `Prices are the closing prices of ${esc(row.d)}`}${mk.day ? `; the whole market moved ${pct(mk.r5, 1, true)} in 5 trading days` : ""}. This is not advice on what to buy.`)}</details>
     </div>`;

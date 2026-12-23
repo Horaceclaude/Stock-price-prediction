@@ -318,7 +318,7 @@
     const days = (d || {}).recent_days || 30, nCh = ((d || {}).channels || []).length || "tracked", ev = pct(evidence, 0), at = pct(attention, 0);
     const li = (pro, plain) => L.li(pro, plain);
     app.innerHTML = `
-      <div class="card"><h1>🧑‍💼 Think like a pro</h1>
+      <div class="card">
         ${L.p(`What do professional investors and the financial media actually focus on? Should their views be followed? And how can their methods be applied? This page answers with data: the topics covered by the ${nCh} YouTube channels and newsrooms on the <a href="#/experts">YouTube &amp; news</a> page, published research on relying on expert opinion, and the professional checklist applied on every stock page with this site's data.`,
           `What do professional investors and the financial news actually look at? Should you follow them? And how can you use their skills yourself? This page answers with data: what the ${nCh} YouTube channels and newsrooms on the <a href="#/experts">YouTube &amp; news</a> page talk about, what published research says about relying on them, and the professionals' own checklist, which every stock page fills in with this site's numbers.`)}
         <div class="plain small"><b>${L("Summary", "The short answers")}.</b>

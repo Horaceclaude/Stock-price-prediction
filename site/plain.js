@@ -242,7 +242,10 @@
     const list = (xs) => xs.length ? "<ul>" + xs.map((x) => `<li>${both(x)}</li>`).join("") + "</ul>" : `<p class="muted small">${L("No notable items.", "Nothing stands out.")}</p>`;
     const vol = pct0(window.METRICS ? window.METRICS.volYear(r) : fc.volatility.sigma_1y);
     const fund = r.is_etf ? "fund" : "stock";
-    return `${r.is_etf ? etfIntro(r) : ""}${shortSummary(r)}
+    const more = (x) => `<details class="more-words"><summary>${L("Read more", "Read more")}</summary>${x}</details>`;
+    return `${r.is_etf ? etfIntro(r) : ""}
+      ${L.p(`Score <b>${Math.round(sc.score)} out of 100</b>, rated <b>${esc(sc.rating)}</b>: ${esc((RATING_PLAIN[sc.rating] || [""])[0])}`,
+        `It scores <b>${Math.round(sc.score)} out of 100</b>, rated <b>${esc(sc.rating)}</b>: ${esc((RATING_PLAIN[sc.rating] || ["", ""])[1])}`)}
       ${L.p(`<b>1-year outlook:</b> the model's mean total return on ${money(invest, c)} invested in ${esc(r.name)} today is <b>${money(after, c)}</b> after one year including dividends (${gain >= 0 ? "+" : "−"}${pct0(Math.abs(gain))}).
           That is a mean, not a forecast of any single year: the 80% (8 in 10) interval of the simulated price (excluding dividends) runs from <b>${pm(q["0.1"])}</b> to <b>${pm(q["0.9"])}</b>
           (now ${pm(r.price)}), and the probability of a higher price in one year is ${pct0(fc.prob_price_up)}.`,
@@ -250,14 +253,13 @@
           <b>${money(after, c)}</b> in a year, including dividends (${gain >= 0 ? "a gain" : "a loss"} of ${pct0(Math.abs(gain))}).
           That is only an average: in 8 out of 10 (80%) simulated futures the share price alone (dividends not included) ends between <b>${pm(q["0.1"])}</b> and <b>${pm(q["0.9"])}</b>
           (today ${pm(r.price)}), and there is a ${pct0(fc.prob_price_up)} chance the price ends higher than today.`)}
-      ${L.p(`Score <b>${Math.round(sc.score)} out of 100</b>, rated <b>${esc(sc.rating)}</b>: ${esc((RATING_PLAIN[sc.rating] || [""])[0])}`,
-        `It scores <b>${Math.round(sc.score)} out of 100</b>, rated <b>${esc(sc.rating)}</b>: ${esc((RATING_PLAIN[sc.rating] || ["", ""])[1])}`)}
+      ${more(`${shortSummary(r)}
       ${L.p(`Annualised volatility is about <b>${vol}</b>${volPro} (total volatility from the 1-year forecast; shorter horizons can be higher or lower). The 1-year expected shortfall at 99% (the average of the worst 1 in 100 years) is about <b>${pct0(fc.es_99)}</b>.`,
         `Its price swings about <b>${vol}</b> in a typical year${volWord} (total volatility: every price move counted, the 1-year forecast; shorter periods can be calmer or wilder). In a very bad year (1 in 100), the average loss would be about <b>${pct0(fc.es_99)}</b>.`)}
       <div class="grid g2" style="gap:10px"><div><b class="pos">${L("Strengths", "What looks good")}</b>${list(sw.strong)}</div><div><b class="neg">${L("Weaknesses", "What to watch out for")}</b>${list(sw.weak)}</div></div>
       <p class="small">${L("Confidence", "Confidence")}: <b>${esc(sc.confidence)}</b>: ${both(CONFIDENCE_PLAIN[sc.confidence])}</p>
       ${L.p(`A statistical estimate from public data, not a guarantee and not personal advice. Do not allocate capital to a single ${fund} that you cannot afford to lose${r.is_etf ? "" : ", and do not use leverage you cannot afford to lose twice over"}.`,
-        `This is a statistical estimate from public data, not a promise and not personal advice. Never put money into one ${fund} that you can't afford to lose${r.is_etf ? "" : ", and never borrow to buy what you can't afford to lose twice over"}.`, "small muted")}`;
+        `This is a statistical estimate from public data, not a promise and not personal advice. Never put money into one ${fund} that you can't afford to lose${r.is_etf ? "" : ", and never borrow to buy what you can't afford to lose twice over"}.`, "small muted")}`)}`;
   }
 
   function guide(extra = "") {
@@ -265,7 +267,7 @@
     const sorted = (k) => g.slice().sort((a, b) => a[k].localeCompare(b[k]));
     const rows = (k) => sorted(k).map((x) => `<tr class="${k ? "ln" : "lp"}"><td style="width:220px"><b>${esc(x[k])}</b></td><td>${esc(x[k + 1])}</td></tr>`).join("");
     return `
-      <div class="card"><h2>${L("Introductory guide", "Beginner's guide")}</h2>
+      <div class="card"><h2>${L("What this site does", "What this site does")}</h2>
         ${L.p(`This site covers large US and Hong Kong equities and the most actively traded ETFs. Every night it estimates the distribution of returns over the next day, week, month and year for each, using 90 methods taught in university finance courses and used in research and by banks. You don't need to know them to use the site: every page explains its numbers.`,
           `This site looks at large US and Hong Kong companies and the most traded ETFs every night and, for each one, estimates what might happen to its price over the next day, week, month and year. It uses 90 methods taught in university finance courses and research and used by banks, but you don't need to understand them to use it. Each page explains its numbers in plain words.`)}</div>
       <div class="card"><h2>${L("Core concepts", "The basics in five points")}</h2><ol>
@@ -305,7 +307,7 @@
         ${L.li("<b>Control costs.</b> Brokerage, stamp duty (Hong Kong) and currency conversion all reduce returns.", "<b>Watch costs.</b> Broker fees, stamp duty (Hong Kong) and currency conversion all eat into returns.")}
         ${L.li("<b>Not personal advice.</b> The site doesn't know your situation, taxes or objectives. If in doubt, consult a licensed adviser.", "<b>This is not personal advice.</b> It does not know your situation, taxes or goals. When in doubt, ask a licensed adviser.")}</ul></div>
       ${extra}
-      <div class="card"><h2>${L("Glossary", "Glossary: every word explained")}</h2><table class="small"><tbody>${rows(0)}${rows(2)}</tbody></table></div>`;
+      <div class="card"><h2>${L("Glossary", "Glossary: every word explained")}</h2><table class="small stack"><tbody>${rows(0)}${rows(2)}</tbody></table></div>`;
   }
 
   // one tooltip element, positioned inside the window (hover on desktop, tap on phones)

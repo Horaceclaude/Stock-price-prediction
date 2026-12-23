@@ -559,6 +559,33 @@
     openPart(a.getAttribute("href").slice(1));
   });
 
+  // ------------------------------------------------------------------ wide tables on a small screen: none is cut off without a word
+  // class "stack": each row becomes a small block, every value with its column's name. Any other table that does not fit
+  // keeps its first column in place and says that it can be moved sideways.
+  function fitTable(t) {
+    if (t.classList.contains("rows") || t.closest(".slist")) return;
+    if (t.classList.contains("stack") && t.tHead && !t.dataset.named) {
+      t.dataset.named = "1";
+      const names = [...t.tHead.rows[t.tHead.rows.length - 1].cells].map((x) => x.innerHTML.trim());
+      for (const b of t.tBodies) for (const row of b.rows) [...row.cells].forEach((x, i) => { if (i && names[i] && x.colSpan === 1) x.insertAdjacentHTML("afterbegin", `<span class="ml">${names[i]}</span>`); });
+    }
+    let w = t.parentElement;
+    if (!t.offsetParent || !w) return;                                      // in a closed part: looked at when it opens
+    const hint = w.previousElementSibling && w.previousElementSibling.classList.contains("swipe-hint") ? w.previousElementSibling : null;
+    const wide = t.offsetWidth > w.clientWidth + 1 || t.scrollWidth > t.offsetWidth + 1;
+    if (wide && !w.classList.contains("swipe")) {
+      if (w.children.length > 1 || !["auto", "scroll"].includes(getComputedStyle(w).overflowX)) { w = document.createElement("div"); t.replaceWith(w); w.append(t); }
+      w.classList.add("swipe"); w.tabIndex = 0;
+      if (!hint) w.insertAdjacentHTML("beforebegin", `<p class="swipe-hint small muted">Swipe the table sideways for more →</p>`);
+      else hint.hidden = false;
+    } else if (!wide && w.classList.contains("swipe")) { w.classList.remove("swipe"); if (hint) hint.hidden = true; }
+  }
+  let fitting = 0;
+  const fitAll = () => { if (!fitting) fitting = requestAnimationFrame(() => { fitting = 0; app.querySelectorAll("table").forEach(fitTable); }); };
+  new MutationObserver((ms) => { if (ms.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1 && (n.tagName === "TABLE" || n.querySelector("table"))))) fitAll(); }).observe(app, { childList: true, subtree: true });
+  app.addEventListener("toggle", fitAll, true);
+  addEventListener("resize", fitAll); addEventListener("wording:change", fitAll);
+
   // the header's price, its warnings, the small copy in the top bar and the key numbers, kept up to date while the page is open
   function livePrice(me) {
     const { r, box } = me, LV = window.LIVE, $ = (id) => box.querySelector("#" + id), CLOSE = ["official close " + r.price_date, "official closing price of " + r.price_date];
@@ -628,8 +655,8 @@
     overview(el, me) {
       const { r } = me;
       el.innerHTML = `<div id="price-chart"></div>
-        ${me.file ? keyNumbers(r, me.file, null) : `<div id="key-slot" class="card skel" style="height:230px"></div>`}
         <div id="signals-card"></div>
+        ${me.file ? keyNumbers(r, me.file, null) : `<div id="key-slot" class="card skel" style="height:230px"></div>`}
         <div id="short-answer">${window.SIMPLE.verdictCard(r)}</div>
         <div class="card plain" id="in-plain-words"><h2>${L("Summary", "In plain words")}</h2>${window.PLAIN.summary(r)}</div>`;
       window.BRIEF.render(el.querySelector("#signals-card"), r);      // before the chart, which announces the prices it has read
@@ -638,9 +665,16 @@
     },
     trade(el, me) {
       const { r } = me, I = window.INVEST;
-      el.innerHTML = `${I.shortTermCard(r)}<div id="sell-card"></div><div id="sim-card"></div>${I.leverageCard(r)}`;
-      window.SELLUI.render(el.querySelector("#sell-card"), r);
-      window.SIMUI.render(el.querySelector("#sim-card"), r);
+      // three tools, each closed behind its name and one line about it; worked out when first opened
+      const tool = (id, name, line, inner) => `<details class="card tool" id="tool-${id}"><summary><span class="tool-t"><h2>${name}</h2><span class="small muted">${line}</span></span><span class="btn" aria-hidden="true"><span class="t-open">Open</span><span class="t-close">Close</span></span></summary>${inner}</details>`;
+      const lev = I.leverageCard(r);
+      el.innerHTML = `${I.shortTermCard(r)}
+        ${tool("sell", `🚪 ${L("When to sell: exit-strategy simulation", "When to sell")}`, L("Stop-loss, take-profit and trailing stop compared on the same simulated paths, for your position.", "Type how many shares you hold and what you paid. It compares ways to sell them: at a loss limit, at a gain, or later."), `<div id="sell-card"></div>`)}
+        ${tool("sim", `🎲 ${L("Price simulator (Monte Carlo)", "Price simulator")}`, L("Probability of reaching a target or a stop within the period you choose.", "Type a price you hope for and a price to get out at. It shows how likely each one is."), `<div id="sim-card"></div>`)}
+        ${lev ? tool("lev", `⚖️ ${L("Leverage check (buying on margin)", "Buying with borrowed money (leverage)?")}`, L("Magnified P&amp;L, margin-call price and its probability.", "See how borrowing makes gains and losses bigger, and when the broker would force you to sell."), lev) : ""}`;
+      const first = (id, fn) => { const d = el.querySelector("#tool-" + id); if (d) d.addEventListener("toggle", () => { if (d.open && !d.dataset.on) { d.dataset.on = "1"; fn(); } }); };
+      first("sell", () => window.SELLUI.render(el.querySelector("#sell-card"), r));
+      first("sim", () => window.SIMUI.render(el.querySelector("#sim-card"), r));
       I.wireBudget(r); I.wireLeverage(r);
     },
     year(el, me) {
@@ -1016,15 +1050,22 @@
 
   // ------------------------------------------------------------------ router
   const NAME = { home: "Stock rankings", quick: "Quick trades", experts: "YouTube & news", watch: "Watchlist", invest: "Invest my money", learn: "Beginner's guide", pro: "Think like a pro", maths: "Learn the maths", method: "Method & equations", track: "Track record", unknown: "Page not found" };
+  // a page's main heading stands before its content has arrived, on a grey place of about its size
+  function titled(box, name) { box.innerHTML = `<h1>${name}</h1><div><div class="card skel" style="height:70vh"></div></div>`; return box.lastElementChild; }
+  // "On this page": a link to every part with a heading
+  function contents(el) {
+    const xs = [...el.querySelectorAll(".card > h2")].map((h, i) => { const c = h.parentElement; c.id = c.id || "part-" + i; return [c.id, h.innerHTML]; });
+    el.insertAdjacentHTML("afterbegin", toc(xs));
+  }
   const draw = {
     home: homePage,
-    quick: async (box) => { await need("quick"); await window.QUICK.page(box); },
-    experts: async (box) => { await Promise.all([need("news"), loadIndex()]); await window.EXPERTS.page(box); },
+    quick: async (box) => { const el = titled(box, "Quick trades"); await need("quick"); await window.QUICK.page(el); },
+    experts: async (box) => { const el = titled(box, "YouTube &amp; news"); await Promise.all([need("news"), loadIndex()]); await window.EXPERTS.page(el); },
     watch: async (box) => { await loadIndex(); box.innerHTML = `<h1>Watchlist</h1><div></div>`; window.WATCH.page(box.lastElementChild, (ids) => ids.map((id) => state.byId().get(id)).filter(Boolean), (el, rows) => drawList(el, rows, {})); },
-    invest: async (box) => { await Promise.all([need("year"), loadIndex()]); await window.INVEST.investPage(box); },
-    learn: async (box) => { await need("learn"); box.innerHTML = window.PLAIN.guide(window.SIMPLE.proGuide()); },
-    pro: async (box) => { await need("company", "news"); await window.PRO.page(box); },
-    maths: async (box, at) => { await need("score"); await window.SCHOOL.page(box, at.arg); },
+    invest: async (box) => { const el = titled(box, "Invest my money"); await Promise.all([need("year"), loadIndex()]); await window.INVEST.investPage(el); },
+    learn: async (box) => { const el = titled(box, "Beginner's guide"); await need("learn"); el.innerHTML = window.PLAIN.guide(window.SIMPLE.proGuide()); contents(el); },
+    pro: async (box) => { const el = titled(box, "Think like a pro"); await need("company", "news"); await window.PRO.page(el); contents(el); },
+    maths: async (box, at) => { const el = titled(box, "Learn the maths"); await need("score"); await window.SCHOOL.page(el, at.arg); },
     method: methodPage,
     track: trackPage,
     unknown: async (box, at) => { await loadIndex(); notFound(box, at.text); },
