@@ -35,6 +35,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Restore the nightly run's downloads
+        if: inputs.years != 'hourly'
         uses: actions/cache/restore@v4
         with:
           path: cache
@@ -47,6 +48,7 @@ jobs:
       - name: Research data for the quick-trade score (${{ inputs.markets || 'US,HK' }})
         run: |
           echo "bundles in the cache: $(ls cache/bundles 2>/dev/null | wc -l)"
+          if [ "${{ inputs.years }}" = "hourly" ]; then python scripts/research_hourly.py "${{ inputs.markets }}" store/site_data dips; ls -la dips; exit 0; fi
           if [ "${{ inputs.markets }}" = "FILINGS" ]; then python scripts/research_filings.py --cache cache --out dips; ls -la dips; exit 0; fi
           python scripts/research_dips.py --cache cache --out dips --markets "${{ inputs.markets || 'US,HK' }}" --years "${{ inputs.years || '14' }}"
           ls -la dips
