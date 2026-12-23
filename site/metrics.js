@@ -96,6 +96,7 @@
     return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2;
   }
   const SESSION_BARS = { HK: 66, US: 78 };              // 5-minute slots in a regular session
+  const HALF_BARS = { HK: 30, US: 42 };                 // and on a half day (Hong Kong 09:30-12:00, New York 09:30-13:00)
   const LOW_TURNOVER = { HK: 5e6, US: 1e6 };            // median daily value traded (local currency)
   // d: daily bars {c, v}; I: intraday bars {t, v, x}; returns the measures and whether trading is thin
   function liquidity(r, d, I) {
@@ -111,7 +112,9 @@
       const inSession = (t) => { const m = (t % 86400) / 60; return (r || {}).market === "HK" ? (m >= 570 && m < 720) || (m >= 780 && m < 960) : m >= 570 && m < 960; };
       let bars = 0;
       for (let i = 0; i < I.t.length; i++) if (day(I.t[i]) === last && !(I.x && I.x[i]) && inSession(I.t[i]) && (I.v[i] || 0) > 0) bars++;
-      const slots = SESSION_BARS[(r || {}).market] || 78;
+      // a half day (Christmas Eve, for example) has fewer slots, so they are counted from the exchange's own hours of that day
+      const C = typeof window !== "undefined" && window.CALENDAR ? window.CALENDAR : typeof require === "function" ? require("./calendar.js") : null, mk = (r || {}).market;
+      const half = C && (mk === "HK" || mk === "US") && C.half(new Date(last * 86400000).toISOString().slice(0, 10), mk), slots = half ? HALF_BARS[mk] : SESSION_BARS[mk] || 78;
       if (bars > 0) out.empty = Math.max(0, Math.min(1, 1 - bars / slots));
     }
     const m = (r || {}).market, low = LOW_TURNOVER[m] || 1e6;

@@ -1,0 +1,386 @@
+/* Trading Signals Brief: five short rows on every stock page that say what the DAILY prices, the volume and the official papers show, each with one label (Bullish, Bearish or Neutral). Everything is worked out here, in the reader's browser,
+   by fixed rules from real numbers: no AI writes any of it, the same numbers always give the same words, and a row without data says
+   so or is left out. It is a summary of short-term chart and trading facts. It changes no score and no rating.
+
+   build(x)   numbers in, texts out (pure; tested in tests/test_brief.py)
+   render()   draws the card and keeps it up to date while the page is open
+
+   Rules (all on daily bars; today's bar is included while the market trades; closes adjusted for splits and dividends, like the
+   quick-trade score's):
+     1 moving averages  MA5 with MA20, MA10 with MA60, MA50 with MA200. All pairs the same way = that label; two of three the same way
+                        = that label only when one of them crossed that way in the last 5 trading days; else Neutral.
+     2 bands and RSI    close above the upper Bollinger Band (20, 2) and RSI(12) above 70 = Bearish (overbought). Close below the lower band
+                        and RSI(12) below 30 today or the day before, and RSI(12) rising = Bullish (recovery from oversold). Else Neutral.
+     3 volume           last full day against the 20 days before it, and Chaikin Money Flow over 20 days. CMF from +0.05 = Bullish, to -0.05 =
+                        Bearish; Neutral when the volume is under 0.7 of usual or the stock is hardly traded.
+     4 key levels       close above every high of the 60 days before = Bullish; below every low (dividends taken off) = Bearish;
+                        else Neutral.
+     5 official papers  the newest one of the last 5 trading days; the label follows the news part of the quick-trade score.
+   Not shown, because no public source gives it for automatic use: which brokers bought or sold, large and small orders, and the open
+   contracts of options (the key levels take that place). The card says so. */
+(function () {
+  "use strict";
+  const node = typeof module !== "undefined" && module.exports;
+  const L = node ? require("./lang.js") : window.L, IND = node ? require("./indicators.js") : window.IND, M = node ? require("./metrics.js") : window.METRICS;
+  const QG = node ? require("./quickgrade.js") : window.QUICKGRADE;
+  const isNum = (x) => typeof x === "number" && isFinite(x), esc = L.esc;
+  const BULL = "Bullish", BEAR = "Bearish", FLAT = "Neutral";
+  const PAIRS = [[5, 20], [10, 60], [50, 200]], FRESH = 5, CMF_ON = 0.05, WEAK = 0.7, HEAVY = 1.5, CAP = 95;
+  const WINDOWS = [10, 20, 60, 250];                      // the lows and highs looked at, in trading days (250 = about a year)
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const md = (t) => { const d = new Date(t * 86400000); return `${MON[d.getUTCMonth()]} ${d.getUTCDate()}`; };          // day number -> "Dec 23"
+  const mdy = (iso) => { const t = QG.dayOf(iso); return t === null ? iso : `${md(t)}, ${iso.slice(0, 4)}`; };
+  const pct = QG.pct, f1 = (x) => x.toFixed(1), f2 = (x) => x.toFixed(2);
+  const signed = (x, d) => (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toFixed(d);
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const list = (xs) => (xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]);
+  function count(n) {                                     // 232567085 -> "232.6 million"
+    for (const [k, w] of [[1e9, "billion"], [1e6, "million"]]) if (n >= k) return `${(n / k).toFixed(1)} ${w}`;
+    return Math.round(n).toLocaleString("en-US");
+  }
+
+  // ------------------------------------------------------------------ 1. moving averages
+  function averages(x) {
+    const { a, n, k } = x, use = [], short = [];
+    for (const [f, s] of PAIRS) {
+      if (n < s) { short.push(s); continue; }
+      const F = IND.sma(a.c, f), S = IND.sma(a.c, s), dif = (i) => (isNum(F[i]) && isNum(S[i]) ? F[i] - S[i] : null), now = dif(k);
+      const eps = 1e-9 * a.c[k], sg = (v) => (v > eps ? 1 : v < -eps ? -1 : 0), side = sg(now);
+      // the last bar on which the order changed (the averages may touch without crossing)
+      let cross = null;
+      for (let i = k - 1; side && i >= 0 && cross === null; i--) {
+        const d = dif(i);
+        if (d === null) break;
+        if (sg(d) === -side) { cross = i + 1; while (sg(dif(cross)) !== side) cross++; }
+      }
+      use.push({ f, s, F: F[k], S: S[k], side, cross, fresh: cross !== null && k - cross < FRESH });
+    }
+    if (!use.length) return { key: "ma", stance: FLAT, tags: ["daily"], none: true, pairs: use, short,
+      text: [`Moving-average crossovers unavailable: only ${n} trading day${n === 1 ? "" : "s"} of prices so far (at least 20 are needed).`, `The price averages can't be compared yet: there ${n === 1 ? "is only 1 trading day" : `are only ${n} trading days`} of prices so far (at least 20 are needed).`] };
+    const sum = use.reduce((q, p) => q + p.side, 0), need = use.length === 3 ? 3 : use.length, major = Math.sign(sum), all = Math.abs(sum) === need;
+    const helped = use.some((p) => p.fresh && p.side === major);
+    // one pair alone (a very new listing) needs a fresh cross
+    const stance = major && (use.length === 1 ? helped : all || (use.length === 3 && helped)) ? (major > 0 ? BULL : BEAR) : FLAT;
+    const word = (p) => (p.side > 0 ? "above" : p.side < 0 ? "below" : "level with"), v = x.av;
+    const fresh = use.filter((p) => p.fresh), old = use.filter((p) => !p.fresh);
+    const pro = [], plain = [];
+    if (fresh.length) {
+      const kinds = [...new Set(fresh.map((p) => (p.side > 0 ? "golden cross" : "death cross")))];
+      pro.push(`Fresh ${list(kinds)}: ${list(fresh.map((p) => `MA${p.f} ${v(p.F)} crossed ${word(p)} MA${p.s} ${v(p.S)} (${md(a.t[p.cross])})`))}.`);
+      plain.push(`${cap(list(fresh.map((p, i) => `the ${p.f}-day ${i ? "one" : "average price"} (${v(p.F)}) ${p.side > 0 ? "rose above" : "fell below"} the ${p.s}-day one (${v(p.S)}) on ${md(a.t[p.cross])}`)))}: a fresh ${list(kinds.map((w) => `"${w}"`))}.`);
+    }
+    if (old.length) {
+      const tail = fresh.length ? "" : `; no new cross in the last ${FRESH} trading days`;
+      pro.push(`${list(old.map((p) => `MA${p.f} ${v(p.F)} is ${word(p)} MA${p.s} ${v(p.S)}`))}${tail}.`);
+      plain.push(`${cap(list(old.map((p, i) => `the ${p.f}-day ${i || fresh.length ? "one" : "average price"} (${v(p.F)}) is ${word(p)} the ${p.s}-day one (${v(p.S)})`)))}${tail}.`);
+    }
+    if (short.length) {
+      pro.push(`${list(short.map((s) => `MA${s}`))} left out: only ${n} trading days of prices so far.`);
+      plain.push(`The ${list(short.map((s) => `${s}-day`))} average${short.length > 1 ? "s are" : " is"} left out: there are only ${n} trading days of prices so far.`);
+    }
+    return { key: "ma", stance, tags: ["daily"], text: [pro.join(" "), plain.join(" ")], pairs: use, fresh: fresh.length > 0, short };
+  }
+
+  // ------------------------------------------------------------------ 2. Bollinger Bands and RSI(12)
+  const zone = (r) => (r > 70 ? 2 : r < 30 ? 0 : 1);
+  const ZONE = [["oversold (<30)", "very low (under 30)"], ["neutral (30–70)", "normal (30 to 70)"], ["overbought (>70)", "very high (over 70)"]], ZW = ["oversold", "neutral", "overbought"], ZP = ["very low", "normal", "very high"];
+  function bands(x, trend) {
+    const { a, n, k, px, av, word } = x, b = IND.bollinger(a.c, 20, 2), R = IND.rsi(a.c, 12);
+    if (n < 21 || !isNum(b.up[k]) || !isNum(R[k]) || !isNum(R[k - 1])) return { key: "boll", stance: FLAT, tags: ["daily"], none: true, text: [`Bollinger Bands and RSI(12) need at least 21 trading days of prices; there are ${n}.`, `The usual price range and the RSI(12) need at least 21 trading days of prices; there are ${n}.`] };
+    const c = a.c[k], up = b.up[k], lo = b.lo[k], flat = !(up - lo > 1e-9 * c), B = flat ? null : (c - lo) / (up - lo), r = R[k], r0 = R[k - 1];
+    const hi = !flat && c > up, low = !flat && c < lo;
+    const lowNow = low && r < 30, lowBefore = isNum(b.lo[k - 1]) && a.c[k - 1] < b.lo[k - 1] && r0 < 30, rising = r > r0;
+    const stance = hi && r > 70 ? BEAR : (lowNow || lowBefore) && rising ? BULL : FLAT;
+    const at = hi ? "above" : low ? "below" : "inside", z = zone(r), z0 = zone(r0), same = f1(r) === f1(r0);
+    const move = same ? `RSI(12) stayed at ${f1(r)}` : `RSI(12) ${r > r0 ? "rose" : "fell"} from ${f1(r0)} to ${f1(r)}`;
+    const pro = [], plain = [];
+    if (flat) return { key: "boll", stance: FLAT, tags: ["daily"], none: true, c, up, lo, B: null, rsi: null, text: [`${word[0]} ${px(c)}: no price change in 20 trading days, so Bollinger Bands and RSI(12) have no meaning.`, `The ${word[1]} is ${px(c)}: it has not changed in 20 trading days, so there is no usual range and no RSI(12) to compare it with.`] };
+    {
+      pro.push(`${word[0]} ${px(c)} is ${hi ? `above the upper Bollinger Band ${av(up)}` : low ? `below the lower Bollinger Band ${av(lo)}` : `inside the Bollinger Bands ${av(lo)}–${av(up)}`} (%B ${f2(B).replace("-", "−")}).`);
+      plain.push(`The ${word[1]} (${px(c)}) is ${hi ? `above the top of its usual range, ${av(up)}` : low ? `below the bottom of its usual range, ${av(lo)}` : `inside its usual range of ${av(lo)} to ${av(up)}`} (Bollinger Band, %B ${f2(B).replace("-", "−")}).`);
+    }
+    const end = z === z0 ? [`, ${z === 1 ? "still neutral (30–70)" : `still ${ZONE[z][0]}`}`, `, still ${ZONE[z][1]}`] : [`, moving from ${ZW[z0]} into ${ZONE[z][0]}`, `, going from ${ZP[z0]} to ${ZONE[z][1]}`];
+    const strong = stance === BEAR && trend === BULL, wait = lowNow && !rising;
+    pro.push(`${move}${end[0]}${strong ? "; in a strong uptrend it can stay overbought for days" : wait ? "; no recovery yet" : ""}.`);
+    plain.push(`${move}${end[1]}${strong ? "; while the trend is this strong it can stay very high for days" : wait ? "; it has not started to recover yet" : ""}.`);
+    return { key: "boll", stance, tags: ["daily"], text: [pro.join(" "), plain.join(" ")], c, up, lo, B, rsi: r, rsi0: r0, at };
+  }
+
+  // ------------------------------------------------------------------ 3. volume (a proxy for who is buying and selling)
+  function volume(x) {
+    const { full, thin } = x, v = full.v || [], n = v.length;
+    let k = n - 1;
+    while (k >= 0 && !(v[k] > 0)) k--;
+    const before = k >= 20 ? v.slice(k - 20, k) : [], avg = before.length === 20 && before.every(isNum) ? before.reduce((p, q) => p + q, 0) / 20 : null;
+    if (!(avg > 0) || k < 0) return { key: "vol", stance: FLAT, tags: ["volume proxy"], none: true, text: ["Volume data unavailable: at least 21 trading days with volume are needed.", "We have no volume (number of shares traded) for at least 21 trading days, so this can't be said."] };
+    const cut = (q) => q.slice(0, k + 1), ratio = v[k] / avg, C = IND.cmf(cut(full.h), cut(full.l), cut(full.c), cut(v), 20)[k];
+    const ch20 = full.c[k - 20] > 0 ? full.c[k] / full.c[k - 20] - 1 : null, weak = ratio < WEAK;
+    const dir = isNum(C) ? (C >= CMF_ON ? 1 : C <= -CMF_ON ? -1 : 0) : 0, stance = weak || thin || !dir ? FLAT : dir > 0 ? BULL : BEAR;
+    const quiet = n - 1 - k, how = weak ? "weak" : ratio >= HEAVY ? "heavy" : "about usual";
+    const pro = [`Volume on ${md(full.t[k])} was ${count(v[k])} shares, ${f2(ratio)}× the 20-day average (${how})${quiet ? `; no shares traded in the ${quiet} session${quiet === 1 ? "" : "s"} since` : ""}.`];
+    const plain = [`On ${md(full.t[k])}, ${count(v[k])} shares were traded, ${f2(ratio)} times the 20-day average (${how})${quiet ? `; in the ${quiet} trading day${quiet === 1 ? "" : "s"} since, nobody traded it` : ""}.`];
+    if (isNum(C)) {
+      const c2 = signed(+C.toFixed(2), 2), split = isNum(ch20) && Math.abs(ch20) >= 0.02 && dir && Math.sign(ch20) !== dir;
+      const div = split ? [`, a divergence from the price (${pct(ch20, 1, true)} in 20 days)`, `, although the price ${ch20 > 0 ? "rose" : "fell"} (${pct(ch20, 1, true)} in 20 days)`] : ["", ""];
+      pro.push(`CMF-20 is ${c2}: ${dir > 0 ? "buying pressure" : dir < 0 ? "selling pressure" : "no clear pressure"}${div[0]}${thin ? "; hardly traded, so treat it with caution" : ""}.`);
+      plain.push(`Money flow (CMF-20) is ${c2}: ${dir > 0 ? "buyers look stronger" : dir < 0 ? "sellers look stronger" : "neither buyers nor sellers look stronger"}${div[1]}${thin ? "; hardly traded, so be careful with this" : ""}.`);
+    }
+    return { key: "vol", stance, tags: ["daily", "volume proxy"].concat(thin ? ["hardly traded"] : []), text: [pro.join(" "), plain.join(" ")], day: full.t[k], v: v[k], avg, ratio, cmf: C, weak, dir, ch20 };
+  }
+
+  // ------------------------------------------------------------------ 4. key levels
+  function levels(x) {
+    const { raw, a, n, k, price, px, plan } = x, atr = IND.atr(a.h, a.l, a.c, 14)[k], min = isNum(atr) ? 0.25 * atr : 0;
+    // the nearest low below and the nearest high above the price that are at least a quarter of a typical day away: prices really
+    // traded, as on the chart and on quote pages (the quick-trade score takes dividends off earlier lows first)
+    let sup = null, res = null;
+    for (const w of WINDOWS) {
+      if (n < w) continue;
+      const m = w;
+      let lo = n - m, hi = n - m;
+      for (let i = n - m; i < n; i++) { if (raw.l[i] <= raw.l[lo]) lo = i; if (raw.h[i] >= raw.h[hi]) hi = i; }
+      const s = { p: raw.l[lo], t: raw.t[lo], w }, r = { p: raw.h[hi], t: raw.t[hi], w };
+      if (price - s.p >= min && s.p < price && (!sup || s.p > sup.p + 1e-12)) sup = s;
+      if (r.p - price >= min && r.p > price && (!res || r.p < res.p - 1e-12)) res = r;
+    }
+    let stance = FLAT;
+    if (n > 60) {
+      let top = -Infinity, bot = Infinity;
+      for (let i = k - 60; i < k; i++) { top = Math.max(top, raw.h[i]); bot = Math.min(bot, a.l[i]); }      // a fall that is only a dividend doesn't count
+      stance = price > top ? BULL : price < bot ? BEAR : FLAT;
+    }
+    const nm = (w) => (w === 250 ? "52-week" : `${w}-day`);
+    const gap = (v) => pct(Math.abs(v / price - 1), 1), longest = WINDOWS.filter((w) => n >= w).pop(), span = longest === 250 ? ["the past year", "about a year"] : longest ? [`the last ${longest} trading days`, `${longest} trading days`] : ["the few days of prices", "the few days of prices we have"];
+    const pro = [], plain = [];
+    const S = sup ? [`support ${px(sup.p)} (${nm(sup.w)} low, ${md(sup.t)}) is ${gap(sup.p)} below the price`, `the nearest floor (support) is ${px(sup.p)}, ${gap(sup.p)} lower (${nm(sup.w)} low, ${md(sup.t)})`] : [`no earlier low in ${span[0]} is below the price`, `the price is at or near its lowest in ${span[1]}, so there is no earlier floor below it`];
+    const R = res ? [`resistance ${px(res.p)} (${nm(res.w)} high, ${md(res.t)}) is ${gap(res.p)} above`, `the nearest ceiling (resistance) is ${px(res.p)}, ${gap(res.p)} higher (${nm(res.w)} high, ${md(res.t)})`] : [`no earlier high in ${span[0]} is above the price`, `the price is at or near its highest in ${span[1]}, so there is no earlier ceiling above it`];
+    const br = stance === BULL ? ["Breakout above the highs of the last 60 days; ", "It broke above every price of the 60 days before; "] : stance === BEAR ? ["Breakdown below the lows of the last 60 days; ", "It fell below every price of the 60 days before; "] : null;
+    if (!sup && !res) { pro.push(`The price hardly moved in ${span[0]}: no earlier low or high is far enough away to use.`); plain.push(`The price hardly moved in ${span[0]}, so there is no floor or ceiling to name.`); }
+    else { pro.push(`${br ? br[0] : ""}${br ? S[0] : cap(S[0])}; ${R[0]}.`); plain.push(`${br ? br[1] : ""}${br ? S[1] : cap(S[1])}; ${R[1]}.`); }
+    const lines = [];
+    if (sup) lines.push([sup.p, "Support", "Floor (support)"]);
+    if (res) lines.push([res.p, "Resistance", "Ceiling (resistance)"]);
+    if (plan && isNum(plan.target) && isNum(plan.stop)) {
+      const rel = (v) => pct(v / price - 1, 1, true), two = isNum(plan.t1) && plan.t1 < plan.target;
+      pro.push(`{qt} (${plan.label}, ${plan.score}/100): target ${two ? `${px(plan.t1)}–${px(plan.target)} (${rel(plan.t1)} to ${rel(plan.target)})` : `${px(plan.target)} (${rel(plan.target)})`}, stop-loss ${px(plan.stop)} (${rel(plan.stop)}).`);
+      plain.push(`{qt} (${plan.label}, ${plan.score}/100): aim ${two ? `${px(plan.t1)}–${px(plan.target)} (${rel(plan.t1)} to ${rel(plan.target)})` : `${px(plan.target)} (${rel(plan.target)})`}, sell at ${px(plan.stop)} (${rel(plan.stop)}) to limit a loss.`);
+      lines.push([plan.target, "Target", "Target"], [plan.stop, "Stop-loss", "Stop-loss"]);
+    }
+    return { key: "lvl", stance, tags: ["key levels"], text: [pro.join(" "), plain.join(" ")], sup, res, lines };
+  }
+
+  // ------------------------------------------------------------------ 5. newest official paper or analyst action
+  const ROUTINE = new Set(["buyback", "report6k"]);                          // filed all the time, not news by themselves
+  function catalyst(x) {
+    if (x.fund) return { key: "news", stance: FLAT, tags: ["news"], text: ["A fund files no company news; its price follows the holdings it tracks.", "A fund has no company news of its own: its price follows what it holds."] };
+    const F = x.filings, mk = x.market, src = mk === "HK" ? "HKEX" : "SEC", t = x.a.t, from = t[Math.max(0, t.length - 1 - 5)];
+    if (!F || !F.checked) return { key: "news", stance: FLAT, tags: ["news"], none: true, text: [`${src} filings unavailable for this company${F && F.asked ? ` (last checked ${F.asked})` : ""}.`, `We could not read this company's official papers (${src})${F && F.asked ? `; last tried ${F.asked}` : ""}.`] };
+    const rows = (F.rows || []).filter((r) => r && r.d && !ROUTINE.has(r.k)).slice().sort((p, q) => (q.d + (q.t || "")).localeCompare(p.d + (p.t || ""))), top = rows[0];
+    const kind = (r) => L.split(QG.KIND[r.k] || QG.KIND.update), day = (r) => md(QG.dayOf(r.d));
+    // the label follows the news points of the quick-trade score: under 5 = bad news counted, over 5 = good news counted
+    const np = x.newsPts, stance = !isNum(np) ? FLAT : np < 5 - 1e-9 ? BEAR : np > 5 + 1e-9 ? BULL : FLAT, bad = stance === BEAR && x.newsWhy ? L.split(x.newsWhy).map((q) => q.replace(/( \((?:key words|found by key words)\)): .*$/s, "$1").replace(/^(\d{4}-\d\d-\d\d)/, (d) => md(QG.dayOf(d)))) : null;
+    const text = [[], []], link = [];
+    if (top && QG.dayOf(top.d) > from) {
+      const [p, q] = kind(top), form = top.f ? ` (${top.f})` : "";
+      text[0].push(`${day(top)}${top.t ? ` ${top.t}` : ""}: ${p}${form}, filed with the ${src}.`); text[1].push(`${day(top)}${top.t ? ` ${top.t}` : ""}: ${q}, an official paper${form} at the ${src}.`);
+      if (top.u) link.push([top.u, "Open the filing", "Open the paper"]);
+    } else {
+      const was = top ? [` (latest: ${kind(top)[0]}, ${day(top)})`, ` (the latest: ${kind(top)[1]}, ${day(top)})`] : ["", ""];
+      text[0].push(`No material filing found in the last 5 trading days${was[0]}.`); text[1].push(`No important official paper found in the last 5 trading days${was[1]}.`);
+      if (top && top.u) link.push([top.u, "Open the filing", "Open the paper"]);
+    }
+    if (bad) { text[0].push(`${bad[0].replace(/\.$/, "")}.`); text[1].push(`${bad[1].replace(/\.$/, "")}.`); }
+    else if (x.due && x.due.date) { text[0].push(`Results due ${x.due.sure ? "on" : "around"} ${mdy(x.due.date)}.`); text[1].push(`Its next results come out ${x.due.sure ? "on" : "around"} ${mdy(x.due.date)}.`); }
+    return { key: "news", stance, tags: [src], text: [text[0].join(" "), text[1].join(" ")], link };
+  }
+
+  // ------------------------------------------------------------------ the one-sentence headline (never longer than 95 characters)
+  // [Pro noun phrase, is it plural, Plain clause]
+  const SAY = {
+    ma: { Bullish: ["bullish moving averages", 1, "the short-term trend is up"], Bearish: ["bearish moving averages", 1, "the short-term trend is down"] },
+    cross: { Bullish: ["bullish MA crossovers", 1, "the short-term trend is up"], Bearish: ["bearish MA crossovers", 1, "the short-term trend is down"] },     // with a cross in the last 5 days
+    boll: { Bullish: ["a rebound from oversold RSI", 0, "it is recovering from a deep low"], Bearish: ["overbought RSI", 0, "the price has run up fast"] },
+    vol: { Bullish: ["buying pressure", 0, "buyers look stronger"], Bearish: ["selling pressure", 0, "sellers look stronger"] },
+    lvl: { Bullish: ["a 60-day breakout", 0, "it broke its 60-day high"], Bearish: ["a 60-day breakdown", 0, "it broke its 60-day low"] },
+    news: { Bullish: ["positive news", 0, "recent news is good"], Bearish: ["negative news", 0, "recent news is bad"] },
+  };
+  const ORDER = ["ma", "boll", "lvl", "news", "vol"];                         // most telling first
+  function headline(rows) {
+    const by = Object.fromEntries(rows.map((r) => [r.key, r])), pick = (s) => ORDER.filter((q) => by[q] && by[q].stance === s && !by[q].none).map((q) => SAY[q === "ma" && by.ma.pairs.some((p) => p.fresh && p.side === (s === BULL ? 1 : -1)) ? "cross" : q][s]);
+    const weak = !!(by.vol && by.vol.weak), up = pick(BULL), dn = pick(BEAR), any = rows.some((r) => !r.none && r.key !== "news");
+    if (!any) return ["Not enough price history for daily signals yet", "There are not enough daily prices yet to say anything"];
+    const pro = (u, d, w) => {
+      const plural = (xs) => xs.length > 1 || xs[0][1];
+      if (u.length && d.length) return `${cap(list(u.map((q) => q[0])))} contrast${plural(u) ? "" : "s"} with ${list(d.map((q) => q[0]).concat(w ? ["weak volume"] : []))}`;
+      const one = u.length ? u : d;
+      if (one.length) return `${cap(list(one.map((q) => q[0])))}${w ? ` on weak volume` : ""}, with no ${u.length ? "bearish" : "bullish"} signal`;
+      const why = [by.ma && !by.ma.none ? "moving averages show no direction" : "", by.boll && !by.boll.none ? "RSI is not extreme" : "", by.vol && !by.vol.none ? (w ? "volume is weak" : "volume shows no pressure") : ""].filter(Boolean);
+      return why.length ? `No clear signal: ${list(why)}` : "No clear signal: too little price history so far";
+    };
+    const simple = (u, d, w) => {
+      const few = "few shares are changing hands";
+      if (u.length && d.length) return `${cap(list(u.map((q) => q[2])))}, but ${list(d.map((q) => q[2]).concat(w ? [few] : []))}`;
+      const one = u.length ? u : d;
+      if (one.length) return `${cap(list(one.map((q) => q[2])))}${w ? `, but ${few}` : `, and nothing here points ${u.length ? "down" : "up"}`}`;
+      const why = [by.ma && !by.ma.none ? "the averages show no direction" : "", by.vol && !by.vol.none ? (w ? few : "neither buyers nor sellers look stronger") : ""].filter(Boolean);
+      return why.length ? `Nothing clear: ${list(why)}` : "Nothing clear yet: there are too few days of prices so far";
+    };
+    const fit = (f) => {                                                       // the least telling parts go first, until it fits
+      let u = up.slice(0, 2), d = dn.slice(0, 2), w = weak;
+      for (;;) {
+        const s = f(u, d, w);
+        if (s.length <= CAP) return s;
+        if (d.length > 1 && d.length >= u.length) d = d.slice(0, -1); else if (u.length > 1) u = u.slice(0, -1); else if (w) w = false; else return s.slice(0, CAP).replace(/[\s,;:]+\S*$/, "");
+      }
+    };
+    return [fit(pro), fit(simple)];
+  }
+
+  /* x: { market, fund, P (daily file, today's live bar added when there is one), live (is the last bar today's unfinished one), full (the
+     official daily file, for the volume), thin, r (the stock page's data, for its price step), plan, filings, newsPts, newsWhy, due } */
+  function build(x) {
+    const d = x.P && x.P.d;
+    if (!d || !d.c || !d.c.length) return null;
+    const a = QG.adjust(d, x.P.div), n = a.c.length, k = n - 1, px = (v) => M.price(x.r, v), av = (v) => (a.c[k] >= 5 ? M.fmt(v, 2) : px(v));      // averages: two decimals from a price of 5 up
+    const ctx = Object.assign({}, x, { a, raw: d, n, k, px, av, price: a.c[k], full: x.full || d, word: x.live ? ["Price", "price now"] : ["Close", "closing price"] });
+    const ma = averages(ctx), rows = [ma, bands(ctx, ma.stance), volume(ctx), levels(ctx), catalyst(ctx)];
+    const count2 = (s) => rows.filter((r) => r.stance === s && !r.none).length;
+    return { rows, headline: headline(rows), counts: { Bullish: count2(BULL), Bearish: count2(BEAR), Neutral: count2(FLAT) }, price: a.c[k], day: a.t[k], n };
+  }
+
+  // the line under the headline: how fresh the numbers are. live: { at (moment of the last price), } or null
+  function stamp(market, day, live, sess, zoneOf) {
+    const kind = "Daily signals (separate from 5m chart)";
+    const state = { regular: sess.half ? "market open, half day" : "market open", lunch: "lunch break", pre: "pre-market", before: "market closed", post: sess.half ? "market closed (half day)" : "market closed", after: sess.half ? "market closed (half day)" : "market closed", weekend: "market closed (weekend)", holiday: "market closed (holiday)" }[sess.name] || "";
+    if (live) {
+      const f = (tz) => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(live).map((q) => [q.type, q.value])); return [`${MON[+p.month - 1]} ${+p.day}`, `${p.hour}:${p.minute}`]; };
+      const hk = f("Asia/Hong_Kong"), us = f("America/New_York");
+      return `Updated: ${market === "HK" ? `${hk.join(" ")} HKT` : `${us.join(" ")} ${zoneOf ? zoneOf(live) : "ET"} (${hk[0] === us[0] ? hk[1] : hk.join(" ")} HKT)`} · ${kind} · ${state}`;
+    }
+    const wait = sess.name === "regular" || sess.name === "lunch" ? "market open, no newer price has reached this page yet" : state;
+    return `Official close: ${QG.iso(day)} · ${kind} · ${wait}`;
+  }
+
+  // ------------------------------------------------------------------ words explained (one sentence each)
+  const TERMS = [
+    ["MA5, MA20 …", "Moving average: the mean closing price of the last 5, 20, … trading days.", "The average closing price of the last 5, 20, … trading days; it smooths out the daily ups and downs."],
+    ["Golden cross / death cross", "A shorter moving average crossing above (golden) or below (death) a longer one.", "Golden cross: the short average climbs above the long one, so prices have been rising lately; death cross: the opposite."],
+    ["Bollinger Band", "The 20-day average plus and minus two standard deviations of the closing price; %B is where the price sits between the two (0 = lower, 1 = upper).", "The range the price has mostly stayed in over the last 20 days; above the top or below the bottom is unusual."],
+    ["RSI(12)", "Relative strength index over 12 days (0–100): average gain against average loss; above 70 is called overbought, below 30 oversold.", "A 0-to-100 gauge of how fast the price rose or fell in the last 12 days; over 70 means up very fast, under 30 means down very fast."],
+    ["CMF", "Chaikin Money Flow: volume-weighted position of the close within each day's range over 20 days (−1 to +1).", "Shows whether the price tends to end the day near its high (above 0, buyers stronger) or near its low (below 0, sellers stronger)."],
+    ["Volume proxy", "An estimate of buying or selling pressure from price and volume only; it is not a record of who traded.", "A guess about buyers and sellers from prices and share counts; nobody tells this site who bought or sold."],
+    ["Support / resistance", "An earlier low below the price, or an earlier high above it, where trading turned before.", "A price below where a fall stopped before (floor), or above where a rise stopped before (ceiling)."],
+    ["Open interest", "The number of option contracts that are open, that is, not yet closed or expired.", "How many option contracts are still running at the end of the day."],
+  ];
+  const RULES = [
+    ["Moving averages: all pairs in the same order gives the label; two of three only with a cross in the last 5 trading days; else Neutral.", "Averages: when all pairs agree, that is the label. When only two of three agree, one of them must have crossed in the last 5 trading days. Else Neutral."],
+    ["Bands and RSI: close above the upper band and RSI(12) above 70 = Bearish; below the lower band with RSI(12) below 30 and rising = Bullish; else Neutral.", "Range and RSI: above the range with RSI(12) over 70 = Bearish (it rose very fast). Below the range with RSI(12) under 30 and turning up = Bullish. Else Neutral."],
+    ["Volume: CMF-20 of at least +0.05 = Bullish, −0.05 or lower = Bearish; Neutral when volume is under 0.7× usual or the stock is hardly traded.", "Volume: CMF-20 of +0.05 or more = Bullish, −0.05 or less = Bearish. Neutral when fewer than 0.7 times the usual shares traded, or when it is hardly traded at all."],
+    ["Key levels: above every high of the previous 60 days = Bullish; below every low = Bearish; else Neutral.", "Key levels: higher than every price of the 60 days before = Bullish, lower than every one = Bearish. Else Neutral."],
+    ["News: follows the news points of the quick-trade score (under 5 of 10 = Bearish, over 5 = Bullish).", "News: follows the news points of the quick-trade score: under 5 of 10 = Bearish, over 5 = Bullish."],
+  ];
+
+  // ------------------------------------------------------------------ the card
+  const PILL = { ma: ["Indicators", "Indicators"], boll: ["Indicators", "Indicators"], vol: ["Chart", "Chart"], lvl: ["Levels", "Levels"], news: ["News", "News"] };
+  const TIP = { ma: ["Show these moving averages on the chart (daily bars); click again to go back", "Draw these averages on the price chart above; click again to go back"], boll: ["Show the Bollinger Bands and RSI(12) on the chart (daily bars); click again to go back", "Draw the usual range and the RSI(12) on the price chart above; click again to go back"],
+    vol: ["Show volume and CMF-20 on the chart (daily bars); click again to go back", "Draw the volume and the money-flow gauge on the price chart above; click again to go back"],
+    lvl: ["Draw support, resistance, target and stop-loss on the chart; click again to go back", "Draw the floor, ceiling, target and stop-loss on the price chart above; click again to go back"], news: ["Go to news and videos about this security", "Go to the news and videos about it, further down"] };
+  const TAG = { daily: ["daily", "daily"], "volume proxy": ["volume proxy", "volume proxy"], "hardly traded": ["hardly traded", "hardly traded"], "key levels": ["key levels", "key levels"], news: ["news", "news"] };
+  const view = (row, P) => {                               // what the chart shows for a row
+    const since = P.div && P.div.length ? P.div.some(([t]) => t > P.d.t[Math.max(0, P.d.t.length - 200)]) : false;
+    if (row.key === "ma") return { overlays: [...new Set(row.pairs.flatMap((p) => [p.f, p.s]))].sort((p, q) => p - q).map((n) => "sma" + n), panes: ["vol"], totalReturn: since };
+    if (row.key === "boll") return { overlays: ["boll"], panes: ["rsi12"], totalReturn: since };
+    if (row.key === "vol") return { overlays: [], panes: ["vol", "cmf"], totalReturn: false };
+    return { overlays: [], panes: ["vol"], lines: (row.lines || []).map(([p, a, b]) => ({ price: p, title: [a, b] })), totalReturn: false };
+  };
+  function rowHTML(row) {
+    const [a, b] = row.text.map((t) => esc(t).replace("{qt}", `<a href="#qt-card" data-go="qt-card">Quick-trade check</a>`));
+    const tags = row.tags.map((t) => `<span class="tb-tag">${esc((TAG[t] || [t])[0])}</span>`).join("");
+    const links = (row.link || []).filter(([u]) => /^https:\/\//.test(u)).map(([u, p, q]) => ` <a href="${esc(u)}" target="_blank" rel="noopener">${L(p, q)} ↗</a>`).join("");
+    return `<div class="tb-row" data-row="${row.key}"><span class="tb-st tb-${row.none ? "none" : row.stance}">${row.none ? L("No data", "No data") : row.stance}</span> <span class="tb-tags">${tags}</span> ${L(a, b)}${links} <button type="button" class="tb-pill" data-act="${row.key}" aria-pressed="false"${L.attr("title", TIP[row.key][0], TIP[row.key][1])}>${PILL[row.key][0]}<span aria-hidden="true"> ›</span></button></div>`;
+  }
+  const ICON = `<svg class="tb-ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 14l4-5 3 3 4-7 5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="13" cy="5" r="1.8" fill="currentColor"/></svg>`;
+  function cardHTML(B, line, x) {
+    const c = B.counts, noise = M.signalToNoise(x.r), thin = x.thin;
+    const nz = !noise ? ["", ""] : noise.ratio === null ? [" The model's expected gain for one day is zero or below before costs: a daily move is all noise.", " For a single day the model expects no gain at all before costs: a daily move is only noise."]
+      : [` 1-day signal ≈ 1/${noise.ratio} of a typical daily move: mostly random noise.`, ` For one day, the expected gain is only about 1/${noise.ratio} of a typical daily move: mostly luck.`];
+    const slip = thin ? [" Hardly traded: orders may fill at worse prices than shown (slippage).", " Hardly traded: your order may get a worse price than shown (slippage)."] : ["", ""];
+    const gaps = [["Broker seat flow unavailable on current public feed", "Which brokers bought or sold: not available from any free public source this site can read"], ["Large and small orders: trade sizes unavailable, so the volume row is a proxy", "Big and small orders: nobody publishes them for free, so the volume row is only an estimate"],
+      ["Options open interest: no free source allows automatic use, so key price levels are shown instead", "Options (open interest): no free source allows a program to read them, so the card shows key price levels instead"]];
+    return `<div class="card tb"><div class="tb-head"><h2>${ICON}<span>${"Trading Signals Brief"}</span></h2><span class="tb-count">${c.Bullish} Bullish · ${c.Bearish} Bearish · ${c.Neutral} Neutral</span></div>
+      <p class="tb-line">${L(esc(B.headline[0]), esc(B.headline[1]))}</p>
+      <p class="tb-when">${esc(line)}</p>
+      <div class="tb-rows">${B.rows.map(rowHTML).join("")}</div>
+      <p class="tb-foot">${L(`Daily technical and flow data only; for fundamentals and valuation see <a href="#top" data-go="top">Score &amp; Confidence</a> above.${nz[0]}${slip[0]}`, `This only sums up daily prices, trading and news. For the business and its value, see <a href="#top" data-go="top">Score &amp; Confidence</a> above.${nz[1]}${slip[1]}`)}</p>
+      <details class="tb-more"><summary>${L("? Terms and rules", "? Plain English: what these words mean")}</summary>
+        <dl>${TERMS.map(([t, p, q]) => `<dt>${esc(t)}</dt><dd>${L(esc(p), esc(q))}</dd>`).join("")}</dl>
+        <p><b>${L("How each label is set (fixed rules, no AI)", "How each label is chosen (fixed rules, no AI)")}</b></p><ul>${RULES.map(([p, q]) => L.li(esc(p), esc(q))).join("")}</ul>
+        <p>${L("These patterns are widely watched, but on their own they predict the next days only weakly. The site's rating and quick-trade score are not changed by this card.", "Many traders watch these patterns, but on their own they say little about the next days. This card changes neither the site's rating nor its quick-trade score.")}</p></details>
+      <details class="tb-more tb-gaps"><summary>${L("Not shown: no public data", "What is missing, and why")}</summary><ul>${gaps.map(([p, q]) => L.li(esc(p), esc(q))).join("")}</ul></details></div>`;
+  }
+
+  // ------------------------------------------------------------------ in the page
+  const files = {};
+  const json = (path) => (files[path] = files[path] || fetch("data/" + path, { cache: "no-cache" }).then((q) => (q.ok ? q.json() : null)).catch(() => null));
+  function render(el, r) {
+    if (!el) return;
+    const LV = window.LIVE, LS = window.LIVESCORE, r0 = r;
+    let P0 = null, I0 = null, X = null, B = null, busy = false, again = false;
+    const go = (id) => { const t = id === "top" ? document.querySelector("#app .card") : document.getElementById(id); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); };
+    async function draw() {
+      if (busy) { again = true; return; }
+      busy = true;
+      try {
+        const [bf, q, F] = await Promise.all([LV ? LV.bars(r0) : null, LV ? LV.quote(r0) : null, r0.is_etf ? null : json("filings.json"), LS ? LS.load([r0.market]) : null]);
+        const m = LV && bf ? LV.merge(P0, I0, bf, r0.market) : null, live = !!(m && m.daily), P = live ? m.P : P0, row = LS ? LS.row(r0.id) : null;
+        let plan = null;
+        if (row && row.plan && window.QTUI) { try { const g = window.QTUI.priced(row); plan = { target: g.plan.target, t1: g.plan.t1, stop: g.plan.stop, label: g.label, score: g.score }; } catch (e) { plan = null; } }
+        const liq = M.liquidity(r0, P0.d, I0), nw = (row || {}).nw || {}, np = ((row || {}).pts || {}).news;
+        const F1 = F ? { rows: (F.securities || {})[r0.id] || [], checked: (F.checked || []).includes(r0.id), asked: (F.generated_utc || "").slice(0, 10) } : null;
+        X = { r: r0, market: r0.market, fund: !!r0.is_etf, P, live, full: P0.d, thin: liq.low, plan,
+              filings: F1, newsPts: np, newsWhy: nw.pts && nw.pts[0] ? nw.pts[0][0] : null, due: (row || {}).due || null };
+        B = build(X);
+        if (!B) { el.innerHTML = ""; return; }
+        const now = new Date(), S = LV ? LV.session(r0.market, now) : { name: "after" };
+        let at = null;
+        if (live) {                                       // the moment of the last regular-session price
+          const reg = []; for (let i = 0; i < m.I.t.length; i++) if (!(m.I.x && m.I.x[i]) && LV.sessionOfBar(r0.market, m.I.t[i]) === "regular") reg.push(m.I.t[i]);
+          const bar = LV.barUTC(r0.market, reg[reg.length - 1]);
+          at = new Date(1000 * (q && q.session === "regular" && q.time >= bar && q.time < bar + 600 ? q.time : Math.min(bar + 300, now / 1000)));
+        }
+        const opened = el.querySelectorAll("details"), was = [...opened].map((d) => d.open), on = (el.querySelector(".tb-pill[aria-pressed=true]") || { dataset: {} }).dataset.act;
+        el.innerHTML = cardHTML(B, stamp(r0.market, B.day, at, S, (d) => LV.zone(r0.market, d).abbr), X);
+        el.querySelectorAll("details").forEach((d, i) => { if (was[i]) d.open = true; });
+        if (on) press(on, true);
+      } finally { busy = false; if (again) { again = false; draw(); } }
+    }
+    const press = (key, on) => el.querySelectorAll(".tb-pill").forEach((b) => { const me = on && b.dataset.act === key; b.classList.toggle("on", me); if (b.dataset.act !== "news") b.setAttribute("aria-pressed", me ? "true" : "false"); });
+    el.onclick = (e) => {
+      const a = e.target.closest("[data-go]"), b = e.target.closest("[data-act]");
+      if (a) { e.preventDefault(); go(a.dataset.go); return; }
+      if (!b || !B) return;
+      const key = b.dataset.act;
+      if (key === "news") { go(document.getElementById("news-card") ? "news-card" : "experts-card"); return; }
+      const on = b.getAttribute("aria-pressed") !== "true", row = B.rows.find((q) => q.key === key);
+      document.dispatchEvent(new CustomEvent("pchart:focus", { detail: { id: r0.id, view: on ? view(row, X.P) : null } }));
+      press(key, on);
+      if (on) go("price-chart");
+    };
+    const onData = (e) => {                                // the chart has read this security's prices
+      if (!document.body.contains(el)) { document.removeEventListener("pchart:data", onData); return; }
+      if (!e.detail || e.detail.id !== r0.id) return;
+      P0 = e.detail.P; I0 = e.detail.I; draw();
+    };
+    document.addEventListener("pchart:data", onData);
+    const onChart = (e) => {                               // the reader changed the chart by hand: no pill is "on" any more
+      if (!document.body.contains(el)) { document.removeEventListener("pchart:unfocus", onChart); return; }
+      if (e.detail && e.detail.id === r0.id) press("", false);
+    };
+    document.addEventListener("pchart:unfocus", onChart);
+    if (el._stop) el._stop();
+    el._stop = LV ? LV.watch((ch) => { if (!document.body.contains(el)) { el._stop(); return; } if (ch[r0.market] && P0) draw(); }) : null;
+  }
+
+  const API = { build, headline, stamp, render, view, TERMS, RULES, CAP, cardHTML };
+  if (node) module.exports = API; else window.BRIEF = API;
+})();

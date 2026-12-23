@@ -105,8 +105,11 @@
   }
 
   // the one quick-trade rating in the page header: score, label, and the question it answers
-  function ringHTML(g, when) {
-    const LAB = { Buy: "var(--good)", Watch: "#E3A72F", Avoid: "#9AA5A3" }, col = LAB[g.label] || "var(--bar)";
+  // green only when the main rating is Buy too and its confidence isn't Low: a short-term circle never looks more certain than the
+  // rating beside it (else amber for Buy and Watch, gray for Avoid)
+  function ringHTML(g, when, sc) {
+    const agree = !!sc && sc.rating === "Buy" && sc.confidence !== "Low";
+    const LAB = { Buy: agree ? "var(--good)" : "#E3A72F", Watch: "#E3A72F", Avoid: "#9AA5A3" }, col = LAB[g.label] || "#9AA5A3";
     const rr = 50, c = 2 * Math.PI * rr, f = Math.max(0, Math.min(1, g.score / 100));
     return `<a href="#qt-card"${L.attr("title", "Quick-trade score (0-100, higher is better): entry timing, relative strength, odds after costs, news and downside protection for a trade of up to 5 trading days. The label is set only by the score: Buy 70-100, Watch 60-69, Avoid 0-59. Avoid means no quick trade now; it is not a view on holding for years.", "Quick-trade score (0-100, higher is better): is now a good moment to buy it for up to a week (5 trading days)? The label comes only from the score: Buy 70-100, Watch 60-69, Avoid 0-59. Avoid means no quick trade now; it says nothing about keeping it for years.")}>
       <svg class="score-ring" viewBox="0 0 120 120" role="img" aria-label="Quick-trade score ${g.score} of 100">
@@ -234,7 +237,7 @@
       tr(L("20-day return", "Change over the last 20 trading days"), `<b>${pct(f.r20, 1, true)}</b>`),
       tr(L("Distance to the 20-day moving average", "Compared with its average price of the last 20 days"), `<b>${pct(f.d20, 1, true)}</b>`),
       tr(L("RSI(14); below 30 is “oversold”", "RSI, a 0–100 gauge of recent falls and rises over 14 days; under 30 is called \"oversold\""), `<b>${num(f.rsi, 1)}</b>`),
-      tr(L("Distance to the nearest support", "Distance to the nearest earlier low (support), where falls stopped before"), s ? `<b>${pct(s[0] / p.close - 1, 1, true)}</b> (${P(s[0])})` : L("none below", "none below")),
+      tr(L("Distance to the nearest support (dividends taken off earlier lows)", "Distance to the nearest earlier low (support), where falls stopped before; dividends paid since are taken off"), s ? `<b>${pct(s[0] / p.close - 1, 1, true)}</b> (${P(s[0])})` : L("none below", "none below")),
       tr(L("Against the 50-day and 200-day moving averages", "Compared with its average price of the last 50 and 200 days"), `${pct(f.d50, 1, true)} / ${pct(f.d200, 1, true)}`),
       tr(L("Below the 250-day high; 12-month return", "Below its highest price in 250 trading days; change over 12 months"), `${pct(f.dd, 1, true)} / ${pct(f.r250, 1, true)}`),
       tr(`<b>${L("Taken together (0 = not low, 10 = extremely low)", "All together (0 = not low, 10 = extremely low)")}</b>`, `<b>${low} ${L("of 10", "of 10")}</b>`),
@@ -257,7 +260,7 @@
     // 5 safety
     const safetyTable = table([
       tr(L("Touches −8% or lower within 5 trading days", "A fall of 8% or more at some point within 5 trading days"), `<b>${pc(od.dn)}</b>`, pts(row.sf.down, SF.down[0])),
-      tr(L("Support below the price", "An earlier low below the price, where buyers stepped in before (support)"), s ? P(s[0]) : L("none", "none"), pts(row.sf.support, SF.support)),
+      tr(L("Support below the price (dividends taken off earlier lows)", "An earlier low below the price, where buyers stepped in before (support; dividends paid since are taken off)"), s ? P(s[0]) : L("none", "none"), pts(row.sf.support, SF.support)),
       tr(L("No results due within 5 trading days", "No results come out within 5 trading days"), row.due ? L(`due ${row.due.date}`, `due ${row.due.date}`) : row.nodate ? L("date unknown", "we don't know the date") : L("none due", "none due"), pts(row.sf.due, SF.due)),
       tr(L("Typical daily turnover (US$200,000 earns nothing, US$5 million earns all)", "Traded on a typical day (US$200,000 earns nothing, US$5 million earns all)"), `US$${num(f.usd)}`, pts(row.sf.turnover, SF.turnover)),
     ]);
@@ -387,7 +390,7 @@
       if (!g) { el.innerHTML = `<div class="card">${title}<p class="small muted">${L("Insufficient data for this security.", "Not enough data for this one yet.")}</p></div>`; return true; }
       el.innerHTML = cardHTML(g, g0, row, r);
       const ringEl = document.getElementById("qt-ring");
-      if (ringEl) ringEl.innerHTML = ringHTML(g, when(row));
+      if (ringEl) ringEl.innerHTML = ringHTML(g, when(row), r.scorecard);
       const rowEl = document.getElementById("qt-row");
       if (rowEl) {
         const lt = rowEl.querySelector(".light"), ans = rowEl.querySelector(".answer");

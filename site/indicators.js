@@ -11,6 +11,8 @@
      Stochastic    slow stochastic (Lane): %K = SMA(3) of 100 (close - lowest low 14) / (highest high 14 - lowest low 14),
                    %D = SMA(3) of %K; undefined while the 14-bar range is zero
      OBV           on-balance volume (Granville): add the volume on an up close, subtract it on a down close
+     CMF(20)       Chaikin Money Flow: sum over 20 bars of volume x ((close - low) - (high - close)) / (high - low), divided by
+                   the sum of the volume; a bar whose high equals its low counts 0; between -1 and +1
      Heikin Ashi   close = (O+H+L+C)/4, open = average of the previous Heikin Ashi open and close (first: (O+C)/2),
                    high / low = the extremes of high / low and the Heikin Ashi open and close */
 (function (root) {
@@ -126,6 +128,17 @@
     return { k, d: smaDefined(k, dSmooth) };
   }
 
+  function cmf(h, l, c, v, n = 20) {
+    const out = new Array(c.length).fill(null);
+    const mv = c.map((_, i) => (h[i] > l[i] ? ((2 * c[i] - l[i] - h[i]) / (h[i] - l[i])) * (v[i] || 0) : 0));
+    for (let i = n - 1; i < c.length; i++) {
+      let a = 0, b = 0;
+      for (let j = i - n + 1; j <= i; j++) { a += mv[j]; b += v[j] || 0; }
+      if (b > 0) out[i] = a / b;
+    }
+    return out;
+  }
+
   function obv(c, v) {
     const out = new Array(c.length).fill(null);
     if (!c.length) return out;
@@ -149,7 +162,7 @@
     return { o: ho, h: hh, l: hl, c: hc };
   }
 
-  const api = { sma, ema, bollinger, rsi, macd, atr, vwap, stochastic, obv, heikinAshi };
+  const api = { sma, ema, bollinger, rsi, macd, atr, vwap, stochastic, obv, cmf, heikinAshi };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.IND = api;
 })(typeof window !== "undefined" ? window : globalThis);

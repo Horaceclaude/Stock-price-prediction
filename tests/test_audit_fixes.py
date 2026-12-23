@@ -442,3 +442,17 @@ def test_low_liquidity_is_flagged(tmp_path):
     assert out[0]["turnover"] == pytest.approx(0.64 * 700_000) and out[0]["empty"] == pytest.approx(26 / 66)
     assert not out[1]["low"] and out[1]["empty"] == pytest.approx(0.0)                  # the auction bar isn't a slot
     assert out[2]["turnover"] == pytest.approx(600_000) and out[2]["turnover"] == pytest.approx(float(np.median(vols)))
+
+
+@needs_node
+def test_a_half_day_is_not_thin_trading(tmp_path):
+    """Christmas Eve 2026: Hong Kong trades 09:30-12:00 (30 five-minute slots), New York 09:30-13:00 (42). A share that traded in every
+    slot must not be called hardly traded because the afternoon never existed."""
+    from datetime import date
+    eve, before = [(date(2026, 12, d) - date(1970, 1, 1)).days * 86400 for d in (24, 23)]
+    bars = lambda t0, n: {"t": [t0 + 34200 + 300 * k for k in range(n)], "v": [1000] * n}          # noqa: E731
+    big = {"c": [50.0] * 20, "v": [10_000_000] * 20}
+    hk, us = {"market": "HK", "short_term": {"spread": 0.001}}, {"market": "US", "short_term": {"spread": 0.0002}}
+    liq = js("audit", {"liq": [[hk, big, bars(eve, 30)], [us, big, bars(eve, 42)], [hk, big, bars(before, 30)], [us, big, bars(before, 42)], [hk, big, bars(eve, 21)]]}, tmp_path)["liq"]
+    assert [q["low"] for q in liq] == [False, False, True, True, True]
+    assert liq[0]["empty"] == 0 and liq[2]["empty"] == pytest.approx(36 / 66) and liq[4]["empty"] == pytest.approx(0.3)

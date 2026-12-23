@@ -20,21 +20,23 @@
     ["area", "Area", ["Area chart of closing prices", "The same line through the closing prices, with the space below it filled in"]],
     ["baseline", "Baseline", ["Baseline chart: performance relative to the range's starting price", "Green while the price is above where this period started, red while it is below"]],
     ["ha", "Heikin Ashi", ["Averaged candles that filter noise to highlight the trend (not the actual open and close)", "Smoothed candles that make the direction easier to see (they don't show the real first and last price)"]]];
-  const OVERLAYS = [["sma20", "SMA 20", "Average price of the last 20 bars (SMA 20)"], ["sma50", "SMA 50", "Average price of the last 50 bars (SMA 50)"], ["sma200", "SMA 200", "Average price of the last 200 bars (SMA 200)"],
+  const OVERLAYS = [["sma5", "SMA 5", "Average price of the last 5 bars (SMA 5)"], ["sma10", "SMA 10", "Average price of the last 10 bars (SMA 10)"], ["sma20", "SMA 20", "Average price of the last 20 bars (SMA 20)"],
+    ["sma50", "SMA 50", "Average price of the last 50 bars (SMA 50)"], ["sma60", "SMA 60", "Average price of the last 60 bars (SMA 60)"], ["sma200", "SMA 200", "Average price of the last 200 bars (SMA 200)"],
     ["ema20", "EMA 20", "Average price of 20 bars, where the newest count most (EMA 20)"], ["boll", "Bollinger 20, 2", "Bollinger bands: the usual range around the 20-bar average (2 standard deviations)"], ["vwap", "VWAP", "Average price paid in the day, where bigger trades count more (VWAP)"]];
   // a moving average counts bars of whatever is shown: 5-minute, daily or weekly. The label says which, so an
   // intraday "SMA 50" isn't read as the 50-day average.
   const BAR = { "5-minute": "5m", daily: "1D", weekly: "1W" };
-  const COUNTS = ["sma20", "sma50", "sma200", "ema20", "boll"];
+  const SMAS = [5, 10, 20, 50, 60, 200], COUNTS = SMAS.map((n) => "sma" + n).concat("ema20", "boll");
   const BARS = { "5-minute": "5-minute bar", daily: "day", weekly: "week" };
   // [Pro, Plain], e.g. "SMA 50 (1D)" and "50-day average"
   const overlayLabel = (k, unit) => {
     const l = (OVERLAYS.find((x) => x[0] === k) || [k, k])[1], n = (l.match(/\d+/) || [""])[0], cnt = COUNTS.includes(k) && BAR[unit];
     return [cnt ? `${l} (${BAR[unit]})` : l, k === "vwap" ? "average price paid that day (VWAP)" : k === "boll" ? "usual range (Bollinger)" : unit === "5-minute" ? `average of ${n} 5-minute bars` : `${n}-${BARS[unit] || "bar"} average${k === "ema20" ? ", newest count most" : ""}`];
   };
-  const PANES = [["vol", "Volume", "Volume: how many shares were traded"], ["rsi", "RSI 14", "RSI 14: was it bought or sold hard lately?"], ["macd", "MACD 12, 26, 9", "MACD 12, 26, 9: is the trend speeding up or slowing down?"],
-    ["stoch", "Stochastic 14, 3, 3", "Stochastic 14, 3, 3: where the price sits in its recent range"], ["atr", "ATR 14 (average true range per bar)", "ATR 14: how much the price moves in a typical bar"], ["obv", "On-balance volume", "On-balance volume: shares traded on rising bars minus falling bars, added up"]];
-  const COL = { sma20: "#2F6690", sma50: "#E3A72F", sma200: "#8E44AD", ema20: "#0E7C6B", boll: "#6B7F7C", vwap: "#C2453A", cmp: "#E3A72F",
+  const PANES = [["vol", "Volume", "Volume: how many shares were traded"], ["rsi", "RSI 14", "RSI 14: was it bought or sold hard lately?"], ["rsi12", "RSI 12", "RSI 12: the same gauge over 12 bars (used in the Trading Signals Brief)"], ["macd", "MACD 12, 26, 9", "MACD 12, 26, 9: is the trend speeding up or slowing down?"],
+    ["stoch", "Stochastic 14, 3, 3", "Stochastic 14, 3, 3: where the price sits in its recent range"], ["atr", "ATR 14 (average true range per bar)", "ATR 14: how much the price moves in a typical bar"], ["obv", "On-balance volume", "On-balance volume: shares traded on rising bars minus falling bars, added up"],
+    ["cmf", "Chaikin Money Flow 20", "Chaikin Money Flow 20: do prices end near the day's high (buyers, above 0) or near the low (sellers, below 0)?"]];
+  const COL = { sma5: "#D6457A", sma10: "#4B9CD3", sma60: "#A0522D", sma20: "#2F6690", sma50: "#E3A72F", sma200: "#8E44AD", ema20: "#0E7C6B", boll: "#6B7F7C", vwap: "#C2453A", cmp: "#E3A72F",
                 grid: "#EEF1F5", text: "#33403D", border: "#DDE3E1" };
   const KEY = "chartPrefs";
   const cache = {};
@@ -176,17 +178,20 @@
       <div class="pc-stats small"></div>
       <p class="small pc-measure" hidden></p>
       <p class="small muted pc-note"></p>
-      <p class="small muted">${L("Prices are split-adjusted but not dividend-adjusted, as on most charting platforms.", "Old prices are corrected for share splits (when one share becomes several), but not for dividends, as on most charting sites.")} Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView Lightweight Charts™</a>, © 2026 TradingView, Inc. (Apache License 2.0).</p></div>`;
+      <p class="small muted"><span class="pc-adj">${L("Prices are split-adjusted but not dividend-adjusted, as on most charting platforms.", "Old prices are corrected for share splits (when one share becomes several), but not for dividends, as on most charting sites.")}</span> Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView Lightweight Charts™</a>, © 2026 TradingView, Inc. (Apache License 2.0).</p></div>`;
     const box = el.querySelector(".pc-chart"), legend = el.querySelector(".pc-legend"), stats = el.querySelector(".pc-stats"), note = el.querySelector(".pc-note");
     const statusEl = el.querySelector(".pc-status");
     const measureOut = el.querySelector(".pc-measure"), measureBtn = el.querySelector("[data-measure]");
     let measuring = false;
+    let focus = null, drawnLines = [];                    // what the Trading Signals Brief asked to see (site/brief.js), and its price lines
+    const LINE = { Support: "#0E9F6E", Resistance: "#D1352B", Target: "#2F6690", "Stop-loss": "#B45309", "Most calls": "#2F6690", "Most puts": "#8E44AD" };
     let chart = null, prevLine = null, drawGen = 0, userMoved = false, quietUntil = 0;
     const PREV = ["previous close", "last close before today"];
     // texts drawn on the chart itself (a canvas) follow the Pro | Plain switch
     const onWording = () => {
       if (!document.body.contains(el)) { document.removeEventListener("wording:change", onWording); return; }
       if (chart && prevLine) prevLine.applyOptions({ title: L.pick(PREV[0], PREV[1]) });
+      if (chart) drawnLines.forEach(([line, t]) => line.applyOptions({ title: L.pick(t[0], t[1]) }));
     };
     document.addEventListener("wording:change", onWording);
 
@@ -206,7 +211,7 @@
       // the volume pane only when the bars shown have volumes (today's live bars have none until the full update)
       const volOK = (s.intraday ? s.bars : s.all.filter((b) => b.time >= s.from)).some((b) => b.v > 0);
       const panes = PANES.map((x) => x[0]).filter((p) => st.panes.includes(p) && (p !== "vol" || volOK));
-      const ph = { vol: 70, rsi: 90, macd: 100, stoch: 90, atr: 80, obv: 80 };
+      const ph = { vol: 70, rsi: 90, rsi12: 90, cmf: 80, macd: 100, stoch: 90, atr: 80, obv: 80 };
       const mainH = window.innerWidth < 640 ? 260 : 320;
       const height = mainH + panes.reduce((a, p) => a + (ph[p] || 0), 0);
       box.style.height = height + "px";
@@ -227,7 +232,7 @@
                   panes: { separatorColor: COL.border, enableResize: true } },
         grid: { vertLines: { color: COL.grid }, horzLines: { color: COL.grid } },
         rightPriceScale: { borderColor: COL.border },
-        timeScale: { borderColor: COL.border, timeVisible: s.intraday, secondsVisible: false, rightOffset: 2 },
+        timeScale: { borderColor: COL.border, timeVisible: s.intraday, secondsVisible: false, rightOffset: focus && focus.lines.length ? 14 : 2 },
         crosshair: { mode: 0 },
       });
       // price format of the price pane (the volume pane keeps its own K / M format)
@@ -279,9 +284,7 @@
         const sr = chart.addSeries(LC.LineSeries, Object.assign({ color: COL[key] || COL.boll, lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, pf, opts));
         sr.setData(asLine(vals)); overlaySeries[key] = { sr, vals }; return sr;
       };
-      if (st.overlays.includes("sma20")) addLine("sma20", I2.sma(closes, 20));
-      if (st.overlays.includes("sma50")) addLine("sma50", I2.sma(closes, 50));
-      if (st.overlays.includes("sma200")) addLine("sma200", I2.sma(closes, 200));
+      for (const n of SMAS) if (st.overlays.includes("sma" + n)) addLine("sma" + n, I2.sma(closes, n));
       if (st.overlays.includes("ema20")) addLine("ema20", I2.ema(closes, 20));
       if (st.overlays.includes("boll")) {
         const bb = I2.bollinger(closes, 20, 2);
@@ -327,6 +330,12 @@
         mk.sort((a, b) => a.time - b.time);
         if (mk.length && LC.createSeriesMarkers) LC.createSeriesMarkers(main, mk);
       }
+      drawnLines = [];
+      if (focus && focus.lines.length) {
+        focus.lines.forEach((q) => drawnLines.push([main.createPriceLine({ price: tf(q.price), color: LINE[q.title[0]] || "#64748B", lineWidth: 2, lineStyle: 2, axisLabelVisible: true, title: L.pick(q.title[0], q.title[1]) }), q.title]));
+        const ps = focus.lines.map((q) => tf(q.price)), lo = Math.min(...ps), hi = Math.max(...ps);          // the scale reaches all of them
+        main.applyOptions({ autoscaleInfoProvider: (own) => { const a = own(); if (!a || !a.priceRange) return a; a.priceRange.minValue = Math.min(a.priceRange.minValue, lo); a.priceRange.maxValue = Math.max(a.priceRange.maxValue, hi); return a; } });
+      }
       if (s.intraday && st.range === "1D" && isNum(ref)) prevLine = main.createPriceLine({ price: tf(ref), color: "#6B7F7C", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: L.pick(PREV[0], PREV[1]) });
       // panes below the price
       let pane = 0;
@@ -337,12 +346,12 @@
         vs.setData(shown.map((b, i) => ({ time: b.time, value: b.v, color: (i > 0 ? b.c >= shown[i - 1].c : b.c >= b.o) ? "rgba(14,159,110,0.45)" : "rgba(209,53,43,0.45)" })));
         paneSeries.vol = vs;
       }
-      if (panes.includes("rsi")) {
+      for (const [key, n] of [["rsi", 14], ["rsi12", 12]]) if (panes.includes(key)) {
         pane++;
-        const rs = chart.addSeries(LC.LineSeries, { color: "#8E44AD", lineWidth: 1.5, priceLineVisible: false }, pane);
-        rs.setData(asRaw(I2.rsi(closes, 14)));
+        const rs = chart.addSeries(LC.LineSeries, { color: "#8E44AD", lineWidth: 1.5, priceLineVisible: false }, pane), vals = I2.rsi(closes, n);
+        rs.setData(asRaw(vals));
         [70, 30].forEach((lvl) => rs.createPriceLine({ price: lvl, color: "#B0B8B6", lineWidth: 1, lineStyle: 2, axisLabelVisible: false }));
-        paneSeries.rsi = { sr: rs, vals: I2.rsi(closes, 14) };
+        paneSeries[key] = { sr: rs, vals };
       }
       if (panes.includes("macd")) {
         pane++;
@@ -376,6 +385,14 @@
         chart.addSeries(LC.LineSeries, { color: "#0E7C6B", lineWidth: 1.5, priceLineVisible: false, priceFormat: { type: "volume" } }, pane)
           .setData(asRaw(ob.map((x) => (isNum(x) ? x - base : x))));
         paneSeries.obv = { vals: ob, base };
+      }
+      if (panes.includes("cmf")) {
+        pane++;
+        const cm = I2.cmf(all.map((b) => b.h), all.map((b) => b.l), closes, all.map((b) => b.v), 20);
+        if (!s.intraday && live && live.daily) cm[cm.length - 1] = null;      // today's bar has no volume yet
+        const cs = chart.addSeries(LC.HistogramSeries, { priceLineVisible: false, lastValueVisible: false, priceFormat: { type: "price", precision: 2, minMove: 0.01 } }, pane);
+        cs.setData(all.map((b, i) => ({ time: b.time, value: cm[i], color: cm[i] >= 0 ? "rgba(14,159,110,0.5)" : "rgba(209,53,43,0.5)" })).filter((q, i) => isNum(q.value) && inRange(all[i])));
+        paneSeries.cmf = cm;
       }
       // log or % scale for the price pane only: every pane below keeps a normal scale of its own
       if (chart.priceScale) {
@@ -416,7 +433,8 @@
         const ov = Object.entries(overlaySeries).filter(([kk]) => kk !== "bollLo").map(([kk, o]) => !isNum(o.vals[i]) ? ""
           : kk === "boll" ? `<span style="color:${COL.boll}">${L(...overlayLabel("boll", s.unit))} ${num(overlaySeries.bollLo.vals[i])} – ${num(o.vals[i])}</span>`
           : `<span style="color:${COL[kk] || COL.boll}">${L(...overlayLabel(kk, s.unit))} ${num(o.vals[i])}</span>`).join(" ");
-        const rsiV = paneSeries.rsi && isNum(paneSeries.rsi.vals[i]) ? ` · RSI ${num(paneSeries.rsi.vals[i], 1)}` : "";
+        const rsiV = [["rsi", 14], ["rsi12", 12]].map(([key, n]) => (paneSeries[key] && isNum(paneSeries[key].vals[i]) ? ` · RSI ${n}: ${num(paneSeries[key].vals[i], 1)}` : "")).join("");
+        const cmfV = paneSeries.cmf && isNum(paneSeries.cmf[i]) ? ` · ${L("CMF 20", "money flow (CMF 20)")}: ${num(paneSeries.cmf[i], 2)}` : "";
         const macdV = paneSeries.macd && isNum(paneSeries.macd.line[i]) ? ` · MACD ${num(paneSeries.macd.line[i], 3)} / ${L("signal", "its average")} ${num(paneSeries.macd.signal[i], 3)}` : "";
         const stoV = paneSeries.stoch && isNum(paneSeries.stoch.k[i]) ? ` · ${L("Stochastic %K", "Stochastic")} ${num(paneSeries.stoch.k[i], 1)} / ${L("%D", "its average")} ${num(paneSeries.stoch.d[i], 1)}` : "";
         const atrV = paneSeries.atr && isNum(paneSeries.atr[i]) ? ` · ${L("ATR", "typical move per bar")} ${num(paneSeries.atr[i], prec)} (${num(100 * paneSeries.atr[i] / b.c, 1)}%)` : "";
@@ -425,7 +443,7 @@
         const cmpV = st.compare ? ` · ${L("since start of range", "since the start of the chart")} ${pc((b.c / ref - 1) * 100)}${cmpAt && cmpAt.has(b.time) ? `, ${esc(idxName)} ${pc(cmpAt.get(b.time))}` : ""}` : "";
         const tag = b.x ? ` <span class="tag">${sessTag(b)}</span>` : "";
         const yt = s.intraday && LV ? LV.yourTimeOfBar(r.market, b.time) : "";
-        legend.innerHTML = `<b>${esc(fmtT(b.time))}</b>${yt ? ` <span class="muted">(${esc(yt)})</span>` : ""}${tag} ${L("O", "First price")} ${num(b.o)} ${L("H", "highest")} ${num(b.h)} ${L("L", "lowest")} ${num(b.l)} ${L("C", "last")} <b>${num(b.c)}</b> ${isNum(ch) ? pc(ch * 100) : ""} · ${L("Vol", "shares traded")} ${b.v ? b.v.toLocaleString() : "–"}${cmpV} ${ov}${rsiV}${macdV}${stoV}${atrV}${obvV}`;
+        legend.innerHTML = `<b>${esc(fmtT(b.time))}</b>${yt ? ` <span class="muted">(${esc(yt)})</span>` : ""}${tag} ${L("O", "First price")} ${num(b.o)} ${L("H", "highest")} ${num(b.h)} ${L("L", "lowest")} ${num(b.l)} ${L("C", "last")} <b>${num(b.c)}</b> ${isNum(ch) ? pc(ch * 100) : ""} · ${L("Vol", "shares traded")} ${b.v ? b.v.toLocaleString() : "–"}${cmpV} ${ov}${rsiV}${macdV}${stoV}${atrV}${obvV}${cmfV}`;
       };
       show(all.indexOf(shown[shown.length - 1]));
       {
@@ -500,6 +518,8 @@
       if (st.type === "baseline") add("Baseline: green above, red below the range's starting price.", "Baseline: green when the price is above where this period started, red when it is below.");
       if (st.totalReturn && !s.intraday) add("Total return: prices before each ex-dividend date are scaled down by the dividend yield, so changes include reinvested dividends (the benchmark line, if shown, does not).", "Dividends included: prices before each dividend are lowered by that dividend's share of the price, so the changes include dividends used to buy more shares (the market's line, if shown, does not).");
       note.innerHTML = L(N[0].join(" "), N[1].join(" "));
+      const adj = el.querySelector(".pc-adj");
+      if (adj) adj.hidden = st.totalReturn && !s.intraday;        // the note above says that dividends are included
     }
 
     async function showStatus() {
@@ -527,11 +547,40 @@
     const stopWatch = window.LIVE ? window.LIVE.watch(refreshLive) : () => {};
     showStatus();
 
-    el.querySelectorAll("[data-rg]").forEach((b) => b.onclick = () => { st.range = b.dataset.rg; save(st); userMoved = false; el.querySelectorAll("[data-rg]").forEach((x) => x.classList.toggle("on", x === b)); draw(); });
-    el.querySelectorAll("[data-ty]").forEach((b) => b.onclick = () => { st.type = b.dataset.ty; save(st); el.querySelectorAll("[data-ty]").forEach((x) => x.classList.toggle("on", x === b)); draw(); });
-    el.querySelectorAll("[data-ov]").forEach((c) => c.onchange = () => { st.overlays = [...el.querySelectorAll("[data-ov]:checked")].map((x) => x.dataset.ov); save(st); draw(); });
-    el.querySelectorAll("[data-pn]").forEach((c) => c.onchange = () => { st.panes = [...el.querySelectorAll("[data-pn]:checked")].map((x) => x.dataset.pn); save(st); draw(); });
-    el.querySelectorAll("[data-op]").forEach((c) => c.onchange = () => { st[c.dataset.op] = c.checked; save(st); draw(); });
+    // the buttons and boxes follow the settings in st
+    const controls = () => {
+      el.querySelectorAll("[data-rg]").forEach((x) => x.classList.toggle("on", x.dataset.rg === st.range)); el.querySelectorAll("[data-ty]").forEach((x) => x.classList.toggle("on", x.dataset.ty === st.type));
+      el.querySelectorAll("[data-ov]").forEach((x) => { x.checked = st.overlays.includes(x.dataset.ov); }); el.querySelectorAll("[data-pn]").forEach((x) => { x.checked = st.panes.includes(x.dataset.pn); });
+      el.querySelectorAll("[data-op]").forEach((x) => { x.checked = !!st[x.dataset.op]; });
+    };
+    // a row of the Trading Signals Brief shows its own lines and panels on daily bars. The reader's own set-up is kept aside,
+    // is what gets saved, and comes back with a second click, or when they change the chart themselves
+    const DAILY = ["1M", "3M", "6M", "YTD", "1Y", "3Y"];
+    const onFocus = (e) => {
+      if (!document.body.contains(el)) { document.removeEventListener("pchart:focus", onFocus); return; }
+      if (!e.detail || e.detail.id !== r.id) return;
+      const v = e.detail.view;
+      if (!v) { if (focus) { Object.assign(st, focus.mine); focus = null; } }
+      else {
+        const mine = focus ? focus.mine : JSON.parse(JSON.stringify(st));
+        focus = { mine, lines: v.lines || [] };
+        Object.assign(st, { range: DAILY.includes(mine.range) ? mine.range : "6M", overlays: v.overlays.slice(), panes: v.panes.slice(), compare: false, totalReturn: !!v.totalReturn });
+      }
+      userMoved = false; controls(); draw();
+    };
+    document.addEventListener("pchart:focus", onFocus);
+    const unfocus = (back) => {                             // back: also return to the reader's own lines and panels
+      if (!focus) return;
+      if (back) { const { range, type } = st; Object.assign(st, focus.mine, { range, type }); }
+      focus = null; controls();
+      document.dispatchEvent(new CustomEvent("pchart:unfocus", { detail: { id: r.id } }));
+    };
+    const keep = () => save(focus ? Object.assign({}, focus.mine, { range: st.range, type: st.type }) : st);
+    el.querySelectorAll("[data-rg]").forEach((b) => b.onclick = () => { st.range = b.dataset.rg; if (!DAILY.includes(st.range)) unfocus(true); if (focus) focus.mine.range = st.range; keep(); userMoved = false; controls(); draw(); });
+    el.querySelectorAll("[data-ty]").forEach((b) => b.onclick = () => { st.type = b.dataset.ty; if (focus) focus.mine.type = st.type; keep(); controls(); draw(); });
+    el.querySelectorAll("[data-ov]").forEach((c) => c.onchange = () => { st.overlays = [...el.querySelectorAll("[data-ov]:checked")].map((x) => x.dataset.ov); unfocus(false); save(st); draw(); });
+    el.querySelectorAll("[data-pn]").forEach((c) => c.onchange = () => { st.panes = [...el.querySelectorAll("[data-pn]:checked")].map((x) => x.dataset.pn); unfocus(false); save(st); draw(); });
+    el.querySelectorAll("[data-op]").forEach((c) => c.onchange = () => { st[c.dataset.op] = c.checked; unfocus(false); save(st); draw(); });
     await draw();
   }
 

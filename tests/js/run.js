@@ -220,6 +220,12 @@ if (mode === "indicators") {
   // the fixed news rules (scripts/news_rules.js): { items: [{ it, r, P }], ix: { US: prices }, H: headlines.json }, or { told: [events], market }
   const NR = require(path.join(__dirname, "../../scripts/news_rules.js"));
   out = d.told ? d.told.map((e) => NR.told(e, d.market)) : NR.judge(Object.assign(d.items, { ix: d.ix }), d.H);
+} else if (mode === "brief") {
+  // the Trading Signals Brief (site/brief.js): { cards: [x for build()], stamps: [[market, day, live time or null, now]], heads: [rows] }
+  const BF = require(path.join(__dirname, "../../site/brief.js")), LV = require(path.join(__dirname, "../../site/live.js")), QG = require(path.join(__dirname, "../../site/quickgrade.js"));
+  out = { cards: (d.cards || []).map((x) => { const b = BF.build(x); return b && Object.assign(b, { again: JSON.stringify(BF.build(JSON.parse(JSON.stringify(x)))) === JSON.stringify(b), html: BF.cardHTML(b, "", x) }); }),
+          stamps: (d.stamps || []).map(([m, day, live, now]) => BF.stamp(m, QG.dayOf(day), live ? new Date(live) : null, LV.session(m, new Date(now)), (t) => LV.zone(m, t).abbr)),
+          heads: (d.heads || []).map((r) => BF.headline(r)) };
 } else if (mode === "rng") {
   const R = SIM.makeRng(d.seed), u = [], z = [], t = [], p = [];
   for (let i = 0; i < d.n; i++) { u.push(R()); z.push(R.normal()); t.push(R.t(d.nu)); p.push(R.poisson(d.lam)); }

@@ -280,7 +280,7 @@ engine/pipeline/    collect → panel → models → analyze → score (charts.p
 engine/run.py       the nightly job
 site/               the static website (reads build/data/*.json); chart.js, indicators.js, sim.js and simcore.js
                     draw the price chart and run the simulator in the browser; sell.js and sellcore.js are the
-                    "When to sell" tool; quickgrade.js and quicktrade.js the quick-trade score, livescore.js the scores during the day,
+                    "When to sell" tool; brief.js the Trading Signals Brief card; quickgrade.js and quicktrade.js the quick-trade score, livescore.js the scores during the day,
                     calendar.js trading days and half days; metrics.js (price steps, volatility, liquidity) and fees.js (trading
                     costs, break-even) are shared by every card; vendor/ holds Lightweight Charts
 scripts/            quick_grades.js scores every security at each deploy, live_grades.js every 5 minutes during the day;

@@ -371,6 +371,8 @@
 
       <div id="price-chart"></div>
 
+      <div id="signals-card"></div>
+
       ${window.SIMPLE.verdictCard(r)}
 
       <div class="card plain"><h2>${L("Summary", "In plain words")}</h2>${window.PLAIN.summary(r)}</div>
@@ -499,6 +501,7 @@
     bindValueSwitch(app);
     if (window.EXPERTS) window.EXPERTS.stockCard(document.getElementById("experts-card"), r);
     if (window.PRO) window.PRO.stockCard(document.getElementById("pro-card"), r, raw);
+    if (window.BRIEF) window.BRIEF.render(document.getElementById("signals-card"), r);      // before the chart, which announces the prices it has read
     if (window.PCHART) window.PCHART.render(document.getElementById("price-chart"), r);
     // the header's price against the chart's latest bar: more than one price step apart is pointed out, with why
     const CLOSE = ["official close " + r.price_date, "official closing price of " + r.price_date];
