@@ -94,7 +94,7 @@ def day_of(month: str, day: str, published: date) -> date | None:
 FIRMS = {"Goldman": r"(?:The )?Goldman Sachs(?: Group)?|Goldman", "JPMorgan": r"J\.?\s?P\.? ?Morgan(?: Chase)?(?: & Co\.?)?", "Morgan Stanley": "Morgan Stanley", "Citi": r"Citigroup|Citi(?:bank)?(?!zens)",
          "BofA": r"Bank of America|BofA(?: Securities)?", "Wells Fargo": r"Wells Fargo(?: & Company| & Co\.?)?", "RBC": r"Royal Bank [Oo]f Canada|RBC(?: Capital(?: Markets)?| Dominion Securities)?",
          "KeyBanc": r"KeyBanc(?: Capital Markets)?|KeyCorp", "UBS": r"UBS(?: Group| AG)?", "Barclays": "Barclays", "Deutsche Bank": r"Deutsche Bank", "Jefferies": r"Jefferies(?: Financial(?: Group)?)?",
-         "BMO": r"BMO(?: Capital(?: Markets)?)?|Bank of Montreal", "TD Cowen": r"TD Cowen|Cowen", "TD": r"TD Securities", "Truist": r"Truist(?: Financial| Securities)?", "Mizuho": r"Mizuho(?: Securities)?",
+         "BMO": r"BMO(?: Capital(?: Markets)?)?|Bank of Montreal", "TD Cowen": r"TD Cowen|Cowen|TD Securities", "Truist": r"Truist(?: Financial| Securities)?", "Mizuho": r"Mizuho(?: Securities)?",
          "Piper": r"Piper Sandler(?: Companies)?|Piper", "Stifel": r"Stifel(?: Nicolaus)?", "Bernstein": r"(?:Sanford C\. )?Bernstein(?: SocGen)?", "Raymond James": r"Raymond James(?: Financial)?",
          "Baird": r"(?:Robert W\. )?Baird", "BTIG": r"BTIG(?: Research)?", "KBW": r"Keefe,? Bruyette (?:&|and) Woods|KBW", "Evercore": r"Evercore(?: ISI)?", "HSBC": "HSBC", "BNP": r"BNP Paribas(?: Exane)?|Exane BNP Paribas",
          "Oppenheimer": "Oppenheimer", "Needham": r"Needham(?: & Company(?: LLC)?)?", "Wolfe": r"Wolfe(?: Research)?", "Redburn": r"Rothschild & Co Redburn|Redburn(?: Atlantic)?", "Scotiabank": r"Scotiabank|Scotia",
@@ -111,10 +111,15 @@ KEYS = list(FIRMS)
 
 
 def firm_key(name: str) -> str:
-    if name.strip() in FIRMS:
-        return name.strip()
+    """One name per firm, however an article writes it, so that nothing is counted twice."""
+    name = name.strip()
+    if name == "TD":                                               # how TD Securities was kept until 23 December 2026
+        return "TD Cowen"
+    short = re.sub(r"(?:,? (?:& Co\.?|Co\.?|Inc\.?|LLC|L\.?P\.?|Ltd\.?|plc|Group|Securities|Research|Partners))+$", "", name)
+    if name in FIRMS or short in FIRMS:
+        return name if name in FIRMS else short
     for k, p in FIRMS.items():
-        if re.fullmatch(p, name.strip()):
+        if re.fullmatch(p, name) or re.fullmatch(p, short):
             return k
     return re.sub(r"\W|&|company|group|corporation|corp|inc|securities|capital|markets|research|financial|partners", "", name.lower())[:8]
 

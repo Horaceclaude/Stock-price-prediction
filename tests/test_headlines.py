@@ -140,3 +140,14 @@ def test_a_pause_is_caught_up_with_and_a_failure_changes_nothing():
     before, f.down = dict(s), True
     s = H.refresh(s, f, ROWS, f.now + timedelta(hours=1), pages=4)
     assert s["names"] == before["names"] and s["top"] == before["top"] and s["read"]["us"] == "2026-12-21T13:00:00Z" and s["failed"]["us"] == "2026-12-21T14:00:00Z"
+
+
+def test_one_firm_under_two_names_counts_once():
+    for a, b in (("TD", "TD Cowen"), ("TD Securities", "TD Cowen"), ("Ladenburg Thalmann & Co. Inc.", "Ladenburg"), ("KeyCorp", "KeyBanc"), ("Needham & Company LLC", "Needham"),
+                 ("The Goldman Sachs Group", "Goldman"), ("Wells Fargo & Company", "Wells Fargo"), ("Keefe, Bruyette & Woods", "KBW"), ("Sanford C. Bernstein", "Bernstein")):
+        assert H.firm_key(a) == H.firm_key(b), (a, b)
+    assert H.firm_key("Citi") != H.firm_key("Citizens") and H.firm_key("Bank of America") != H.firm_key("National Bank Financial")
+    known = {}
+    for d, firm in (("2026-12-15", "TD Cowen"), ("2026-12-15", "TD Securities")):
+        H.merge(known, "US:X", [{"d": d, "firm": firm, "k": "down", "was": "buy", "now": "hold", "from": 136.0, "to": 123.0, "u": "x"}], date(2026, 12, 16))
+    assert len(known["US:X"]) == 1
