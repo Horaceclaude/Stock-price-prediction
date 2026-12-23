@@ -369,6 +369,9 @@
     </ul>`;
   }
 
+  // the page's header and its short answers show this score too; row(r) fills them again when they are drawn later than the card
+  let HEAD = null;
+  const row = (r) => { if (HEAD && HEAD.id === r.id) HEAD.fill(); };
   async function render(el, r) {
     if (!el || !window.QUICKGRADE || !r || r.is_etf === undefined) return;
     const QG = window.QUICKGRADE, FE = window.FEES, title = `<h2>⚡ ${L("Quick-trade check", "Quick-trade check")}</h2>`;
@@ -380,15 +383,17 @@
     const draw = () => {
       if (!document.body.contains(el)) return false;
       const row = G && G.version >= 4 && G.rows ? LS.row(r.id) : null;
-      if (!row || !row.plan || !row.f) { el.innerHTML = `<div class="card">${title}<p class="small muted">${L("Insufficient price history for this security.", "Not enough price history for this one yet.")}</p></div>`; return true; }
+      const none = () => { const q = document.getElementById("qt-ring"); if (q) q.innerHTML = `<div class="muted small">${L("Quick-trade score: not available for this security", "Quick-trade score: not available for this one yet")}</div>`; };
+      if (!row || !row.plan || !row.f) { none(); el.innerHTML = `<div class="card">${title}<p class="small muted">${L("Insufficient price history for this security.", "Not enough price history for this one yet.")}</p></div>`; return true; }
       const user = FE && !FE.isDefault(r, FE.get(r)) ? FE.get(r) : null;
       let g0 = null, g = null;
       try {
         g0 = priced(row);
         g = user ? priced(row, QG.costs(r, { exchange: user.exchange, brokerage: user.brokerage, minComm: user.minComm, value: FE.tradeValue(r, user) })) : g0;
       } catch (e) { g = null; }
-      if (!g) { el.innerHTML = `<div class="card">${title}<p class="small muted">${L("Insufficient data for this security.", "Not enough data for this one yet.")}</p></div>`; return true; }
+      if (!g) { none(); el.innerHTML = `<div class="card">${title}<p class="small muted">${L("Insufficient data for this security.", "Not enough data for this one yet.")}</p></div>`; return true; }
       el.innerHTML = cardHTML(g, g0, row, r);
+      const fill = () => {
       const ringEl = document.getElementById("qt-ring");
       if (ringEl) ringEl.innerHTML = ringHTML(g, when(row), r.scorecard);
       const rowEl = document.getElementById("qt-row");
@@ -402,6 +407,8 @@
         if (why) why.innerHTML = L(`Set-up: ${ka}. Target range ${v(p.t1)}–${v(p.target)} (${up[0]} to ${up[1]}) within 5 trading days, reached before the stop with a probability of ${pct(od.p1, 0)} / ${pct(od.pt, 0)}; stop-loss ${v(p.stop)} (${pct(p.stop / p.entry - 1, 1, true)}). Expected value after costs: ${pct(g.net, 2, true)}. Details: ${link}.`,
           `What is happening now: ${kb}. It could rise to ${v(p.t1)}–${v(p.target)} (${up[0]} to ${up[1]}) within 5 trading days; the chance of getting there before the stop is ${pct(od.p1, 0)} for the lower price and ${pct(od.pt, 0)} for the higher one. Sell at ${v(p.stop)} (${pct(p.stop / p.entry - 1, 1, true)}) to limit the loss. Average result after costs: ${pct(g.net, 2, true)}. Details: ${link}.`);
       }
+      };
+      HEAD = { id: r.id, fill }; fill();
       const box = el.querySelector(".qt-size");
       const bindAcc = () => box.querySelectorAll("[data-qa]").forEach((i) => { i.onchange = () => {
         const a = account(), v = (k) => box.querySelector(`[data-qa="${k}"]`);
@@ -433,5 +440,5 @@
     document.addEventListener("fees:change", el._qtFees);
   }
 
-  window.QTUI = { exBits, render, priced, grades, lowBits, lowMark, methodHTML, day, LABEL };
+  window.QTUI = { exBits, render, row, priced, grades, lowBits, lowMark, methodHTML, day, LABEL };
 })();

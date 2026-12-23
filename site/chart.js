@@ -47,7 +47,7 @@
   }
   const veil = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };      // the same colour, see-through
   const KEY = "chartPrefs";
-  const cache = {};
+  const cache = {}, asked = {};
 
   function prefs() {
     let p = {};
@@ -56,14 +56,19 @@
   }
   function save(p) { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch (e) { /* private mode: this page only */ } }
   // null: there is no such file (yet). undefined: it could not be read just now, so the next call tries again
-  async function load(path) {
-    if (path in cache) return cache[path];
-    try {
-      const r = await fetch("data/" + path, { cache: "no-cache" });
-      if (r.ok) cache[path] = await r.json(); else if (r.status === 404) cache[path] = null;
-    } catch (e) { /* no connection */ }
-    return cache[path];
+  function load(path) {
+    if (path in cache) return Promise.resolve(cache[path]);
+    return asked[path] || (asked[path] = (async () => {
+      try {
+        const r = await fetch("data/" + path, { cache: "no-cache" });
+        if (r.ok) cache[path] = await r.json(); else if (r.status === 404) cache[path] = null;
+      } catch (e) { /* no connection */ }
+      delete asked[path];
+      return cache[path];
+    })());
   }
+  // one security's daily file and its file of 5-minute bars (also read by the header of its page, site/app.js)
+  const files = (r) => Promise.all(["prices/", "intraday/"].map((d) => load(d + r.id.replace(":", "_") + ".json")));
 
   // ------------------------------------------------------------------ data shaping
   const unpack = (b) => b && b.t ? b.t.map((t, i) => ({ t, o: b.o[i], h: b.h[i], l: b.l[i], c: b.c[i], v: b.v[i] || 0, x: b.x ? b.x[i] || 0 : 0 })) : [];
@@ -153,9 +158,8 @@
   async function render(el, r) {
     if (!el) return;
     if (!window.LightweightCharts || !window.IND) { el.innerHTML = ""; return; }
-    const fid = r.id.replace(":", "_");
     el.innerHTML = `<div class="card pchart"><h2>Price chart</h2><div class="skel pc-skel"></div></div>`;
-    const [P0, I0] = await Promise.all([load("prices/" + fid + ".json"), load("intraday/" + fid + ".json")]);
+    const [P0, I0] = await files(r);
     let P = P0, I = I0;
     // live feed (every 5 minutes in trading hours, 10 in the US pre-market and after hours, delayed): today's bars
     // extend the latest session; the chart redraws itself when new ones arrive
@@ -618,5 +622,5 @@
     await draw();
   }
 
-  window.PCHART = { render, weeklyFrom, series, refClose, closeBefore, monthsBack, withDividends };
+  window.PCHART = { render, files, weeklyFrom, series, refClose, closeBefore, monthsBack, withDividends };
 })();

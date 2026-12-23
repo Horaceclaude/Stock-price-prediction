@@ -326,7 +326,7 @@
     if (!el) return;
     const LV = window.LIVE, LS = window.LIVESCORE, r0 = r;
     let P0 = null, I0 = null, X = null, B = null, busy = false, again = false;
-    const go = (id) => { const t = id === "top" ? document.querySelector("#app .card") : document.getElementById(id); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); };
+    const go = (id) => { if (window.SITE && window.SITE.openPart) { window.SITE.openPart(id); return; } const t = id === "top" ? document.querySelector("#app .card") : document.getElementById(id); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); };
     async function draw() {
       if (busy) { again = true; return; }
       busy = true;

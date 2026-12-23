@@ -12,7 +12,9 @@
       "How wide the range of sensible values is (Eq 89). Value models disagree by " + pc(p.models) + "; the price and the fair value differ by " + mk + (p.market == null ? "" : " (the larger above the smaller)") + "; yearly price swings add " + pc(p.price) + ". Higher uncertainty lowers the confidence and the suggested position size."];
   }
   const app = document.getElementById("app");
-  const state = { index: null, meta: null, stocks: {}, markets: {}, market: "ALL", rating: "ALL", kind: "ALL", sort: "sc" };
+  const C = window.PAGECORE;
+  const state = { index: null, meta: null, stocks: {}, markets: {}, live: {}, market: "ALL", rating: "ALL", kind: "ALL", sort: "sc", shown: 50, more: false, filters: false,
+    byId() { if (this._of !== this.index) { this._by = new Map((this.index || []).map((x) => [x.id, x])); this._of = this.index; } return this._by; } };
   const RATING_COLOR = { "Strong Buy": "var(--good)", "Buy": "var(--good)", "Hold": "var(--warning)",
     "Reduce": "var(--serious)", "Avoid": "var(--critical)" };
   const RATING_ICON = { "Strong Buy": "▲▲", "Buy": "▲", "Hold": "■", "Reduce": "▼", "Avoid": "▼▼" };
@@ -47,8 +49,8 @@
   const viewRow = (x) => growthOn() && x.rt2 ? Object.assign({}, x, { sc: x.sc2, rt: x.rt2, up: x.up2 }) : x;
   function valueSwitch(available) {
     const m = available ? vmode() : "cautious";
-    return `<div class="vmode small"><b>${L("Valuation method:", "Value method:")}</b> <span class="seg">
-        <button data-vm="cautious" class="${m === "cautious" ? "on" : ""}">Cautious</button><button data-vm="growth" class="${m === "growth" ? "on" : ""}" ${available ? "" : "disabled"}>Growth-friendly</button></span>
+    return `<div class="vmode"><b>${L("Valuation method:", "Value method:")}</b> <span class="seg">
+        <button type="button" data-vm="cautious" aria-pressed="${m === "cautious"}" class="${m === "cautious" ? "on" : ""}">Cautious</button><button type="button" data-vm="growth" aria-pressed="${m === "growth"}" class="${m === "growth" ? "on" : ""}" ${available ? "" : "disabled"}>Growth-friendly</button></span>
         ${available ? "" : `<span class="muted">${L("Growth-friendly becomes available after the next nightly update.", "Growth-friendly appears after the next nightly update.")}</span>`}
         <details class="vm-help"><summary>${L("How the two methods differ", "What's the difference?")}</summary>
           ${L.p("<b>Cautious</b> (default): values a company on its after-tax operating profit (NOPAT; a peak year counts only half), with growth fading every year towards about 3%, reinvestment tied to growth, and half of the excess return over the cost of capital retained in the long run. Suitable for most companies, but tends to undervalue exceptional fast growers.",
@@ -62,26 +64,22 @@
   function bindValueSwitch(root) {
     (root || document).querySelectorAll("[data-vm]").forEach((b) => b.onclick = () => {
       try { localStorage.setItem(VM_KEY, b.dataset.vm); } catch (e) { /* private browsing: this page only */ }
-      const y = window.scrollY; route().then(() => window.scrollTo(0, y));
+      redraw();
     });
   }
-  // how long ago something happened, never in long minutes ("576 min ago")
-  function ago(d) {
-    const m = Math.max(0, Math.round((Date.now() - new Date(d).getTime()) / 60000)), h = Math.round(m / 60), days = Math.round(h / 24);
-    return m < 1 ? "just now" : m < 60 ? m + " min ago" : h < 36 ? h + (h === 1 ? " hour ago" : " hours ago") : days + (days === 1 ? " day ago" : " days ago");
-  }
-  window.SITE = { esc, isNum, pct, num, money, cls, badge, ago, vmode, growthOn, viewStock, valueSwitch, bindValueSwitch,
+  window.SITE = { esc, isNum, pct, num, money, cls, badge, ago: C.ago, vmode, growthOn, viewStock, valueSwitch, bindValueSwitch, openPart, need: (...n) => need(...n),
                   meta: () => state.meta || {} };   // shared with the other page scripts
   const T = (k, pro, plain) => window.PLAIN.term(k, pro, plain);
-
+  // ------------------------------------------------------------------ data and scripts
   async function getJSON(path) {
     const r = await fetch("data/" + path, { cache: "no-cache" });
-    if (!r.ok) throw new Error(path + " " + r.status);
+    if (!r.ok) throw Object.assign(new Error(path + " " + r.status), { status: r.status });
     return r.json();
   }
   async function loadIndex() {
     if (!state.indexRaw) {
-      [state.indexRaw, state.meta] = await Promise.all([getJSON("index.json"), getJSON("meta.json")]);
+      state.indexAsked = state.indexAsked || Promise.all([getJSON("index.json"), getJSON("meta.json")]);
+      try { [state.indexRaw, state.meta] = await state.indexAsked; } finally { state.indexAsked = null; }
     }
     if (state.indexMode !== vmode()) { state.index = state.indexRaw.map(viewRow); state.indexMode = vmode(); }
   }
@@ -89,43 +87,145 @@
     if (!state.markets[m]) { try { state.markets[m] = await getJSON("markets/" + m + ".json"); } catch (e) { state.markets[m] = null; } }
     return state.markets[m];
   }
+  // scripts that only some pages use are fetched when such a page is opened; index.html has the ones every page needs
+  const PARTS = {
+    lists: ["quickgrade.js", "livescore.js"],
+    news: ["simple.js", "experts.js"],
+    stock: ["simple.js", "fees.js", "indicators.js", "quickgrade.js", "livescore.js", "quicktrade.js", "brief.js", "vendor/lightweight-charts.standalone.production.js", "chart.js"],
+    trade: ["simple.js", "fees.js", "simcore.js", "sellcore.js", "sim.js", "sell.js", "invest.js"],
+    year: ["simple.js", "fees.js", "invest.js"],
+    company: ["simple.js", "experts.js", "pro.js"],
+    score: ["simple.js", "equations.js", "school.js"],
+    quick: ["quickgrade.js", "livescore.js", "fees.js", "quicktrade.js", "quick.js"],
+    learn: ["simple.js", "pro.js"],
+  };
+  const got = {};
+  const script = (f) => got[f] || (got[f] = new Promise((ok, no) => {
+    const s = document.createElement("script");
+    s.src = f; s.async = false;                             // in this order, each needs the ones before it
+    s.onload = ok; s.onerror = () => { delete got[f]; s.remove(); no(new Error(f)); };
+    document.head.appendChild(s);
+  }));
+  const need = (...names) => Promise.all([...new Set(names.flatMap((n) => PARTS[n]))].map(script));
 
-  // ---------------------------------------------------------------- search
+  // ------------------------------------------------------------------ search
   const q = document.getElementById("q"), sug = document.getElementById("suggest");
   let active = -1, matches = [];
-  function normalise(s) {
-    s = s.trim().toUpperCase().replace(/\.HK$/, "").replace(/^HK:|^US:/, "");
-    if (/^\d{1,5}$/.test(s)) s = String(parseInt(s, 10)).padStart(4, "0");
-    return s;
-  }
-  function search(text) {
-    if (!state.index || !text.trim()) return [];
-    const t = normalise(text), low = text.trim().toLowerCase();
-    const exact = state.index.filter((x) => x.s.toUpperCase() === t);
-    const pre = state.index.filter((x) => x.s.toUpperCase().startsWith(t) && !exact.includes(x));
-    const name = state.index.filter((x) => (x.n || "").toLowerCase().includes(low) && !exact.includes(x) && !pre.includes(x));
-    return exact.concat(pre, name).slice(0, 12);
-  }
+  const TRY = L("Try a ticker (AAPL, 0700) or part of a company name (Tencent).", "Try a code (AAPL, 0700) or part of a name (Tencent).");
   function renderSuggest() {
-    sug.innerHTML = matches.map((x, i) => `<div class="${i === active ? "active" : ""}" data-id="${esc(x.id)}">
-      <span><b>${esc(x.s)}</b>${x.t === "ETF" ? ' <span class="tag">ETF</span>' : ""} <span class="muted">${esc(x.n)}</span></span><span class="muted small">${esc(x.m)} · ${esc(x.rt)}</span></div>`).join("");
-    sug.style.display = matches.length ? "block" : "none";
+    const text = q.value.trim(), empty = !matches.length && text;
+    sug.innerHTML = matches.map((x, i) => `<a role="option" id="sg${i}" aria-selected="${i === active}" class="${i === active ? "active" : ""}" href="${C.stockHref(x.id)}">
+      <span class="sg-n"><b>${esc(x.s)}</b>${x.t === "ETF" ? ' <span class="tag">ETF</span>' : ""} ${esc(x.n)}</span><span class="muted small">${esc(x.m)} · ${esc(x.rt)}</span></a>`).join("")
+      + (empty ? `<p class="small"><b>${L(`No match for “${esc(text)}”.`, `Nothing found for “${esc(text)}”.`)}</b> ${TRY}</p>` : "");
+    const open = !!(matches.length || empty);
+    sug.style.display = open ? "block" : "none";
+    q.setAttribute("aria-expanded", open ? "true" : "false");
+    if (active >= 0) q.setAttribute("aria-activedescendant", "sg" + active); else q.removeAttribute("aria-activedescendant");
   }
-  q.addEventListener("input", async () => { await loadIndex(); matches = search(q.value); active = -1; renderSuggest(); });
-  q.addEventListener("keydown", (e) => {
+  const closeSuggest = () => { sug.style.display = "none"; active = -1; q.setAttribute("aria-expanded", "false"); q.removeAttribute("aria-activedescendant"); };
+  async function lookup() {
+    try { await loadIndex(); } catch (e) { sug.innerHTML = `<p class="small">${L("The list of securities could not be loaded. Check the connection and try again.", "The list could not be loaded. Check your internet connection and try again.")}</p>`; sug.style.display = "block"; return false; }
+    matches = C.search(state.index, q.value); active = -1; renderSuggest(); return true;
+  }
+  q.addEventListener("input", lookup);
+  q.addEventListener("focus", () => { if (q.value.trim()) lookup(); });
+  q.addEventListener("keydown", async (e) => {
     if (e.key === "ArrowDown") { active = Math.min(active + 1, matches.length - 1); renderSuggest(); e.preventDefault(); }
     else if (e.key === "ArrowUp") { active = Math.max(active - 1, 0); renderSuggest(); e.preventDefault(); }
-    else if (e.key === "Enter") {
-      const pick = matches[active >= 0 ? active : 0];
-      if (pick) go(pick.id);
-      else if (q.value.trim()) app.innerHTML = `<div class="card"><h2>${L("Not covered", "Not on this site yet")}</h2>${L.p(`“${esc(q.value)}” is not in the coverage universe. The nightly job adds securities over time; check the ticker (US: e.g. AAPL or SPY; HK: code, e.g. 0700 or 2800).`, `We don't cover “${esc(q.value)}” yet. The site adds more shares over time. Check the spelling: a US code looks like AAPL or SPY, a Hong Kong code like 0700 or 2800.`)}</div>`;
-    } else if (e.key === "Escape") { sug.style.display = "none"; }
+    else if (e.key === "Escape") closeSuggest();
+    else if (e.key === "Enter" && q.value.trim()) {
+      const at = active;
+      if (!await lookup()) return;
+      const pick = matches[Math.max(0, at)];
+      if (pick) go(pick.id); else { const t = q.value.trim(); closeSuggest(); location.hash = "#/stock/" + encodeURIComponent(t); }
+    }
   });
-  sug.addEventListener("click", (e) => { const d = e.target.closest("[data-id]"); if (d) go(d.dataset.id); });
-  document.addEventListener("click", (e) => { if (!e.target.closest(".search")) sug.style.display = "none"; });
-  function go(id) { sug.style.display = "none"; q.value = ""; location.hash = "#/stock/" + encodeURIComponent(id); }
+  document.addEventListener("click", (e) => { if (!e.target.closest(".search")) closeSuggest(); });
+  function go(id) { location.hash = C.stockHref(id); }
+  // an address or a search text that is no security of this site: what looks like it, and examples
+  function notFound(box, text) {
+    const xs = C.near(state.index, text, 5);
+    box.innerHTML = `<div class="card"><h1>${L("Not covered", "Not on this site yet")}</h1>
+      ${L.p(`“${esc(text)}” is not in the coverage universe. ${TRY}`, `We don't cover “${esc(text)}” yet. The site adds more shares over time. ${TRY}`)}
+      ${xs.length ? `<p><b>${L("Similar names or tickers:", "Did you mean one of these?")}</b></p><div data-list></div>` : ""}
+      <p><button type="button" class="btn primary" data-search>${L("Search again", "Search again")}</button> <a class="btn" href="#/">${L("All rankings", "See the whole list")}</a></p></div>`;
+    if (xs.length) drawList(box.querySelector("[data-list]"), xs, { short: true });
+  }
+  // something could not be loaded: say so without file names, and offer to try again
+  function failed(box, again) {
+    box.innerHTML = `<div class="card"><h1>${L("This page could not be loaded", "This page could not be loaded")}</h1>
+      ${L.p("Its data did not arrive. Check the internet connection and try again. If the site has just been updated, wait a minute first.", "Its numbers did not arrive. Check your internet connection, then try again. If that doesn't help, wait a minute: the site may be updating.")}
+      <p><button type="button" class="btn primary" data-retry>${L("Try again", "Try again")}</button></p></div>`;
+    box.querySelector("[data-retry]").onclick = again;
+  }
 
-  // ---------------------------------------------------------------- home: rankings
+  // ------------------------------------------------------------------ the live feed, and what must be said about it
+  // LIVE.health(market): are the live files there, is the market trading, is the last reading too old? (a stand-in for an older live.js)
+  async function health(m) {
+    const LV = window.LIVE;
+    if (LV.health) return LV.health(m);
+    const open = LV.session(m).name === "regular", d = await LV.quotes(m);
+    return { open, missing: !d, readAt: "", stale: open && !d, note: null };
+  }
+  const two = (p, f) => L((f || esc)(p[0]), (f || esc)(p[1]));
+  const warnHTML = (p) => `<p class="warnline"><span aria-hidden="true">⚠</span> ${two(p)}</p>`;
+  const arrow = (x) => (x > 0 ? "▲ " : x < 0 ? "▼ " : "");
+  const upDown = (x) => (isNum(x) ? (x > 0 ? "up" : x < 0 ? "dn" : "") : "");
+  const change = (x, d) => (isNum(x) ? `<span class="${upDown(x)}">${arrow(x)}${pct(x, d === undefined ? 2 : d, true)}</span>` : "");
+  // both markets in one line each: open or closed, when the prices were checked, and a warning when they are not today's
+  async function marketLines(el, fresh) {
+    const LV = window.LIVE, st = await LV.status(fresh), hs = await Promise.all(["HK", "US"].map(health));
+    if (!document.body.contains(el)) return;
+    const ms = (st && st.markets) || {}, pd = (state.meta || {}).price_dates || {};
+    el.innerHTML = ["HK", "US"].map((m, i) => {
+      const h = hs[i], warn = C.marketWarning(h, pd[m] || "–"), u = ms[m] && ms[m].updated;
+      return `<div><span class="live-dot ${h.open && !warn ? "on" : ""}"></span>${LV.marketLineHTML(m, ms[m])}${u && h.open && !warn ? ` ${L(`Quotes refreshed ${C.ago(u)}.`, `Prices checked ${C.ago(u)}.`)}` : ""}${warn ? warnHTML(warn) : ""}${h.note && !warn ? `<div class="muted">${two(h.note)}</div>` : ""}</div>`;
+    }).join("");
+  }
+
+  // ------------------------------------------------------------------ lists of securities (Home, Watchlist, similar names)
+  const lvTag = (x) => (x.li ? ` <span class="tag warn"${L.attr("title", "Leveraged or inverse fund (daily reset)", "A fund that multiplies or reverses the index's moves and starts again every day")}>${isNum(x.lv) ? x.lv + "×" : "L/I"}</span>` : "");
+  const subLine = (x) => esc(x.m) + " · " + (x.t === "ETF" ? esc(String(x.sec || "ETF").replace(/^ETF: ?/, "ETF · ")) : esc(x.sec || "–"));
+  // the price of a row: the newest one, and the change of its trading day; an old price is marked as such
+  function priceCell(x) {
+    const by = state.live[x.m], qq = by && by.q && by.q[x.id], p = C.rowPrice({ p: x.p, pd: x.pd || ((state.meta || {}).price_dates || {})[x.m] || "" }, qq, by && by.h, window.LIVE ? window.LIVE.session(x.m) : null);
+    const T1 = { live: ["Live quote, delayed", "The latest price, a little late"], lunch: ["Last trade before the lunch break", "The last price before the lunch break"], prov: ["Close, provisional", "The closing price, not final yet"], close: ["Official close", "The official closing price"], last: ["Last good price", "The last good price"], pre: ["Pre-market quote", "A price from before the opening"], post: ["After-hours quote", "A price from after the closing"] }[p.kind];
+    const ex = p.extra ? [`; ${p.extra.kind === "pre" ? "pre-market" : "after hours"}: ${lp(x, p.extra.price)} (${pct(p.extra.ch, 1, true)}) at ${p.extra.at}`, `; ${p.extra.kind === "pre" ? "before the opening" : "after the closing"}: ${lp(x, p.extra.price)} (${pct(p.extra.ch, 1, true)}), from ${p.extra.at}`] : ["", ""];
+    const when = p.at ? [` at ${p.at}`, `, from ${p.at}`] : [x.pd ? ` of ${x.pd}` : "", x.pd ? ` of ${x.pd}` : ""];
+    return `<span${L.attr("title", T1[0] + when[0] + ex[0], T1[1] + when[1] + ex[1])}><span class="r-px">${p.kind === "last" ? "⚠ " : ""}${lp(x, p.price)}</span><span class="small r-ch">${change(p.ch) || "–"}</span></span>`;
+  }
+  /* rows of securities, the same everywhere: name and market, price and today's change, score and rating, star. On a phone each
+     row is two lines; "More numbers" adds the other four. short: only the numbers every row has (small lists) */
+  function listHTML(rows, o) {
+    const num2 = (cl, a, b, v) => `<td class="num r-x"><span class="ml">${L(a, b)}</span><span class="${cl}">${v}</span></td>`;
+    return `<table class="rows${o.short ? " short" : ""}${state.more ? " more" : ""}"><thead><tr><th>${L("Security", "Name")}</th><th class="num">${o.short ? "Price" : L("Price, day change", "Price, change that day")}</th><th class="num">${o.short ? "Score" : L("Score (0–100)", "Score (out of 100)")}</th><th>Rating</th>${o.short ? "" : `
+        <th class="num r-x">${L("1-day volatility (1σ)", "Typical 1-day move")}</th><th class="num r-x">${L("Expected 1-week return, net of costs", "1-week average result (after costs)")}</th><th class="num r-x">${L("Expected 1-year return", "1-year average result")}</th><th class="num r-x">${L("P(price up, 1 year)", "Chance the price is higher in 1 year")}</th>`}<th><span class="sr">Watchlist</span></th></tr></thead>
+      <tbody>${rows.map((x) => `<tr class="click" data-id="${esc(x.id)}"><td class="r-n"><a href="${C.stockHref(x.id)}"><b>${esc(x.s)}</b> ${esc(x.n)}</a>${lvTag(x)}<div class="muted small r-sub">${subLine(x)}</div></td>
+        <td class="num r-p" data-lp="${esc(x.id)}">${priceCell(x)}</td><td class="num r-s"><b>${num(x.sc, 0)}</b></td><td class="r-r">${badge(x.rt)}</td>${o.short ? "" :
+        num2("", "Volatility, 1 day", "Typical 1-day move", isNum(x.s1) ? "±" + pct(x.s1, 1) : "–") + num2(cls(x.w1), "1 week, net", "1 week, average", pct(x.w1, 2, true)) + num2(cls(x.er), "1 year", "1 year, average", pct(x.er, 1, true)) + num2("", "P(up), 1 year", "Chance: up in 1 year", pct(x.pu, 0))}
+        <td class="r-w">${window.WATCH.button(x.id, x.n || x.s)}</td></tr>`).join("")}</tbody></table>`;
+  }
+  function drawList(el, rows, o) { el.innerHTML = listHTML(rows, o || {}); liveRows(); }
+  // the live prices of every list on the page; kept up to date while a list is open
+  let rowWatch = null;
+  async function liveRows(fresh) {
+    const LV = window.LIVE;
+    if (!LV) return;
+    if (!rowWatch) rowWatch = LV.watch(() => { if (document.querySelector("[data-lp]")) liveRows(true); else { rowWatch(); rowWatch = null; } });
+    const ms = ["US", "HK"], qs = await Promise.all(ms.map((m) => LV.quotes(m, fresh))), hs = await Promise.all(ms.map(health));
+    ms.forEach((m, i) => { state.live[m] = { q: qs[i] && qs[i].q, h: hs[i] }; });
+    const idx = state.byId();
+    document.querySelectorAll("[data-lp]").forEach((td) => { const x = idx.get(td.dataset.lp); if (x) td.innerHTML = priceCell(x); });
+    const strip = document.getElementById("live-strip");
+    if (strip) marketLines(strip, fresh);
+  }
+  document.addEventListener("click", (e) => {                // the whole row opens the page; the name in it is a real link
+    const tr = e.target.closest && e.target.closest("tr[data-id]");
+    if (!tr || e.target.closest("a, button, summary, input, select, label") || String(window.getSelection ? window.getSelection() : "")) return;
+    go(tr.dataset.id);
+  });
+
+  // ------------------------------------------------------------------ home: the state of the markets, the reader's list, the best few, all of them
   const SORTS = {      // [Pro, Plain], order
     sc: [["Score (high to low)", "Score (best first)"], (x) => -(x.sc || 0)],
     w1: [["1-week expected return after costs", "1-week average result after costs (best first)"], (x) => -(isNum(x.w1) ? x.w1 : -9)],
@@ -133,109 +233,93 @@
     wild: [["Highest 1-day volatility", "Biggest next-day moves"], (x) => -(isNum(x.s1) ? x.s1 : 0)],
     er: [["1-year expected return", "1-year average result (best first)"], (x) => -(isNum(x.er) ? x.er : -9)],
   };
-  async function home() {
+  const PAGE_ROWS = 50;
+  const seen = (k) => { try { return localStorage.getItem(k) === "1"; } catch (e) { return false; } };
+  async function homePage(box) {
     await loadIndex();
-    const meta = state.meta;
-    const counts = { US: 0, HK: 0, ETF: 0 };
-    state.index.forEach((x) => { counts[x.m] = (counts[x.m] || 0) + 1; if (x.t === "ETF") counts.ETF += 1; });
-    let rows = state.index.filter((x) => (state.market === "ALL" || x.m === state.market) && (state.rating === "ALL" || x.rt === state.rating)
-      && (state.kind === "ALL" || (state.kind === "ETF") === (x.t === "ETF")));
-    const key = (SORTS[state.sort] || SORTS.sc)[1];   // (the label is SORTS[...][0])
-    rows = rows.slice().sort((a, b) => key(a) - key(b));
-    const tab = (k, label) => `<button class="${state.market === k ? "on" : ""}" data-m="${k}">${label}</button>`;
-    const ktab = (k, label) => `<button class="${state.kind === k ? "on" : ""}" data-k="${k}">${label}</button>`;
-    const rtab = (k) => `<button class="${state.rating === k ? "on" : ""}" data-r="${k}">${k === "ALL" ? "All ratings" : k}</button>`;
-    const lead = (d) => `<div class="muted small">${d}</div>`;
-    const tag = (x) => x.t === "ETF" ? ` <span class="tag">ETF</span>${x.li ? ` <span class="tag warn">${isNum(x.lv) ? x.lv + "x" : "L/I"}</span>` : ""}` : "";
-    app.innerHTML = `
-      <div class="card plain"><h2>${L("Getting started", "New here? Start in 3 steps")}</h2><ol>
-        ${L.li("<b>Introduction:</b> the <a href=\"#/learn\">Beginner's guide</a> covers core concepts and a professional investment process (about 10 minutes).", "<b>Read the <a href=\"#/learn\">Beginner's guide</a></b> (about 10 minutes). It explains the basics and how professionals invest, step by step.")}
-        ${L.li("<b>Research a security:</b> search a ticker (e.g. AAPL, 0700, SPY or 2800) and start with the <b>Key conclusions</b> at the top of its page: four questions with a rating light each, plus section grades.", "<b>Look up a company or fund</b> in the search box (for example AAPL, 0700, SPY or 2800) and read <b>The short answer</b> at the top: four plain questions with a traffic light each, plus a report card.")}
-        ${L.li("<b>Construct a portfolio:</b> <a href=\"#/invest\">Invest my money</a> builds a diversified allocation for a given amount (US in USD, Hong Kong in HKD) with exact share quantities and the distribution of outcomes.", "<b>Have an amount to invest?</b> <a href=\"#/invest\">Invest my money</a> builds a spread-out plan (US in USD, Hong Kong in HKD) and tells you exactly how many shares to buy, with what you might gain or lose.")}</ol></div>
-      <div class="notice small">${L("All figures come from a quantitative model on public data, refreshed after each market close; prices and quick-trade scores every few minutes while the market trades. Forecasts are probability intervals, not guarantees, and this is not investment advice. Short-horizon volatility intervals are validated on the Track record page; short-horizon direction is close to random.",
-        "Every number here is worked out by a computer model from public data and is refreshed after each market close. Prices and quick-trade scores also change every few minutes while the market is open. The forecasts are ranges and odds, not promises, and this is not investment advice. How well the short-term ranges (how much prices swing) hold up is shown honestly on the Track record page; which way prices go in the short term is close to a coin flip.")}</div>
-      <div class="card"><div class="grid g4">
-        <div class="stat"><div class="label">${L("Securities covered", "Stocks and ETFs covered")}</div><div class="value">${state.index.length.toLocaleString()}</div>${lead(L(`US ${counts.US || 0} · HK ${counts.HK || 0} · incl. ${counts.ETF} ETFs`, `US ${counts.US || 0} · HK ${counts.HK || 0} · of which ETFs ${counts.ETF}`))}</div>
-        <div class="stat"><div class="label">${L("Last model run (UTC)", "Last update (UTC time)")}</div><div class="value" style="font-size:18px">${esc((meta.generated_utc || "").replace("T", " "))}</div></div>
-        <div class="stat"><div class="label">${L("Risk-free rate, 1 year", "Safe interest rate, 1 year")}</div><div class="value" style="font-size:18px">US ${pct(meta.risk_free.US, 2)} · HK ${pct(meta.risk_free.HK, 2)}</div></div>
-        <div class="stat"><div class="label">${L("Coverage stage", "What is covered so far")}</div><div class="value" style="font-size:18px">${meta.phase === "all" ? L("All listed stocks", "All listed stocks") : meta.phase === "phase1" ? L("Largest stocks (phase 1)", "The largest companies (first stage)") : esc(meta.phase)}</div></div>
-      </div></div>
-      <div id="experts-home"></div>
-      <div class="card">
-        <h2>${L("Rankings", "Rankings: every share and fund, in order")}</h2>
-        <div id="live-strip" class="small muted"></div>
-        ${L.p("Ranked on the 1-year model. For holding periods of up to 5 trading days, see <a href=\"#/quick\"><b>Quick trades</b></a>: every security ranked by one score, with its set-up, target range, probability and stop-loss.", "These rank by the next year. Trading for up to a week (5 trading days) instead? See <a href=\"#/quick\"><b>Quick trades</b></a>: every stock and fund, best moment first, with how far it could rise, how likely that is, and when to sell to limit a loss.", "small")}
-        ${valueSwitch(!!(state.indexRaw[0] || {}).rt2)}
-        <div class="tabs">${tab("ALL", "All markets")}${tab("US", "United States")}${tab("HK", "Hong Kong")}</div>
-        <div class="tabs">${ktab("ALL", "Stocks and ETFs")}${ktab("S", "Stocks")}${ktab("ETF", "ETFs")}</div>
-        <div class="tabs">${["ALL", "Strong Buy", "Buy", "Hold", "Reduce", "Avoid"].map(rtab).join("")}</div>
-        <div class="controls"><label>${L("Sort by", "Put in order of")}<select id="sort">${Object.entries(SORTS).map(([k, v]) => L.opt(k, v[0][0], v[0][1], k === state.sort)).join("")}</select></label></div>
-        <div style="overflow:auto"><table>
-          <thead><tr><th>${L("Security", "Name")}</th><th>Market</th><th class="num">Price</th><th class="num">${L("Score (0–100)", "Score (out of 100)")}</th><th>Rating</th><th class="num">${L("1-day volatility (1σ)", "Typical 1-day move")}</th><th class="num">${L("Expected 1-week return, net of costs", "1-week average result (after costs)")}</th><th class="num">${L("Expected 1-year return", "1-year average result")}</th><th class="num">${L("P(price up, 1 year)", "Chance the price is higher in 1 year")}</th></tr></thead>
-          <tbody>${rows.slice(0, 300).map((x) => `<tr class="click" data-id="${esc(x.id)}">
-            <td><b>${esc(x.s)}</b>${tag(x)} <span class="muted">${esc(x.n)}</span></td><td>${esc(x.m)}</td>
-            <td class="num livep" data-lp="${esc(x.id)}">${lp(x)}</td><td class="num"><b>${num(x.sc, 0)}</b></td><td>${badge(x.rt)}</td>
-            <td class="num">${isNum(x.s1) ? "±" + pct(x.s1, 1) : "–"}</td><td class="num ${cls(x.w1)}">${pct(x.w1, 2, true)}</td>
-            <td class="num ${cls(x.er)}">${pct(x.er, 1, true)}</td><td class="num">${pct(x.pu, 0)}</td></tr>`).join("")}</tbody>
-        </table></div>
-        <p class="muted small">${rows.length > 300 ? L(`Showing the first 300 of ${rows.length}. `, `Showing the first 300 of ${rows.length}. `) : ""}${L("Price: latest live quote (with today's change) when the market has traded since the last full update, otherwise the last close. Click a row for the full analysis. 1-day volatility is one standard deviation: about two days in three move less than this. The orange tag marks leveraged or inverse ETFs.",
-          "Price: the latest price from the live feed when the market has traded since the last full update (with today's change), otherwise the last close. Click a row or search for anything covered. A typical 1-day move is what about 2 days in 3 stay within. The orange tag marks funds that use borrowed money or bet on falls (leveraged or inverse ETFs).")}</p>
+    const best = state.index.filter((x) => !x.li).sort((a, b) => (b.sc || 0) - (a.sc || 0)).slice(0, 5);
+    box.innerHTML = `
+      <h1>${L("Stocks and ETFs, scored", "Stocks and funds, best first")}</h1>
+      <div id="live-strip" class="small muted" style="min-height:44px"></div>
+      ${seen("introClosed") ? "" : `<div class="card plain intro"><p><b>${L("New here?", "New here?")}</b> ${L("Read the <a href=\"#/learn\">Beginner's guide</a> (10 minutes), or search a ticker above.", "Read the <a href=\"#/learn\">Beginner's guide</a> (10 minutes), or type a share's name in the search box.")}</p><button type="button" class="close" data-close-intro aria-label="Close this message">✕</button></div>`}
+      <div class="card" id="home-watch"></div>
+      <div class="grid g2">
+        <div class="card"><h2>${L("Highest scores, 1-year horizon", "Best 5 scores for the next year")}</h2><div id="top-year">${listHTML(best, { short: true })}</div></div>
+        <div class="card"><h2>${L("Highest quick-trade scores, up to 5 trading days", "Best 5 scores for a quick trade (up to a week)")}</h2><div id="top-quick" style="min-height:320px"></div></div>
+      </div>
+      <p><a class="btn primary big" href="#/invest">${L("Invest my money: build a portfolio for your amount", "Invest my money: get a plan for your amount")}</a></p>
+      <p class="notice small">${L("Model estimates from public data: probabilities, not guarantees, and not investment advice. <a href=\"#/method\">Methodology</a>.", "These are computer estimates from public data: odds, not promises, and not advice on what to buy. <a href=\"#/method\">How it works</a>.")}</p>
+      <div id="experts-home" style="min-height:120px"></div>
+      <div class="card" id="all">
+        <h2>${L("Rankings", "Every share and fund, in order")}</h2>
+        <div id="all-list"></div>
       </div>`;
-    app.querySelectorAll("[data-m]").forEach((b) => b.onclick = () => { state.market = b.dataset.m; home(); });
-    app.querySelectorAll("[data-k]").forEach((b) => b.onclick = () => { state.kind = b.dataset.k; home(); });
-    app.querySelectorAll("[data-r]").forEach((b) => b.onclick = () => { state.rating = b.dataset.r; home(); });
-    document.getElementById("sort").onchange = (e) => { state.sort = e.target.value; home(); };
-    app.querySelectorAll("tr[data-id]").forEach((tr) => tr.onclick = () => go(tr.dataset.id));
-    bindValueSwitch(app);
-    if (window.EXPERTS) window.EXPERTS.homeCard(document.getElementById("experts-home"));
-    homeLive(rows.slice(0, 300), false);
+    const close = box.querySelector("[data-close-intro]");
+    if (close) close.onclick = () => { try { localStorage.setItem("introClosed", "1"); } catch (e) { /* private browsing */ } close.parentElement.remove(); };
+    drawAll(box);
+    homeWatch(box);
+    liveRows();
+    // the two blocks that need more files come after the rest is on the screen
+    const later = (el, f) => { const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); f(el); } }, { rootMargin: "300px" }); io.observe(el); };
+    later(box.querySelector("#top-quick"), topQuick);
+    later(box.querySelector("#experts-home"), async (el) => { try { await need("news"); await window.EXPERTS.homeCard(el); } catch (e) { /* only an extra */ } el.style.minHeight = ""; });
   }
-  // the rankings' prices and the markets' state from the live feed, kept up to date while the page is open
-  let homeWatch = null;
-  async function homeLive(rows, fresh) {
-    const LV = window.LIVE, strip = document.getElementById("live-strip");
-    if (!LV || !strip) return;
-    if (!homeWatch) homeWatch = LV.watch(() => { if (document.getElementById("live-strip")) homeLive(null, true); else { homeWatch(); homeWatch = null; } });
-    const [qs, st] = await Promise.all([Promise.all(["US", "HK"].map((m) => LV.quotes(m, fresh))), LV.status(fresh)]);
-    const by = { US: qs[0], HK: qs[1] }, mst = (st && st.markets) || {};
-    strip.innerHTML = ["HK", "US"].map((m) => {
-      const u = mst[m] && mst[m].updated ? Math.max(0, Math.round((Date.now() - new Date(mst[m].updated).getTime()) / 60000)) : null;
-      return `<span><span class="live-dot ${LV.session(m).name === "regular" ? "on" : ""}"></span>${LV.marketLineHTML(m, mst[m])}${u != null ? L(` Quotes refreshed ${u < 1 ? "just now" : u + " min ago"}.`, ` Prices checked ${u < 1 ? "just now" : u + " min ago"}.`) : ""}</span>`;
-    }).join("");
-    const idx = new Map((state.index || []).map((x) => [x.id, x]));
-    document.querySelectorAll("[data-lp]").forEach((td) => {
-      const x = idx.get(td.dataset.lp), lq = x && by[x.m], q = lq && lq.q[x.id];
-      const pd = x && x.pd ? String(x.pd) : (state.meta.price_dates || {})[x && x.m] || "";
-      const newer = q && (q.date > pd || (q.date === pd && q.session === "post")) && pd;
-      // after hours of the day the full update has: the change since that day's official close
-      const ch = newer && q.session === "post" && q.date === pd && x.p > 0 ? q.price / x.p - 1 : q && q.change;
-      td.innerHTML = newer ? `<span${L.attr("title", (q.session === "pre" ? "Pre-market" : q.session === "post" ? "After hours" : "Live") + " quote at " + q.at + " (delayed); last close " + lp(x), (q.session === "pre" ? "Price before today's trading starts" : q.session === "post" ? "Price after today's trading ended" : "Latest price") + ", from " + q.at + " (a little delayed); the last closing price was " + lp(x))}>${lp(x, q.price)} <span class="small ${cls(ch)}">${pct(ch, 1, true)}</span>${q.session !== "regular" ? ` <span class="tag">${q.session === "pre" ? L("pre", "before opening") : L("AH", "after hours")}</span>` : ""}</span>` : lp(x);
-    });
+  function homeWatch(box) {
+    const show = () => {
+      const el = box.querySelector("#home-watch");
+      if (!el || !document.body.contains(el)) { document.removeEventListener("watch:change", show); return; }
+      const idx = state.byId(), xs = window.WATCH.list().map((id) => idx.get(id)).filter(Boolean);
+      el.classList.toggle("hint", !xs.length);
+      el.innerHTML = xs.length ? `<h2>${L("Watchlist", "Your Watchlist")}</h2><div data-list></div>${xs.length > 5 ? `<p><a class="btn" href="#/watch">${L(`All ${xs.length}`, `See all ${xs.length}`)}</a></p>` : ""}`
+        : `<p class="small"><span aria-hidden="true">☆</span> ${L("Select the star next to a security to keep it here.", "Tap the star next to any share to keep it here.")}</p>`;
+      if (xs.length) drawList(el.querySelector("[data-list]"), xs.slice(0, 5), { short: true });
+    };
+    document.addEventListener("watch:change", show);
+    show();
   }
-
-  // ---------------------------------------------------------------- live price line (stock page)
-  function liveLine(q, r, ccy) {
-    if (!q) return { big: "", line: "" };
-    const LV = window.LIVE, sess = LV.session(r.market).name, late = r.market === "HK";
-    // "today" only while it is still that day on the exchange's clock; otherwise the date (e.g. late at night)
-    const isToday = q.date === LV.session(r.market).date;
-    const dayName = isToday ? "today" : "on " + new Date(q.date + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
-    let label, ch, base, extra = "";      // label and base: [Pro, Plain]
-    const LAST = ["vs the last close", "since the last closing price"], PREV = ["vs the previous close", "since the previous closing price"];
-    if (q.session === "pre") { label = ["Pre-market", "Before today's opening"]; ch = q.change; base = LAST; }
-    else if (q.session === "post" && q.sameDay) { label = ["After hours", "After today's closing"]; ch = r.price > 0 ? q.price / r.price - 1 : q.extChange; base = [`vs the close ${dayName}`, `since the closing price ${dayName}`]; }   // the official close
-    else if (q.session === "post") {
-      label = ["After hours", "After closing"]; ch = q.change; base = LAST;
-      extra = L(` Close ${dayName} (provisional): ${money(q.reg, ccy)} <span class="${cls(q.regChange)}">${pct(q.regChange, 2, true)}</span>.`, ` Closing price ${dayName} (not final yet): ${money(q.reg, ccy)} <span class="${cls(q.regChange)}">${pct(q.regChange, 2, true)}</span>.`);
-    } else if (["after", "weekend", "post", "before"].includes(sess) || !isToday) { label = [`Close ${dayName} (provisional)`, `Closing price ${dayName} (not final yet)`]; ch = q.change; base = PREV; }
-    else { label = ["Live", "Right now"]; ch = q.change; base = LAST; }
-    const P = (x) => pxf(r, window.METRICS.snap(x, window.METRICS.step(r)));
-    const big = `<b>${P(q.price)}</b> <span class="${cls(ch)}" style="font-size:16px"><b>${pct(ch, 2, true)}</b></span> <span class="tag"${L.attr("title", "Delayed quote from the live feed, not the exchange's official closing price", "A price from the live feed that is a little late, not the exchange's official closing price")}>${L(`${esc(label[0])} · delayed quote`, `${esc(label[1])} · slightly delayed`)}</span>`
-      + ` <span class="muted small">${L(`Official close ${esc(r.price_date)}: ${P(r.price)}`, `Official closing price of ${esc(r.price_date)}: ${P(r.price)}`)}</span>`;
-    const line = `<span class="muted">${L(`${esc(label[0])} quote at ${esc(q.at)}, delayed${late ? " by at least 15 minutes" : ""}; change ${esc(base[0])}.${extra} The quick-trade score is recalculated with every price update in trading hours; the other ratings use official closing prices, recalculated by the full update after each close (16:40 HKT, 16:25 New York time).`,
-      `${esc(label[1])}: price from ${esc(q.at)}, a little late${late ? " (at least 15 minutes)" : ""}; the change is ${esc(base[1])}.${extra} The quick-trade score is worked out again with every price update in trading hours; the other ratings use official closing prices, and the full update after each day's close (16:40 HKT, 16:25 New York time) works them out again.`)}</span>`;
-    const lc = (t) => t.charAt(0).toLowerCase() + t.slice(1);
-    return { big, line, price: q.price, what: [`${lc(label[0])} quote at ${q.at}`, `price from ${q.at} (${lc(label[1])})`] };
+  async function topQuick(el) {
+    try {
+      await need("lists");
+      const LS = window.LIVESCORE, G = await LS.load(["US", "HK"]);
+      if (!document.body.contains(el)) return;
+      const rows = G && G.rows ? state.index.filter((x) => !x.li).map((x) => [LS.row(x.id), x]).filter(([g]) => g && isNum(g.g)).sort((a, b) => (b[0].g + (b[0].raw || 0) / 1000) - (a[0].g + (a[0].raw || 0) / 1000)).slice(0, 5) : [];
+      if (!rows.length) { el.innerHTML = `<p class="muted small">${L("Quick-trade scores appear after the next update.", "The quick-trade scores appear after the next update.")}</p>`; return; }
+      const PILL = { Buy: "pill-total", Watch: "pill-warn", Avoid: "pill-na" };
+      el.innerHTML = `<table class="rows short"><thead><tr><th>${L("Security", "Name")}</th><th class="num">Price</th><th class="num">Score</th><th>Label</th><th><span class="sr">Watchlist</span></th></tr></thead><tbody>${rows.map(([g, x]) => `<tr class="click" data-id="${esc(x.id)}"><td class="r-n"><a href="${C.stockHref(x.id, "trade")}"><b>${esc(x.s)}</b> ${esc(x.n)}</a><div class="muted small r-sub">${subLine(x)}</div></td><td class="num r-p" data-lp="${esc(x.id)}">${priceCell(x)}</td><td class="num r-s"><b>${g.g}</b></td><td class="r-r"><span class="pill ${PILL[g.v] || "pill-na"}">${esc(g.v)}</span></td><td class="r-w">${window.WATCH.button(x.id, x.n || x.s)}</td></tr>`).join("")}</tbody></table>
+        <p class="small"><a href="#/quick">${L("All quick trades, with target range and stop-loss", "See all quick trades, with target price and stop")}</a></p>`;
+      el.style.minHeight = "";
+    } catch (e) { el.innerHTML = `<p class="muted small">${L("Quick-trade scores could not be loaded.", "The quick-trade scores could not be loaded.")} <a href="#/quick">Quick trades</a></p>`; }
+  }
+  // the whole list with its filters; only this block is drawn again when a filter changes
+  function drawAll(box) {
+    const el = box.querySelector("#all-list");
+    let rows = state.index.filter((x) => (state.market === "ALL" || x.m === state.market) && (state.rating === "ALL" || x.rt === state.rating) && (state.kind === "ALL" || (state.kind === "ETF") === (x.t === "ETF")));
+    const key = (SORTS[state.sort] || SORTS.sc)[1];
+    rows = rows.slice().sort((a, b) => key(a) - key(b));
+    const tab = (k, v, cur, label) => `<button type="button" class="${cur === v ? "on" : ""}" aria-pressed="${cur === v}" data-f="${k}" data-v="${v}">${label}</button>`;
+    const left = rows.length - state.shown;
+    el.innerHTML = `
+      <div class="tabs" role="group" aria-label="Market">${tab("market", "ALL", state.market, "All markets")}${tab("market", "US", state.market, "United States")}${tab("market", "HK", state.market, "Hong Kong")}</div>
+      <div class="controls"><label>${L("Sort by", "Put in order of")}<select id="sort">${Object.entries(SORTS).map(([k, v]) => L.opt(k, v[0][0], v[0][1], k === state.sort)).join("")}</select></label>
+        <button type="button" class="btn phone-only" data-more aria-pressed="${!!state.more}">${L("More numbers", "More numbers")}</button></div>
+      <details class="filters"${state.filters ? " open" : ""}><summary>${L("Filters and valuation method", "More choices: funds, ratings, value method")}</summary>
+        <div class="tabs" role="group" aria-label="Stocks or ETFs">${tab("kind", "ALL", state.kind, "Stocks and ETFs")}${tab("kind", "S", state.kind, "Stocks")}${tab("kind", "ETF", state.kind, "ETFs")}</div>
+        <div class="tabs" role="group" aria-label="Rating">${["ALL", "Strong Buy", "Buy", "Hold", "Reduce", "Avoid"].map((k) => tab("rating", k, state.rating, k === "ALL" ? "All ratings" : k)).join("")}</div>
+        ${valueSwitch(!!(state.indexRaw[0] || {}).rt2)}</details>
+      <p class="small muted" aria-live="polite">${L(`${rows.length.toLocaleString()} securities.`, `${rows.length.toLocaleString()} shares and funds.`)}</p>
+      ${rows.length ? listHTML(rows.slice(0, state.shown), {}) : `<p class="muted">${L("No security matches these filters.", "Nothing matches these choices.")}</p>`}
+      ${left > 0 ? `<p><button type="button" class="btn" data-next>${L(`Show ${Math.min(PAGE_ROWS, left)} more (${left.toLocaleString()} remaining)`, `Show ${Math.min(PAGE_ROWS, left)} more (${left.toLocaleString()} left)`)}</button></p>` : ""}
+      <details class="small"><summary>${L("Column definitions", "What the columns mean")}</summary>
+        ${L.p("Ranked on the 1-year model. For holding periods of up to 5 trading days, see <a href=\"#/quick\">Quick trades</a>: every security ranked by one score, with its set-up, target range, probability and stop-loss.", "These rank by the next year. Trading for up to a week (5 trading days) instead? See <a href=\"#/quick\">Quick trades</a>: every stock and fund, best moment first, with how far it could rise, how likely that is, and when to sell to limit a loss.")}
+        ${L.p("Price: latest live quote with the day's change when the market has traded since the last full update, otherwise the last close and its change on the day before. 1-day volatility is one standard deviation: about two days in three move less than this. The orange tag marks leveraged or inverse ETFs.",
+          "Price: the latest price from the live feed when the market has traded since the last full update, otherwise the last closing price; below it, how much it changed that day. A typical 1-day move is what about 2 days in 3 stay within. The orange tag marks funds that use borrowed money or bet on falls (leveraged or inverse ETFs).")}</details>`;
+    el.querySelectorAll("[data-f]").forEach((b) => b.onclick = () => { state[b.dataset.f] = b.dataset.v; state.shown = PAGE_ROWS; drawAll(box); liveRows(); el.querySelector(`[data-f="${b.dataset.f}"][data-v="${b.dataset.v}"]`).focus({ preventScroll: true }); });
+    el.querySelector("#sort").onchange = (e) => { state.sort = e.target.value; state.shown = PAGE_ROWS; drawAll(box); liveRows(); el.querySelector("#sort").focus({ preventScroll: true }); };
+    el.querySelector(".filters").ontoggle = (e) => { state.filters = e.target.open; };
+    el.querySelector("[data-more]").onclick = (e) => { state.more = !state.more; e.currentTarget.setAttribute("aria-pressed", state.more); const t = el.querySelector("table.rows"); if (t) t.classList.toggle("more", state.more); };
+    const next = el.querySelector("[data-next]");
+    if (next) next.onclick = () => { const n = state.shown; state.shown += PAGE_ROWS; drawAll(box); liveRows(); const a = el.querySelectorAll("tbody tr")[n]; if (a) a.querySelector("a").focus({ preventScroll: true }); };
+    bindValueSwitch(el);
   }
 
   // ---------------------------------------------------------------- fan chart
@@ -342,60 +426,227 @@
       return `<div class="small"><span class="muted">${L(esc(n[0]), esc(n[1]))}:</span> ${val}</div>`;
     }).join("");
   }
+  // ------------------------------------------------------------------ a stock's page: the header, six tabs, one block of cards per tab
+  let cur = null;                 // the stock's page that is open: { id, mode, tab, r, raw, box, drawn, goTo }
+  const VM = (g) => (g ? "Growth-friendly" : "Cautious");
+  const longDay = (iso) => new Date(iso + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  // "SIC73" and the like are code numbers of the US regulator: only shown in the Pro wording
+  const groupLine = (r) => { const s = r.sector || "", g = r.peer_group || ""; return L(esc([s, g && g !== s ? "peer group " + g : ""].filter(Boolean).join(" · ")), esc(s || (/^SIC/.test(g) ? "" : g))); };
 
-  // ---------------------------------------------------------------- stock page
-  async function stockPage(id) {
-    app.innerHTML = `<p class="muted">${L(`Loading ${esc(id)}…`, `Loading ${esc(id)}…`)}</p>`;
+  function headHTML(r, raw) {
+    const sc = r.scorecard, u = sc.uncertainty ? uncTitle(sc.uncertainty, r.is_etf) : null, o = raw.scorecard_growth ? (growthOn() ? raw.scorecard : raw.scorecard_growth) : null;
+    return `<div class="card head" id="stock-head">
+      <div class="hd-top"><div class="hd-name"><h1>${esc(r.name)} <span class="muted">${esc(r.symbol)}</span></h1>
+        <div class="muted small">${r.market === "HK" ? "Hong Kong · " + esc(r.symbol) + ".HK" : "United States · " + esc(r.symbol)} · ${r.is_etf ? "ETF · " + esc((r.etf || {}).category || "") : groupLine(r)}</div></div>
+        ${window.WATCH.button(r.id, r.name || r.symbol, true)}</div>
+      <div id="hero-price"></div>
+      <div id="price-warn"></div>
+      <div class="hd-scores">
+        <a class="hd-score" href="${C.stockHref(r.id, "score")}"${L.attr("title", "Score on the 1-year model, 0-100. Opens the scorecard.", "The score for keeping it about a year, 0-100 (higher is better). Opens the score, point by point.")}>${scoreRing(sc.score)}
+          <span class="muted small">${L("1-year horizon", "To keep for about a year")}</span> ${badge(sc.rating)}</a>
+        <div id="qt-ring" class="quick-ring hd-score"><span class="score-ring skel round"></span><span class="muted small">${L("Quick trade (up to 5 trading days)", "Quick trade: a good moment to buy it for a week?")}</span></div>
+      </div>
+      <div class="hd-facts"><span class="badge"><span>${T("confidence", "Confidence")}: ${esc(sc.confidence)}</span></span>${u ? `<span class="badge"${L.attr("title", u[0], u[1])}><span>Uncertainty: ${esc(sc.uncertainty.level)}</span></span>` : ""}<span class="badge"><span>${T("coverage", "Data coverage")} ${pct(sc.coverage, 0)}</span></span></div>
+      ${sc.red_flags.map((f) => `<p class="flag">⚠ ${window.WORDS ? window.WORDS.show(f) : esc(f)}</p>`).join("")}
+      <div id="liq-badge" class="small"></div>
+      ${r.is_etf || !o ? "" : `<p class="small muted hd-vm">${L(`Valuation method: ${VM(growthOn())}. Under ${VM(!growthOn())}: <b>${esc(o.rating)}</b> (${num(o.score, 0)}/100)${o.rating === sc.rating ? ", the same rating" : ""}.`, `Value method: ${VM(growthOn())}. With ${VM(!growthOn())} it would get <b>${esc(o.rating)}</b> (${num(o.score, 0)}/100)${o.rating === sc.rating ? ", the same rating" : ""}.`)} <a href="#vm-card">${L("Change", "Change")}</a></p>`}
+    </div>`;
+  }
+
+  // the header's price: the newest one, the change of its trading day, when it is from and where it comes from. [Pro, Plain]
+  const KIND = {
+    live: ["Live, delayed", "Right now, a little late"], lunch: ["Lunch break: last trade", "Lunch break: the last price of the morning"], prov: ["Close, provisional", "Closing price, not final yet"],
+    close: ["Official close", "Closing price"], last: ["Last good price", "Last good price"], pre: ["Pre-market", "Before the opening"], post: ["After hours", "After the closing"],
+  };
+  const P = (r, x) => pxf(r, window.METRICS.snap(x, window.METRICS.step(r)));
+  function priceHTML(r, p) {
+    const hk = r.market === "HK", k = KIND[p.kind], x = p.extra, when = p.kind === "close" || (p.kind === "last" && !p.at) ? longDay(p.date) : p.kind === "prov" ? longDay(p.date) : esc(p.at);
+    const auction = hk ? ["closing auction, ends 16:08–16:10 HKT", "set in the closing auction, which ends 16:08–16:10 Hong Kong time"] : ["closing auction, 16:00 New York time", "set in the closing auction at 16:00 New York time"];
+    return `<div class="px"><b class="px-now">${P(r, p.price)}</b> <b class="px-ch">${change(p.ch)}</b></div>
+      <div class="small muted">${two(k)} · ${when}${p.source ? ` · Source: ${esc(p.source)}` : ""}</div>
+      ${x ? `<div class="small">${two(KIND[x.kind])}: <b>${P(r, x.price)}</b> ${change(x.ch)} <span class="muted">${esc(x.at)}</span></div>` : ""}
+      ${r.stale_days > 1 ? `<div class="small flag">${L(`price ${r.stale_days} days old`, `this price is ${r.stale_days} days old`)}</div>` : ""}
+      <details class="small px-more"><summary>ⓘ ${L("About this price", "About this price")}</summary>
+        ${L.p(`Official close of ${esc(r.price_date)}: ${P(r, r.price)} (${auction[0]}). The change is measured against the previous trading day's close${x ? `, that of the ${x.kind === "pre" ? "pre-market" : "after-hours"} price against the close shown above it` : ""}.`,
+          `The official closing price of ${esc(r.price_date)} is ${P(r, r.price)}, ${auction[1]}. The change is since the closing price of the trading day before${x ? `; for the price ${x.kind === "pre" ? "before the opening" : "after the closing"} it is since the closing price above it` : ""}.`)}
+        ${p.readAt ? L.p(`Quote last read at ${esc(p.readAt)}.`, `This site last read the price at ${esc(p.readAt)}.`) : ""}
+        ${L.p(`Live quotes are delayed${hk ? " by at least 15 minutes" : ""}. The quick-trade score is recalculated with every price update in trading hours; the other ratings use official closing prices, recalculated by the full update after each close (16:40 HKT, 16:25 New York time).`,
+          `Live prices are a little late${hk ? " (at least 15 minutes)" : ""}. The quick-trade score is worked out again with every price update in trading hours; the other ratings use official closing prices, and the full update after each day's close (16:40 HKT, 16:25 New York time) works them out again.`)}
+        <div id="price-check"></div></details>`;
+  }
+
+  // the numbers people look up first; only what the site's own files have
+  function keyNumbers(r, p, lq) {
+    const M = window.METRICS, d = p && p.d, n = d && d.c ? d.c.length - 1 : -1, w = (x) => M.price(r, x), tile = (a, b, v, s) => `<div class="stat"><div class="label">${L(a, b)}</div><div class="value">${v}</div>${s ? `<div class="muted small">${s}</div>` : ""}</div>`;
+    const fresh = lq && lq.date > r.price_date && lq.high > 0 && lq.low > 0, out = [];
+    if (fresh) out.push(tile("Day range", "Lowest and highest today", `${w(lq.low)} – ${w(lq.high)}`)); else if (n >= 0) out.push(tile("Day range", "Lowest and highest that day", `${w(d.l[n])} – ${w(d.h[n])}`, longDay(isoDay(d.t[n]))));
+    if (n > 200) { const from = d.t[n] - 365; let lo = Infinity, hi = -Infinity; for (let i = n; i >= 0 && d.t[i] > from; i--) { lo = Math.min(lo, d.l[i]); hi = Math.max(hi, d.h[i]); }
+      if (fresh) { lo = Math.min(lo, lq.low); hi = Math.max(hi, lq.high); }
+      out.push(tile("52-week range", "Lowest and highest in a year", `${w(lo)} – ${w(hi)}`, r.price > 0 ? L(`${pct(r.price / hi - 1, 0, true)} from the high`, `now ${pct(r.price / hi - 1, 0, true)} from the highest`) : "")); }
+    if (n >= 0) { const v = d.v[n]; out.push(tile("Volume", "Shares traded that day", v > 0 ? compact(v) : L("none", "none"))); }
+    if (isNum(r.market_cap)) out.push(tile("Market value", "What the whole company costs", compact(r.market_cap, r.currency)));
+    const dy = (r.forecast || {}).dividend_yield;
+    if (isNum(dy)) out.push(tile("Dividend yield", "Dividends a year", dy > 0 ? pct(dy, 1) : L("none", "none"), dy > 0 ? L("of the price", "of the price") : ""));
+    const nx = (r.short_term || {}).next_results_date;
+    if (nx) out.push(tile("Next results (expected)", "Next results come out around", esc(longDay(nx))));
+    return out.length ? `<div class="card" id="key-numbers"><h2>${L("Key numbers", "Key numbers")}</h2><div class="grid kn">${out.join("")}</div></div>` : "";
+  }
+  const isoDay = (t) => new Date(t * 86400000).toISOString().slice(0, 10);
+
+  async function stockPage(box, id, tab, stop) {
+    const ready = need("stock");                              // the scripts and the data are asked for at the same time
     let r;
-    try { r = state.stocks[id] || (state.stocks[id] = await getJSON("stocks/" + fileId(id) + ".json")); }
-    catch (e) { app.innerHTML = `<div class="card"><h2>${L("Not covered", "Not found")}</h2><p>${L(`${esc(id)} is not in the coverage universe yet.`, `We don't cover ${esc(id)} yet.`)}</p></div>`; return; }
+    if (state.stocks[id]) r = state.stocks[id];
+    else {
+      try { r = await getJSON("stocks/" + fileId(id) + ".json"); }
+      catch (e) {
+        if (e.status !== 404) throw e;
+        await loadIndex();
+        if (stop()) return;
+        const same = state.index.filter((x) => x.s.toUpperCase() === C.normalise(id));      // "#/stock/0939" or "#/stock/aapl"
+        if (same.length === 1 && same[0].id !== id) { location.replace(C.stockHref(same[0].id, tab)); return; }
+        notFound(box, id); setTitle("Not covered"); return;
+      }
+      state.stocks[id] = r;
+    }
+    await ready;
+    if (stop()) return;
     const raw = r;
     r = viewStock(r);
-    const mm = await loadMarket(r.market);
-    const sc = r.scorecard, fc = r.forecast, ccy = r.currency, fv = r.fair_value || {};
-    const qn = fc.price_quantiles;
-    const VM = (g) => (g ? "Growth-friendly" : "Cautious");
-    app.innerHTML = `
-      <div class="card"><div class="hero">
-        <div style="flex:1;min-width:260px">
-          <div class="muted small">${esc(r.market === "HK" ? "Hong Kong · " + r.symbol + ".HK" : "United States · " + r.symbol)} · ${r.is_etf ? "ETF · " + esc((r.etf || {}).category || "") : L(esc(r.peer_group || ""), r.peer_group ? `peer group ${esc(r.peer_group)} (the similar companies it is compared with)` : "")}</div>
-          <h1>${esc(r.name)} <span class="muted">(${esc(r.symbol)})</span></h1>
-          <div id="hero-price" style="font-size:22px;margin-top:4px">${closeHero(r)}</div>
-          <div id="live-price" class="small"></div>
-          <div id="price-check" class="small"></div>
-          <div id="liq-badge" class="small"></div>
-          <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">${badge(sc.rating)}<span class="badge"><span>${T("confidence", "Confidence")}: ${esc(sc.confidence)}</span></span>${sc.uncertainty ? `<span class="badge"${(() => { const u = uncTitle(sc.uncertainty, r.is_etf); return L.attr("title", u[0], u[1]); })()}><span>Uncertainty: ${esc(sc.uncertainty.level)}</span></span>` : ""}<span class="badge"><span>${T("coverage", "Data coverage")} ${pct(sc.coverage, 0)}</span></span></div>
-          ${sc.red_flags.length ? `<div style="margin-top:8px">${sc.red_flags.map((f) => `<div class="flag">⚠ ${window.WORDS ? window.WORDS.show(f) : esc(f)}</div>`).join("")}</div>` : ""}
-        </div>
-        <div style="text-align:center">${scoreRing(sc.score)}<div class="muted small">${T("score", "Score")} ${L("(0–100)", "out of 100")}</div></div>
-        <div id="qt-ring" class="quick-ring"></div>
-      </div>
-      ${r.is_etf ? "" : `${valueSwitch(!!raw.scorecard_growth)}${raw.scorecard_growth ? (() => { const o = growthOn() ? raw.scorecard : raw.scorecard_growth;
-        return `<div class="small muted">${L(`Under the ${VM(!growthOn())} valuation method: <b>${esc(o.rating)}</b> (${num(o.score, 0)}/100)${o.rating === sc.rating ? ", the same rating" : ""}.`, `With the ${VM(!growthOn())} value method it would get: <b>${esc(o.rating)}</b> (${num(o.score, 0)}/100)${o.rating === sc.rating ? ", the same rating" : ""}.`)}</div>`; })() : ""}`}
-      </div>
+    cur = { id, mode: vmode(), tab: "", r, raw, box, drawn: {}, goTo: null };
+    const links = C.TABS.map(([k, name]) => `<a href="${C.stockHref(id, k)}" data-tab="${k}">${k === "company" && r.is_etf ? "Fund" : name}</a>`).join("");
+    box.innerHTML = `${headHTML(r, raw)}
+      <div id="tabs-top"></div><nav class="stabs scroll-x" aria-label="Parts of this page">${links}</nav>
+      ${C.TABS.map(([k, name]) => `<section class="panel" id="panel-${k}" aria-label="${name}" hidden></section>`).join("")}`;
+    livePrice(cur);
+    // the quick-trade score belongs to the header too, so its card is made at once and waits on its tab
+    box.querySelector("#panel-trade").innerHTML = `<div id="qt-card"></div><div data-rest></div>`;
+    window.QTUI.render(box.querySelector("#qt-card"), r);
+    await openTab(tab);
+  }
 
-      <div id="price-chart"></div>
+  // show one tab; its cards are made the first time it is opened and then stay, so nothing typed or opened in them is lost
+  async function openTab(tab) {
+    const me = cur, box = me.box;
+    me.tab = tab;
+    box.querySelectorAll(".panel").forEach((x) => { x.hidden = x.id !== "panel-" + tab; });
+    box.querySelectorAll(".stabs a").forEach((a) => { const on = a.dataset.tab === tab; if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); if (on) { const s = a.parentElement; s.scrollLeft = a.offsetLeft - (s.clientWidth - a.offsetWidth) / 2; } });
+    if (!me.drawn[tab]) {
+      const panel = box.querySelector("#panel-" + tab);
+      me.drawn[tab] = (async () => {
+        const rest = tab === "trade" ? panel.querySelector("[data-rest]") : panel;
+        rest.innerHTML = `<div class="skel card" style="height:480px"></div>`;
+        try { if (PARTS[tab]) await need(tab); await DRAW[tab](rest, me); }
+        catch (e) { me.drawn[tab] = null; failed(rest, () => openTab(tab)); if (window.console) console.error(e); }
+      })();
+    }
+    await me.drawn[tab];
+  }
+  // "#qt-card" and other links to a block: open its tab first, then go there
+  function openPart(id) {
+    const at = C.PLACE[id];
+    if (cur && at && at !== cur.tab && document.body.contains(cur.box)) { cur.goTo = id; location.hash = C.stockHref(cur.id, at); return; }
+    const el = document.getElementById(id === "top" ? "stock-head" : id);
+    if (!el) return;
+    for (let d = el.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
+    el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  }
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest && e.target.closest('a[href^="#"]');
+    if (!a || a.getAttribute("href").startsWith("#/") || e.defaultPrevented) return;
+    e.preventDefault();
+    if ("skip" in a.dataset) { app.focus(); return; }
+    openPart(a.getAttribute("href").slice(1));
+  });
 
-      <div id="signals-card"></div>
+  // the header's price, its warnings, the small copy in the top bar and the key numbers, kept up to date while the page is open
+  function livePrice(me) {
+    const { r, box } = me, LV = window.LIVE, $ = (id) => box.querySelector("#" + id), CLOSE = ["official close " + r.price_date, "official closing price of " + r.price_date];
+    const px = { hero: { price: r.price, what: CLOSE }, chart: null };
+    let file = null, prev = null;
+    // the header's price against the chart's latest bar: more than one price step apart is pointed out, with why
+    function check() {
+      const el = $("price-check"), c = px.chart, h = px.hero;
+      if (!el) return;
+      if (!c || !window.METRICS.apart(r, h.price, c.close)) { el.innerHTML = ""; return; }
+      const cw = Array.isArray(c.what) ? c.what : [c.what, c.what], step = window.METRICS.price(r, window.METRICS.step(r));
+      el.innerHTML = `<p>${L(`The chart's last bar (${esc(cw[0])}) closed at ${pxf(r, c.close)}, more than one price step (${step}) from the ${esc(h.what[0])} shown above: different timestamps or feeds (the official close is set by the closing auction; the 5-minute bars end with the last trade).`,
+        `The chart's latest bar (${esc(cw[1])}) ended at ${pxf(r, c.close)}, more than one price step (${step}) away from the ${esc(h.what[1])} shown above. They come from different moments or sources (the official closing price is set in the closing auction; the chart's 5-minute bars end with the last trade).`)}</p>`;
+    }
+    const alive = () => document.body.contains(box);
+    async function draw(fresh) {
+      const q = LV ? await LV.quote(r, fresh) : null, h = LV ? await health(r.market) : null, ses = LV ? LV.session(r.market) : null;
+      if (prev === null && LV) { const all = await LV.quotes(r.market), lq = all && all.q[r.id]; if (lq && lq.date === r.price_date && lq.prev > 0) prev = lq.prev; }      // until the price file is read
+      if (!alive()) return;
+      const p = C.shown(r, q, h, prev, ses), hero = $("hero-price"), open = !!(hero.querySelector("details") || {}).open, x = p.extra;
+      hero.innerHTML = priceHTML(r, p);
+      hero.querySelector("details").open = open;
+      $("price-warn").innerHTML = (p.warn ? warnHTML(p.warn) : "") + (h && h.note && !p.warn ? `<p class="small muted">${two(h.note)}</p>` : "");
+      const last = x || p, k = KIND[last.kind].map((t) => t.charAt(0).toLowerCase() + t.slice(1));
+      px.hero = q ? { price: last.price, what: [`${k[0]} quote at ${q.at}`, `price from ${q.at} (${k[1]})`] } : { price: r.price, what: CLOSE };
+      check();
+      setTitle(`${r.name} ${r.symbol} · ${P(r, p.price)}`, true);
+      const mini = document.getElementById("top-mini");
+      mini.href = C.stockHref(r.id); mini.innerHTML = `<b>${esc(r.symbol)}</b> <span>${p.warn ? "⚠ " : ""}${window.METRICS.price(r, window.METRICS.snap(p.price, window.METRICS.step(r)))}</span> <span class="small">${change(p.ch)}</span>`;
+      const kn = $("key-numbers"); if (kn && file) kn.outerHTML = keyNumbers(r, file, q);
+    }
+    $("hero-price").innerHTML = priceHTML(r, C.shown(r, null, null, null, null));
+    draw(false);
+    // the day's change comes from the site's own price file, the one the chart reads
+    window.PCHART.files(r).then(([f, five]) => {
+      if (!alive()) return;
+      if (f && f.d && f.d.c) {
+        file = me.file = f;
+        const d = f.d, i = d.t.map(isoDay).lastIndexOf(r.price_date), slot = $("key-slot");
+        if (i > 0) prev = d.c[i - 1];
+        if (slot) slot.outerHTML = keyNumbers(r, f, null);
+      }
+      draw(false);
+      // thin trading: daily value traded, 5-minute slots without a trade, estimated spread
+      const el = $("liq-badge"), Q = window.METRICS.liquidity(r, (f || {}).d, five);
+      if (!Q.low) return;
+      const parts = [], ccy = r.currency;
+      if (Q.why.includes("turnover")) parts.push([`typical daily turnover only ${compact(Q.turnover, ccy)}`, `on a typical day only ${compact(Q.turnover, ccy)} of it is traded`]);
+      if (Q.why.includes("empty")) parts.push([`no trades in ${pct(Q.empty, 0)} of the last session's 5-minute intervals`, `in ${pct(Q.empty, 0)} of the last session's 5-minute slots nobody traded it`]);
+      if (Q.why.includes("spread")) parts.push([`estimated bid-ask spread ${pct(Q.spread, 2)}`, `the estimated gap between buying and selling prices is ${pct(Q.spread, 2)}`]);
+      const j = (i) => esc(parts.map((y) => y[i]).join("; "));
+      el.innerHTML = `<span class="pill pill-warn">${L("Low liquidity", "Hardly traded")}</span> ${L(`${j(0)}. Orders may execute at worse prices than displayed (slippage), and larger orders can move the price.`, `${j(1)}. Your order may be filled at a worse price than shown (slippage), and a bigger order can move the price.`)}`;
+    });
+    if (LV) { const off = LV.watch((ch) => { if (!alive()) { off(); return; } if (ch[r.market]) draw(true); }); }
+    const onLast = (e) => { if (!alive()) { document.removeEventListener("pchart:last", onLast); return; } if (e.detail && e.detail.id === r.id) { px.chart = e.detail; check(); } };
+    document.addEventListener("pchart:last", onLast);
+    // when the price has scrolled away, the top bar shows it instead of the site's name
+    if (window.IntersectionObserver) {
+      const io = new IntersectionObserver((es) => { if (!alive()) { io.disconnect(); return; } const out = !es[0].isIntersecting && es[0].boundingClientRect.top < 60; document.body.classList.toggle("mini", out); document.getElementById("top-mini").hidden = !out; }, { rootMargin: "-60px 0px 0px 0px" });
+      io.observe($("hero-price"));
+    }
+  }
 
-      ${window.SIMPLE.verdictCard(r)}
 
-      <div class="card plain"><h2>${L("Summary", "In plain words")}</h2>${window.PLAIN.summary(r)}</div>
-      <div id="pro-card"></div>
-      <div id="experts-card"></div>
-
-      <div id="qt-card"></div>
-
-      ${window.INVEST.shortTermCard(r)}
-
-      <div id="sim-card"></div>
-
-      <div id="sell-card"></div>
-
-      ${window.INVEST.leverageCard(r)}
-
-      <div class="grid g2">
-        <div class="card"><h2>${L("1-year forecast", "The next year")}</h2>
+  // the cards of each tab. DRAW[tab](el, me): el is the tab's own part of the page
+  const DRAW = {
+    overview(el, me) {
+      const { r } = me;
+      el.innerHTML = `<div id="price-chart"></div>
+        ${me.file ? keyNumbers(r, me.file, null) : `<div id="key-slot" class="card skel" style="height:230px"></div>`}
+        <div id="signals-card"></div>
+        <div id="short-answer">${window.SIMPLE.verdictCard(r)}</div>
+        <div class="card plain" id="in-plain-words"><h2>${L("Summary", "In plain words")}</h2>${window.PLAIN.summary(r)}</div>`;
+      window.BRIEF.render(el.querySelector("#signals-card"), r);      // before the chart, which announces the prices it has read
+      window.PCHART.render(el.querySelector("#price-chart"), r);
+      window.QTUI.row(r);                                            // the quick-trade answer among the four, from the card already made
+    },
+    trade(el, me) {
+      const { r } = me, I = window.INVEST;
+      el.innerHTML = `${I.shortTermCard(r)}<div id="sell-card"></div><div id="sim-card"></div>${I.leverageCard(r)}`;
+      window.SELLUI.render(el.querySelector("#sell-card"), r);
+      window.SIMUI.render(el.querySelector("#sim-card"), r);
+      I.wireBudget(r); I.wireLeverage(r);
+    },
+    year(el, me) {
+      const { r } = me, sc = r.scorecard, fc = r.forecast, ccy = r.currency, qn = fc.price_quantiles;
+      el.innerHTML = `<div class="grid g2">
+        <div class="card" id="year-card"><h2>${L("1-year forecast", "The next year")}</h2>
           <div class="grid g4" style="grid-template-columns:repeat(2,1fr)">
             <div class="stat"><div class="label">${T("expected_return", "Expected total return", "Average expected result (with dividends)")} ${TOTAL_BADGE}</div><div class="value ${cls(fc.expected_total_return)}">${pct(fc.expected_total_return, 1, true)}</div><div class="muted small">${L("price", "price change")} ${pct(fc.expected_price_return, 1, true)} + ${T("dividend", "dividend yield", "dividends")} (${pct(fc.dividend_yield, 1)})</div></div>
             <div class="stat"><div class="label">${T("median_price", "Median target price", "Middle price in a year")} ${PRICE_BADGE}</div><div class="value">${pxf(r, qn["0.5"])}</div><div class="muted small">${pct(qn["0.5"] / r.price - 1, 1, true)} ${L("vs current price", "compared with today")}</div></div>
@@ -412,7 +663,7 @@
           ${L.p(`<b>Price only</b>: capital return excluding dividends. <b>Total return</b>: price change plus dividends${isNum(fc.dividend_yield) && fc.dividend_yield > 0 ? ` (yield about ${pct(fc.dividend_yield, 1)} a year)` : ""}. These are 12-month intervals; the fair value below is a multi-year estimate, so the two can differ widely.`,
             `<b>Price only</b>: the share price alone. <b>Total return</b>: the price change plus the dividends paid on the way${isNum(fc.dividend_yield) && fc.dividend_yield > 0 ? ` (about ${pct(fc.dividend_yield, 1)} a year here)` : ""}. These are 12-month ranges; the fair value below is a many-year estimate, so the two can be far apart.`, "small muted")}
         </div>
-        <div class="card"><h2>${L("Position size", "How much to buy?")}</h2>
+        <div class="card" id="size-card"><h2>${L("Position size", "How much to buy?")}</h2>
           <div class="controls">
             <label>${L("Portfolio value", "All the money you invest")} (${esc(ccy)})<input id="pv" type="number" min="0" step="1000" value="100000"></label>
             <label>${T("holding_period", "Holding period", "How long you'll keep it")}<select id="hz">${["1", "3", "5", "21", "252"].filter((h) => (r.sizing_by_horizon || { "252": 1 })[h]).map((h) => `<option value="${h}" ${h === "252" ? "selected" : ""}>${window.INVEST.HORIZON_NAME[h]}</option>`).join("")}</select></label>
@@ -425,58 +676,12 @@
             `How it works: the ${T("kelly", "Kelly formula")} (Eq 61), limited by the very-bad-year rule (Eq 62), a limit per stock and how much is traded in it, then rounded down to whole ${r.board_lot > 1 ? T("board_lot", "board lots") + " of " + r.board_lot + " shares" : "shares"}. The less sure we are (lower confidence), the smaller the Kelly part.`, "small muted")}
         </div>
       </div>
-
-      <div class="card"><h2>${L("1-year price distribution: fan chart", "Where the price could go: 1-year fan chart")}</h2><div id="fan"></div>
+      <div class="card" id="fan-card"><h2>${L("1-year price distribution: fan chart", "Where the price could go: 1-year fan chart")}</h2><div id="fan"></div>
         ${L.p("Reading guide: the central line is the median path; darker bands contain more probable outcomes, lighter bands less probable but possible ones. A wider fan means greater forecast uncertainty.",
           "How to read it: the line in the middle is the most typical path; darker bands are more likely, lighter bands less likely but possible. The wider the fan, the less certain the future.", "small")}
         <p class="small muted">${fc.fan.length ? L(`Simulated from ${(fc.n_paths || 0).toLocaleString()} paths: GJR-GARCH volatility with fat-tailed shocks, jumps and calm/stressed regimes, centred on the Bayesian expected return. Dividends are deducted from the price path.`,
           `Made from ${(fc.n_paths || 0).toLocaleString()} simulated futures. They allow for bumpy and calm times, sudden jumps and rare very big moves, and start from the expected return on this page. Dividends are taken out of the price, because the share price drops when a dividend is paid.`) : ""}</p></div>
-
-      <div class="card"><h2>${L("Scorecard", "Score, point by point")}: ${num(sc.score, 1)} / 100</h2>
-        ${sc.sections.map((s) => `<h3>${esc(s.section)} <span class="grade g-${window.SIMPLE.grade(s.score / s.max)}"><b>${window.SIMPLE.grade(s.score / s.max)}</b></span> <span class="muted small">${num(s.score, 1)} / ${s.max}${s.data_available < 1 ? L(` · data for ${pct(s.data_available, 0)} of points (rescaled)`, ` · we had data for ${pct(s.data_available, 0)} of these points (the rest is scaled up)`) : ""}</span></h3>
-          <div class="small muted">${window.PLAIN.both(window.PLAIN.SECTION_PLAIN[s.section])}</div>
-          <div class="bar"><span style="width:${(s.score / s.max * 100).toFixed(1)}%"></span></div>
-          <table class="small" style="margin-top:6px"><tbody>${s.criteria.map((c) => {
-            const k = window.PLAIN.CRITERIA[c.criterion], d = window.WORDS ? window.WORDS.crit(c.criterion, c.description) : [c.description, c.description];
-            return `<tr><td>${k ? L(esc(k[0]), esc(k[1])) : esc(c.description)}<div class="muted" style="font-size:12px">${L(esc(d[0]), esc(d[1]))}</div></td><td class="num" style="white-space:nowrap">${c.points === null ? `<span class="muted">${L("no data", "no data")}</span>` : num(c.points, 1) + " / " + c.max}</td></tr>`;
-          }).join("")}</tbody></table>`).join("")}
-        <p class="small">${Object.entries(window.PLAIN.RATING_PLAIN).map(([k, v]) => `<b>${esc(k)}</b>: ${window.PLAIN.both(v)}`).join("<br>")}</p>
-        ${L.p("Rating rules: Strong Buy ≥ 75 with positive expected excess return, ≥ 55% probability of outperforming cash and no red flags; Buy ≥ 60 with positive expected excess return; Hold 45–60; Reduce 30–45; Avoid below 30 (or both distress and manipulation flags).",
-          "How the rating is set: Strong Buy needs a score of 75 or more, an expected result better than a safe deposit, a 55% or better chance of beating it, and no red flags. Buy needs 60 or more and an expected result better than a safe deposit. Hold is 45–60, Reduce 30–45, and Avoid is below 30 (or when both the bankruptcy and the dressed-up-profits warnings are on).", "small muted")}
-      </div>
-
-      ${window.PLAIN.financialCard(r)}
-
-      <div class="grid g2">
-        ${r.is_etf ? etfCard(r) : `<div class="card"><h2>${T("fair_value", "Fair value")}</h2>
-          ${L.p("Estimated intrinsic value per share from the company's cash flows, earnings, dividends and comparable companies. The methods disagree, so they are averaged by weight. It is a multi-year estimate, not a 12-month price target: the market can deviate from fair value for years (the 1-year forecast shows the 12-month price interval).",
-            "What one share seems to be worth based on the company's cash, profits, dividends and similar companies. Different methods disagree, so they are averaged. It is a many-year estimate, not a 12-month price target: the market can stay away from \"fair value\" for years (the 1-year forecast shows where the price may be in 12 months).", "small")}
-          ${(() => { const st = window.SIMPLE.stars(r); return st ? `<p class="small"><span class="stars">${st.text}</span> ${L(`price to fair value (${esc(st.unc)} uncertainty: 5 stars requires a ${pct(st.D, 0)} discount)`, `price compared with value (${esc(st.unc)} uncertainty: 5 stars needs the price to be ${pct(st.D, 0)} below the value)`)}</p>` : ""; })()}
-          ${(() => { if (!raw.fair_value_growth) return ""; const other = growthOn() ? raw.fair_value : raw.fair_value_growth, d = ((r.fair_value || {}).details || {}).dcf || {}, o = other && other.value ? `${money(other.value, ccy)} (${pct(other.upside, 0, true)} vs price)` : null;
-            const g = growthOn() && isNum(d.cash_flow_start) ? [compact(d.cash_flow_start, ccy), pct(d.growth_start, 0), d.years_held, pct(d.growth_terminal, 1), pct(d.discount_rate, 1), pct(d.discount_rate_cautious, 1)] : null;
-            return L.p(`<b>Valuation method: ${VM(growthOn())}</b>${o ? ` · under the ${VM(!growthOn())} method: ${o}` : ""}.${g ? ` The DCF starts from free cash flow of ${g[0]} a year, growing ${g[1]} a year for ${g[2]} years before fading to ${g[3]}, discounted at ${g[4]} a year (Cautious method: ${g[5]}).` : ""} Change the method at the top of the page.`,
-              `<b>Value method: ${VM(growthOn())}</b>${o ? ` · with the ${VM(!growthOn())} method: ${o}` : ""}.${g ? ` Its cash-flow value starts from ${g[0]} a year, growing ${g[1]} a year for ${g[2]} years and then slowing to ${g[3]}, turned into today's money at ${g[4]} a year (Cautious method: ${g[5]}).` : ""} Change it at the top of the page.`, "small"); })()}
-          ${fv.value ? `<div class="stat"><div class="label">${L("Weighted fair value", "Average value of the methods (weighted)")}</div><div class="value">${money(fv.value, ccy)}</div><div class="${cls(fv.upside)}">${pct(fv.upside, 1, true)} ${L("vs price", "compared with the price")}</div>
-            ${isNum(fv.upside_vs_market) ? `<div class="muted small">${L(`${pct(fv.upside_vs_market, 1, true)} relative to the typical ${esc(r.market)} stock (median gap ${pct(Math.exp(fv.market_median_gap) - 1, 0, true)}); the scorecard uses this relative figure.`, `${pct(fv.upside_vs_market, 1, true)} compared with the typical ${esc(r.market)} stock, whose value is usually ${pct(Math.exp(fv.market_median_gap) - 1, 0, true)} from its price; the score uses this comparison.`)}</div>` : ""}</div>` : `<p class="muted">${L("Insufficient financial data for a fair value.", "We don't have enough company numbers to work out a value.")}</p>`}
-          <table style="margin-top:10px"><thead><tr><th>${L("Model", "Method")}</th><th class="num">${L("Value per share", "Value of one share")}</th><th class="num">${L("Weight", "Its share in the average")}</th></tr></thead><tbody>
-          ${Object.entries(fv.models || {}).map(([k, v]) => { const n = { dcf: ["Discounted cash flow (Eq 6)", "Future cash, in today's money (Eq 6)"], residual_income: ["Residual income (Eq 8)", "What it owns plus extra profits (Eq 8)"], ddm: ["Dividend discount (Eq 7)", "Future dividends, in today's money (Eq 7)"], multiples: ["Peer multiples (Eq 10)", "Priced like similar companies (Eq 10)"] }[k] || [k, k];
-            return `<tr><td>${L(esc(n[0]), esc(n[1]))}</td>
-            <td class="num">${money(v, ccy)}</td><td class="num">${fv.weights && fv.weights[k] !== undefined ? pct(fv.weights[k], 0) : `<span class="muted">${L("excluded", "left out")}</span>`}</td></tr>`; }).join("")}
-          </tbody></table>
-          ${(() => {     // honest notes: models left out, missing figures, and what the gap means at today's prices
-            const notes = [], NAMES = { dcf: ["discounted cash flow", "future cash"], residual_income: ["residual income", "what it owns plus extra profits"], ddm: ["dividend discount", "future dividends"], multiples: ["peer multiples", "similar companies"] };
-            const used = Object.keys(fv.weights || {}).length, last = ((r.financials || {}).years || []).slice(-1)[0] || {}, us = r.market === "US" ? "US" : "Hong Kong";
-            if ((fv.excluded_as_outlier || []).length) { const nm = (q) => esc(fv.excluded_as_outlier.map((k) => (NAMES[k] || [k, k])[q]).join(", ")); notes.push(L(`Excluded as an outlier (more than 3 times away from the other models): ${nm(0)}.`, `Left out because it was more than 3 times away from the other methods: ${nm(1)}.`)); }
-            if (fv.value && used < 2) notes.push(L(`Based on only ${used} valuation model${used === 1 ? "" : "s"}: interpret with extra caution.`, `Based on only ${used} way${used === 1 ? "" : "s"} of valuing it: treat it with extra care.`));
-            if (!r.financial && !isNum(last.revenue)) notes.push(L("No revenue on file for the latest year, so some criteria (margins, growth) are missing.", "We don't have its sales for the latest year, so some checks (margins, growth) are missing."));
-            if (!r.financial && r.dcf_steps && r.dcf_steps.model === "fcff") notes.push(L("No operating profit on file, so the DCF uses the simpler free-cash-flow form, which is less reliable for fast growers.", "We don't have its operating profit, so the cash-flow value uses a simpler method, which is less reliable for fast-growing companies."));
-            if (isNum(fv.market_median_gap) && fv.market_median_gap < -0.15) notes.push(L(`At current interest rates most ${us} stocks appear overvalued by these models (the median one by ${pct(Math.exp(fv.market_median_gap) - 1, 0, true)}), so interpret the gap relative to that; the score does.`, `At today's interest rates most ${us} stocks look expensive by these formulas (the typical one is ${pct(Math.exp(fv.market_median_gap) - 1, 0, true)}), so compare with that rather than reading the gap on its own: the score does.`));
-            return notes.length ? `<div class="small" style="margin-top:8px"><b>${L("Notes on this value:", "Good to know about this value:")}</b><ul>${notes.map((n) => `<li>${n}</li>`).join("")}</ul></div>` : "";
-          })()}
-          ${L.p(`Financial statements: ${esc(r.fundamentals_source || "n/a")}${r.fiscal_year_end ? ", fiscal year ending " + esc(r.fiscal_year_end) : ""}${r.reporting_currency && r.reporting_currency !== ccy ? `, reported in ${esc(r.reporting_currency)} (converted at ${num(r.fx_reporting_to_trading, 4)})` : ""}.`,
-            `Company accounts from: ${esc(r.fundamentals_source || "n/a")}${r.fiscal_year_end ? ", for the business year ending " + esc(r.fiscal_year_end) : ""}${r.reporting_currency && r.reporting_currency !== ccy ? `, written in ${esc(r.reporting_currency)} and converted at ${num(r.fx_reporting_to_trading, 4)}` : ""}.`, "small muted")}
-        </div>`}
-        <div class="card"><h2>${L("Construction of the expected return", "How the expected return was built")}</h2>
+        <div class="card" id="built-card"><h2>${L("Construction of the expected return", "How the expected return was built")}</h2>
           ${L.p("Prior: the return required for this level of risk. It is then updated with each model's view, weighted by the demonstrated reliability of that type of view.",
             "Start with the return investors normally demand for this much risk, then adjust it by each model's opinion, but only as much as that kind of opinion has proven reliable in the past.", "small")}
           <table class="small"><tbody>
@@ -488,76 +693,8 @@
           </tbody></table>
           ${L.p("Each view's weight derives from its out-of-sample forecasting performance in this market. A weight near zero means the evidence did not support it.",
             "How much each opinion counts comes from how well that kind of forecast did on data it had never seen, in this market. Close to zero means the evidence didn't support it.", "small muted")}
-        </div>
-      </div>
-
-      <div class="card"><h2>${L(`All ${window.EQUATIONS.length} methods: results for ${esc(r.symbol)}`, `All ${window.EQUATIONS.length} methods for ${esc(r.symbol)}, in plain words`)}</h2>
-        ${window.SIMPLE.coverageLine(r)}
-        <p class="small">📘 <a href="#/maths/${encodeURIComponent(r.id)}">${L(`Derivations step by step, using ${esc(r.symbol)}'s own figures`, `Learn how these numbers are calculated, step by step, using ${esc(r.symbol)}'s own figures`)}</a>.</p>
-        <details><summary class="expand">${L(`Show every method and its result for ${esc(r.symbol)}`, `Show every method and what it says about ${esc(r.symbol)}`)}</summary>
-        ${L.p(`Each row gives the method, its result for this ${r.is_etf ? "fund" : "stock"}, and (behind "show the maths") the formula and its source.`,
-          `Each line says what the method checks, what it found for this ${r.is_etf ? "fund" : "stock"}, and (behind "show the maths") the formula and its source.`, "small")}
-        ${equationTable(r, ccy)}</details>
-      </div>
-
-      <div class="card"><details><summary class="expand">${L(`Model performance in the ${esc(r.market)} market`, `For the curious: how well the model did in the ${esc(r.market)} market`)}</summary>${trackTable(mm)}</details></div>
-      ${r.errors && r.errors.length ? `<div class="card"><details><summary>${L(`Data notes (${r.errors.length})`, `Notes about the data (${r.errors.length})`)}</summary>${r.errors.map((e) => `<div class="small mono">${window.WORDS ? window.WORDS.show(e) : esc(e)}</div>`).join("")}</details></div>` : ""}`;
-    fanChart(document.getElementById("fan"), fc.fan, r.price, ccy, (v) => window.METRICS.price(r, v));
-    bindValueSwitch(app);
-    if (window.EXPERTS) window.EXPERTS.stockCard(document.getElementById("experts-card"), r);
-    if (window.PRO) window.PRO.stockCard(document.getElementById("pro-card"), r, raw);
-    if (window.BRIEF) window.BRIEF.render(document.getElementById("signals-card"), r);      // before the chart, which announces the prices it has read
-    if (window.PCHART) window.PCHART.render(document.getElementById("price-chart"), r);
-    // the header's price against the chart's latest bar: more than one price step apart is pointed out, with why
-    const CLOSE = ["official close " + r.price_date, "official closing price of " + r.price_date];
-    const pxCheck = { hero: { price: r.price, what: CLOSE }, chart: null };
-    function checkPrices() {
-      const el = document.getElementById("price-check"), c = pxCheck.chart, h = pxCheck.hero;
-      if (!el) return;
-      if (!c || !window.METRICS.apart(r, h.price, c.close)) { el.innerHTML = ""; return; }
-      const cw = Array.isArray(c.what) ? c.what : [c.what, c.what], step = window.METRICS.price(r, window.METRICS.step(r));
-      el.innerHTML = `<span class="flag">⚠ ${L(`The chart's last bar (${esc(cw[0])}) closed at ${pxf(r, c.close)}, more than one price step (${step}) from the ${esc(h.what[0])} shown above: different timestamps or feeds (the official close is set by the closing auction; the 5-minute bars end with the last trade).`,
-        `The chart's latest bar (${esc(cw[1])}) ended at ${pxf(r, c.close)}, more than one price step (${step}) away from the ${esc(h.what[1])} shown above. They come from different moments or sources (the official closing price is set in the closing auction; the chart's 5-minute bars end with the last trade).`)}</span>`;
-    }
-    const onChartLast = (e) => {
-      if (!document.body.contains(app) || !document.getElementById("price-check")) { document.removeEventListener("pchart:last", onChartLast); return; }
-      if (!e.detail || e.detail.id !== r.id) return;
-      pxCheck.chart = e.detail; checkPrices();
-    };
-    document.addEventListener("pchart:last", onChartLast);
-    if (window.LIVE) {   // the latest delayed price, kept up to date while the page is open
-      const liveEl = document.getElementById("live-price");
-      const heroEl = document.getElementById("hero-price"), closeHTML = heroEl ? heroEl.innerHTML : "";
-      const showLive = async (fresh) => {
-        if (!document.body.contains(liveEl)) { stopLive(); return; }
-        const q = await window.LIVE.quote(r, fresh), h = liveLine(q, r, ccy);
-        liveEl.innerHTML = h.line;
-        if (heroEl) heroEl.innerHTML = h.big || closeHTML;
-        pxCheck.hero = h.big ? { price: h.price, what: h.what } : { price: r.price, what: CLOSE };
-        checkPrices();
-      };
-      const stopLive = window.LIVE.watch((ch) => { if (ch[r.market]) showLive(true); });
-      showLive(false);
-    }
-    // thin trading: daily value traded, 5-minute slots without a trade, estimated spread
-    const onChartData = (e) => {
-      if (!e.detail || e.detail.id !== r.id) return;
-      document.removeEventListener("pchart:data", onChartData);
-      const el = document.getElementById("liq-badge"), Q = window.METRICS.liquidity(r, (e.detail.P || {}).d, e.detail.I);
-      if (!el || !Q.low) return;
-      const parts = [];
-      if (Q.why.includes("turnover")) parts.push([`typical daily turnover only ${compact(Q.turnover, ccy)}`, `on a typical day only ${compact(Q.turnover, ccy)} of it is traded`]);
-      if (Q.why.includes("empty")) parts.push([`no trades in ${pct(Q.empty, 0)} of the last session's 5-minute intervals`, `in ${pct(Q.empty, 0)} of the last session's 5-minute slots nobody traded it`]);
-      if (Q.why.includes("spread")) parts.push([`estimated bid-ask spread ${pct(Q.spread, 2)}`, `the estimated gap between buying and selling prices is ${pct(Q.spread, 2)}`]);
-      const j = (q) => esc(parts.map((x) => x[q]).join("; "));
-      el.innerHTML = `<span class="pill pill-warn">${L("Low liquidity", "Hardly traded")}</span> ${L(`${j(0)}. Orders may execute at worse prices than displayed (slippage), and larger orders can move the price.`, `${j(1)}. Your order may be filled at a worse price than shown (slippage), and a bigger order can move the price.`)}`;
-    };
-    document.addEventListener("pchart:data", onChartData);
-    if (window.SIMUI) window.SIMUI.render(document.getElementById("sim-card"), r);
-    if (window.SELLUI) window.SELLUI.render(document.getElementById("sell-card"), r);
-    if (window.QTUI) window.QTUI.render(document.getElementById("qt-card"), r);
-    window.INVEST.wireBudget(r);
-    window.INVEST.wireLeverage(r);
+        </div>`;
+      fanChart(el.querySelector("#fan"), fc.fan, r.price, ccy, (v) => window.METRICS.price(r, v));
     const upd = () => {
       const pv = parseFloat(document.getElementById("pv").value) || 0, prof = document.getElementById("prof").value;
       const hz = (document.getElementById("hz") || {}).value || "252";
@@ -589,7 +726,78 @@
     const updFees = (e) => { if (!document.getElementById("sizeout")) { document.removeEventListener("fees:change", updFees); return; } if (!e.detail || e.detail.market === r.market) upd(); };
     document.addEventListener("fees:change", updFees);
     upd();
-  }
+    },
+    async news(el, me) {
+      el.innerHTML = `<div id="news-card"></div><div id="experts-card"></div>`;
+      if (window.NEWS) window.NEWS.render(el.querySelector("#news-card"), me.r);
+      const ex = el.querySelector("#experts-card");
+      await window.EXPERTS.stockCard(ex, me.r);
+      if (!ex.innerHTML.trim()) ex.innerHTML = `<div class="card"><h2>${L("YouTube & news views", "What YouTube and the news say")}</h2><p class="muted">${L("No mention of this security in the monitored channels and headlines lately.", "The channels and news sites we follow have not said anything about it lately.")} <a href="#/experts">${L("All views", "See everything they said")}</a></p></div>`;
+    },
+    company(el, me) {
+      const { r, raw } = me, fc = r.forecast, ccy = r.currency, fv = r.fair_value || {};
+      el.innerHTML = `<div id="pro-card"></div>
+        <div id="report-card">${window.PLAIN.financialCard(r)}</div>
+        ${r.is_etf ? etfCard(r) : `<div class="card" id="value-card"><h2>${T("fair_value", "Fair value")}</h2>
+          ${L.p("Estimated intrinsic value per share from the company's cash flows, earnings, dividends and comparable companies. The methods disagree, so they are averaged by weight. It is a multi-year estimate, not a 12-month price target: the market can deviate from fair value for years (the 1-year forecast shows the 12-month price interval).",
+            "What one share seems to be worth based on the company's cash, profits, dividends and similar companies. Different methods disagree, so they are averaged. It is a many-year estimate, not a 12-month price target: the market can stay away from \"fair value\" for years (the 1-year forecast shows where the price may be in 12 months).", "small")}
+          ${(() => { const st = window.SIMPLE.stars(r); return st ? `<p class="small"><span class="stars">${st.text}</span> ${L(`price to fair value (${esc(st.unc)} uncertainty: 5 stars requires a ${pct(st.D, 0)} discount)`, `price compared with value (${esc(st.unc)} uncertainty: 5 stars needs the price to be ${pct(st.D, 0)} below the value)`)}</p>` : ""; })()}
+          ${(() => { if (!raw.fair_value_growth) return ""; const other = growthOn() ? raw.fair_value : raw.fair_value_growth, d = ((r.fair_value || {}).details || {}).dcf || {}, o = other && other.value ? `${money(other.value, ccy)} (${pct(other.upside, 0, true)} vs price)` : null;
+            const g = growthOn() && isNum(d.cash_flow_start) ? [compact(d.cash_flow_start, ccy), pct(d.growth_start, 0), d.years_held, pct(d.growth_terminal, 1), pct(d.discount_rate, 1), pct(d.discount_rate_cautious, 1)] : null;
+            return L.p(`<b>Valuation method: ${VM(growthOn())}</b>${o ? ` · under the ${VM(!growthOn())} method: ${o}` : ""}.${g ? ` The DCF starts from free cash flow of ${g[0]} a year, growing ${g[1]} a year for ${g[2]} years before fading to ${g[3]}, discounted at ${g[4]} a year (Cautious method: ${g[5]}).` : ""} Change the method on the <a href="#vm-card">Score tab</a>.`,
+              `<b>Value method: ${VM(growthOn())}</b>${o ? ` · with the ${VM(!growthOn())} method: ${o}` : ""}.${g ? ` Its cash-flow value starts from ${g[0]} a year, growing ${g[1]} a year for ${g[2]} years and then slowing to ${g[3]}, turned into today's money at ${g[4]} a year (Cautious method: ${g[5]}).` : ""} Change it on the <a href="#vm-card">Score tab</a>.`, "small"); })()}
+          ${fv.value ? `<div class="stat"><div class="label">${L("Weighted fair value", "Average value of the methods (weighted)")}</div><div class="value">${money(fv.value, ccy)}</div><div class="${cls(fv.upside)}">${pct(fv.upside, 1, true)} ${L("vs price", "compared with the price")}</div>
+            ${isNum(fv.upside_vs_market) ? `<div class="muted small">${L(`${pct(fv.upside_vs_market, 1, true)} relative to the typical ${esc(r.market)} stock (median gap ${pct(Math.exp(fv.market_median_gap) - 1, 0, true)}); the scorecard uses this relative figure.`, `${pct(fv.upside_vs_market, 1, true)} compared with the typical ${esc(r.market)} stock, whose value is usually ${pct(Math.exp(fv.market_median_gap) - 1, 0, true)} from its price; the score uses this comparison.`)}</div>` : ""}</div>` : `<p class="muted">${L("Insufficient financial data for a fair value.", "We don't have enough company numbers to work out a value.")}</p>`}
+          <table style="margin-top:10px"><thead><tr><th>${L("Model", "Method")}</th><th class="num">${L("Value per share", "Value of one share")}</th><th class="num">${L("Weight", "Its share in the average")}</th></tr></thead><tbody>
+          ${Object.entries(fv.models || {}).map(([k, v]) => { const n = { dcf: ["Discounted cash flow (Eq 6)", "Future cash, in today's money (Eq 6)"], residual_income: ["Residual income (Eq 8)", "What it owns plus extra profits (Eq 8)"], ddm: ["Dividend discount (Eq 7)", "Future dividends, in today's money (Eq 7)"], multiples: ["Peer multiples (Eq 10)", "Priced like similar companies (Eq 10)"] }[k] || [k, k];
+            return `<tr><td>${L(esc(n[0]), esc(n[1]))}</td>
+            <td class="num">${money(v, ccy)}</td><td class="num">${fv.weights && fv.weights[k] !== undefined ? pct(fv.weights[k], 0) : `<span class="muted">${L("excluded", "left out")}</span>`}</td></tr>`; }).join("")}
+          </tbody></table>
+          ${(() => {     // honest notes: models left out, missing figures, and what the gap means at today's prices
+            const notes = [], NAMES = { dcf: ["discounted cash flow", "future cash"], residual_income: ["residual income", "what it owns plus extra profits"], ddm: ["dividend discount", "future dividends"], multiples: ["peer multiples", "similar companies"] };
+            const used = Object.keys(fv.weights || {}).length, last = ((r.financials || {}).years || []).slice(-1)[0] || {}, us = r.market === "US" ? "US" : "Hong Kong";
+            if ((fv.excluded_as_outlier || []).length) { const nm = (q) => esc(fv.excluded_as_outlier.map((k) => (NAMES[k] || [k, k])[q]).join(", ")); notes.push(L(`Excluded as an outlier (more than 3 times away from the other models): ${nm(0)}.`, `Left out because it was more than 3 times away from the other methods: ${nm(1)}.`)); }
+            if (fv.value && used < 2) notes.push(L(`Based on only ${used} valuation model${used === 1 ? "" : "s"}: interpret with extra caution.`, `Based on only ${used} way${used === 1 ? "" : "s"} of valuing it: treat it with extra care.`));
+            if (!r.financial && !isNum(last.revenue)) notes.push(L("No revenue on file for the latest year, so some criteria (margins, growth) are missing.", "We don't have its sales for the latest year, so some checks (margins, growth) are missing."));
+            if (!r.financial && r.dcf_steps && r.dcf_steps.model === "fcff") notes.push(L("No operating profit on file, so the DCF uses the simpler free-cash-flow form, which is less reliable for fast growers.", "We don't have its operating profit, so the cash-flow value uses a simpler method, which is less reliable for fast-growing companies."));
+            if (isNum(fv.market_median_gap) && fv.market_median_gap < -0.15) notes.push(L(`At current interest rates most ${us} stocks appear overvalued by these models (the median one by ${pct(Math.exp(fv.market_median_gap) - 1, 0, true)}), so interpret the gap relative to that; the score does.`, `At today's interest rates most ${us} stocks look expensive by these formulas (the typical one is ${pct(Math.exp(fv.market_median_gap) - 1, 0, true)}), so compare with that rather than reading the gap on its own: the score does.`));
+            return notes.length ? `<div class="small" style="margin-top:8px"><b>${L("Notes on this value:", "Good to know about this value:")}</b><ul>${notes.map((n) => `<li>${n}</li>`).join("")}</ul></div>` : "";
+          })()}
+          ${L.p(`Financial statements: ${esc(r.fundamentals_source || "n/a")}${r.fiscal_year_end ? ", fiscal year ending " + esc(r.fiscal_year_end) : ""}${r.reporting_currency && r.reporting_currency !== ccy ? `, reported in ${esc(r.reporting_currency)} (converted at ${num(r.fx_reporting_to_trading, 4)})` : ""}.`,
+            `Company accounts from: ${esc(r.fundamentals_source || "n/a")}${r.fiscal_year_end ? ", for the business year ending " + esc(r.fiscal_year_end) : ""}${r.reporting_currency && r.reporting_currency !== ccy ? `, written in ${esc(r.reporting_currency)} and converted at ${num(r.fx_reporting_to_trading, 4)}` : ""}.`, "small muted")}
+        </div>`}`;
+      window.PRO.stockCard(el.querySelector("#pro-card"), r, raw);
+    },
+    async score(el, me) {
+      const { r, raw } = me, sc = r.scorecard, ccy = r.currency, mm = await loadMarket(r.market);
+      el.innerHTML = `
+      <div class="card" id="score-card"><h2>${L("Scorecard", "Score, point by point")}: ${num(sc.score, 1)} / 100</h2>
+        ${sc.sections.map((s) => `<h3>${esc(s.section)} <span class="grade g-${window.SIMPLE.grade(s.score / s.max)}"><b>${window.SIMPLE.grade(s.score / s.max)}</b></span> <span class="muted small">${num(s.score, 1)} / ${s.max}${s.data_available < 1 ? L(` · data for ${pct(s.data_available, 0)} of points (rescaled)`, ` · we had data for ${pct(s.data_available, 0)} of these points (the rest is scaled up)`) : ""}</span></h3>
+          <div class="small muted">${window.PLAIN.both(window.PLAIN.SECTION_PLAIN[s.section])}</div>
+          <div class="bar"><span style="width:${(s.score / s.max * 100).toFixed(1)}%"></span></div>
+          <table class="small" style="margin-top:6px"><tbody>${s.criteria.map((c) => {
+            const k = window.PLAIN.CRITERIA[c.criterion], d = window.WORDS ? window.WORDS.crit(c.criterion, c.description) : [c.description, c.description];
+            return `<tr><td>${k ? L(esc(k[0]), esc(k[1])) : esc(c.description)}<div class="muted" style="font-size:12px">${L(esc(d[0]), esc(d[1]))}</div></td><td class="num" style="white-space:nowrap">${c.points === null ? `<span class="muted">${L("no data", "no data")}</span>` : num(c.points, 1) + " / " + c.max}</td></tr>`;
+          }).join("")}</tbody></table>`).join("")}
+        <p class="small">${Object.entries(window.PLAIN.RATING_PLAIN).map(([k, v]) => `<b>${esc(k)}</b>: ${window.PLAIN.both(v)}`).join("<br>")}</p>
+        ${L.p("Rating rules: Strong Buy ≥ 75 with positive expected excess return, ≥ 55% probability of outperforming cash and no red flags; Buy ≥ 60 with positive expected excess return; Hold 45–60; Reduce 30–45; Avoid below 30 (or both distress and manipulation flags).",
+          "How the rating is set: Strong Buy needs a score of 75 or more, an expected result better than a safe deposit, a 55% or better chance of beating it, and no red flags. Buy needs 60 or more and an expected result better than a safe deposit. Hold is 45–60, Reduce 30–45, and Avoid is below 30 (or when both the bankruptcy and the dressed-up-profits warnings are on).", "small muted")}
+      </div>
+        ${r.is_etf ? "" : `<div class="card" id="vm-card"><h2>${L("Valuation method", "Which value method?")}</h2>${valueSwitch(!!raw.scorecard_growth)}</div>`}
+      <div class="card" id="methods-card"><h2>${L(`All ${window.EQUATIONS.length} methods: results for ${esc(r.symbol)}`, `All ${window.EQUATIONS.length} methods for ${esc(r.symbol)}, in plain words`)}</h2>
+        ${window.SIMPLE.coverageLine(r)}
+        <p class="small">📘 <a href="#/maths/${encodeURIComponent(r.id)}">${L(`Derivations step by step, using ${esc(r.symbol)}'s own figures`, `Learn how these numbers are calculated, step by step, using ${esc(r.symbol)}'s own figures`)}</a>.</p>
+        <details><summary class="expand">${L(`Show every method and its result for ${esc(r.symbol)}`, `Show every method and what it says about ${esc(r.symbol)}`)}</summary>
+        ${L.p(`Each row gives the method, its result for this ${r.is_etf ? "fund" : "stock"}, and (behind "show the maths") the formula and its source.`,
+          `Each line says what the method checks, what it found for this ${r.is_etf ? "fund" : "stock"}, and (behind "show the maths") the formula and its source.`, "small")}
+        ${equationTable(r, ccy)}</details>
+      </div>
+      <div class="card" id="model-card"><details><summary class="expand">${L(`Model performance in the ${esc(r.market)} market`, `For the curious: how well the model did in the ${esc(r.market)} market`)}</summary>${trackTable(mm)}</details></div>
+      ${r.errors && r.errors.length ? `<div class="card"><details><summary>${L(`Data notes (${r.errors.length})`, `Notes about the data (${r.errors.length})`)}</summary>${r.errors.map((e) => `<div class="small mono">${window.WORDS ? window.WORDS.show(e) : esc(e)}</div>`).join("")}</details></div>` : ""}`;
+      bindValueSwitch(el);
+    },
+  };
+
   function etfCard(r) {
     const e = r.etf || {}, st = r.short_term || {}, fc = r.forecast, lv = isNum(e.leverage) ? (e.leverage > 0 ? "+" : "") + e.leverage + "x" : "", inv = isNum(e.leverage) && e.leverage < 0;
     return `<div class="card"><h2>${L("ETF profile", "About this fund")}</h2>
@@ -612,12 +820,6 @@
   // a price of this stock with the decimals its price step needs (HK$0.005 steps -> 2.205)
   const pxf = (r, x) => (isNum(x) ? esc(r.currency || "") + " " + window.METRICS.price(r, x) : "–");
   // the last official close: what kind of price it is and when it was set
-  function closeHero(r) {
-    const d = r.price_date ? new Date(r.price_date + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "";
-    const when = r.market === "HK" ? ["closing auction, ends 16:08–16:10 HKT", "set in the closing auction, which ends 16:08–16:10 Hong Kong time"] : ["closing auction, 16:00 New York time", "set in the closing auction at 16:00 New York time"];
-    return `<b>${pxf(r, window.METRICS.snap(r.price, window.METRICS.step(r)))}</b> <span class="tag"${L.attr("title", "Official closing price of the exchange", "The exchange's official closing price for the day")}>${L("Official close", "Closing price")}</span>`
-      + ` <span class="muted small">${esc(d)} (${L(when[0], when[1])})${r.stale_days > 1 ? ` · <span class="flag">${L(`price ${r.stale_days} days old`, `this price is ${r.stale_days} days old`)}</span>` : ""}</span>`;
-  }
   function scoreRing(s, color) {
     const r = 50, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, s / 100));
     return `<svg class="score-ring" viewBox="0 0 120 120" role="img" aria-label="Score ${num(s, 0)} of 100">
@@ -673,13 +875,36 @@
       ${L.p("<b>Interpret as upward-biased (survivorship bias).</b> The test tracks currently listed companies backwards in time. Companies that shrank, were acquired or went bankrupt are missing because free data does not retain them; the survivors are by construction the companies that did well, so any test on them overstates real performance. The signals most distorted by this, company size and trading volume, are disabled, and every other signal may be used only in the direction established by published research. Institutional investors avoid the problem with licensed point-in-time databases that retain delisted companies (e.g. CRSP).",
         "<b>Read these numbers as too good, not as a promise (survivorship bias).</b> The test follows today's listed companies back in time. Companies that shrank, were taken over or went bust are missing, because free data doesn't keep them. The survivors are, by definition, the companies that did well, so any test on them looks better than real life. The signals this distorts most, company size and trading volume, are switched off, and every other signal may only be used in the direction published research found. Professional funds avoid the problem with paid \"point-in-time\" databases that keep companies that left the market (for example CRSP).", "small flag")}`;
   }
-
-  // ---------------------------------------------------------------- method & track pages
-  function methodPage() {
+  // the answer in a few words, from the same figures as the tables below it
+  function verdict(us, hk) {
+    const M = [["the US", us], ["Hong Kong", hk]].filter(([, m]) => m && m.status === "ok" && m.evaluation), out = M.filter(([, m]) => isNum((m.evaluation.band_80 || {}).fail_rate)).map(([n, m]) => [n, 1 - m.evaluation.band_80.fail_rate]);
+    if (!out.length) return "";
+    const rng = out.map(([n, v]) => `${pct(v, 0)} in ${n}`).join(" and "), ok = out.every(([, v]) => Math.abs(v - 0.8) <= 0.05), sig = M.map(([n, m]) => [n, (m.selected || []).length]), none = sig.filter(([, k]) => !k).map(([n]) => n), some = sig.filter(([, k]) => k).map(([n]) => n);
+    const pick = [some.length ? `it found signals that passed the strict test in ${some.join(" and ")}` : "", none.length ? `in ${none.join(" and ")} no signal passed, so it does not claim to know which shares will win there` : ""].filter(Boolean).join("; ");
+    return `<div class="card plain">${L.p(`<b>Verdict.</b> 1-year ranges: 80% intervals contained ${rng} of past outcomes (target 80%), ${ok ? "close to nominal" : "off target"}. Stock selection: ${pick}. Short-horizon direction is close to random.`,
+      `<b>In short:</b> the ranges for a year ahead ${ok ? "held up well" : "were off"}: when the site said "80% likely", the price ended inside ${rng} of the time. Picking winners is much harder: ${pick}. Which way a price goes in the next days is close to a coin flip.`)}</div>`;
+  }
+  // ------------------------------------------------------------------ method & track pages
+  // a short list of contents for the long pages
+  const toc = (xs) => `<nav class="card toc small" aria-label="On this page"><b>${L("On this page", "On this page")}</b><ul>${xs.map(([id, t]) => `<li><a href="#${id}">${t}</a></li>`).join("")}</ul></nav>`;
+  async function methodPage(box) {
+    await Promise.all([need("score"), loadIndex()]);
     const cats = [];
     window.EQUATIONS.forEach((e) => { if (!cats.includes(e.c)) cats.push(e.c); });
     const n = Object.values(window.EQ_TIER || {}), cnt = (k) => n.filter((x) => x === k).length;
-    app.innerHTML = `<div class="card"><h2>${L("Methodology", "How it works")}</h2>
+    const meta = state.meta || {}, counts = { US: 0, HK: 0, ETF: 0 }, rf = meta.risk_free || {};
+    (state.index || []).forEach((x) => { counts[x.m] = (counts[x.m] || 0) + 1; if (x.t === "ETF") counts.ETF += 1; });
+    const stat = (a, b, v, s) => `<div class="stat"><div class="label">${L(a, b)}</div><div class="value" style="font-size:18px">${v}</div>${s ? `<div class="muted small">${s}</div>` : ""}</div>`;
+    box.innerHTML = `<h1>${L("Method & equations", "How it works")}</h1>
+      ${toc([["m-now", L("The site today", "The site today")], ["m-steps", L("Methodology", "How the numbers are made, step by step")]].concat(cats.map((c, i) => ["m-c" + i, catName(c)])))}
+      <div class="card" id="m-now"><h2>${L("The site today", "The site today")}</h2><div class="grid g4">
+        ${stat("Securities covered", "Stocks and ETFs covered", (state.index || []).length.toLocaleString(), L(`US ${counts.US} · HK ${counts.HK} · incl. ${counts.ETF} ETFs`, `US ${counts.US} · HK ${counts.HK} · of which ETFs ${counts.ETF}`))}
+        ${stat("Last model run", "Last full update", esc((meta.generated_utc || "–").replace("T", " ")) + " UTC", meta.generated_utc ? C.ago(meta.generated_utc.replace(" ", "T").replace(/Z?$/, "Z")) : "")}
+        ${stat("Risk-free rate, 1 year", "Safe interest rate, 1 year", `US ${pct(rf.US, 2)} · HK ${pct(rf.HK, 2)}`)}
+        ${stat("Coverage stage", "What is covered so far", meta.phase === "all" ? L("All listed stocks", "All listed stocks") : meta.phase === "phase1" ? L("Largest stocks (phase 1)", "The largest companies (first stage)") : esc(meta.phase || "–"))}</div>
+        ${L.p("All figures come from a quantitative model on public data, refreshed after each market close; prices and quick-trade scores every few minutes while the market trades. Forecasts are probability intervals, not guarantees, and this is not investment advice. Short-horizon volatility intervals are validated on the <a href=\"#/track\">Track record</a> page; short-horizon direction is close to random.",
+          "Every number on this site is worked out by a computer model from public data and is refreshed after each market close. Prices and quick-trade scores also change every few minutes while the market is open. The forecasts are ranges and odds, not promises, and this is not investment advice. How well the short-term ranges (how much prices swing) hold up is shown honestly on the <a href=\"#/track\">Track record</a> page; which way prices go in the short term is close to a coin flip.", "small")}</div>
+      <div class="card" id="m-steps"><h2>${L("Methodology", "How it works, step by step")}</h2>
       <ol>
         ${L.li("<b>Data (after each market close, free, no API keys):</b> prices from Yahoo Finance's public chart service (a Hong Kong day Yahoo drops again is kept from the night before; fund prices of 18 and 21 December 2026 come from HKEX's daily quotations); company announcements from SEC EDGAR and HKEXnews, with Hong Kong ex-dividend dates; US financial statements from SEC EDGAR (exact filing dates); HK statements from Yahoo plus HKEX results announcements (exact release times, report text); director dealings (HKEX), insider transactions (SEC), short selling (FINRA, HKEX, SFC), option-implied volatility (HKEX), interest rates (US Treasury, HKMA), factor returns (Kenneth French) and country risk (Damodaran).",
           "<b>Collect the numbers (after each market close, free):</b> share prices from Yahoo Finance (when it loses a Hong Kong day it already had, the site keeps the one from the night before; the Hong Kong fund prices of 18 and 21 December 2026 come from the exchange's own daily file); official company news from the US regulator and the Hong Kong exchange, with the days Hong Kong dividends leave the price; US company accounts from the US regulator (SEC EDGAR, with the exact dates they came out); Hong Kong accounts from Yahoo and from the exchange's results announcements (exact times and the report text); what directors buy and sell (HKEX, SEC); how many shares are bet against (FINRA, HKEX, SFC); how much movement the options market expects (HKEX); interest rates (US Treasury, HKMA); styles of investing (Kenneth French); and country risk (Damodaran).")}
@@ -714,12 +939,12 @@
         'Being advanced isn\'t the goal in itself: a model only gets a say in the forecasts if it forecasts better on data it had not seen. Every equation links to a lesson that works it out step by step (<a href="#/maths">Learn the maths</a>).', "small")}
       ${L.p("<b>Limitations:</b> no model forecasts prices exactly; free data has gaps (delisted stocks are missing, so backtests of the 1-year ranking model are upward-biased: see survivorship bias on the Track record page; some HK reports can't be parsed). Every gap is disclosed on the stock page rather than filled with assumptions.",
         "<b>What it can't do:</b> no model can predict prices exactly. Free data has gaps: companies that left the stock market are missing, so the past tests of the 1-year model look better than real life (see survivorship bias on the Track record page), and some Hong Kong reports can't be read by the computer. Every gap is shown on the share's page instead of being filled with guesses.", "small muted")}</div>
-      ${cats.map((c) => `<div class="card"><h2>${catName(c)}</h2><div style="overflow:auto"><table class="small"><thead><tr><th>#</th><th>${L("Method", "What it does")}</th><th>${L("Rationale", "Why it is used")}</th><th>${L("Institutional use", "Who uses it")}</th><th>Source</th></tr></thead><tbody>
+      ${cats.map((c, i) => `<div class="card" id="m-c${i}"><h2>${catName(c)}</h2><div class="wide"><table class="small stack"><thead><tr><th>#</th><th>${L("Method", "What it does")}</th><th>${L("Rationale", "Why it is used")}</th><th>${L("Institutional use", "Who uses it")}</th><th>Source</th></tr></thead><tbody>
         ${window.EQUATIONS.filter((e) => e.c === c).map((e) => `<tr><td>${e.n}</td><td><b>${L(esc(e.name), esc(e.np || e.name))}</b>${tierTag(e.n)}<div>${L(esc(e.pro || e.p || ""), esc(e.p || ""))}</div>${lessonLink(e.n, "")}<details><summary class="small muted">${L("show the maths", "show the maths")}</summary><div class="mono">${esc(e.f)}</div></details></td><td>${L(esc(e.why), esc(e.wp || e.why))}</td><td>${L(esc((window.USED_BY || {})[e.n] || ""), esc((window.USED_BY_PLAIN || {})[e.n] || (window.USED_BY || {})[e.n] || ""))}</td><td class="muted">${esc(e.src)}</td></tr>`).join("")}
       </tbody></table></div></div>`).join("")}`;
   }
-  async function trackPage() {
-    await loadIndex();
+  async function trackPage(box) {
+    await Promise.all([loadIndex(), need("year")]);
     const [us, hk] = await Promise.all([loadMarket("US"), loadMarket("HK")]);
     const ra = window.INVEST.rangeTrack;
     const lt = state.meta.live_track_record || {};
@@ -727,7 +952,8 @@
     const H = (us) => [L(`${us ? "United States" : "Hong Kong"}: 1-year model, walk-forward backtest`, `${us ? "United States" : "Hong Kong"}: how the 1-year model did on past years it had not seen`),
       L(`${us ? "United States" : "Hong Kong"}: short-horizon models (1 day to 1 month)`, `${us ? "United States" : "Hong Kong"}: how the short-term models did (1 day to 1 month)`)];
     const D = L("Direction models", "Guessing which way prices will go");
-    app.innerHTML = `<div class="card"><h2>${L("Live track record", "How the forecasts turned out, live")}</h2>
+    box.innerHTML = `<h1>${L("Track record", "Were the forecasts right?")}</h1>${verdict(us, hk)}
+      <div class="card"><h2>${L("Live track record", "How the forecasts turned out, live")}</h2>
       ${lt.status === "ok" ? L.p(`Forecasts issued one year ago: ${pct(lt.inside_80pct_band, 1)} of prices ended inside the 80% interval (target 80%); directional accuracy ${pct(lt.direction_hit_rate, 1)} (n = ${lt.n}).`,
           `Forecasts made one year ago: ${pct(lt.inside_80pct_band, 1)} of prices ended inside the "80% likely" range (it should be about 80%), and the direction was right ${pct(lt.direction_hit_rate, 1)} of the time (${lt.n} forecasts checked).`)
         : `<p class="muted">${L(`${esc(st[0])}${lt.first_archive ? ` (first archived forecast: ${esc(lt.first_archive)})` : ""}.`, `${esc(st[1])}${lt.first_archive ? ` (the first saved forecasts are from ${esc(lt.first_archive)})` : ""}.`)}</p>`}</div>
@@ -737,25 +963,105 @@
       <div class="card"><h2>${H(false)[1]}</h2>${ra(hk)}<h3>${D}</h3>${window.INVEST.shortTrack(hk)}</div>`;
   }
 
-  // ---------------------------------------------------------------- router
-  async function route() {
-    const h = decodeURIComponent(location.hash || "#/");
-    window.scrollTo(0, 0);
-    try {
-      if (h.startsWith("#/stock/")) await stockPage(h.slice(8));
-      else if (h === "#/method") methodPage();
-      else if (h === "#/learn") app.innerHTML = window.PLAIN.guide(window.SIMPLE.proGuide());
-      else if (h === "#/invest") await window.INVEST.investPage(app);
-      else if (h.startsWith("#/maths")) await window.SCHOOL.page(app, h.length > 8 ? h.slice(8) : null);
-      else if (h === "#/track") await trackPage();
-      else if (h === "#/experts") await window.EXPERTS.page(app);
-      else if (h === "#/quick") await window.QUICK.page(app);
-      else if (h === "#/pro") await window.PRO.page(app);
-      else await home();
-    } catch (e) {
-      app.innerHTML = `<div class="card"><h2>${L("Data not available", "Data not available yet")}</h2><p class="muted">${esc(e.message)}. ${L("The nightly job may not have run yet.", "The nightly update may not have run yet. Please try again later.")}</p></div>`;
-    }
+  // ------------------------------------------------------------------ the frame around every page: menus, colours, where the reader is
+  const learnBtn = document.getElementById("learn-btn"), moreBtn = document.getElementById("more-btn");
+  const MENUS = [[learnBtn, document.getElementById("learn-menu")], [moreBtn, document.getElementById("more-sheet")]];
+  function menu(btn, on) { const m = MENUS.find(([b]) => b === btn)[1]; m.hidden = !on; btn.setAttribute("aria-expanded", on ? "true" : "false"); document.body.classList.toggle("sheet-open", !document.getElementById("more-sheet").hidden); }
+  const closeMenus = () => MENUS.forEach(([b, m]) => { if (!m.hidden) menu(b, false); });
+  MENUS.forEach(([b, m]) => { b.onclick = () => { const on = m.hidden; closeMenus(); menu(b, on); if (on) m.querySelector("a").focus(); }; });
+  document.addEventListener("click", (e) => { MENUS.forEach(([b, m]) => { if (!m.hidden && !b.contains(e.target) && (!m.contains(e.target) || e.target === m)) menu(b, false); }); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") MENUS.forEach(([b, m]) => { if (!m.hidden) { menu(b, false); b.focus(); } }); });
+  // light, dark or automatic (site/lang.js keeps the choice)
+  const themeButtons = () => document.querySelectorAll("[data-theme-btn]").forEach((b) => { const on = b.dataset.themeBtn === L.theme(); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false"); });
+  document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-theme-btn]"); if (b) L.setTheme(b.dataset.themeBtn); });
+  document.addEventListener("theme:change", themeButtons);
+  themeButtons();
+  // the page the reader is on is marked in both menus
+  function mark(at) {
+    const here = "#/" + (at.page === "home" ? "" : at.page);
+    document.querySelectorAll(".mainnav a, .tabbar a, .sheet a").forEach((a) => { if (a.getAttribute("href") === here) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+    MENUS.forEach(([b, m]) => b.classList.toggle("here", !!m.querySelector("[aria-current]")));
   }
+  function setTitle(t, whole) { document.title = whole ? t : t + " · Stock Price Prediction"; }
+  document.addEventListener("click", (e) => {                 // the page that is already open: back to its top
+    const a = e.target.closest && e.target.closest(".top a, .tabbar a, .sheet a");
+    if (a && a.getAttribute("href") === (location.hash || "#/")) { closeMenus(); window.scrollTo({ top: 0, behavior: "smooth" }); }
+    if (e.target.closest && e.target.closest("[data-search]")) { q.focus(); q.select(); }
+  });
+  const upBtn = document.getElementById("to-top");
+  upBtn.onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
+
+  // ------------------------------------------------------------------ where the reader was on each page: Back returns to the same place
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+  let spot = null, moving = true, places = {};
+  try { places = JSON.parse(sessionStorage.getItem("places") || "{}"); } catch (e) { places = {}; }
+  window.addEventListener("scroll", () => { upBtn.hidden = window.scrollY < 2500; if (!moving && spot) places[spot] = Math.round(window.scrollY); }, { passive: true });
+  window.addEventListener("pagehide", () => { try { sessionStorage.setItem("places", JSON.stringify(places)); } catch (e) { /* private browsing */ } });
+  // null: a page opened by a link. A number: the reader came back to it, and this is where they were
+  function visit() {
+    const k = history.state && history.state.k;
+    if (k) { spot = k; return places[k] || 0; }
+    spot = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    try { history.replaceState({ k: spot }, ""); } catch (e) { /* a page saved to disk */ }
+    return null;
+  }
+  // parts of a page arrive one after the other, so the place is kept for a moment, until the reader moves
+  function hold(y) {
+    let n = 0;
+    const evs = ["wheel", "touchstart", "keydown", "pointerdown"], stop = () => { n = 99; };
+    evs.forEach((e) => window.addEventListener(e, stop, { once: true, passive: true }));
+    const step = () => { if (n >= 15) { moving = false; evs.forEach((e) => window.removeEventListener(e, stop)); return; } n++; if (Math.abs(window.scrollY - y) > 2) window.scrollTo(0, y); setTimeout(step, 100); };
+    step();
+  }
+
+  // ------------------------------------------------------------------ router
+  const NAME = { home: "Stock rankings", quick: "Quick trades", experts: "YouTube & news", watch: "Watchlist", invest: "Invest my money", learn: "Beginner's guide", pro: "Think like a pro", maths: "Learn the maths", method: "Method & equations", track: "Track record", unknown: "Page not found" };
+  const draw = {
+    home: homePage,
+    quick: async (box) => { await need("quick"); await window.QUICK.page(box); },
+    experts: async (box) => { await Promise.all([need("news"), loadIndex()]); await window.EXPERTS.page(box); },
+    watch: async (box) => { await loadIndex(); box.innerHTML = `<h1>Watchlist</h1><div></div>`; window.WATCH.page(box.lastElementChild, (ids) => ids.map((id) => state.byId().get(id)).filter(Boolean), (el, rows) => drawList(el, rows, {})); },
+    invest: async (box) => { await Promise.all([need("year"), loadIndex()]); await window.INVEST.investPage(box); },
+    learn: async (box) => { await need("learn"); box.innerHTML = window.PLAIN.guide(window.SIMPLE.proGuide()); },
+    pro: async (box) => { await need("company", "news"); await window.PRO.page(box); },
+    maths: async (box, at) => { await need("score"); await window.SCHOOL.page(box, at.arg); },
+    method: methodPage,
+    track: trackPage,
+    unknown: async (box, at) => { await loadIndex(); notFound(box, at.text); },
+  };
+  let turn = 0;
+  async function route() {
+    const at = C.address(location.hash), no = ++turn, stop = () => no !== turn;
+    if (!at) return;                                          // "#something": not a page (openPart() goes there)
+    moving = true;
+    const back = visit();
+    closeMenus(); closeSuggest(); q.value = ""; mark(at);
+    document.body.classList.remove("mini"); document.getElementById("top-mini").hidden = true;
+    let box = null;
+    const same = at.page === "stock" && cur && cur.id === at.id && cur.mode === vmode() && document.body.contains(cur.box);
+    if (same) {
+      await openTab(at.tab);
+      if (stop()) return;
+      const go2 = cur.goTo, top = Math.round(document.getElementById("tabs-top").getBoundingClientRect().top + window.scrollY - barHeight());
+      cur.goTo = null;
+      if (back !== null) hold(back); else { if (window.scrollY > top) window.scrollTo(0, top); if (go2) openPart(go2); moving = false; }
+      return;
+    }
+    cur = null;
+    box = document.createElement("div"); box.className = "page"; box.dataset.page = at.page;
+    box.innerHTML = `<div class="skel" style="height:44px;width:60%"></div><div class="card skel" style="height:260px"></div><div class="card skel" style="height:420px"></div><p class="sr" role="status">Loading</p>`;
+    app.replaceChildren(box);
+    if (back === null) window.scrollTo(0, 0);
+    setTitle(at.page === "stock" ? at.id : NAME[at.page]);
+    try { await (at.page === "stock" ? stockPage(box, at.id, at.tab, stop) : draw[at.page](box, at)); }
+    catch (e) { if (stop()) return; if (window.console) console.error(e); failed(box, route); }
+    if (stop()) return;
+    if (back !== null) hold(back); else moving = false;
+    if (no > 1) app.focus({ preventScroll: true });
+  }
+  const barHeight = () => document.querySelector("header.top").offsetHeight;
+  // the same page again (another value method): the reader stays where they are
+  function redraw() { const y = window.scrollY; if (spot) places[spot] = Math.round(y); return route(); }
   window.addEventListener("hashchange", route);
   route();
 })();
