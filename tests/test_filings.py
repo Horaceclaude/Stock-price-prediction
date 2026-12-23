@@ -123,6 +123,7 @@ def test_results_calendar_is_extended_not_replaced():
 
 
 def test_refresh_between_full_runs(tmp_path, monkeypatch):
+    pytest.importorskip("pandas")
     """the lists are read again between two full runs; a worse reading never replaces a good one"""
     import pandas as pd
     from engine.data import universe
