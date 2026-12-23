@@ -1,12 +1,12 @@
 {
- "checked_on": "2026-12-22",
+ "checked_on": "2026-12-23",
  "applies_days": 7,
- "window": "news from 8 to 22 December 2026 and events up to 30 December 2026, found by web search on 22 December 2026. Pages were read as search extracts, not opened one by one; HKEXnews documents were read in full.",
- "who": "Names near the top of the list, and every security the same sector news touches. A name that isn't listed here was not checked by a person: it gets 0 points for this part.",
+ "window": "news from 8 to 23 December 2026 and events up to 31 December 2026, found by web search on 22 and 23 December 2026. Pages were read as search extracts, not opened one by one; HKEXnews documents were read in full.",
+ "who": "Names near the top of the list, the year's US losers that could become a Buy at the turn of the year, and every security the same sector news touches. A name that isn't listed here was not checked by a person: it gets 0 points for this part.",
  "rules": [
   "analyst downgrade: -3",
   "analyst target price cut, rating kept: -2",
-  "weak sales update that isn't a results announcement: -2",
+  "weak business update that isn't a results announcement (sales, deliveries, monthly loan losses): -2",
   "sector or market news that explains a fall and is still open (a law, interest rates, a commodity price): -2",
   "news that directly hurts the company's own business (for example a law aimed at it): -4",
   "results or guidance worse than expected, if the official-news part hasn't already taken points: -4",
@@ -16,6 +16,64 @@
   "a cause marked lasting: no Buy"
  ],
  "groups": [
+  {
+   "name": "US chip and AI-hardware shares",
+   "ids": [
+    "US:NVDA",
+    "US:AMD",
+    "US:MRVL",
+    "US:MPWR",
+    "US:ALAB",
+    "US:ARM",
+    "US:ON",
+    "US:INTC",
+    "US:STM",
+    "US:UMC",
+    "US:ASX",
+    "US:MU",
+    "US:ADI",
+    "US:AVGO",
+    "US:QCOM",
+    "US:NXPI",
+    "US:TXN",
+    "US:CDNS",
+    "US:SNPS",
+    "US:TER",
+    "US:KLAC",
+    "US:LRCX",
+    "US:AMAT",
+    "US:ASML",
+    "US:SMH",
+    "US:SOXX",
+    "US:SOXL",
+    "US:NVDL",
+    "US:EWT",
+    "US:COHR",
+    "US:LITE",
+    "US:CIEN",
+    "US:CLS",
+    "US:JBL",
+    "US:FLEX",
+    "US:VRT",
+    "US:KEYS"
+   ],
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "U.S. News",
+     "url": "https://www.usnews.com/news/top-news/articles/2026-12-22/trump-says-well-see-when-asked-if-he-will-sign-ai-chips-export-control-bill",
+     "title": "The US Congress passed a law that limits sales of advanced chips and chip-making machines to China. The President has not said whether he will sign it. Chip shares fell together on 22 December",
+     "effect": -2,
+     "why": "a law that limits chip sales to China waits for the President's decision"
+    }
+   ],
+   "cause": [
+    "unclear",
+    "regulatory and open: the chip-export bill passed Congress (20-21 December 2026) and awaits the President's decision",
+    "open: the US Congress passed a law that limits chip sales to China (20-21 December 2026), and the President has not decided yet",
+    "https://www.usnews.com/news/top-news/articles/2026-12-22/trump-says-well-see-when-asked-if-he-will-sign-ai-chips-export-control-bill"
+   ]
+  },
   {
    "name": "Hang Seng Tech funds",
    "ids": [
@@ -681,23 +739,13 @@
   "US:GILD": {
    "items": [
     {
-     "date": "2026-12-14",
-     "source": "TradingKey",
-     "url": "https://www.tradingkey.com/news/market-movers/262348205-market-movers-gild-20261214",
-     "title": "The shares fell 4.0% on doubts whether its new blood-cancer therapy anito-cel is better than a rival treatment",
+     "date": "2026-12-22",
+     "source": "Gilead",
+     "url": "https://investors.gilead.com/news/news-details/2026/FDA-Approves-ZENDDMYA-anitocabtagene-autoleucel-or-anito-cel-a-Single-Infusion-CAR-T-Cell-Therapy-for-Relapsed-or-Refractory-Multiple-Myeloma/default.aspx",
+     "title": "The US drug regulator approved its new blood-cancer therapy anito-cel (brand name Zenddmya) one day before the deadline. The shares closed higher that day, so the good news is already in the price",
      "effect": 0,
-     "why": "counted under the decision that is due"
+     "why": "good news, but already in the price"
     }
-   ],
-   "cause": [
-    "unclear",
-    "event risk: doubts about the cell therapy anito-cel ahead of the FDA decision (target date 23 December 2026)",
-    "open: people doubt its new cancer therapy anito-cel, and the US drug regulator's decision is due by 23 December 2026",
-    "https://www.gilead.com/news/news-details/2026/gilead-and-kite-advance-leadership-with-new-data-across-pipeline-and-portfolio-at-ash-2026"
-   ],
-   "block": [
-    "the FDA decision on the cell therapy anito-cel is due by 23 December 2026 (binary event)",
-    "the US drug regulator decides on its new cancer therapy anito-cel by 23 December 2026: a yes or a no can move the price sharply overnight"
    ]
   },
   "US:TRV": {
@@ -998,6 +1046,447 @@
      "its parent group buys the company for HK$3.00 cash a share: approved on 30 November 2026, and the price will not be raised. Planned dates: last trading day 5 January 2027, court hearing 21 January, off the exchange on 1 February",
      "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1130/2026113001303.pdf"
     ]
+   ]
+  },
+  "US:SN": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "Yahoo Finance",
+     "url": "https://finance.yahoo.com/healthcare/articles/sharkninja-shares-drop-fda-flags-195119529.html",
+     "title": "The US health regulator (FDA) is looking into reports of eye damage and skin burns from the company's Shark CryoGlow LED face masks. No recall has been ordered; the cause is not known yet. The shares closed 6.9% lower that day",
+     "effect": -4,
+     "why": "the US health regulator is looking into injuries from one of its products"
+    },
+    {
+     "date": "2026-12-22",
+     "source": "The Seattle Times",
+     "url": "https://www.seattletimes.com/business/fda-reviewing-sharkninja-led-face-masks-after-users-report-burns-eye-damage/",
+     "title": "The company says it is working with the regulator while the reports are evaluated",
+     "effect": 0,
+     "why": "the company's answer"
+    }
+   ],
+   "cause": [
+    "unclear",
+    "company-specific and open: FDA safety review of the CryoGlow LED masks announced on 22 December 2026 (eye injuries, burns; no recall so far)",
+    "open: the US health regulator (FDA) is looking into injuries (eyes, burns) from its CryoGlow LED face masks since 22 December 2026; no recall so far",
+    "https://finance.yahoo.com/healthcare/articles/sharkninja-shares-drop-fda-flags-195119529.html"
+   ],
+   "block": [
+    "the FDA safety review of its CryoGlow LED face masks is open (announced 22 December 2026)",
+    "the US health regulator is still looking into injuries from its CryoGlow LED face masks (since 22 December 2026)",
+    "https://finance.yahoo.com/healthcare/articles/sharkninja-shares-drop-fda-flags-195119529.html"
+   ]
+  },
+  "US:NVDA": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "Stock Analysis",
+     "url": "https://stockanalysis.com/news/nvidia-credit-rating-cut-sp-aa-minus/",
+     "title": "The rating agency S&P cut Nvidia's credit rating from AA to AA- with a negative outlook: weak controls, and open investigations into possible breaches of export rules (no breach has been established)",
+     "effect": -4,
+     "why": "its credit rating was cut and investigations are open"
+    }
+   ],
+   "cause": [
+    "lasting",
+    "fundamental: S&P downgrade to AA- (governance, export-control investigations, 22 December 2026) and a chip-export bill awaiting the President's decision",
+    "probably lasting: S&P cut its credit rating because of weak controls and open investigations (22 December 2026), and a law that limits chip sales to China waits for the President's decision",
+    "https://stockanalysis.com/news/nvidia-credit-rating-cut-sp-aa-minus/"
+   ]
+  },
+  "US:CTSH": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "TipRanks (The Fly)",
+     "url": "https://www.tipranks.com/news/the-fly/cognizant-assumed-at-in-line-from-outperform-at-evercore-isi-thefly-news-2",
+     "title": "A new analyst at Evercore ISI took over and rates it In Line; before, the firm said Outperform",
+     "effect": -3,
+     "why": "Evercore ISI lowered its rating"
+    }
+   ]
+  },
+  "US:NKE": {
+   "items": [
+    {
+     "date": "2026-12-21",
+     "source": "Investing.com",
+     "url": "https://www.investing.com/news/analyst-ratings/williams-trading-cuts-nike-stock-rating-to-sell-on-headwinds-slashes-price-target-to-21-93CH-5097559",
+     "title": "Williams Trading downgraded Nike from Hold to Sell and cut its price target from $28 to $21, after the quarterly results of 17 December",
+     "effect": -3,
+     "why": "Williams Trading downgraded it to a sell rating"
+    }
+   ]
+  },
+  "US:UBER": {
+   "items": [
+    {
+     "date": "2026-12-11",
+     "source": "MarketBeat",
+     "url": "https://www.marketbeat.com/instant-alerts/analyst-uber-technologies-nyse-uber-downgraded-by-wells-fargo-company-to-equal-weight-2026-12-11/",
+     "title": "Wells Fargo downgraded Uber to Equal Weight and cut its price target from $87 to $64: it expects driverless taxis to take part of its business",
+     "effect": -3,
+     "why": "Wells Fargo downgraded it"
+    }
+   ]
+  },
+  "US:CRH": {
+   "items": [
+    {
+     "date": "2026-12-10",
+     "source": "GuruFocus",
+     "url": "https://www.gurufocus.com/news/9251067/why-is-crh-crh-stock-down-today-bnp-paribas-downgrade-weighs",
+     "title": "BNP Paribas Exane downgraded CRH from Outperform to Neutral with a $108 target",
+     "effect": -3,
+     "why": "BNP Paribas downgraded it"
+    }
+   ]
+  },
+  "US:NOW": {
+   "items": [
+    {
+     "date": "2026-12-21",
+     "source": "MarketBeat",
+     "url": "https://www.marketbeat.com/instant-alerts/price-servicenow-nyse-now-stock-falls-11-on-analyst-downgrade-2026-12-21/",
+     "title": "Wells Fargo cut its price target from $175 to $150 and kept its good rating (Overweight)",
+     "effect": -2,
+     "why": "Wells Fargo cut its price target"
+    }
+   ]
+  },
+  "US:ADBE": {
+   "items": [
+    {
+     "date": "2026-12-09",
+     "source": "Stock Analysis",
+     "url": "https://stockanalysis.com/news/adbe-q4-fy2026-earnings-weak-outlook/",
+     "title": "Quarterly results were a little better than expected, but the sales forecast for the next business year ($27.9 to $28.1 billion) was about $1 billion below what analysts expected; the shares fell",
+     "effect": -4,
+     "why": "its sales forecast was below what analysts expected"
+    }
+   ]
+  },
+  "US:COF": {
+   "items": [
+    {
+     "date": "2026-12-14",
+     "source": "Company filing, reported by Glenbrook",
+     "url": "https://glenbrook.com/payments_news/capital-one-card-charge-offs-jump-to-4-64-in-november-on-discover-switch/",
+     "title": "Card loans it had to write off rose to 4.64% in November (October: 4.02%); the company says part of this comes from moving the Discover cards to its own system",
+     "effect": -2,
+     "why": "more card loans had to be written off"
+    },
+    {
+     "date": "2026-12-21",
+     "source": "Kalkine",
+     "url": "https://kalkine.com/news/financial/how-a-roughly-993-million-dollar-cash-deal-for-carscom-put-capital-one-nysecof-in-the-spotlight",
+     "title": "It agreed to buy the car website Cars.com for about $993 million in cash",
+     "effect": 0,
+     "why": "a purchase can go either way"
+    }
+   ]
+  },
+  "US:AXP": {
+   "items": [
+    {
+     "date": "2026-12-15",
+     "source": "24/7 Wall St.",
+     "url": "https://247wallst.com/investing/2026/12/16/amex-stock-write-offs-are-rising-are-wealthy-cardholders-starting-to-struggle/",
+     "title": "Card loans it had to write off rose for the second month in a row, to 1.7% in November (October: 1.6%)",
+     "effect": -2,
+     "why": "more card loans had to be written off"
+    }
+   ]
+  },
+  "US:BA": {
+   "items": [
+    {
+     "date": "2026-12-08",
+     "source": "GuruFocus",
+     "url": "https://www.gurufocus.com/news/9245580/boeing-ba-slips-as-november-deliveries-fall-to-45-well-short-of-2026-targets",
+     "title": "Boeing delivered 45 planes in November and is far from its delivery goals for 2026",
+     "effect": -2,
+     "why": "it delivers fewer planes than planned"
+    }
+   ]
+  },
+  "US:HBAN": {
+   "items": [
+    {
+     "date": "2026-12-14",
+     "source": "GuruFocus",
+     "url": "https://www.gurufocus.com/news/9254981/why-huntington-hban-stock-is-up-today-cyber-incident-update",
+     "title": "The shares fell 6.7% on 11 December after hackers claimed to have stolen the bank's data. The bank says it is looking into it and that no customer accounts were affected; the shares rose again on 14 December",
+     "effect": 0,
+     "why": "looks settled for now"
+    }
+   ]
+  },
+  "US:APP": {
+   "items": [
+    {
+     "date": "2026-12-16",
+     "source": "Kalkine",
+     "url": "https://kalkine.com/news/technology/applovin-nasdaqapp-stock-trading-up-today-as-15-billion-criteo-bid-and-bigger-buyback-extend-rebound",
+     "title": "It offered $1.5 billion in cash for the advertising company Criteo and plans to buy back more of its own shares",
+     "effect": 0,
+     "why": "can go either way"
+    }
+   ]
+  },
+  "US:BSX": {
+   "items": [
+    {
+     "date": "2026-12-18",
+     "source": "24/7 Wall St.",
+     "url": "https://247wallst.com/investing/2026/12/22/boston-scientific-stock-is-having-its-worst-year-since-it-went-public-in-1992/",
+     "title": "The EU allowed a planned purchase on the condition that it first sells one product line",
+     "effect": 0,
+     "why": "can go either way"
+    }
+   ]
+  },
+  "US:HUM": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "GuruFocus",
+     "url": "https://www.gurufocus.com/news/9268190/humana-hum-down-39-but-still-overvalued",
+     "title": "The shares fell 3.9%; no company news that explains it was found",
+     "effect": 0,
+     "why": "no reason found"
+    }
+   ]
+  },
+  "US:WDAY": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 8 to 23 December 2026 was found that would move Workday",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:ISRG": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 8 to 23 December 2026 was found that would move Intuitive Surgical",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:TEAM": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 8 to 23 December 2026 was found that would move Atlassian",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:CEG": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 8 to 23 December 2026 was found that would move Constellation Energy",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:INTU": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 8 to 23 December 2026 was found that would move Intuit",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:ZTS": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 8 to 23 December 2026 was found that would move Zoetis",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:DASH": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 8 to 23 December 2026 was found that would move DoorDash",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:APO": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 8 to 23 December 2026 was found that would move Apollo",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:BX": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 8 to 23 December 2026 was found that would move Blackstone",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:KKR": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 8 to 23 December 2026 was found that would move KKR",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:MELI": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 8 to 23 December 2026 was found that would move MercadoLibre",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:BKNG": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 8 to 23 December 2026 was found that would move Booking Holdings",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:NFLX": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 8 to 23 December 2026 was found that would move Netflix",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:PDD": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 8 to 23 December 2026 was found that would move PDD",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:TME": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 8 to 23 December 2026 was found that would move Tencent Music",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:INFY": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 8 to 23 December 2026 was found that would move Infosys",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:HDB": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 8 to 23 December 2026 was found that would move HDFC Bank",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:LNG": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news from 8 to 23 December 2026 was found that would move Cheniere Energy",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "US:LITE": {
+   "items": [
+    {
+     "date": "2026-12-22",
+     "source": "Marvell (filing with the US SEC)",
+     "url": "https://investor.marvell.com/sec-filings/all-sec-filings/content/0001104659-26-140110/tm2630233-11_424b3.htm",
+     "title": "Marvell is buying Lumentum: 4.5 Marvell shares for each Lumentum share (agreed on 1 November 2026). The papers for the shareholders' vote came out on 22 December, so the price moves with Marvell's",
+     "effect": 0,
+     "why": "the price follows Marvell's"
+    }
    ]
   }
  }
