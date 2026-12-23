@@ -26,12 +26,12 @@ from html import unescape
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import hkex
 from .http import Http, SecNotConfigured
 
 log = logging.getLogger(__name__)
 WINDOW_DAYS = 24                      # calendar days kept: about 16 trading days
-HKEX_SEARCH = hkex.NEWS + "/search/titleSearchServlet.do"
+HKEX = "https://www1.hkexnews.hk"            # = hkex.NEWS; hkex needs numpy and pandas, which the live job doesn't install
+HKEX_SEARCH = HKEX + "/search/titleSearchServlet.do"
 
 # ---------------------------------------------------------------------- what each filing is
 # most serious first: a filing with several items gets the first kind that matches
@@ -232,7 +232,7 @@ def hk_market(http: Http, since: date, today: date, fresh: bool = False) -> tupl
                 continue
             m = re.search(r"\[(.*)\]", cat)
             row = {"d": t.date().isoformat(), "t": t.strftime("%H:%M"), "k": kind, "c": (m.group(1) if m else cat)[:90],
-                   "h": title[:150], "u": hkex.NEWS + r["FILE_LINK"] if r.get("FILE_LINK") else None}
+                   "h": title[:150], "u": HKEX + r["FILE_LINK"] if r.get("FILE_LINK") else None}
             for code in {int(x) for x in re.findall(r"\d{4,5}", str(r.get("STOCK_CODE")))}:
                 by.setdefault(code, []).append(row)
         d -= timedelta(days=1)
@@ -336,7 +336,7 @@ def hk_dividends(http: Http, codes: dict[int, str], today: date, old: dict | Non
     todo = []
     for r in rows:
         ids = {codes[int(c)] for c in re.findall(r"\d{4,5}", str(r.get("STOCK_CODE"))) if int(c) in codes}
-        if ids and r.get("FILE_LINK") and hkex.NEWS + r["FILE_LINK"] not in known:
+        if ids and r.get("FILE_LINK") and HKEX + r["FILE_LINK"] not in known:
             todo.append((datetime.strptime(str(r["DATE_TIME"]), "%d/%m/%Y %H:%M"), ids, r))
     todo.sort(key=lambda q: q[0], reverse=True)
     new, unread, begun = [], len(todo[limit:]), time.monotonic()
@@ -345,7 +345,8 @@ def hk_dividends(http: Http, codes: dict[int, str], today: date, old: dict | Non
             unread += len(todo[:limit]) - n
             log.warning("dividend forms: %.0f seconds spent, %d left for the next run", budget, unread)
             break
-        text = hkex.pdf_text(http, hkex.NEWS + r["FILE_LINK"], str(r.get("NEWS_ID") or "") or None)
+        from . import hkex
+        text = hkex.pdf_text(http, HKEX + r["FILE_LINK"], str(r.get("NEWS_ID") or "") or None)
         if text is None:
             unread += 1
             continue
@@ -357,7 +358,7 @@ def hk_dividends(http: Http, codes: dict[int, str], today: date, old: dict | Non
     for t, ids, r, f in new:
         fx = f["hkd"] or {"HKD": 1.0, "USD": USD_HKD, "RMB": rmb}.get(f["ccy"] or "")
         row = {"x": f["x"], "a": round(f["amt"] * fx, 4) if f["amt"] and fx else None, "raw": f"{f['ccy']} {f['amt']:.6g}" if f["amt"] else None,
-               "d": t.date().isoformat(), "t": t.strftime("%H:%M"), "u": hkex.NEWS + r["FILE_LINK"], "k": f["k"], "up": f["up"]}
+               "d": t.date().isoformat(), "t": t.strftime("%H:%M"), "u": HKEX + r["FILE_LINK"], "k": f["k"], "up": f["up"]}
         for i in ids:
             have.setdefault(i, []).append(row)
     since = (today - timedelta(days=10)).isoformat()

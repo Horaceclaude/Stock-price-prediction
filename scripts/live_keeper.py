@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -64,6 +65,18 @@ def gh(method: str, path: str, token: str, body: dict | None = None, timeout: fl
     return r.json() if r.content else None
 
 
+def patiently(what: str, f, tries: int = 4, wait_s: float = 15):
+    """The answer of f(). A short trouble of the network must not end a run, so it is asked a few times before giving up."""
+    for i in range(1, tries + 1):
+        try:
+            return f()
+        except (RuntimeError, OSError, ValueError) as exc:       # an error of requests is an OSError
+            if i == tries:
+                raise
+            print(f"{what}: {type(exc).__name__} {exc}; trying again", flush=True)
+            time.sleep(wait_s * i)
+
+
 def active_runs(repo: str, token: str) -> list[dict]:
     j = gh("GET", f"/repos/{repo}/actions/workflows/{WORKFLOW}/runs?per_page=30", token) or {}
     return [{"id": int(r["id"]), "status": r["status"], "created_at": r["created_at"]}
@@ -82,7 +95,7 @@ def wait_until_done(repo: str, token: str, run_id: int, timeout_s: float = 900) 
         try:
             if (gh("GET", f"/repos/{repo}/actions/runs/{run_id}", token) or {}).get("status") == "completed":
                 return True
-        except RuntimeError as exc:
+        except (RuntimeError, OSError) as exc:
             print("checking the previous run:", exc, flush=True)
         time.sleep(10)
     return False
@@ -192,16 +205,27 @@ class Branch:
     def __init__(self, folder: Path, repo: str, token: str):
         self.folder, self.url = folder, f"https://x-access-token:{token}@github.com/{repo}.git"
 
-    def git(self, *args, check=True):
-        return subprocess.run(["git", "-C", str(self.folder), *args], check=check, capture_output=True, text=True,
-                              env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+    def git(self, *args, check=True, timeout=300):
+        try:
+            return subprocess.run(["git", "-C", str(self.folder), *args], check=check, capture_output=True, text=True, timeout=timeout,
+                                  env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+        except subprocess.TimeoutExpired:                                     # its own text would show the address with the token
+            raise RuntimeError(f"git {args[0]}: no answer within {timeout} s") from None
 
     def open(self):
         if self.folder.exists() and (self.folder / ".git").exists():
             return
-        r = subprocess.run(["git", "clone", "-q", "--depth", "1", "--branch", "live", self.url, str(self.folder)],
-                           capture_output=True, text=True)
-        if r.returncode != 0:
+        def clone() -> bool:
+            try:
+                r = subprocess.run(["git", "clone", "-q", "--depth", "1", "--branch", "live", self.url, str(self.folder)], timeout=300,
+                                   capture_output=True, text=True, env=dict(os.environ, GIT_TERMINAL_PROMPT="0", LC_ALL="C"))
+            except subprocess.TimeoutExpired:
+                shutil.rmtree(self.folder, ignore_errors=True)                # half a copy is in the way of the next try
+                raise RuntimeError("git clone: no answer within 300 s") from None
+            if r.returncode and "not found in upstream" not in r.stderr:      # no answer is not "there is no such branch": the day's
+                raise RuntimeError(f"git clone: {r.stderr[-300:]}".replace(self.url, "<repo>"))   # scores must not be replaced by nothing
+            return r.returncode == 0
+        if not patiently("reading the branch live", clone):
             self.folder.mkdir(parents=True, exist_ok=True)
             subprocess.run(["git", "init", "-q", "-b", "live", str(self.folder)], check=True)
         self.git("config", "user.name", "github-actions[bot]")
@@ -314,7 +338,7 @@ def main(argv=None):
     if predecessor:
         print(f"waiting for run {predecessor} to finish", flush=True)
         wait_until_done(repo, token, predecessor)
-    other = older_keeper(active_runs(repo, token), me, predecessor)
+    other = older_keeper(patiently("looking for other live runs", lambda: active_runs(repo, token)), me, predecessor)
     if other:
         print(f"run {other} is already keeping the live prices; this one stops", flush=True)
         return
@@ -330,7 +354,7 @@ def main(argv=None):
             if datetime.now(timezone.utc) - datetime.fromisoformat(v.replace("Z", "+00:00")) < timedelta(days=4)}
     markets = status.get("markets") or {}
     src = a.index or LP.site_data_url()
-    index_rows, index_at = LP.load_index(src), time.time()
+    index_rows, index_at = patiently("reading the list of securities", lambda: LP.load_index(src)), time.time()
     temp = Path(os.environ.get("RUNNER_TEMP", "/tmp"))
     http, news_http = Http(cache_dir=temp / "live_cache"), Http(cache_dir=temp / "live_cache")
     site = SiteData(temp / "live_site_data", repo, token)
@@ -365,7 +389,12 @@ def main(argv=None):
             http.open_circuit.clear()
             http.failures.clear()
             reading = pool.submit(read_news, Path(a.out), m, index_rows, news_http, site, now)
-            res = LP.run(Path(a.out), m, index_rows, http, budget_s=240, now=now, sess=sess)
+            try:
+                res = LP.run(Path(a.out), m, index_rows, http, budget_s=240, now=now, sess=sess)
+            except Exception as exc:  # noqa: BLE001  (the website shows the age of the last prices; the next round tries again)
+                print(f"prices of {m} not updated: {type(exc).__name__} {exc}", flush=True)
+                due[m] = next_fetch(now.timestamp(), every)
+                continue
             slow[m], no_trading = pace(m, now, sess, every, slow.get(m, 0), res)
             due[m] = next_fetch(now.timestamp(), max(every, slow[m]), every)
             every = max(every, slow[m])
@@ -395,7 +424,10 @@ def main(argv=None):
                               "worked out from them, every 5 minutes in regular trading and every 10 in the US pre-market "
                               "and after hours."}
             status_path.write_text(json.dumps(status, separators=(",", ":")))
-            branch.publish(f"Live prices {now:%Y-%m-%dT%H:%MZ}")
+            try:
+                branch.publish(f"Live prices {now:%Y-%m-%dT%H:%MZ}")
+            except (RuntimeError, subprocess.SubprocessError, OSError) as exc:
+                print("publishing failed, the next round tries again:", exc, flush=True)
         # sleep until the next refresh, window, full update or the end of this run
         now = datetime.now(timezone.utc)
         wake = [first_work(now, held(done, tried, now)).timestamp()] + [due[m] for m in due]

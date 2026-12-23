@@ -7,7 +7,8 @@ name: Live prices and scores (every 5-10 minutes on trading days)
 # right after each market closes: 16:40 HKT and 16:25 New York time.
 #
 # GitHub starts timed runs late, often by hours, so the timers below are only a watchdog: a timed run that finds a
-# live run already working stops at once; if the chain ever breaks, the next timed run starts it again.
+# live run already working stops at once; if the chain ever breaks, the next timed run starts it again. After an
+# unexpected error the job "again" at the end starts a new run within about two minutes.
 on:
   workflow_dispatch:
     inputs:
@@ -70,3 +71,19 @@ jobs:
         run: pip install requests
       - name: Keep the live prices and scores fresh
         run: python scripts/live_keeper.py --out live --minutes "${{ inputs.minutes || '345' }}" --after "${{ inputs.after }}"
+
+  again:
+    needs: live
+    if: failure() || (!cancelled() && needs.live.result == 'cancelled')       # also when it hung until its time was over
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Start again after an unexpected error (after three within an hour, the timer tries again later)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          n=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/live.yml/runs?status=failure&per_page=20" \
+              -q '[.workflow_runs[] | select((.updated_at | fromdate) > (now - 3600))] | length')
+          if [ "${n:-0}" -ge 3 ]; then echo "$n live runs failed within an hour; the timer tries again later."; exit 0; fi
+          sleep 60
+          gh workflow run live.yml -R "$GITHUB_REPOSITORY" --ref main -f after="$GITHUB_RUN_ID"

@@ -4,6 +4,8 @@ copied from the SEC's filing lists and from HKEXnews in December 2026."""
 import json
 from datetime import date
 
+import pytest
+
 from engine.data import filings as FIL
 
 CRM = {"form": ["S-3ASR", "10-Q", "8-K", "4", "8-K", "8-K"], "items": ["", "", "2.02,9.01", "", "7.01,9.01", "5.07"],
@@ -183,9 +185,11 @@ def test_a_later_form_replaces_the_one_it_updates():
 
 
 def test_ex_dividend_dates_are_kept_and_extended(monkeypatch):
+    pytest.importorskip("pandas")                # the forms are read by the nightly update, which has it
+    from engine.data import hkex
     texts = {"hh1.pdf": HH.replace("Update to previous announcement", "New announcement").replace("23 December", "24 December"), "hh2.pdf": HH, "bank.pdf": BANK, "rmb.pdf": RMB_HKD, "q1.pdf": QQQ1, "q2.pdf": QQQ2}
     asked = []
-    monkeypatch.setattr(FIL.hkex, "pdf_text", lambda http, url, news_id=None: asked.append(url) or texts.get(url.split("/")[-1]))
+    monkeypatch.setattr(hkex, "pdf_text", lambda http, url, news_id=None: asked.append(url) or texts.get(url.split("/")[-1]))
     row = lambda code, when, pdf: hk(code, when, "Announcements and Notices - [Dividend or Distribution (Announcement Form)]", "DIVIDEND", "/a/" + pdf)  # noqa: E731
     rows = [row("01112", "10/12/2026 17:00", "hh1.pdf"), row("01112", "15/12/2026 17:59", "hh2.pdf"), row("03618", "15/12/2026 20:51", "bank.pdf"),
             row("00005", "15/12/2026 21:00", "rmb.pdf"), row("03455<br/>83455", "04/12/2026 16:31", "q1.pdf"), row("09999", "15/12/2026 09:00", "not-ours.pdf")]

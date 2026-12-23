@@ -15,3 +15,15 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: python -m pytest -q
+
+  live:                              # the live job installs fewer packages; one that is missing there stops every price on the site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          $(sed -n 's/^ *run: \(pip install .*\)$/\1/p' .github/workflows/live.yml)
+          pip install pytest
+      - run: python -m pytest -q tests/test_live_prices.py tests/test_filings.py

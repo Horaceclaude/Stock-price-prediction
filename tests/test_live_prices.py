@@ -2,13 +2,17 @@
 answers only; nothing is downloaded)."""
 import importlib.util
 import json
+import re
 import shutil
 import subprocess
+import sys
 from concurrent.futures import Future
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+import requests
 
 from engine.data import filings as FIL
 from engine.data import http as HT
@@ -468,3 +472,121 @@ def test_a_failed_score_run_is_reported_and_does_not_stop_the_prices(tmp_path):
         LK.read_news(tmp_path, "US", [], HT.Http(cache_dir=tmp_path / "c"), NoData(), now)
     reading.set_exception(e.value)
     assert LK.score(tmp_path, "US", reading, now) == {"ok": False, "updated": "2026-12-23T16:05:00Z", "why": "failed"} and not (tmp_path / "US" / "grades.json").exists()
+
+
+def test_a_short_trouble_of_the_network_does_not_end_a_run(monkeypatch):
+    waits, n = [], []
+    monkeypatch.setattr(LK.time, "sleep", waits.append)
+
+    def shaky():
+        n.append(1)
+        if len(n) < 3:
+            raise requests.ConnectionError("no route") if len(n) == 1 else RuntimeError("GitHub API: 502")
+        return "ok"
+    assert LK.patiently("reading", shaky) == "ok" and waits == [15, 30]
+    with pytest.raises(OSError):                                      # it does give up: the workflow then starts a new run
+        LK.patiently("reading", lambda: (_ for _ in ()).throw(requests.Timeout("too slow")), tries=2)
+
+
+def test_the_days_scores_are_not_replaced_by_nothing_when_github_does_not_answer(tmp_path, monkeypatch):
+    monkeypatch.setattr(LK.time, "sleep", lambda s: None)
+    b = LK.Branch(tmp_path / "live", "o/r", "secret-token")
+    b.url = "file://" + str(tmp_path / "nowhere")
+    with pytest.raises(RuntimeError):
+        b.open()
+    assert not (tmp_path / "live").exists()
+    with monkeypatch.context() as mp:                                  # no answer at all: the message must not show the token
+        def slow(cmd, **k):
+            (tmp_path / "live").mkdir(exist_ok=True)
+            raise subprocess.TimeoutExpired(cmd, k["timeout"])
+        mp.setattr(LK.subprocess, "run", slow)
+        for f in (b.open, lambda: b.git("push", "https://x:secret-token@github.com/o/r.git")):
+            with pytest.raises(RuntimeError) as e:
+                f()
+            assert "no answer within 300 s" in str(e.value) and "secret-token" not in str(e.value)
+    shutil.rmtree(tmp_path / "live")
+    src = repo_with_data(tmp_path / "src", 1)                          # it answers, but has no such branch yet: the first run ever
+    b.url = "file://" + str(src)
+    b.open()
+    (tmp_path / "live" / "status.json").write_text("{}")
+    assert b.publish("first") and subprocess.run(["git", "-C", str(src), "show", "live:status.json"], capture_output=True, text=True).stdout == "{}"
+    c = LK.Branch(tmp_path / "again", "o/r", "secret-token")           # the next run continues from it
+    c.url = b.url
+    c.open()
+    assert (tmp_path / "again" / "status.json").read_text() == "{}"
+
+
+def test_a_round_that_fails_does_not_end_the_run(tmp_path, monkeypatch):
+    clock, rounds, sent, published = [datetime(2026, 12, 23, 15, 0, tzinfo=timezone.utc).timestamp()], [], [], []
+
+    class Now(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.fromtimestamp(clock[0], tz)
+
+    class Folder:
+        def __init__(self, folder, repo, token):
+            self.folder = folder
+
+        def open(self):
+            self.folder.mkdir()
+
+        def publish(self, msg):
+            published.append(json.loads((self.folder / "status.json").read_text()))
+            if len(published) == 1:
+                raise OSError("disk")
+
+    def prices(out, m, rows, http, budget_s, now, sess):
+        rounds.append((m, sess, now.strftime("%H:%M:%S")))
+        if len(rounds) == 1:
+            raise KeyError("an answer nobody expected")
+        return {"ok": 580, "kept": 0, "failed": 5, "day": "2026-12-23"}
+
+    def github(method, path, token, body=None, timeout=30):
+        if method == "POST":
+            sent.append((path.split("/")[-2], body["inputs"]))
+        elif len(sent) + len(rounds) == 0 and clock[0] % 60 == 0:          # the very first question gets no answer
+            raise requests.ConnectionError("no route")
+        return {"workflow_runs": []}
+    monkeypatch.setattr(LK, "time", SimpleNamespace(time=lambda: clock[0], sleep=lambda x: clock.__setitem__(0, clock[0] + x)))
+    monkeypatch.setattr(LK, "datetime", Now)
+    monkeypatch.setattr(LK, "Branch", Folder)
+    monkeypatch.setattr(LK, "gh", github)
+    monkeypatch.setattr(LK, "read_news", lambda *a: None)
+    monkeypatch.setattr(LK, "score", lambda *a: {"ok": True})
+    monkeypatch.setattr(LK.LP, "load_index", lambda src: [])
+    monkeypatch.setattr(LK.LP, "run", prices)
+    for k, v in (("GITHUB_REPOSITORY", "o/r"), ("GH_TOKEN", "x"), ("GITHUB_RUN_ID", "77"), ("RUNNER_TEMP", str(tmp_path))):
+        monkeypatch.setenv(k, v)
+    LK.main(["--out", str(tmp_path / "live"), "--minutes", "12"])
+    assert rounds == [("US", "regular", "15:00:15"), ("US", "regular", "15:05:20"), ("US", "regular", "15:10:20")]
+    assert [x["markets"]["US"]["updated"] for x in published] == ["2026-12-23T15:05:20Z", "2026-12-23T15:10:20Z"]
+    assert sent == [("live.yml", {"after": "77"})]                      # and at its end it starts its successor
+
+
+def test_a_crashed_run_starts_the_next_one():
+    text = (ROOT / ".github" / "workflows" / "live.yml").read_text().split("\n  again:\n")[1]       # the last job of the workflow
+    assert "    needs: live\n    if: failure() || " in text and "secrets.GITHUB_TOKEN" in text
+    assert 'gh workflow run live.yml -R "$GITHUB_REPOSITORY" --ref main -f after="$GITHUB_RUN_ID"' in text
+    assert "status=failure" in text and '"${n:-0}" -ge 3' in text                                        # and it can't go round in circles for ever
+
+
+def test_the_live_job_starts_with_only_what_it_installs():
+    """On 23 December 2026 the job stopped at its first line: it installs requests only, and a new part asked for numpy."""
+    root = Path(__file__).resolve().parents[1]
+    line = re.search(r"run: pip install (.+)", (root / ".github/workflows/live.yml").read_text())[1].split()
+    names = {"scikit-learn": "sklearn"}
+    all_ = [re.split(r"[><=]", x)[0].strip() for x in (root / "requirements.txt").read_text().split("\n") if x.strip()]
+    missing = [names.get(x, x) for x in all_ if x not in line]
+    assert "numpy" in missing and "requests" not in missing
+    code = f"""
+import sys
+class Block:
+    def find_spec(self, name, path=None, target=None):
+        if name.split(".")[0] in {missing!r}: raise ModuleNotFoundError("the live job doesn't install " + name)
+sys.meta_path.insert(0, Block()); sys.path[:0] = ["scripts", "."]
+import live_keeper
+print("ok")
+"""
+    r = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True)
+    assert r.stdout.strip() == "ok", r.stderr[-600:]
