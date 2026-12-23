@@ -40,6 +40,10 @@ This was written after a real failure: on 23 December 2026 the live job stopped 
 prices stood still until 13:57 UTC. That fault is repaired; the restart and the alarm were added the same day. They were tested with simulated
 failures, not yet by a real one.
 
+A second one the same day: for two hours the job asked for prices every 2 minutes (about 1,950 requests), and from 17:08 UTC Yahoo refused every request (HTTP 429, "too many
+requests"). The website said "data unavailable" and kept the time of the last good prices, 17:06 UTC. At 17:29 UTC a newly started run, with the rhythm of 5 and 10
+minutes again, got all prices. The faster rhythm is the likely cause; that is not proven.
+
 ## What does not run by itself
 
 These parts keep working, but slowly get older until a person changes them:
