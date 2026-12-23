@@ -69,6 +69,7 @@ for years beats most short-term traders, professional or not.
   seconds. If a run crashes, its last job (`again`) starts the next one (at most three times an hour). The timers remain only as a
   watchdog (a timed run that finds a live run working stops at once). The job keeps one of GitHub's free runners busy
   on weekdays, mostly waiting between refreshes.
+- **When Yahoo refuses.** What it doesn't answer comes from Tencent in the same round, with checks and a rest for Yahoo: `docs/RUNS_BY_ITSELF.md`, "Two price sources".
 - **What it fetches.** Every security's prices from Yahoo's spark endpoint, 20 securities per request (about 30
   requests per market, up to 4 at the same time and one started every 0.6 seconds, with an honest User-Agent; after a round with refusals
   one request goes first, and the others only when it is answered): 1-minute prices in the regular session, turned into

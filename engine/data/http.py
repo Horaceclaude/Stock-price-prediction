@@ -52,7 +52,7 @@ class Http:
                 raise SecNotConfigured("Set SEC_CONTACT_EMAIL to use SEC data (SEC fair-access policy).")
             return {"User-Agent": f"StockPricePrediction/1.0 {config.SEC_CONTACT_EMAIL}",
                     "Accept-Encoding": "gzip, deflate"}
-        return {"User-Agent": config.USER_AGENT, "Accept": "*/*"}
+        return {"User-Agent": config.PLAIN_AGENT if host in config.PLAIN_HOSTS else config.USER_AGENT, "Accept": "*/*"}
 
     def _pace(self, host: str):
         gap = self.gaps.get(host) or config.HOST_INTERVAL.get(host, config.DEFAULT_INTERVAL)
@@ -68,11 +68,15 @@ class Http:
 
     # ------------------------------------------------------------------ main
     def get(self, url: str, params: dict | None = None, max_age: float | None = 86400,
-            cache: bool = True, timeout: float = 60, retries: int = 3, keep=None) -> bytes | None:
+            cache: bool = True, timeout: float = 60, retries: int = 3, keep=None, waits: tuple | None = None) -> bytes | None:
         """Return the response body, using the disk cache when younger than `max_age` seconds
         (max_age=None means cached forever). Returns None when unavailable.
         keep(body) says whether an answer is worth storing. One that isn't (a "not ready yet" page sent with HTTP 200)
-        is never stored, and returned only when there is no older good answer; a stored one is asked for again."""
+        is never stored, and returned only when there is no older good answer; a stored one is asked for again.
+        waits: for a source that has a stand-in. A silent or broken answer is asked for again after these seconds; a refusal (403
+        or 429) ends all requests to that host at once until open_circuit is cleared, and so do three answers in a row that never came."""
+        if waits is not None:
+            retries = len(waits)
         host = urlparse(url).netloc
         path = self._key(url, params)
         if cache and path.exists():
@@ -89,11 +93,17 @@ class Http:
         backoff = 20.0
         for attempt in range(retries + 1):
             self._pace(host)
+            if waits is not None and host in self.open_circuit:             # refused while this one waited for its turn
+                return self._stale(path)
             try:
                 r = self.session.get(url, params=params, headers=headers, timeout=timeout)
             except requests.RequestException as exc:
                 log.warning("GET %s failed: %s", url, exc)
                 self._stat(host, "fail")
+                if waits is not None:
+                    if self._give_up(host, attempt, waits):
+                        return self._stale(path)
+                    continue
                 time.sleep(min(backoff, 60))
                 backoff *= 2
                 continue
@@ -114,6 +124,13 @@ class Http:
             if r.status_code in (403, 429, 500, 502, 503, 504):
                 self._stat(host, "refused")
                 self.refusals[host] = r.status_code
+                if waits is not None:
+                    if r.status_code in (403, 429):
+                        self.open_circuit.add(host)
+                        return self._stale(path)
+                    if self._give_up(host, attempt, waits):
+                        return self._stale(path)
+                    continue
                 self.failures[host] = self.failures.get(host, 0) + 1
                 if self.failures[host] >= 8:
                     log.warning("Too many refusals from %s (HTTP %d); not calling it again this run.", host, r.status_code)
@@ -127,6 +144,18 @@ class Http:
             self._stat(host, "fail")
             return None
         return self._stale(path)
+
+    def _give_up(self, host: str, attempt: int, waits: tuple) -> bool:
+        """After an answer that didn't come: wait and say False (ask again), or True when the tries are used up."""
+        if host in self.open_circuit:
+            return True
+        if attempt < len(waits):
+            time.sleep(waits[attempt])
+            return host in self.open_circuit
+        self.failures[host] = self.failures.get(host, 0) + 1
+        if self.failures[host] >= 3:
+            self.open_circuit.add(host)
+        return True
 
     def forget(self, url: str, params: dict | None = None):
         """Drop a cached answer (e.g. an empty one) so the next run asks again instead of reusing it for days."""

@@ -549,11 +549,11 @@ def test_a_round_that_fails_does_not_end_the_run(tmp_path, monkeypatch):
             if len(published) == 1:
                 raise OSError("disk")
 
-    def prices(out, m, rows, http, budget_s, now, sess, gently=False):
+    def prices(out, m, rows, http, budget_s, now, sess, gently=False, **sources):
         rounds.append((m, sess, now.strftime("%H:%M:%S")))
         if len(rounds) == 1:
             raise KeyError("an answer nobody expected")
-        return {"ok": 580, "kept": 0 if len(rounds) < 4 else 575, "failed": 5, "day": "2026-12-23"}
+        return {"ok": 580, "kept": 0 if len(rounds) < 4 else 575, "failed": 5, "day": "2026-12-23", "by": [580, 0], "refused": False, "share": 0.99, "asked_backup": 5}
 
     def github(method, path, token, body=None, timeout=30):
         if method == "POST":

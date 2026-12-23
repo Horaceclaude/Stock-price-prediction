@@ -260,7 +260,7 @@ data and are labelled as stale. Missing data switches equations off for that sto
 survivorship-biased and should be read as an upper bound (the site says so next to the results). US option
 data is not available without a key (implied volatility is used for HK stocks with listed options only).
 Some HK report PDFs cannot be parsed; parsed history is used only if it matches Yahoo within 3%.
-Yahoo may rate-limit; affected stocks are marked stale until the next run.
+Yahoo may rate-limit; live prices then come from the backup source (Tencent), and affected daily data is marked stale until the next run.
 
 ## Run locally
 

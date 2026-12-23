@@ -1,8 +1,8 @@
 """Live prices for the website between the after-close runs.
 
 For every security of a market that is trading, fetch today's prices from Yahoo's spark endpoint, 20 securities per
-request (about 30 requests per market, paced by the site's polite HTTP client with its honest User-Agent), turn them
-into 5-minute bars, and write:
+request (about 30 requests per market, paced by the site's polite HTTP client with its honest User-Agent); what Yahoo doesn't
+answer comes from the backup source in the same round (live_backup.py). Turn them into 5-minute bars, and write:
 
     <out>/<market>/quotes.json        latest price, previous close, time and session for every security, and today's
                                       first price, high, low and volume (what the live quick-trade score needs)
@@ -32,7 +32,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from engine.data.http import Http  # noqa: E402
+import live_backup as LB  # noqa: E402
 
 # The regular session and the extended hours come from the v7 answer: besides the prices it gives the day's real high, low
 # and volume and the time of the last trade. v8 has prices only and is the fallback (it answers HTTP 400 when asked for
@@ -287,25 +289,50 @@ def trading_hours(metas: list[dict]) -> list[int] | None:
     return list(max(n, key=n.get)) if n else None
 
 
-def ask(http: Http, chunk: list[str], params: dict, late) -> tuple[dict, str] | None:
+def refused(http) -> bool:
+    """The first source has said no in this round, or three times nothing at all."""
+    return HOST in getattr(http, "open_circuit", ())
+
+
+def ask(http: Http, chunk: list[str], params: dict, late, how: dict | None = None) -> tuple[dict, str] | None:
     """The answer for up to BATCH securities: (symbol -> prices, its shape), or None when the round's time is over."""
     if late():
         return None
-    q = dict(params, symbols=",".join(chunk))
-    j = http.get_json(SPARK, q, max_age=0, cache=False, timeout=30, retries=1)
+    q, how = dict(params, symbols=",".join(chunk)), how or {"timeout": 30, "retries": 1}
+    j = http.get_json(SPARK, q, max_age=0, cache=False, **how)
     got = parse_spark(j)
-    if not got and params.get("includePrePost") != "true":               # prices only, better than none
-        j = http.get_json(SPARK_PRICES, q, max_age=0, cache=False, timeout=30, retries=1)
+    if not got and params.get("includePrePost") != "true" and not refused(http):               # prices only, better than none
+        j = http.get_json(SPARK_PRICES, q, max_age=0, cache=False, **how)
         got = parse_spark(j)
     return got, "spark.result" if isinstance(j, dict) and "spark" in j else "by-symbol" if got else "none"
 
 
+def day_before(market: str, day: str) -> str:
+    """The trading day before `day`."""
+    d = datetime.strptime(day, "%Y-%m-%d").date() - timedelta(days=1)
+    while d.weekday() >= 5 or d.isoformat() in DAYS["HOLIDAYS"][market]:
+        d -= timedelta(days=1)
+    return d.isoformat()
+
+
+def add_price(bars: list[list], t_local: int, p: float) -> list[list]:
+    """One more price (all the backup source gives) into the day's 5-minute bars."""
+    slot, out = t_local // 300 * 300, [list(b) for b in bars]
+    for b in out:
+        if b[0] == slot:
+            b[2], b[3], b[4] = max(b[2], p), min(b[3], p), p
+            return out
+    return sorted(out + [[slot, None, p, p, p]])
+
+
 def run(out: Path, market: str, index_rows: list[dict], http: Http, budget_s: float = 420, now: datetime | None = None,
-        sess: str | None = None, gently: bool = False) -> dict:
+        sess: str | None = None, gently: bool = False, backup: Http | None = None, main: bool = True, jumps: dict | None = None) -> dict:
     """One refresh of one market: fetch, merge with today's stored bars, write quotes.json and the bars files. Every security is
     counted once: "ok" was read now, "kept" gave no answer now and keeps its earlier prices of today, "failed" has none today.
     "quiet" lists the ones that were read but that nobody has traded today: the answer's last trade is from an earlier day.
-    gently: the source refused last time, so one request goes first, and the others only when it is answered."""
+    gently: the source refused last time, so one request goes first, and the others only when it is answered.
+    backup: the reader of the second source, asked in the same round for what the first one didn't answer; main=False: the first source
+    rests, so only the second is asked. jumps: large moves of the second source that wait for a second reading (live_backup.py)."""
     now = now or datetime.now(timezone.utc)
     sess = sess or phase(market, now)[0]
     params = dict(FETCH.get(sess if market == "US" else "regular", FETCH["regular"]), range="1d")
@@ -325,32 +352,42 @@ def run(out: Path, market: str, index_rows: list[dict], http: Http, budget_s: fl
     quotes, ok, failed, shapes, newest, kept, metas, missing, quiet = {}, 0, 0, set(), None, 0, [], [], []
     chunks = [syms[i:i + BATCH] for i in range(0, len(syms), BATCH)]
     late = lambda: time.time() - t0 > budget_s    # noqa: E731
-    first = [ask(http, chunks[0], params, late)] if gently and chunks else []
-    if first and not (first[0] or ({},))[0]:
-        answers = first + [None] * (len(chunks) - 1)
+    how = {"timeout": 15, "waits": LB.WAITS} if backup is not None else None
+    first = [ask(http, chunks[0], params, late, how)] if main and gently and chunks else []
+    if not main or (first and not (first[0] or ({},))[0]):
+        answers = first + [None] * (len(chunks) - len(first))
     else:
         with ThreadPoolExecutor(AT_ONCE) as pool:
-            answers = first + list(pool.map(lambda c: ask(http, c, params, late), chunks[len(first):]))
-    t_read = time.time() - t0
+            answers = first + list(pool.map(lambda c: ask(http, c, params, late, how), chunks[len(first):]))
+    # what the first source didn't answer, from the second: in regular trading, and once more for the closing price
+    lt = local(market, now)
+    open_, close = regular(market, today)
+    has = {s for a in answers if a for s, d in a[0].items() if any(_num(x) for x in d["c"]) or _num((d.get("meta") or {}).get("regularMarketPrice"))}
+    lacking = [by_sym[s] for s in syms if s not in has]
+    spare, asked_too = {}, backup is not None and bool(lacking) and open_ <= lt.hour * 60 + lt.minute < close + 35
+    if asked_too:
+        spare = LB.fetch(backup, lacking, late)
+    t_read, by, odd = time.time() - t0, [0, 0], {}
     for chunk, answer in zip(chunks, answers):
         got, shape = answer or ({}, "not asked")                         # the round's time was over: what we have stays
         shapes.add(shape)
         for sym in chunk:
-            d = got.get(sym)
             row = by_sym[sym]
+            d = got.get(sym) if sym in has or row["id"] not in spare else spare[row["id"]]
             fid = row["id"].replace(":", "_")
             path = folder / "bars" / (fid + ".json")
             first_t = next((x for x in (d or {}).get("t") or [] if x is not None), None)
             off = int(((d or {}).get("meta") or {}).get("gmtoffset") or 0) or (tz_offset(market, first_t) if first_t else tz_offset(market, int(now.timestamp())))
             meta = (d or {}).get("meta") or {}
             full = day_numbers(meta, off) if d else None       # the exchange's own numbers for the regular session
-            if d:
+            src = (d or {}).get("src", 0)
+            if d and not src:
                 metas.append(meta)
                 last_x = max((int(x) for x in d["t"] if x is not None), default=0)
                 if full and params.get("includePrePost") != "true" and full["t"] >= last_x > 0:
                     d = dict(d, t=[*d["t"], full["t"]], c=[*d["c"], full["p"]])       # the last trade ends the last bar
             t = d["t"] if d else []
-            if d and params.get("includePrePost") != "true":
+            if d and (src or params.get("includePrePost") != "true"):
                 # a regular-session answer: the closing auction's print (16:00:00 New York, 16:10 Hong Kong) is the
                 # day's close, so it ends the last regular bar instead of opening an after-hours one
                 end = lambda x: regular(market, bar_day(int(x) + off))[1] * 60    # noqa: E731
@@ -362,11 +399,27 @@ def run(out: Path, market: str, index_rows: list[dict], http: Http, budget_s: fl
             except (OSError, ValueError):
                 pass
             now_stored = stored["bars"] if stored.get("day") == today and stored.get("bars") else []
+            was = old_quotes.get(row["id"]) or []
+            if src:
+                # the backup's price: used only when it fits what we know (live_backup.believable)
+                ours = stored.get("prev") if now_stored else next((b[4] for b in reversed(stored.get("bars") or []) if session_of(market, b[0]) == "regular"), None) \
+                    if stored.get("day") == day_before(market, today) else _num(row.get("p")) if row.get("pd") == day_before(market, today) else None
+                same_day = bool(was) and bool(now_stored)
+                why = LB.believable(d, row["id"], full["day"] if full else "", today, ours, was[0] if same_day else None, was[2] if same_day else None, {} if jumps is None else jumps)
+                if why == LB.NO_TRADE and full:                         # an answer: nobody has traded it today
+                    d, new, full, src = None, [], dict(full, day=min(full["day"], day_before(market, today))), 0
+                elif why:
+                    odd[why] = odd.get(why, 0) + 1
+                    d, new, full, src = None, [], None, 0
             if new and now_stored and bar_day(new[-1][0]) < today:
                 new = []                                       # an old answer never replaces what we have of today
             # the source did answer, and its last trade is from an earlier day: nobody has traded it in today's regular session
             untraded = bool(full) and full["day"] < today and not any(session_of(market, b[0]) == "regular" for b in now_stored)
-            if new:
+            if src:
+                day, last_t = today, d["t"][0]
+                bars = fill_opens(add_price(now_stored, int(t[0]) + off, d["c"][0]), market)
+                prev = ours if ours and (now_stored or not d.get("prev") or abs(d["prev"] / ours - 1) > LB.SAME_CLOSE) else d.get("prev")
+            elif new:
                 day = bar_day(new[-1][0])
                 earlier = [b for b in new if bar_day(b[0]) < day and session_of(market, b[0]) == "regular"]
                 new = [b for b in new if bar_day(b[0]) == day]          # the latest day of the answer only
@@ -397,31 +450,38 @@ def run(out: Path, market: str, index_rows: list[dict], http: Http, budget_s: fl
             ok += bool(new) or untraded
             last = bars[-1]
             reg = [b for b in bars if session_of(market, b[0]) == "regular"]
-            was = old_quotes.get(row["id"]) or []
             if new:
+                by[src] += 1
                 full = full if full and full["day"] == day else None
                 seen = ([full["h"], full["l"]] if full else [None, None]) if reg else [None, None]
                 if reg:                                                 # without the exchange's numbers: the bars' own range
                     seen = [seen[0] or max(b[2] for b in reg), seen[1] or min(b[3] for b in reg)]
-                nums = [reg[0][1] if reg else None, *seen, full["v"] if full and reg else None, int(now.timestamp())]
+                nums = [(meta.get("first") if src else None) or (reg[0][1] if reg else None), *seen, full["v"] if full and reg else None, int(now.timestamp())]
             else:                                                       # no answer this time: what the last good one said
                 nums = (was[5:10] + [None] * 5)[:5]
                 if untraded:                                            # an answer: only traded before the opening so far
                     nums[4] = int(now.timestamp())
-            quotes[row["id"]] = [last[4], prev, last_t, (full["p"] if new and full else reg[-1][4]) if reg else None, session_of(market, last[0]), *nums]
+                src = was[10] if len(was) > 10 else 0
+            regular_last, price = (full["p"] if new and full else reg[-1][4]) if reg else None, last[4]
+            if new and not src and len(was) > 10 and was[10] and now_stored and was[2] > last_t:
+                # Yahoo is back, but in Hong Kong it is 15 minutes late: the backup's newer price stays until Yahoo has caught up
+                price, last_t, regular_last, src, nums = was[0], was[2], was[3], was[10], [nums[0], *[f(x for x in y if x) if any(y) else None for f, y in
+                                                                          ((max, (nums[1], was[6])), (min, (nums[2], was[7])), (max, (nums[3], was[8])))], nums[4]]
+            quotes[row["id"]] = [price, prev, last_t, regular_last, session_of(market, last[0]), *nums] + ([src] if src else [])
             newest = max(newest or "", day)
-            path.write_text(json.dumps({"id": row["id"], "day": day, "prev": prev, "tz_offset": off, "t_last": last_t,
-                                        "bars": bars}, separators=(",", ":")))
+            path.write_text(json.dumps(dict({"id": row["id"], "day": day, "prev": prev, "tz_offset": off, "t_last": last_t, "bars": bars}, **({"src": src} if src else {})),
+                                       separators=(",", ":")))
     doc = {"generated": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "market": market, "session": sess, "day": newest,
-           "today": today, "source": "Yahoo Finance (delayed; Hong Kong at least 15 minutes)", "n": ok, "kept": kept, "failed": failed,
+           "today": today, "source": "Yahoo Finance (delayed; Hong Kong at least 15 minutes); what it doesn't answer: Tencent", "sources": LB.NAMES, "by": by, "n": ok, "kept": kept, "failed": failed,
            "hours": trading_hours(metas), "missing": missing, "quiet": quiet,
            "fields": ["last price", "previous close", "time of last price (UTC seconds)",
                       "last regular-session price of the day", "session of the last price (pre, regular, post)",
                       "first regular-session price of the day", "the day's high", "the day's low", "the day's volume so far",
-                      "when this row was last read (UTC seconds)"],
+                      "when this row was last read (UTC seconds)", "source of the last price: 1 = Tencent; not given = Yahoo Finance"],
            "q": quotes}
     (folder / "quotes.json").write_text(json.dumps(doc, separators=(",", ":")))
     return {"market": market, "session": sess, "ok": ok, "failed": failed, "kept": kept, "quiet": len(quiet), "day": newest,
+            "by": by, "refused": main and refused(http), "share": round(len(has) / max(1, len(syms)), 3), "asked_backup": len(lacking) if asked_too else 0, "odd": odd,
             "shapes": sorted(shapes), "volumes": sum(1 for q in quotes.values() if q[8]), "seconds": round(time.time() - t0, 1), "seconds_reading": round(t_read, 1)}
 
 

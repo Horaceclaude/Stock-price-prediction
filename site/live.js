@@ -27,6 +27,8 @@
   const REF_MS = 330 * 1000;                  // how long the newest version known counts as the newest
   const KEEP = 8;                             // questions left for the reader's own "Refresh now" (GitHub answers 60 an hour)
   const MARKETS = ["HK", "US"];
+  const SOURCES = ["Yahoo Finance", "Tencent"];                 // field 10 of a price row (scripts/live_backup.py); not given = the first
+  const STALE_MIN = 20;                       // trading minutes without a reading after which a price is only "the last good one"
   const store = {}, asked = {};
   let booted = false, booting = null;
   let ref = null, refAt = 0, left = null;      // the newest version, when GitHub named it, and how many questions are left this hour
@@ -224,9 +226,38 @@
   };
 
   // ------------------------------------------------------------------ prices
+  // minutes of regular trading since a price was last read, 0 outside trading hours. Hong Kong's prices come 15 minutes late, so its first
+  // reading of the day is at 09:35 and the first after lunch at 13:10; the minutes before that don't count.
+  function unread(market, readSec, d) {
+    const now = d || new Date(), s = session(market, now);
+    if (s.name !== "regular") return 0;
+    const h = CAL.hours(s.date, market), r = readSec ? parts(market, new Date(readSec * 1000)) : null, open = h.open + (market === "HK" ? 5 : 0);
+    const from = r && r.date === s.date ? Math.max(open, r.mins) : open, gap = h.lunch ? Math.max(0, Math.min(s.mins, 790) - Math.max(from, 745)) : 0;
+    return Math.max(0, s.mins - from - gap);
+  }
+  // what the page must say about a price: its source, when it was last read, and whether it is only the last good one
+  function origin(q, market, d) {
+    const read = q && q[9] > 0 ? q[9] : null;
+    return { source: SOURCES[(q && q[10]) || 0], read, readAt: read ? clock(read, market) : "", stale: read !== null && unread(market, read, d) > STALE_MIN };
+  }
+  // where a market's prices come from now, when that isn't the first source alone: [Pro, Plain], else null. st: status.json
+  function sourceNote(market, st, d) {
+    const now = d || new Date(), x = ((st && st.markets) || {})[market] || {}, by = x.by, P = (st && st.price_source) || {};
+    if (!by || !(by[1] > 0) || session(market, now).name !== "regular") return null;
+    const n = by[0] + by[1], rest = P.rest_until && Date.parse(P.rest_until) > now.getTime() ? clock(Date.parse(P.rest_until) / 1000, market) : "";
+    return by[0] > by[1] ? [`Backup source (${SOURCES[1]}) for ${by[1]} of ${n} prices: ${SOURCES[0]} did not answer for them.`, `${by[1]} of ${n} prices come from our second source (${SOURCES[1]}), because the first one (${SOURCES[0]}) did not answer for them.`]
+      : [`Prices come from the backup source (${SOURCES[1]}): ${SOURCES[0]} is not answering${rest ? `; next try after ${rest}` : ""}.`, `Prices now come from our second source (${SOURCES[1]}), because the first one (${SOURCES[0]}) does not answer${rest ? `. We ask it again after ${rest}` : ""}.`];
+  }
+  // one market's prices as a whole: missing = the live files can't be read; stale = no reading for too long while the market trades;
+  // readAt = the last reading; note = sourceNote()
+  async function health(market, d) {
+    const doc = await get(market + "/quotes.json"), st = await get("status.json"), open = session(market, d).name === "regular";
+    const newest = doc && doc.q ? Object.values(doc.q).reduce((m, q) => Math.max(m, q[9] || 0), 0) : 0;
+    return { open, missing: !doc, readAt: newest ? clock(newest, market) : "", stale: open && (!doc || unread(market, newest, d) > STALE_MIN), note: sourceNote(market, st, d) };
+  }
   function shape(q, market) {
     const reg = q[3] > 0 ? q[3] : null, sess = q[4] || "regular";
-    return { price: q[0], prev: q[1], time: q[2], at: clock(q[2], market), date: day(q[2], market), session: sess,
+    return { ...origin(q, market), price: q[0], prev: q[1], time: q[2], at: clock(q[2], market), date: day(q[2], market), session: sess,
              reg, change: q[1] > 0 ? q[0] / q[1] - 1 : null, regChange: reg && q[1] > 0 ? reg / q[1] - 1 : null,
              extChange: reg && sess === "post" ? q[0] / reg - 1 : null };
   }
@@ -237,7 +268,9 @@
     if (!q || !bf || !(bf.t_last > q[2]) || !bf.bars || !bf.bars.length) return q;
     const last = bf.bars[bf.bars.length - 1], sess = sessionOfBar(market, last[0]);
     const reg = bf.bars.filter((b) => sessionOfBar(market, b[0]) === "regular");
-    return [last[4], q[1], bf.t_last, reg.length ? reg[reg.length - 1][4] : q[3], sess];
+    const out = [last[4], q[1], bf.t_last, reg.length ? reg[reg.length - 1][4] : q[3], sess];
+    if (q.length > 5) out.push(...q.slice(5, 9), Math.max(q[9] || 0, bf.t_last), bf.src || 0);
+    return out;
   }
   function patchBars(bf, q) {                   // extend the bars with a newer quote
     if (!bf || !q || !bf.bars || !bf.bars.length || !(q[2] > (bf.t_last || Infinity))) return bf;
@@ -365,8 +398,8 @@
     MARKETS.forEach((m) => get(m + "/quotes.json").then((d) => { const p = m + "/quotes.json"; if (d && lastSeen[p] === undefined) lastSeen[p] = d.generated; }));
   }
 
-  W.LIVE = { EVERY, quote, quotes, bars, status, grades, merge, watch, refresh, day, clock, repo, session, parts, nextOpen, marketLine, marketLineHTML, sessionOfBar, offsetMin,
+  W.LIVE = { EVERY, SOURCES, STALE_MIN, health, unread, sourceNote, quote, quotes, bars, status, grades, merge, watch, refresh, day, clock, repo, session, parts, nextOpen, marketLine, marketLineHTML, sessionOfBar, offsetMin,
              zone, barUTC, yourTimeOfBar, nextUpdate, whenText, CITY, _poll: poll, _tick: tick, _follow: follow };
-  if (node) module.exports = { EVERY, merge, session, clock, day, CITY, nextOpen, marketLine, sessionOfBar, offsetMin, parts, withBars, patchBars,
+  if (node) module.exports = { EVERY, SOURCES, STALE_MIN, unread, origin, sourceNote, merge, session, clock, day, CITY, nextOpen, marketLine, sessionOfBar, offsetMin, parts, withBars, patchBars,
                                                          zone, barUTC, yourTimeOfBar, nextUpdate, whenText };
 })();

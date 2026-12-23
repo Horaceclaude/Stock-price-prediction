@@ -15,6 +15,7 @@ What it does, every few minutes on weekdays:
   * US pre-market 04:00-09:30 and after hours 16:00-20:15 New York time: every 10 minutes; regular session every 5;
   * every 10 minutes: the two public news feeds with analysts' actions and bad news (engine/headlines.py), judged by fixed rules
     (scripts/news_rules.js); no AI is asked anywhere;
+  * what Yahoo refuses or doesn't answer comes from the backup source in the same round (scripts/live_backup.py);
   * the scores move with the prices of the regular session only; the refreshes at the Hong Kong lunch break (the last one
     before 13:00) and at noon in New York are kept as marked updates of the day;
   * pushes the files to the branch "live" (one commit, replaced each time), which the website reads;
@@ -47,6 +48,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from engine.data.http import Http  # noqa: E402
 import live_news as LN  # noqa: E402
 from engine import headlines as HL  # noqa: E402
+import live_backup as LB  # noqa: E402
 import live_prices as LP  # noqa: E402
 
 API = "https://api.github.com"
@@ -120,7 +122,7 @@ def trouble(now: datetime, markets: dict, closing: dict, feeds_read: str | None 
             quiet = 999
         if quiet >= ALARM_MIN:
             out.append(f"{name}: no new prices for {'more than ' + str(ALARM_MIN) if quiet > 900 else round(quiet)} minutes, although the market is open. "
-                       "The price source (Yahoo Finance) is down or has changed.")
+                       "Neither price source (Yahoo Finance, then Tencent) gives usable prices: they are down or have changed.")
         day = lt.date() - timedelta(days=1)
         while not trades_on(m, day):
             day -= timedelta(days=1)
@@ -503,6 +505,8 @@ def main(argv=None):
     index_rows, index_at = patiently("reading the list of securities", lambda: LP.load_index(src)), time.time()
     temp = Path(os.environ.get("RUNNER_TEMP", "/tmp"))
     http, news_http = Http(cache_dir=temp / "live_cache", gaps={LP.HOST: LP.GAP_S}), Http(cache_dir=temp / "live_cache")
+    backup_http = Http(cache_dir=temp / "live_cache")
+    first, second = LB.Switch(status.get("price_source")), LB.Switch(status.get("backup_source"))      # which of the two sources rests after a refusal
     site = SiteData(temp / "live_site_data", repo, token)
     feed_http = Http(cache_dir=temp / "live_cache", gaps={"www.defenseworld.net": FEED_GAP_S})
     pool, feed_pool = ThreadPoolExecutor(1), ThreadPoolExecutor(1)      # read the official news and the news feeds while the prices are downloaded
@@ -542,9 +546,12 @@ def main(argv=None):
                 continue
             if now.timestamp() < due.get(m, 0) - 1:
                 continue
-            http.open_circuit.clear()
-            http.failures.clear()
-            http.gaps[LP.HOST] = 1.2 if slow.get(m) else LP.GAP_S          # after refusals: gently
+            for h, host in ((http, LP.HOST), (backup_http, LB.HOST)):
+                h.open_circuit.clear()
+                h.failures.clear()
+                h.refusals.pop(host, None)
+            gently, resting, spare = bool(slow.get(m)) or first.gently(), first.rests(now.timestamp()), not second.rests(now.timestamp())
+            http.gaps[LP.HOST] = 1.2 if gently else LP.GAP_S              # after refusals: gently
             asked, reading = news.get(m, (0, None))
             if not reading or now.timestamp() - asked >= NEWS_S - 10 or (reading.done() and reading.exception()):
                 reading = pool.submit(read_news, Path(a.out), m, index_rows, news_http, site, now)
@@ -554,19 +561,22 @@ def main(argv=None):
                     print("reading the news feeds:", type(feeds[1].exception()).__name__, feeds[1].exception(), flush=True)
                 feeds = (now.timestamp(), feed_pool.submit(read_feeds, Path(a.out), index_rows, feed_http, now))
             try:
-                res = LP.run(Path(a.out), m, index_rows, http, budget_s=240, now=now, sess=sess, gently=bool(slow.get(m)))
+                res = LP.run(Path(a.out), m, index_rows, http, budget_s=240, now=now, sess=sess, gently=gently, backup=backup_http if spare else None,
+                             main=not resting, jumps=second.jumps)
             except Exception as exc:  # noqa: BLE001  (the website shows the age of the last prices; the next round tries again)
                 print(f"prices of {m} not updated: {type(exc).__name__} {exc}", flush=True)
                 due[m] = next_fetch(now.timestamp(), every)
                 continue
+            first.told(now.timestamp(), not resting, res["refused"], res["share"], http.refusals.get(LP.HOST) or "no answer")
+            second.told(now.timestamp(), bool(res["asked_backup"]), LB.HOST in backup_http.open_circuit, 1, backup_http.refusals.get(LB.HOST) or "no answer")
             slow[m], no_trading = pace(m, now, sess, every, slow.get(m, 0), res)
             due[m] = next_fetch(now.timestamp(), max(every, slow[m]), every)
             every = max(every, slow[m])
             promised += signpost(m, markets.get(m))
             markets[m] = {"session": sess, "updated": stamp(now), "day": res["day"],
                           "ok": res["ok"], "failed": res["kept"] + res["failed"], "every_s": every, "next": stamp(due[m]),
-                          "no_trading_today": no_trading, "good": stamp(now) if res["ok"] > res["kept"] + res["failed"] else (markets.get(m) or {}).get("good")}
-            print(json.dumps(dict(res, asked=asked_so_far(http), refused=http.refusals.get(LP.HOST))), flush=True)
+                          "by": res["by"], "no_trading_today": no_trading, "good": stamp(now) if res["ok"] > res["kept"] + res["failed"] else (markets.get(m) or {}).get("good")}
+            print(json.dumps(dict(res, asked=asked_so_far(http), refused=http.refusals.get(LP.HOST), first=first.state(), second=second.state())), flush=True)
             markets[m]["scores"] = score(Path(a.out), m, reading, now)
             changed.append(m)
             if markets[m]["scores"].get("from"):
@@ -592,8 +602,8 @@ def main(argv=None):
                     done[key] = "failed"
         if changed:
             status = {"generated": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "run": me, "markets": markets,
-                      "updates_started": done,
-                      "note": "Prices from Yahoo Finance (Hong Kong delayed by at least 15 minutes) and the quick-trade scores "
+                      "updates_started": done, "price_source": first.state(), "backup_source": second.state(),
+                      "note": "Prices from Yahoo Finance (Hong Kong delayed by at least 15 minutes), what it doesn't answer from Tencent, and the quick-trade scores "
                               f"worked out from them, every {LP.REG // 60} minutes in regular trading and every {LP.THIN // 60} in the "
                               "US pre-market and after hours."}
             status_path.write_text(json.dumps(status, separators=(",", ":")))
