@@ -302,7 +302,8 @@ def main(argv=None):
 
     bundles = [b for b in (COL.load_bundle(i) for i in uni["id"]) if b is not None]
     # prices up to each market's latest close, however recent the rest of a bundle is (runs follow each close)
-    px_stats = COL.refresh_prices(http, bundles, deadline=t0 + budget * 0.75)
+    far = COL.out_of_reach(bundles, {m: config.PHASE_SIZES[a.phase][m] for m in markets})
+    px_stats = COL.refresh_prices(http, bundles, deadline=t0 + budget * 0.75, skip=far)
     log.info("daily prices after the latest close: %s", px_stats)
     # Hong Kong: the exchange's own prices, as far as they can be read; missing or wrong days are repaired
     if "HK" in markets:
@@ -328,17 +329,13 @@ def main(argv=None):
         b["prices"], b["meta"]["price_cleaning"] = clean_prices(b["prices"], kind)
 
     # phase cut: keep the largest companies by market value, and the most traded ETFs
-    def mcap_of(b):
-        sh = b["fund"]["shares_outstanding"].dropna() if len(b.get("fund", [])) else pd.Series(dtype=float)
-        return float(b["prices"]["close"].iloc[-1] * sh.iloc[-1]) if len(sh) else 0.0
-
     def adv_of(b):
         px = b["prices"]
         v = float((px["close"] * px["volume"]).iloc[-20:].mean())
         return v if np.isfinite(v) else 0.0
     keep = []
     for m in markets:
-        mb = sorted([b for b in bundles if b["meta"]["market"] == m and not b["meta"]["is_etf"]], key=mcap_of, reverse=True)
+        mb = sorted([b for b in bundles if b["meta"]["market"] == m and not b["meta"]["is_etf"]], key=COL.market_value, reverse=True)
         keep += mb[: config.PHASE_SIZES[a.phase][m]]
         eb = sorted([b for b in bundles if b["meta"]["market"] == m and b["meta"]["is_etf"]], key=adv_of, reverse=True)
         keep += [b for b in eb[: config.ETF_SIZES[a.phase][m]] if adv_of(b) > 0]
@@ -395,6 +392,9 @@ def main(argv=None):
             else:
                 sec, _ = sectors.hk_sector(b["meta"].get("name", ""), None, bool(b["meta"].get("is_reit")))
                 b["meta"]["sector"], b["meta"]["sector_source"] = sec or "Mixed / unclear", "estimated from company name"
+
+    # the charts' 5-minute bars need one paced request per name (10 minutes in all); they arrive while the models work
+    ahead = CH.fetch_ahead([b["meta"].get("yahoo") for b in bundles], until=t0 + budget - 10 * 60)
 
     # per-stock information series
     def insider_for(b):
@@ -578,7 +578,7 @@ def main(argv=None):
     # chart data: daily bars from tonight's prices, then the last five days of 5-minute bars while time allows
     try:
         idx_px = {name: price_history(http, sym) for name, sym, m in (("_GSPC", "^GSPC", "US"), ("_HSI", "^HSI", "HK")) if m in markets}
-        CH.write_chart_data(bundles, ok, Path(config.BUILD) / "data", http, t0 + budget - 10 * 60, idx_px)
+        CH.write_chart_data(bundles, ok, Path(config.BUILD) / "data", http, t0 + budget - 10 * 60, idx_px, ahead)
     except Exception as exc:  # noqa: BLE001
         log.warning("chart data step failed: %s", exc)
     # expert videos: what professional YouTube channels said about these securities (never stops the run)

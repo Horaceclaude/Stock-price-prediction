@@ -260,14 +260,38 @@ def bundle_is_fresh(sid: str, hours: float = 18) -> bool:
     return p.exists() and time.time() - p.stat().st_mtime < hours * 3600
 
 
-def refresh_prices(http: Http, bundles: list[dict], deadline: float | None = None, now: float | None = None) -> dict:
+def market_value(b: dict) -> float:
+    """Shares outstanding times the last close; 0 when the number of shares isn't known."""
+    sh = b["fund"]["shares_outstanding"].dropna() if len(b.get("fund", [])) else pd.Series(dtype=float)
+    return float(b["prices"]["close"].iloc[-1] * sh.iloc[-1]) if len(sh) else 0.0
+
+
+def out_of_reach(bundles: list[dict], places: dict[str, int], margin: float = 1.5) -> set[str]:
+    """Companies that can't be among tonight's largest: at their last downloaded price they are worth less than 1 / `margin` of the
+    company on the last place. The candidate list is much longer than the list of analysed companies (22 December 2026: 940 US
+    prices were downloaded for 584 analysed names), and one trading day doesn't close such a gap. Their prices come with their
+    company data, later the same evening. A price older than ten days, or an unknown value, is never a reason to leave one out."""
+    out: set[str] = set()
+    for m, n in places.items():
+        v = {b["meta"]["id"]: market_value(b) for b in bundles
+             if b["meta"].get("market") == m and not b["meta"].get("is_etf") and b.get("prices") is not None and len(b["prices"])}
+        if len(v) <= n:
+            continue
+        last = sorted(v.values(), reverse=True)[n - 1]
+        old = pd.Timestamp.now(tz="UTC").tz_localize(None) - pd.Timedelta(days=10)
+        recent = {b["meta"]["id"] for b in bundles if b.get("prices") is not None and len(b["prices"]) and b["prices"].index[-1] >= old}
+        out |= {i for i, x in v.items() if 0 < x < last / margin and i in recent}
+    return out
+
+
+def refresh_prices(http: Http, bundles: list[dict], deadline: float | None = None, now: float | None = None, skip=()) -> dict:
     """Bring every bundle's daily prices up to its market's latest final close.
 
     A bundle keeps its company data for up to 18 hours (bundle_is_fresh), but the website is rebuilt after each
     market's close (Hong Kong about 16:40 HKT, the US about 16:25 New York time), so a bundle collected in the
     morning would otherwise show the previous day's prices all evening. Only the prices are downloaded again (one
     request per security, for the market that has closed since); the bundle file keeps its original time, so the
-    slower company data is still refreshed on its own schedule."""
+    slower company data is still refreshed on its own schedule. `skip`: securities that aren't needed tonight (out_of_reach)."""
     out = {"refreshed": 0, "current": 0, "failed": 0, "left": 0}
     for b in bundles:
         meta = b.get("meta") or {}
@@ -284,6 +308,9 @@ def refresh_prices(http: Http, bundles: list[dict], deadline: float | None = Non
         last_day = px0.index[-1].date() if px0 is not None and len(px0) else None
         if is_current(at, sym, now, last_day=last_day):
             out["current"] += 1
+            continue
+        if meta.get("id") in skip:
+            out["not needed"] = out.get("not needed", 0) + 1
             continue
         if deadline is not None and time.time() > deadline:
             out["left"] += 1

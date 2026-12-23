@@ -152,3 +152,56 @@ def test_refresh_prices_asks_again_for_a_history_without_the_latest_day(tmp_path
     monkeypatch.setattr(COL, "price_history", lambda http, sym: filled)
     out = COL.refresh_prices(None, [b], now=ts("2026-12-14T19:00"))
     assert out["refreshed"] == 1 and out["filled"] == 1 and b["prices"].index[-1] == pd.Timestamp("2026-12-14")
+
+
+def test_names_far_below_the_last_place_are_not_downloaded_and_the_choice_stays_the_same(tmp_path, monkeypatch):
+    monkeypatch.setattr(COL, "BUNDLES", tmp_path)
+    today = pd.Timestamp.now(tz="UTC").tz_localize(None).normalize()
+
+    def b(i, value, day=today, etf=False, shares=True):
+        px = _px(str(day.date()))
+        n = value / float(px["close"].iloc[-1])
+        fund = pd.DataFrame({"shares_outstanding": [n]}) if shares else pd.DataFrame()
+        return {"meta": {"id": f"US:{i}", "yahoo": i, "market": "US", "is_etf": etf}, "prices": px, "fund": fund, "collected": "2020-01-01T00:00:00"}
+    B = [b("A", 100), b("B", 90), b("C", 60), b("D", 41), b("E", 39), b("F", 10), b("OLD", 10, today - pd.Timedelta(days=11)), b("NONE", 5, shares=False), b("FUND", 1, etf=True)]
+    far = COL.out_of_reach(B, {"US": 3})                             # last place: C with 60, so 40 is the line
+    assert far == {"US:E", "US:F"}                                   # an old price, an unknown value and a fund are no reason to leave one out
+    assert COL.out_of_reach(B, {"US": 100}) == set() and COL.out_of_reach(B, {"HK": 1}) == set()
+    asked = []
+    monkeypatch.setattr(COL, "price_history", lambda http, s: asked.append(s) or _px(str(today.date())))
+    out = COL.refresh_prices(None, B, skip=far)
+    assert set(asked) == {"A", "B", "C", "D", "OLD", "NONE", "FUND"} and out["not needed"] == 2 and out["refreshed"] == 7
+
+
+def test_the_charts_bars_are_fetched_ahead_into_the_cache_the_charts_read(tmp_path, monkeypatch):
+    import json
+    import time
+
+    from engine.data.http import Http
+    from engine.pipeline import charts as CH
+
+    class Web:                                                       # stands in for the price source
+        def __init__(self):
+            self.asked = []
+
+        def get(self, url, params=None, headers=None, timeout=None):
+            self.asked.append(url)
+            t0 = int(time.time()) - 86400
+            bars = {"timestamp": [t0 + 300 * k for k in range(20)], "meta": {"gmtoffset": 0, "chartPreviousClose": 9.5},
+                    "indicators": {"quote": [{k: [10.0 + i / 10 for i in range(20)] for k in ("open", "high", "low", "close")} | {"volume": [5] * 20}]}}
+            body = json.dumps({"chart": {"result": [bars]}}).encode()
+            return type("R", (), {"status_code": 404 if "BAD" in url else 200, "content": body, "headers": {}})()
+
+    def http():
+        h = Http(tmp_path, gaps={"query1.finance.yahoo.com": 1e-9, "query2.finance.yahoo.com": 1e-9})
+        h.session = web
+        return h
+    web = Web()
+    job = {"symbols": ["^GSPC", "^HSI", "AAPL", "BAD"], "until": time.time() + 60}
+    assert CH._ahead(job, http()) == 3 and len(web.asked) == 4
+    assert CH._ahead(dict(job, until=0), http()) == 0 and len(web.asked) == 4       # out of time: nothing is asked for
+    h = http()
+    assert CH.fetch_intraday(h, "AAPL")["c"][-1] == 11.9 and len(web.asked) == 4    # the charts then read the same answer without asking again
+    # the real process starts, reads its job and ends (no time left, so it asks for nothing)
+    p = CH.fetch_ahead(["AAPL"], until=0)
+    assert p.wait(timeout=60) == 0

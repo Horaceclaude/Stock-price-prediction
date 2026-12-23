@@ -16,6 +16,8 @@ import bisect
 import json
 import logging
 import math
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -175,13 +177,39 @@ def fetch_intraday(http: Http, symbol: str) -> dict | None:
     return parse_intraday(j) if j else None
 
 
+def fetch_ahead(symbols: list, until: float) -> subprocess.Popen | None:
+    """Download the intraday bars in a process of its own while the models are worked out: the same requests at the same pace, put
+    into the download cache, where write_chart_data finds them. Whatever is missing then is asked for as before."""
+    todo = ["^GSPC", "^HSI"] + [s for s in symbols if s]
+    try:
+        p = subprocess.Popen([sys.executable, "-m", "engine.pipeline.charts"], stdin=subprocess.PIPE, text=True, cwd=Path(config.__file__).parent.parent)
+        p.stdin.write(json.dumps({"symbols": todo, "until": until}))
+        p.stdin.close()
+        return p
+    except OSError as exc:
+        log.warning("intraday bars not fetched ahead: %s", exc)
+        return None
+
+
+def _ahead(job: dict, http: Http) -> int:
+    n = 0
+    for s in job["symbols"]:
+        if time.time() > job["until"] or http.open_circuit:      # out of time, or the source has had enough
+            break
+        try:
+            n += fetch_intraday(http, s) is not None
+        except Exception as exc:  # noqa: BLE001 - one bad answer must not stop the others
+            log.debug("intraday %s failed: %s", s, exc)
+    return n
+
+
 def _dump(obj, path: Path):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(obj, separators=(",", ":"), allow_nan=False))
 
 
 def write_chart_data(bundles: list[dict], results: list[dict], out: Path, http: Http, deadline: float,
-                     indexes: dict[str, pd.DataFrame] | None = None) -> dict:
+                     indexes: dict[str, pd.DataFrame] | None = None, ahead: subprocess.Popen | None = None) -> dict:
     """Daily files for every analysed security (from the prices already downloaded tonight), then intraday files for
     as many as the time left allows (each one request to Yahoo, paced politely by Http)."""
     by_id = {b["meta"]["id"]: b for b in bundles}
@@ -200,6 +228,11 @@ def write_chart_data(bundles: list[dict], results: list[dict], out: Path, http: 
     symbols = [(name, sym) for name, sym in (("_GSPC", "^GSPC"), ("_HSI", "^HSI"))] + \
               [(r["id"].replace(":", "_"), (by_id.get(r["id"]) or {}).get("meta", {}).get("yahoo")) for r in results]
     rv_rows = []
+    if ahead is not None:                           # two at a time would be twice the pace the source is asked at
+        try:
+            ahead.wait(timeout=max(1.0, deadline - time.time()))
+        except subprocess.TimeoutExpired:
+            ahead.kill()
     for name, sym in symbols:
         if not sym:
             continue
@@ -230,3 +263,10 @@ def write_chart_data(bundles: list[dict], results: list[dict], out: Path, http: 
             log.warning("realised volatility archive not written: %s", exc)
     log.info("chart data: %s", stats)
     return stats
+
+
+if __name__ == "__main__":                          # started by fetch_ahead
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
+    t = time.time()
+    done = _ahead(json.load(sys.stdin), Http())
+    log.info("intraday bars of %d securities fetched ahead in %.0fs", done, time.time() - t)
