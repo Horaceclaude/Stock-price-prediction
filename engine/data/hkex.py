@@ -529,25 +529,53 @@ _CALL_MONTHS = "ABCDEFGHIJKL"
 _PUT_MONTHS = "MNOPQRSTUVWX"
 
 
+OPTION_LIST = "https://www.hkex.com.hk/Products/Listed-Derivatives/Single-Stock/Stock-Options?sc_lang=en"
+
+
+def option_classes(http: Http) -> dict[str, int]:
+    """{option class: stock code}, for example {"TCH": 700}, from the exchange's own list of stock options. When its page can't be
+    read, the copy of 9 December 2026 in hk_option_classes.json. (Names and prices can't tell which option belongs to which
+    share: until 23 December 2026 China Resources Beer was given China Life's.)"""
+    def parse(t: str) -> dict[str, int]:
+        out = {}
+        for r in re.findall(r"<tr[^>]*>(.*?)</tr>", t or "", re.S):
+            c = [re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", x))).strip() for x in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", r, re.S)]
+            if len(c) >= 5 and re.fullmatch(r"\d{1,3}", c[0]) and re.fullmatch(r"\d{1,5}", c[1]) and re.fullmatch(r"[A-Z0-9]{3}", c[3]):
+                out[c[3]] = int(c[1])
+        return out
+    good = lambda raw: len(parse(raw.decode("utf-8", errors="replace"))) >= 100   # noqa: E731
+    raw = http.get(OPTION_LIST, max_age=7 * 86400, keep=good)
+    if raw and good(raw):
+        return parse(raw.decode("utf-8", errors="replace"))
+    return json.loads((Path(__file__).parent / "hk_option_classes.json").read_text())["classes"]
+
+
+def _option_file(raw: bytes | None) -> str | None:
+    """The name of the option prices inside the settlement zip: the final ones when they are out. None when it has none."""
+    try:
+        names = zipfile.ZipFile(io.BytesIO(raw or b"")).namelist()
+    except zipfile.BadZipFile:
+        return None
+    return next((n for n in names if n.endswith("final_o.raw")), None) or next((n for n in names if n.endswith("_o.raw")), None)
+
+
 def option_iv(http: Http, day: date) -> pd.DataFrame:
     """Per underlying: spot, at-the-money implied volatility for the expiry closest to 1 year
-    (HKEX RP006 settlement file). Returned IVs are decimals."""
+    (HKEX RP006 settlement file). Returned IVs are decimals. "code" is the share's stock code; None for contracts that were
+    adjusted after a corporate action and for classes the exchange's list doesn't have."""
     url = f"https://www.hkex.com.hk/eng/market/rm/rm_dcrm/riskdata/srprices/RP006_{day:%y%m%d}.zip"
-    raw = http.get(url, max_age=None)
-    if raw is None:
+    # the file comes out in the evening. Before that the exchange answers with a tiny zip that says "No File Available Yet":
+    # that must not be stored, or the day would stay empty for good (as from 14 to 22 December 2026)
+    raw = http.get(url, max_age=None, keep=lambda b: _option_file(b) is not None)
+    name = _option_file(raw)
+    if name is None:
         return pd.DataFrame()
-    try:
-        zf = zipfile.ZipFile(io.BytesIO(raw))
-        name = next(n for n in zf.namelist() if n.endswith("final_o.raw")) if any(
-            n.endswith("final_o.raw") for n in zf.namelist()) else next(n for n in zf.namelist() if n.endswith("_o.raw"))
-        lines = zf.read(name).decode("latin1").splitlines()
-    except Exception:
-        return pd.DataFrame()
+    lines = zipfile.ZipFile(io.BytesIO(raw)).read(name).decode("latin1").splitlines()
     import csv
 
     spot, opts = {}, []
     for p in csv.reader(lines):
-        if len(p) < 10 or p[0] != "01" or p[3] != "STOCK OPTIONS":
+        if len(p) < 10 or p[0] != "01" or p[3] not in ("STOCK OPTIONS", "STOCK OPTIONS 2"):      # not the ones in renminbi
             continue
         ser, cls, uname = p[1], p[4], p[5]
         if ser == f"{cls}SP":
@@ -566,7 +594,7 @@ def option_iv(http: Http, day: date) -> pd.DataFrame:
         opts.append({"cls": cls, "strike": strike, "call": call, "expiry": expiry, "iv": float(p[10]) / 100.0})
     if not opts:
         return pd.DataFrame()
-    df = pd.DataFrame(opts)
+    df, codes = pd.DataFrame(opts), option_classes(http)
     out = []
     for cls, g in df.groupby("cls"):
         if cls not in spot:
@@ -583,7 +611,7 @@ def option_iv(http: Http, day: date) -> pd.DataFrame:
         near = g.loc[(g["days"] - 30).abs().idxmin(), "expiry"]
         gn = g[g["expiry"] == near]
         atm_n = gn.loc[(gn["strike"] - s).abs().nsmallest(4).index]
-        out.append({"date": day, "cls": cls, "underlying": uname, "spot": s, "expiry": target,
+        out.append({"date": day, "cls": cls, "code": codes.get(cls), "underlying": uname, "spot": s, "expiry": target,
                     "days": int(ge["days"].iloc[0]), "atm_iv": float(atm["iv"].median()),
                     "expiry_near": near, "days_near": int(gn["days"].iloc[0]), "atm_iv_near": float(atm_n["iv"].median())})
     return pd.DataFrame(out)

@@ -1,5 +1,11 @@
 {
  "tr": [
+  [ "options on this stock are listed in Hong Kong, but the exchange's option prices could not be read tonight"
+  ],
+  [ "HKEX at-the-money implied volatility, 371 days, settlement prices of 2026-12-22"
+  ],
+  [ "the market volatility index (VIX) could not be downloaded tonight"
+  ],
   [ "not computable: key balance-sheet lines missing"
   ],
   [ "only 0 of the 8 accounting ratios could be computed (5 needed)"

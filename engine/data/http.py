@@ -63,17 +63,21 @@ class Http:
 
     # ------------------------------------------------------------------ main
     def get(self, url: str, params: dict | None = None, max_age: float | None = 86400,
-            cache: bool = True, timeout: float = 60, retries: int = 3) -> bytes | None:
+            cache: bool = True, timeout: float = 60, retries: int = 3, keep=None) -> bytes | None:
         """Return the response body, using the disk cache when younger than `max_age` seconds
-        (max_age=None means cached forever). Returns None when unavailable."""
+        (max_age=None means cached forever). Returns None when unavailable.
+        keep(body) says whether an answer is worth storing. One that isn't (a "not ready yet" page sent with HTTP 200)
+        is never stored, and returned only when there is no older good answer; a stored one is asked for again."""
         host = urlparse(url).netloc
         path = self._key(url, params)
         if cache and path.exists():
             age = time.time() - path.stat().st_mtime
             if max_age is None or age < max_age:
-                self._stat(host, "cached")
                 with gzip.open(path, "rb") as fh:
-                    return fh.read()
+                    body = fh.read()
+                if keep is None or keep(body):
+                    self._stat(host, "cached")
+                    return body
         if host in self.open_circuit:
             return self._stale(path)
         headers = self._headers(host)
@@ -91,6 +95,9 @@ class Http:
             if r.status_code == 200:
                 self.failures[host] = 0
                 self._stat(host, "ok")
+                if keep is not None and not keep(r.content):
+                    old = self._stale(path) if cache else None
+                    return old if old is not None and keep(old) else r.content
                 if cache:
                     path.parent.mkdir(parents=True, exist_ok=True)
                     with gzip.open(path, "wb") as fh:

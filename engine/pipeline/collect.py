@@ -54,7 +54,9 @@ def market_wide(http: Http, markets=("US", "HK"), di_days: int = 200) -> dict:
             if len(iv):
                 break
             d -= timedelta(days=1)
+        log.info("HKEX option prices: %s", f"{len(iv)} classes, settlement prices of {d}" if len(iv) else "none of the last 7 days could be read")
         out["hk_option_iv"] = iv
+        out["hk_option_codes"] = sorted(set(hkex.option_classes(http).values()))      # the shares that have listed options at all
         frames, d = [], date.today()
         for _ in range(di_days):
             if d.weekday() < 5:

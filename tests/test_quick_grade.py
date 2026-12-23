@@ -173,6 +173,12 @@ def test_only_the_last_five_trading_days_of_official_news_count(tmp_path):
     assert e["results"] is None and e["pending"]["d"] == "2026-12-22"    # after the last close: not in the price yet
     assert g["shares"]["k"] == "dilute" and g["bad"]["k"] == "legal" and g["other"][0]["k"] == "people" and g["takeover"]["k"] == "takeover" and not g["checked"]
     assert z["results"]["d"] == "2026-12-17" and z["older"]["d"] == "2026-12-02"        # results known only from the calendar
+    # 24 December is a half day: 13:00 in New York, 12:00 in Hong Kong. A paper after that is not in that day's price yet
+    half = [*trading_days("2026-12-23", 30), day("2026-12-24")]
+    at = lambda h, m: ("official", [[f("2026-12-24", "results", h)], half, True, [], m])
+    us1, us2, hk1, hk2 = call(tmp_path, at("12:50", "US"), at("13:10", "US"), at("11:50", "HK"), at("12:40", "HK"))
+    assert us1["results"] and hk1["results"] and not us1["pending"] and not hk1["pending"]
+    assert us2["pending"] and hk2["pending"] and not us2["results"] and not hk2["results"]
 
 
 # ------------------------------------------------------------------ is now a good moment?

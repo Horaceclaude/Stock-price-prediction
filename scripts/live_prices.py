@@ -214,11 +214,13 @@ def five_minute_bars(t: list, c: list, offset: int, defer_open: bool = False) ->
     return out if defer_open else fill_opens(out)
 
 
-def fill_opens(bars: list[list]) -> list[list]:
-    """A bar without an open (a single price) opens at the previous bar's close (the first bar at its own close)."""
+def fill_opens(bars: list[list], market: str | None = None) -> list[list]:
+    """A bar without an open (a single price) opens at the previous bar's close (the first bar at its own close).
+    The first bar of the regular session never opens at a pre-market price: its open is "today's first price"."""
     for i, b in enumerate(bars):
         if b[1] is None:
-            o = bars[i - 1][4] if i else b[4]
+            first = not i or (market and session_of(market, b[0]) == "regular" != session_of(market, bars[i - 1][0]))
+            o = b[4] if first else bars[i - 1][4]
             b[1], b[2], b[3] = o, max(b[2], o), min(b[3], o)
     return bars
 
@@ -275,7 +277,9 @@ def trading_hours(metas: list[dict]) -> list[int] | None:
 
 def run(out: Path, market: str, index_rows: list[dict], http: Http, budget_s: float = 420, now: datetime | None = None,
         sess: str | None = None) -> dict:
-    """One refresh of one market: fetch, merge with today's stored bars, write quotes.json and the bars files."""
+    """One refresh of one market: fetch, merge with today's stored bars, write quotes.json and the bars files. Every security is
+    counted once: "ok" was read now, "kept" gave no answer now and keeps its earlier prices of today, "failed" has none today.
+    "quiet" lists the ones that were read but that nobody has traded today: the answer's last trade is from an earlier day."""
     now = now or datetime.now(timezone.utc)
     sess = sess or phase(market, now)[0]
     params = dict(FETCH.get(sess if market == "US" else "regular", FETCH["regular"]), range="1d")
@@ -292,7 +296,7 @@ def run(out: Path, market: str, index_rows: list[dict], http: Http, budget_s: fl
     except (OSError, ValueError):
         pass
     t0 = time.time()
-    quotes, ok, failed, shapes, newest, kept, metas, missing = {}, 0, 0, set(), None, 0, [], []
+    quotes, ok, failed, shapes, newest, kept, metas, missing, quiet = {}, 0, 0, set(), None, 0, [], [], []
     for i in range(0, len(syms), BATCH):
         if time.time() - t0 > budget_s:
             failed += len(syms) - i
@@ -332,6 +336,11 @@ def run(out: Path, market: str, index_rows: list[dict], http: Http, budget_s: fl
                 stored = json.loads(path.read_text())
             except (OSError, ValueError):
                 pass
+            now_stored = stored["bars"] if stored.get("day") == today and stored.get("bars") else []
+            if new and now_stored and bar_day(new[-1][0]) < today:
+                new = []                                       # an old answer never replaces what we have of today
+            # the source did answer, and its last trade is from an earlier day: nobody has traded it in today's regular session
+            untraded = bool(full) and full["day"] < today and not any(session_of(market, b[0]) == "regular" for b in now_stored)
             if new:
                 day = bar_day(new[-1][0])
                 earlier = [b for b in new if bar_day(b[0]) < day and session_of(market, b[0]) == "regular"]
@@ -345,18 +354,22 @@ def run(out: Path, market: str, index_rows: list[dict], http: Http, budget_s: fl
                     bars = merge_bars(merge_bars(other, base), own)
                 else:
                     bars = merge_bars(base, new)
-                bars = fill_opens(bars)
+                bars = fill_opens(bars, market)
                 prev = previous_close(stored, day, earlier, d.get("prev"), params.get("includePrePost") != "true", market)
                 last_t = max(int(x) for x, y in zip(d["t"], d["c"]) if _num(y) is not None and x is not None)
-            elif stored.get("day") == today and stored.get("bars"):
-                bars, day, prev = stored["bars"], stored["day"], stored.get("prev")   # keep what we had
+            elif now_stored:
+                bars, day, prev = now_stored, today, stored.get("prev")               # keep what we had
                 last_t = (old_quotes.get(row["id"]) or [None, None, None])[2] or bars[-1][0] - stored.get("tz_offset", off)
-                kept += 1
+                kept += not untraded
+            elif untraded:
+                ok += 1
+                quiet.append(row["id"])
+                continue
             else:
                 failed += 1
                 missing.append(row["id"])
                 continue
-            ok += 1
+            ok += bool(new) or untraded
             last = bars[-1]
             reg = [b for b in bars if session_of(market, b[0]) == "regular"]
             was = old_quotes.get(row["id"]) or []
@@ -368,20 +381,22 @@ def run(out: Path, market: str, index_rows: list[dict], http: Http, budget_s: fl
                 nums = [reg[0][1] if reg else None, *seen, full["v"] if full and reg else None, int(now.timestamp())]
             else:                                                       # no answer this time: what the last good one said
                 nums = (was[5:10] + [None] * 5)[:5]
+                if untraded:                                            # an answer: only traded before the opening so far
+                    nums[4] = int(now.timestamp())
             quotes[row["id"]] = [last[4], prev, last_t, (full["p"] if new and full else reg[-1][4]) if reg else None, session_of(market, last[0]), *nums]
             newest = max(newest or "", day)
             path.write_text(json.dumps({"id": row["id"], "day": day, "prev": prev, "tz_offset": off, "t_last": last_t,
                                         "bars": bars}, separators=(",", ":")))
     doc = {"generated": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "market": market, "session": sess, "day": newest,
-           "today": today, "source": "Yahoo Finance (delayed; Hong Kong at least 15 minutes)", "n": ok, "failed": failed,
-           "hours": trading_hours(metas), "missing": missing,
+           "today": today, "source": "Yahoo Finance (delayed; Hong Kong at least 15 minutes)", "n": ok, "kept": kept, "failed": failed,
+           "hours": trading_hours(metas), "missing": missing, "quiet": quiet,
            "fields": ["last price", "previous close", "time of last price (UTC seconds)",
                       "last regular-session price of the day", "session of the last price (pre, regular, post)",
                       "first regular-session price of the day", "the day's high", "the day's low", "the day's volume so far",
                       "when this row was last read (UTC seconds)"],
            "q": quotes}
     (folder / "quotes.json").write_text(json.dumps(doc, separators=(",", ":")))
-    return {"market": market, "session": sess, "ok": ok, "failed": failed, "kept": kept, "day": newest,
+    return {"market": market, "session": sess, "ok": ok, "failed": failed, "kept": kept, "quiet": len(quiet), "day": newest,
             "shapes": sorted(shapes), "volumes": sum(1 for q in quotes.values() if q[8]), "seconds": round(time.time() - t0)}
 
 

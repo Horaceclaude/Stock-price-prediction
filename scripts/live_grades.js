@@ -17,6 +17,7 @@
 //   cl   the closing score it started from; cp: that score's five parts
 //   pv   [minute, score] of the update before, pp: its five parts when the score has changed; hi: today's scores as [minute, score],
 //        one entry per change
+//   src, ours  the source's previous close and ours, when "off" because they don't agree
 //   nw   official news since the last close
 // Minutes are minutes after midnight on the exchange's clock.
 const fs = require("fs");
@@ -30,6 +31,7 @@ const ZONE = { US: "America/New_York", HK: "Asia/Hong_Kong" };
 const FUND = { US: "US:SPY", HK: "HK:2800" };                 // stands for its market, as in quick_grades.js
 const LUNCH = [720, 780], NOON = 720;
 const READ_S = 90;                    // a price counts as read at this update when it was read at most this long before it
+const FINAL_S = { US: 300, HK: 1200 }; // read this long after the end of trading, a price is the day's last one (Hong Kong's come 15 minutes late)
 const NEWS_S = 3600;                  // without a complete reading of the day's official news for this long, no Buy label
 const MAX_DIV = 0.12;                 // a larger cut of the previous close is not taken to be a dividend (the largest of 2021-2026: 17%)
 const MATCH = 0.8;                    // at least this share of the previous closes must be exactly ours, else a day is missing
@@ -91,10 +93,10 @@ function mergeNews(items, news) {
     if (add.length) S[id] = add.concat(S[id] || []).sort((a, b) => (`${b.d} ${b.t || ""}` > `${a.d} ${a.t || ""}` ? 1 : -1));
   }
 }
-// what is new since the last close: filed after 16:00 on that day, or later
-function sinceClose(filings, base) {
-  const fresh = {};
-  for (const [id, rows] of Object.entries(filings.securities || {})) { const q = rows.filter((x) => { const d = QG.dayOf(x.d); return d !== null && (d > base || (d === base && String(x.t || "") >= "16:00")) && x.k !== "buyback"; }); if (q.length) fresh[id] = q; }
+// what is new since the last close: filed after the close of that day (16:00; earlier on half days), or later
+function sinceClose(filings, base, market) {
+  const fresh = {}, end = QG.closeTime(QG.iso(base), market);
+  for (const [id, rows] of Object.entries(filings.securities || {})) { const q = rows.filter((x) => { const d = QG.dayOf(x.d); return d !== null && (d > base || (d === base && String(x.t || "") >= end)) && x.k !== "buyback"; }); if (q.length) fresh[id] = q; }
   return fresh;
 }
 // today's news that came out after the last trade we have: that price can't include it yet
@@ -128,10 +130,12 @@ function live(items, market, quotes, news, old, now) {
   const done = base !== null && base >= today;                     // today's closing prices are in the site's data already
   const session = !done && !CAL.closed(at.date, market) && at.min >= hours.open;            // trading has begun, or has ended today
   const fresh = session && quotes && quotes.today === at.date;
-  const read = (q) => !!q && q[0] > 0 && q[9] >= now - READ_S, traded = (q) => q[3] > 0 && clock(q[2], market).day === today;
+  const end = now - (at.min * 60 + (now % 60)) + hours.close * 60, auction = end + (hours.end - hours.close) * 60;
+  // a price counts when it was read at this update, or when it is the day's last one: read long enough after the end of trading
+  const read = (q) => !!q && q[0] > 0 && (q[9] >= now - READ_S || q[9] >= auction + FINAL_S[market]), traded = (q) => q[3] > 0 && clock(q[2], market).day === today;
+  const quiet = new Set((fresh && Date.parse(quotes.generated) / 1000 >= now - READ_S && quotes.quiet) || []);         // read now: nobody has traded them today
 
   // how far the prices go: the newest trade of all, never later than the end of the regular session
-  const end = now - (at.min * 60 + (now % 60)) + hours.close * 60, auction = end + (hours.end - hours.close) * 60;
   const times = fresh ? Object.entries(Q).filter(([id, q]) => id[0] !== "_" && read(q) && traded(q)).map(([, q]) => q[2]) : [];
   if (times.length) doc.asof = Math.min(times.reduce((a, b) => Math.max(a, b), 0), auction);
   const asMin = doc.asof ? clock(doc.asof, market).min : null;
@@ -143,8 +147,10 @@ function live(items, market, quotes, news, old, now) {
     const id = it.id, q = Q[id];
     if (!r || !P || !P.d) continue;
     if (done || !session) { state[id] = { s: done ? "done" : "wait" }; continue; }
-    if (!fresh || !read(q)) { state[id] = { s: "off", why: "source" }; continue; }
-    if (!traded(q)) { state[id] = { s: "wait" }; continue; }
+    // not traded yet today, unless it had a score from today's trading before: then the source's answer is an old one
+    const none = quiet.has(id) || (fresh && read(q) && !traded(q)), had = was[id] && was[id].lv && was[id].lv.hi && was[id].lv.hi.length;
+    if (none && !had) { state[id] = { s: "wait" }; continue; }
+    if (none || !fresh || !read(q)) { state[id] = { s: "off", why: "source" }; continue; }
     const n = P.d.c.length, ann = (paid[id] || []).find((x) => x.x === at.date);
     const pc = previousClose({ market, is_etf: r.is_etf }, P.d.c[n - 1], P.d.c[n - 2], q[1], ann ? ann.a : null, (P.div || []).some(([t]) => t >= today - 400));
     if (P.d.t[n - 1] !== base) pc.why = "history";
@@ -155,28 +161,32 @@ function live(items, market, quotes, news, old, now) {
     bars[id] = { o, h: Math.max(o, q[3], q[6] || 0), l: Math.min(o, q[3], q[7] || Infinity), c: q[3], v: q[8] || 0 };
   }
   // the whole market can't be worked out: no prices, our daily prices don't end on the day before, or no price for the index fund
-  const some = Object.keys(bars).length;
-  if (session && !fresh) doc.off = "source";
+  const some = Object.keys(bars).length, all = Object.values(state), silent = all.filter((z) => z.why === "source").length;
+  if (session && (!fresh || (!some && silent > all.length / 2))) doc.off = "source";
   else if (session && exact[1] >= 50 && exact[0] < MATCH * exact[1]) doc.off = "history";
   else if (some && !bars[FUND[market]]) doc.off = "index";
   if (doc.off) for (const id of Object.keys(state)) state[id] = { s: "off", why: doc.off };
+
+  // the official news of the day; without a complete reading in the last hour nobody can say there is none
+  const lastRead = news && news.read_utc ? Date.parse(news.read_utc) / 1000 : 0, newsOk = now - lastRead <= NEWS_S;
+  mergeNews(items, news);
+  const hhmm = (sec) => QG.hm(clock(sec, market).min);
+  newerThanPrice(items, at.date, Object.fromEntries(Object.keys(state).filter((id) => state[id].s === "live").map((id) => [id, hhmm(Q[id][2])])));
+  const filed = sinceClose(items.filings, base === null ? today : base, market);
+  if (!newsOk) items.filings.checked = [];
+  // a security nobody has traded yet today keeps the score of the last close, with today's news: worked out before today's prices come in
+  const still = some && all.some((z) => z.s === "wait") ? rowsOf(items) : null;
 
   const extra = {};
   if (!doc.off) for (const { it, r, P } of items) {
     const b = bars[it.id];
     if (!b) continue;
-    const v = (P.d.v || []).slice(-20).filter(isNum), usual = v.length ? v.reduce((p, q) => p + q, 0) / v.length : 0, share = partial ? volumeShare(market, asMin) : 1;
+    // on a half day the volume is compared with that of a normal day up to the same time
+    const v = (P.d.v || []).slice(-20).filter(isNum), usual = v.length ? v.reduce((p, q) => p + q, 0) / v.length : 0, share = hours.half ? volumeShare(market, Math.min(asMin, hours.close)) : partial ? volumeShare(market, asMin) : 1;
     addToday(P, r, b, today, partial, state[it.id].dv);
     extra[it.id] = { rv: b.v > 0 && usual > 0 && share > 0.02 ? Math.round(100 * b.v / (share * usual)) / 100 : null, nl: newLow(P) || undefined };
   }
   if (!doc.off && some) addToday(ix, null, bars[FUND[market]], today, partial, state[FUND[market]].dv);
-  // the official news of the day; without a complete reading in the last hour nobody can say there is none
-  const lastRead = news && news.read_utc ? Date.parse(news.read_utc) / 1000 : 0, newsOk = now - lastRead <= NEWS_S;
-  mergeNews(items, news);
-  const hhmm = (sec) => { const m = clock(sec, market).min; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
-  newerThanPrice(items, at.date, Object.fromEntries(Object.keys(state).filter((id) => state[id].s === "live").map((id) => [id, hhmm(Q[id][2])])));
-  const filed = sinceClose(items.filings, base === null ? today : base);
-  if (!newsOk) items.filings.checked = [];
   A.compare(items);
 
   const rows = rowsOf(items), counts = { Buy: 0, Watch: 0, Avoid: 0 }, then = { Buy: 0, Watch: 0, Avoid: 0 }, n = { live: 0, wait: 0, done: 0, off: 0 };
@@ -188,9 +198,9 @@ function live(items, market, quotes, news, old, now) {
     let g, lv;
     if (z.s === "off") {
       g = Object.assign({}, prev || c0);
-      lv = Object.assign({}, prev ? prev.lv : { cl: c0.g, cp: partsOf(c0) }, { s: "off", why: z.why, pc: z.pc, ours: z.ours });
+      lv = Object.assign({}, prev ? prev.lv : { cl: c0.g, cp: partsOf(c0) }, { s: "off", why: z.why, src: z.pc, ours: z.ours });
     } else {
-      g = rows[id];
+      g = (z.s === "wait" && still && still[id]) || rows[id];
       lv = { s: z.s, cl: z.s === "done" && prev ? prev.lv.cl : c0.g, cp: z.s === "done" && prev ? prev.lv.cp : partsOf(c0) };
       if (z.s === "live") {
         const b = bars[id], x = extra[id];

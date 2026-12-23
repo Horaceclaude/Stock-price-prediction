@@ -151,6 +151,8 @@ def test_keeper_starts_each_full_update_once_after_the_close():
     assert LK.due_updates(at(11, 41), {}, "all") == []                                     # too late: the timer's job
     assert [k for k, i in LK.due_updates(at(21, 25), both("HK"), "all")] == ["update-US-2026-12-14", "data-US-2026-12-14"]
     assert LK.due_updates(at(21, 25, 19), {}, "all") == []                                 # Saturday
+    assert LK.due_updates(at(8, 40, 25), {}, "all") == [] == LK.due_updates(at(21, 25, 25), {}, "all")     # Christmas: both exchanges closed
+    assert LK.next_update_time(at(22, 0, 24), {f"{k}-{m}-2026-12-24": "x" for k in ("update", "data") for m in ("HK", "US")}) == at(8, 40, 28)       # 24 December -> Monday
     assert LK.next_update_time(at(10, 0), both("HK")) == at(21, 25)
     assert LK.next_update_time(at(10, 0), {"update-HK-2026-12-14": "x"}) == at(10, 0)       # the second step is due
     assert LK.next_update_time(at(22, 0), {**both("HK"), **both("US")}) == at(8, 40, 15)
@@ -231,7 +233,8 @@ def test_a_new_days_previous_close_comes_from_the_last_session_not_an_old_one(tm
     reg_tue = {"timestamp": [et(tue, 9, 30)], "close": [121.0], "chartPreviousClose": 123.62}
     http.answers = {"NVDA,^GSPC": {"NVDA": reg_tue}}
     LP.run(tmp_path, "US", rows, http, now=datetime.fromtimestamp(et(tue, 9, 31), timezone.utc), sess="regular")
-    assert json.loads((tmp_path / "US" / "quotes.json").read_text())["q"]["US:NVDA"][1] == 123.62
+    q = json.loads((tmp_path / "US" / "quotes.json").read_text())["q"]["US:NVDA"]
+    assert q[1] == 123.62 and q[5] == 121.0                                   # today's first price is not the pre-market's last one (121.5)
 
 
 def v7(sym, t, c, off, prev, meta=None):
@@ -259,6 +262,60 @@ def test_the_days_own_numbers_come_from_the_exchange(tmp_path):
     q = json.loads((tmp_path / "US" / "quotes.json").read_text())["q"]
     assert q["US:ACN"][5:] == [100.0, 103.9, 99.1, 1234567, int(now.timestamp())]
     assert http.urls[1:] == [(LP.SPARK, "false"), (LP.SPARK_PRICES, "false")]              # it asked the second endpoint before giving up
+
+
+def test_read_but_not_traded_is_not_a_missing_answer(tmp_path):
+    """Seen on 23 Dec 2026: the source answers for a share nobody trades (HK:9638, last trade on 14 Dec) without any price of today,
+    but with the time of its last trade. That is known, unlike an answer that never came."""
+    day = 1797206400                                                                    # 14 Dec 2026, 00:00 UTC
+    et = lambda h, m, s=0, d=0: day + d * 86400 + (h + 5) * 3600 + m * 60 + s   # noqa: E731
+    last = lambda t, p=8.0: {"regularMarketTime": t, "regularMarketPrice": p, "regularMarketDayHigh": p, "regularMarketDayLow": p, "regularMarketVolume": 10}   # noqa: E731
+    rows = [{"id": f"US:{s}", "m": "US", "s": s} for s in ("AAA", "BBB", "CCC")]
+    ask = "AAA,BBB,CCC,^GSPC"
+    empty = {"symbol": "AAA", "response": [{"meta": {"chartPreviousClose": 8.0, "gmtoffset": -18000, **last(et(15, 30, d=-9))}, "indicators": {"quote": [{}]}}]}
+    # before the opening: BBB has traded, AAA and CCC haven't
+    http = UrlHttp({ask: {"spark": {"result": [empty, v7("BBB", [et(8, 0)], [20.0], -18000, 19.0, last(et(16, 0, d=-3), 19.0)), v7("^GSPC", [], [], -18000, 7000.0, last(et(16, 0, d=-3), 7000.0))]}}})
+    read = lambda: json.loads((tmp_path / "US" / "quotes.json").read_text())   # noqa: E731
+    now = lambda h, m: datetime.fromtimestamp(et(h, m, 20), timezone.utc)   # noqa: E731
+    res = LP.run(tmp_path, "US", rows, http, now=now(9, 20), sess="pre")
+    assert (res["ok"], res["kept"], res["failed"], res["quiet"]) == (3, 0, 1, 2) and read()["quiet"] == ["US:AAA", "_GSPC"] and read()["missing"] == ["US:CCC"]
+    # the opening: nobody has traded BBB in the regular session yet. Its price of the morning stays, and it was read now
+    http.answers[ask]["spark"]["result"][1] = v7("BBB", [], [], -18000, 19.0, last(et(16, 0, d=-3), 19.0))
+    res = LP.run(tmp_path, "US", rows, http, now=now(9, 30), sess="regular")
+    q = read()["q"]["US:BBB"]
+    assert (res["ok"], res["kept"], res["failed"]) == (3, 0, 1) and q[0] == 20.0 and q[3] is None and q[4] == "pre" and q[9] == et(9, 30, 20)
+    # it trades; later the source sends an old answer: today's prices stay, and they count as not read
+    http.answers[ask]["spark"]["result"][1] = v7("BBB", [et(9, 40), et(9, 41)], [20.5, 20.6], -18000, 19.0, last(et(9, 41, 5), 20.6))
+    LP.run(tmp_path, "US", rows, http, now=now(9, 45), sess="regular")
+    good = read()["q"]["US:BBB"]
+    http.answers[ask]["spark"]["result"][1] = v7("BBB", [et(15, 0, d=-3)], [18.8], -18000, 18.5, last(et(16, 0, d=-3), 19.0))
+    res = LP.run(tmp_path, "US", rows, http, now=now(9, 50), sess="regular")
+    assert read()["q"]["US:BBB"] == good and good[3] == 20.6 and good[9] == et(9, 45, 20) and (res["ok"], res["kept"]) == (2, 1)
+    # nothing is answered: nothing counts as read, and nobody is called "not traded"
+    http.answers = {}
+    res = LP.run(tmp_path, "US", rows, http, now=now(9, 55), sess="regular")
+    assert (res["ok"], res["kept"], res["failed"], res["quiet"]) == (0, 1, 3, 0) and read()["quiet"] == [] and read()["q"]["US:BBB"] == good
+
+
+def test_refusals_slow_the_job_down_step_by_step_and_the_opening_does_not():
+    ny = lambda h, m, s=20: datetime(2026, 12, 14, h + 5, m, s, tzinfo=timezone.utc)   # noqa: E731
+    good, bad = {"ok": 580, "kept": 0, "failed": 5, "day": "2026-12-14"}, {"ok": 0, "kept": 585, "failed": 0, "day": "2026-12-14"}
+    now, slow, seen = ny(11, 5), 0, []
+    for res in (bad, bad, bad, bad, bad, good, good):
+        slow, idle = LK.pace("US", now, "regular", 300, slow, res)
+        assert not idle
+        now = datetime.fromtimestamp(LK.next_fetch(now.timestamp(), max(300, slow), 300), timezone.utc)
+        seen.append(now.strftime("%H:%M:%S"))
+    # first the usual 5 minutes, then 10, 20 and at most 30; one good answer brings the usual rhythm back
+    assert seen == ["16:10:20", "16:20:20", "16:40:20", "17:10:20", "17:40:20", "17:45:20", "17:50:20"]
+    # no price of today yet in the first minutes after the opening is no holiday (seen in a simulation: the job paused for 30 minutes)
+    old = {**good, "day": "2026-12-11"}
+    assert LK.pace("US", ny(9, 30), "regular", 300, 0, old) == (0, False) and LK.pace("US", ny(10, 31), "regular", 300, 0, old) == (1800, True)
+    hk = lambda h, m: datetime(2026, 12, 14, h - 8, m, 20, tzinfo=timezone.utc)   # noqa: E731
+    assert LK.pace("HK", hk(9, 40), "regular", 300, 0, old) == (0, False) and LK.pace("HK", hk(10, 31), "regular", 300, 0, old) == (1800, True)
+    assert LK.pace("US", ny(8, 0), "pre", 600, 0, {**old, "day": None}) == (0, False)
+    # from the last refresh before the opening to the first one after it
+    assert datetime.fromtimestamp(LK.next_fetch(ny(9, 20).timestamp(), 600, 600), timezone.utc) == ny(9, 30)
 
 
 def test_half_days_and_holidays():

@@ -253,12 +253,14 @@
     unusual: J("statement on unusual price or volume movements", "a statement about unusual price moves"), halt: J("trading halt or suspension", "trading was paused"), inside: J("inside information", "important company news (\"inside information\")"),
     buyback: J("share buyback", "it bought back its own shares"),
   };
-  // rows: the security's filings (filings.json); t: its trading days. A filing after 16:00 belongs to the next trading day.
-  function official(rows, t, checked, resultDays) {
+  const hm = (min) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+  const closeTime = (date, market) => hm(CAL.hours(date, market).close);      // "16:00", earlier on half days
+  // rows: the security's filings (filings.json); t: its trading days. A filing after the close belongs to the next trading day.
+  function official(rows, t, checked, resultDays, market = "US") {
     const k = t.length - 1, from = t[Math.max(0, k - H)], out = { checked: !!checked, results: null, bad: null, shares: null, other: [], pending: null, buyback: null, good: null, takeover: null, older: null };
     const from20 = t[Math.max(0, k - 20)];
     for (const r of rows || []) {
-      const d = dayOf(r.d), q = d === null ? null : d + (String(r.t || "") >= "16:00" ? 1 : 0);
+      const d = dayOf(r.d), q = d === null ? null : d + (String(r.t || "") >= closeTime(iso(d), market) ? 1 : 0);
       if (q === null || q <= from) {                                 // older than 5 trading days: no points; only a takeover, and what a 20-day fall began with
         if (r.k === "takeover" && !out.takeover) out.takeover = r;
         if (q !== null && q > from20 && !out.older && (r.k === "results" || BAD.has(r.k) || SHARES.has(r.k))) out.older = r;
@@ -496,7 +498,7 @@
     if (!x || !mk || !S || !(r.price > 0) || !(x.atr > 0)) return null;
     const fund = !!r.is_etf, lev = !!(r.etf && r.etf.leveraged_inverse), stale = (r.stale_days || 0) > 1;
     const usd = r.currency === "HKD" ? x.turnover / PEG : x.turnover, left = isNum(ctx.left) ? ctx.left : mk.left, state = stateOf(mk.r5, left);
-    const news = official(ctx.filings, x.days, ctx.checked, (P.results || [])), web = ctx.web || null, due = resultsDue(r, x, news, web), known = dateKnown(r, news, web);
+    const news = official(ctx.filings, x.days, ctx.checked, (P.results || []), r.market), web = ctx.web || null, due = resultsDue(r, x, news, web), known = dateKnown(r, news, web);
     const q = ((r.short_term || {}).quick_score || {}).score, rank = isNum(q) ? q / 100 : null, low = isLow(x, fund);
     const lo = lowPoints(x), rs = isNum(ctx.rs) ? ctx.rs : null;
     const o = { r, x, fund, market: r.market, state, left, low, lowScore: lo.score, news, due, web, mk: mk.r5, rank, rs, beta: ctx.beta };
@@ -514,7 +516,7 @@
     else if (!(usd >= MIN_TURNOVER_USD)) { const t = `US$${Math.round(usd || 0).toLocaleString("en-US")}`; hard.push(J(`illiquid: typical daily turnover about ${t}, minimum US$200,000`, `too little traded: on a typical day about ${t} changes hands; at least US$200,000 is needed`)); }
     if (x.atrPct > 0.10) hard.push(J(`too volatile for a 1-week trade (ATR ${pct(x.atrPct)} of the price; maximum 10%)`, `too jumpy for a week's trade: it moves about ${pct(x.atrPct)} on a typical day (10% at most)`));
     if (!(x.atrPct >= 0.001)) hard.push(J("negligible price movement (ATR below 0.1% of the price)", "the price hardly moves (less than 0.1% on a typical day), so there is nothing to gain"));
-    if (news.takeover && x.atrPct < 0.01) hard.push(J(`takeover offer (announced ${news.takeover.d}): the price is pinned to the offer (ATR ${pct(x.atrPct)} of the price)`, `a takeover offer (announced ${news.takeover.d}) holds the price almost still (it moves about ${pct(x.atrPct)} on a typical day), so there is little left to gain`));
+    if (news.takeover && x.atrPct < 0.01) hard.push(J(`takeover offer (official document of ${news.takeover.d}): the price is pinned to the offer (ATR ${pct(x.atrPct)} of the price)`, `a takeover offer (official paper of ${news.takeover.d}) holds the price almost still (it moves about ${pct(x.atrPct)} on a typical day), so there is little left to gain`));
     if (lev) hard.push(J("leveraged or inverse fund: daily resets multiply gains and losses, so over a week its return diverges from the index multiple (regulators warn these products are for experienced traders, typically for one day)", "a fund that multiplies or reverses an index's moves (leveraged or inverse): its gains and losses are multiplied and it starts again every day, so over a week it drifts away from the index (regulators warn these are for experienced traders, usually for one day)"));
     // what stands in the way of a Buy, whatever the costs
     const gates = [];
@@ -525,7 +527,7 @@
     if (!known) gates.push(J("next results date unknown to our sources: check it first, because the price can gap through the stop on that day", "we don't know when its next results come out, so check the date first: the price can jump past the stop on that day"));
     if (!fund && low && news.results) gates.push(J(`the fall came with results (${news.results.d}): such falls rebound less than others`, `the fall came with its results (${news.results.d}): such falls bounce less than others`));
     if (!fund && (news.bad || news.shares)) { const w = news.bad || news.shares, i = KIND[w.k].split("\u2063"); gates.push(J(`official news: ${i[0]} (${w.d})`, `official company news: ${i[1] || i[0]} (${w.d})`)); }
-    if (news.takeover && x.atrPct >= 0.01) gates.push(J(`takeover or privatisation announced (${news.takeover.d}): the price follows the offer`, `a takeover offer was announced (${news.takeover.d}), so the price now follows the offer`));
+    if (news.takeover && x.atrPct >= 0.01) gates.push(J(`takeover or privatisation under way (official document of ${news.takeover.d}): the price follows the offer`, `a takeover is under way (official paper of ${news.takeover.d}), so the price now follows the offer`));
     if (!fund && !news.checked) gates.push(J("official company filings could not be read", "the official company news could not be read"));
     if (ex && ex.unknown) gates.push(J(`ex-dividend on ${ex.next[0].x}, amount not announced: the price levels can't be adjusted for it`, `from ${ex.next[0].x} a buyer no longer gets its dividend, and the amount isn't announced yet, so the price levels here may be too high`));
     if (web && web.cause && web.cause[0] === "lasting" && !news.bad && !news.shares) gates.push(J("the news checked by a person points to a lasting cause of the decline", "the news a person checked says the reason for the fall will probably last"));
@@ -618,7 +620,7 @@
   }
 
   const API = { grade, core, finish, fromRow, modelEvidence, facts, adjust, breakout, lowPoints, isLow, stopDist, marketNow, stateOf, beta, official, setups, setupKind, SETUP, momentPart, strengthPart, situation, expected, tilt, odds, curveAt, newsPart,
-                resultsDue, dateKnown, losersEdge, safetyPart, exDividend, plan, show, costs, size, monotonic, label, Phi, leftInYear, tradingDay, closed, iso, dayOf, part, pct, KIND, CURVE, H, K1, KT, SHARP, PEG, PARTS, NAMES, LOW, MOMENT, STRENGTH, ODDS,
+                resultsDue, dateKnown, losersEdge, safetyPart, exDividend, plan, show, costs, size, monotonic, label, Phi, leftInYear, tradingDay, closed, iso, dayOf, hm, closeTime, part, pct, KIND, CURVE, H, K1, KT, SHARP, PEG, PARTS, NAMES, LOW, MOMENT, STRENGTH, ODDS,
                 NEWS, SAFETY, BUY, WATCH, CAP_GATE, CAP_HARD, P_SURE, CALM, MIN_TURNOVER_USD, RANK };
   if (node) module.exports = API;
   if (root && typeof window !== "undefined") root.QUICKGRADE = API;

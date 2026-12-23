@@ -479,16 +479,11 @@ def main(argv=None):
                               "horizons": {h: {k: v for k, v in hv.items() if k != "live"} for h, hv in sm.get("horizons", {}).items()}}
         log.info("%s short-horizon models done (%.0fs)", m, time.time() - t0)
 
-    # HK option IV matched to stocks by name and spot price
-    iv_map = {}
-    ivdf = mw.get("hk_option_iv", pd.DataFrame())
-    if len(ivdf):
-        for b in [b for b in bundles if b["meta"]["market"] == "HK"]:
-            first = str(b["meta"]["name"]).split()[0].upper()
-            close = float(b["prices"]["close"].iloc[-1])
-            c = ivdf[ivdf["underlying"].str.upper().str.split().str[0].eq(first) & ((ivdf["spot"] / close - 1).abs() < 0.06)]
-            if len(c):
-                iv_map[b["meta"]["id"]] = c.iloc[0].to_dict()
+    iv_map = option_map(mw.get("hk_option_iv"))
+    has_options = {f"HK:{c:04d}" for c in mw.get("hk_option_codes") or []}
+    if any(b["meta"]["market"] == "HK" for b in bundles):
+        log.info("HK option prices for %d of the %d securities on the site that have listed options",
+                 sum(b["meta"]["id"] in iv_map for b in bundles), sum(b["meta"]["id"] in has_options for b in bundles))
 
     # ---------------- 4. per-stock analysis (parallel)
     jobs = []
@@ -496,7 +491,7 @@ def main(argv=None):
         m = b["meta"]["market"]
         ctx = dict(ctx_m[m])
         ctx.update({"fx": fx_now.get(b["meta"]["id"], 1.0), "hvz_fx": fx_now.get(b["meta"]["id"], 1.0),
-                    "iv": iv_map.get(b["meta"]["id"]), "insider_npr": ins_now.get(b["meta"]["id"]),
+                    "iv": iv_map.get(b["meta"]["id"]), "options_listed": b["meta"]["id"] in has_options, "insider_npr": ins_now.get(b["meta"]["id"]),
                     "short_ratio": short_now.get(b["meta"]["id"])})
         jobs.append((b, ctx, {k: v for k, v in models[m].items() if k not in ("ic_table",)}))
     results = []
@@ -725,6 +720,13 @@ def export(results: list[dict], models: dict, rf: dict, http: Http, markets, pha
            "price_dates": {m: max((str(r.get("price_date")) for r in results if r.get("market") == m and r.get("price_date")), default=None)
                            for m in markets},
            "live_track_record": live_track_record(results)}, build / "data" / "meta.json")
+
+
+def option_map(ivdf: pd.DataFrame | None) -> dict:
+    """{security id: its row of the option table}, by the stock code from the exchange's own list of option classes."""
+    if ivdf is None or not len(ivdf) or "code" not in ivdf:
+        return {}
+    return {f"HK:{int(r['code']):04d}": r.to_dict() for _, r in ivdf.dropna(subset=["code"]).iterrows()}
 
 
 def archive(results: list[dict], mw: dict):

@@ -81,8 +81,13 @@ for years beats most short-term traders, professional or not.
   scores and the market's state change without reloading. "Refresh now" does the same at once.
 - **What is worked out with it.** After every refresh `scripts/live_news.py` reads the newest official filings (SEC, HKEXnews) and
   `scripts/live_grades.js` works out the quick-trade score of every security again. A test run on GitHub on 23 December 2026 took about
-  35 seconds per update: 551 of 560 Hong Kong securities got a new score each time; 9 had no answer from the price source and were
-  marked "not updated".
+  35 seconds per update: 551 of 560 Hong Kong securities got a new score each time. Nobody had traded the other 9 that day (the
+  source's answer named last trades from 21 December back to July 2024): such a security is shown as "no trade yet today" and keeps the
+  score of its last close.
+- **When the source gives nothing.** A refresh without one fresh price is not an update: every security keeps its last good score and
+  is marked "not updated: data unavailable", with the time of that score. The job asks again after 5 minutes, then after 10, 20 and at
+  most 30, and returns to 5 minutes with the first good answer. "No trading today" is said only when no price of today has arrived an
+  hour after the opening.
 - **What the pages show.** Each market's state (open, lunch break, pre-market, after hours, closed, with the next
   opening time in the exchange's and the reader's time zone); the stock page's live line (live price, pre-market,
   after hours, or a provisional close); today's 5-minute bars on the chart, with US pre-market and after-hours bars
@@ -91,8 +96,9 @@ for years beats most short-term traders, professional or not.
 - **Delays and limits.** Hong Kong prices are at least 15 minutes old (exchange rule for free data), US prices a few
   minutes. Live bars are built from 1-minute (or, in extended hours, 5-minute) prices, so their high and low can be
   slightly narrower than the true trading range, and they have no volume until the full update replaces them.
-  Holidays and half days until the end of 2027 are in `site/calendar.js`. On a day it does not know, the job notices that the
-  prices stay on the last trading day and asks only every 30 minutes.
+  Holidays and half days until the end of 2027 are in `site/calendar.js` (both exchanges' own calendars; on a half day the volume is
+  compared with a normal day up to the same time, and a company paper published after the early close counts as news after the close).
+  "Today's first price" is the price at the end of the first minute with a trade in the regular session, never a pre-market price.
 - **Everything else after each close.** The other ratings and forecasts are not recalculated from live prices (their models are
   tested on closing prices). For them the live job starts the full update right after each market closes: 16:40 HKT
   for Hong Kong and 16:25 New York time for the US, in two steps. First prices, scores, tables and charts, from the

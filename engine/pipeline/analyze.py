@@ -441,7 +441,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         var_1y = 0.5 * iv["atm_iv"] ** 2 + 0.5 * var_ts
         t_years = iv["days"] / 365
         call = S.bsm_price(iv["spot"], iv["spot"], t_years, rf, iv["atm_iv"])
-        L.put(27, iv["atm_iv"], note=f"HKEX at-the-money implied volatility, {iv['days']} days",
+        L.put(27, iv["atm_iv"], note=f"HKEX at-the-money implied volatility, {iv['days']} days, settlement prices of {iv['date']}",
               bsm_atm_call=call, iv_reinverted=S.implied_vol(call, iv["spot"], iv["spot"], t_years, rf))
     elif ib and ib.get("ok"):
         var_1y = var_ts   # a 30-day market forecast: used for the short horizons (Eq 78 decides its weight), not the year
@@ -451,7 +451,9 @@ def analyze(bundle: dict, ctx: dict) -> dict:
               weight_in_short_term=(vol_w or {}).get("vix_beta"))
     else:
         var_1y = var_ts
-        if meta["market"] == "HK":
+        if meta["market"] == "HK" and ctx.get("options_listed"):
+            L.na(27, "options on this stock are listed in Hong Kong, but the exchange's option prices could not be read tonight")
+        elif meta["market"] == "HK":
             L.put(27, status="not applicable", note="no options are listed on this stock in Hong Kong, so there is no "
                   "option price to read the market's own volatility forecast from")
         else:

@@ -157,6 +157,39 @@ def test_no_fresh_prices_for_the_whole_market(world):
     assert "scores at the close of Tue, 22 Dec 2026" in view(world, "US", "10:01", first)["markets"]["US"]["text"][0]
 
 
+def test_an_outage_in_the_middle_of_the_day_is_not_called_the_opening(world):
+    root = world["roots"]["US"]
+    q = quotes(root, "US", DAY, "11:00", move=.01)
+    d = day(world, "US", ("11:00", q, None), ("11:05", q, None), ("11:20", q, None))
+    v = view(world, "US", "11:21", d, ["US:S5"], status("US", DAY, "11:40"))
+    x, s5 = v["markets"]["US"], v["ids"]["US:S5"]
+    pro, plain = map(strip, x["text"])
+    assert x["kind"] == "off" and pro == f"US: {NOT} at Wed, 23 Dec 2026, 11:20 New York time (16:20 your time): the price source delivered no fresh price. Shown: the last good scores, updated 11:00 New York time. Next update about 11:40."
+    assert "awaited" not in pro and "waiting" not in plain and "last good scores, from 11:00 New York time" in plain
+    assert "the newest trade is from 10:59 New York time, 22 trading minutes ago (limit: 20)" in x["warnings"][0][0]
+    # the row: marked, with the price its score belongs to and the time of that price
+    assert any(m[1] == "not updated" for m in s5["marks"]) and "+1.0%" in s5["price"] and "10:59" in s5["price"] and "close" not in strip(s5["price"])
+    # a large part of the market without fresh prices is said too
+    part = quotes(root, "US", DAY, "11:20", move=.01, skip=[f"US:S{k}" for k in range(20)])
+    y = view(world, "US", "11:21", day(world, "US", ("11:00", q, None), ("11:20", part, None)))["markets"]["US"]
+    assert y["kind"] == "live" and any(f"20 of 57 securities: {NOT}." in w[0] for w in y["warnings"])
+
+
+def test_the_first_minutes_of_the_day_without_a_live_file(world):
+    a, b = view(world, "US", "09:31")["markets"]["US"], view(world, "HK", "09:32")["markets"]["HK"]
+    assert strip(a["text"][0]) == "US: open, first prices awaited. Shown: scores at the close of Tue, 22 Dec 2026." and "Thursday" not in a["text"][0] and a["warnings"] == []
+    assert "open, first prices awaited" in b["text"][0] and "arrive about 09:50" in b["text"][0]
+
+
+def test_the_first_minutes_after_the_lunch_break(world):
+    root = world["roots"]["HK"]
+    d = day(world, "HK", ("12:20", quotes(root, "HK", DAY, "12:20", late=1200), None))
+    a = view(world, "HK", "13:05", d, (), status("HK", DAY, "13:10"))["markets"]["HK"]
+    assert "trading has resumed, first afternoon prices awaited" in a["text"][0] and "about 13:20" in a["text"][0] and a["warnings"] == []
+    e = day(world, "HK", ("12:20", quotes(root, "HK", DAY, "12:20", late=1200), None), ("13:20", quotes(root, "HK", DAY, "13:20", late=840), None))
+    assert "live scores" in view(world, "HK", "13:21", e)["markets"]["HK"]["text"][0]
+
+
 def test_before_the_first_trade_and_after_the_close(world):
     root = world["roots"]["HK"]
     early = quotes(root, "HK", DAY, "09:35")

@@ -156,6 +156,35 @@ def test_without_prices_nothing_is_called_current(tmp_path):
     assert all(g["lv"]["s"] == "off" and "hi" not in g["lv"] and g["g"] == g["lv"]["cl"] for g in d["rows"].values())
 
 
+def test_a_silent_source_in_the_middle_of_the_day(tmp_path):
+    """The source refuses everything for a while: the job writes its file again with the prices it had. No row may look updated, the
+    market says why, and every row keeps its last good score with the price and the time it belongs to."""
+    root, date = site(tmp_path), "2026-12-23"
+    q1 = quotes(root, "US", date, "10:00", move=.02)
+    a, b, c = run(tmp_path, root, "US", date, ("10:00", q1, None), ("10:05", q1, None), ("10:10", quotes(root, "US", date, "10:10", move=.01), None))
+    assert b["off"] == "source" and b["n"]["off"] == 57 and b["asof"] is None and b["last"][0] == 600 and len(b["updates"]) == 1
+    for i, x in a["rows"].items():
+        y = b["rows"][i]
+        assert y["g"] == x["g"] and y["lv"]["s"] == "off" and {k: y["lv"][k] for k in ("at", "t", "rd", "pc", "o")} == {k: x["lv"][k] for k in ("at", "t", "rd", "pc", "o")}
+    assert c["off"] is None and c["n"]["live"] == 57 and c["rows"]["US:S5"]["lv"]["pv"][0] == 600
+    # the same just after the opening, when only a few answers came and none of them had a trade
+    few = quotes(root, "US", date, "09:30", skip=[f"US:S{k}" for k in range(50)])
+    for x in few["q"].values():
+        x[3] = None
+    d, = run(tmp_path, root, "US", date, ("09:30", few, None))
+    assert d["off"] == "source"
+
+
+def test_the_days_last_prices_stay_good_after_the_close(tmp_path):
+    root, date = site(tmp_path), "2026-12-23"
+    q = quotes(root, "US", date, "16:05", move=.02, session="post")
+    a, b = run(tmp_path, root, "US", date, ("16:05", q, None), ("17:00", q, None))          # no answer after hours: the day's prices were complete
+    assert b["over"] and b["n"]["live"] == 57 and {i: g["g"] for i, g in a["rows"].items()} == {i: g["g"] for i, g in b["rows"].items()}
+    q = quotes(root, "US", date, "15:55", move=.02)
+    a, b = run(tmp_path, root, "US", date, ("15:55", q, None), ("16:05", q, None))           # these were not: the closing auction is missing
+    assert b["off"] == "source" and b["n"]["off"] == 57
+
+
 def test_our_prices_must_end_on_the_day_before(tmp_path):
     root, date = site(tmp_path), "2026-12-23"
     prev = {i: c * 1.013 for i, (c, _) in closes(root).items()}         # a trading day is missing in our data: no previous close fits
@@ -175,6 +204,33 @@ def test_before_trading_and_shares_nobody_traded_yet(tmp_path):
     a, b = run(tmp_path, root, "US", date, ("08:00", pre, None), ("09:35", q, None))
     assert a["n"]["wait"] == 57 and a["asof"] is None and all(g["g"] == g["lv"]["cl"] for g in a["rows"].values()) and a["updates"] == []
     assert b["rows"]["US:S7"]["lv"]["s"] == "wait" and b["n"]["live"] == 56 and b["rows"]["US:S7"]["g"] == b["rows"]["US:S7"]["lv"]["cl"]
+    # the source answered that nobody has traded S8 today (no prices of today at all): known, not missing
+    q = quotes(root, "US", date, "10:00", move=.01, skip=["US:S8"])
+    q.update(generated=dt.datetime.fromtimestamp(at("US", date, "10:00"), dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), quiet=["US:S8"])
+    c, d = run(tmp_path, root, "US", date, ("10:00", q, None), ("10:05", q, None))
+    assert c["rows"]["US:S8"]["lv"]["s"] == "wait" and c["n"] == {"live": 56, "wait": 1, "done": 0, "off": 0}
+    assert d["rows"]["US:S8"]["lv"]["s"] == "off"                    # five minutes later that answer is old
+    # it had a price today, so "not traded today" is an old answer: not updated
+    q2 = {**quotes(root, "US", date, "10:05", move=.01, skip=["US:S5"]), "generated": q["generated"][:14] + "05:20Z", "quiet": ["US:S5"]}
+    _, e = run(tmp_path, root, "US", date, ("10:00", q, None), ("10:05", q2, None))
+    assert e["rows"]["US:S5"]["lv"]["s"] == "off" and e["rows"]["US:S5"]["lv"]["why"] == "source"
+
+
+def test_a_share_nobody_traded_yet_cannot_become_a_buy(tmp_path):
+    """24 December 2026 is the first of the year's last trading days: the year's losers can become Buys, but only at a price of today."""
+    root, date = site(tmp_path, end="2026-12-23"), "2026-12-24"
+    first, = run(tmp_path, root, "US", date, ("09:35", quotes(root, "US", date, "09:35"), None))
+    new = [m[1] for m in first["moves"] if m[3] == "Buy"]
+    assert len(new) > 3
+    q = quotes(root, "US", date, "09:35")
+    for i in new[:2]:
+        q["q"][i][2] = at("US", "2026-12-23", "15:59")            # last traded yesterday
+    a, b = run(tmp_path, root, "US", date, ("09:35", q, None), ("09:40", quotes(root, "US", date, "09:40"), None))
+    for i in new[:2]:
+        x, y = a["rows"][i], b["rows"][i]
+        assert x["lv"]["s"] == "wait" and x["g"] == x["lv"]["cl"] < 70 and x["v"] != "Buy" and i not in [m[1] for m in a["moves"]]
+        assert y["v"] == "Buy" and [m for m in b["moves"] if m[1] == i][0][0] == 580
+    assert a["counts"]["Buy"] == len(new) - 2
 
 
 @pytest.mark.parametrize("args, want", [
@@ -287,6 +343,13 @@ def test_half_days_end_early(tmp_path):
     us = site(tmp_path, "US", end="2026-12-23", name="us")
     a, b = run(tmp_path, us, "US", date, ("12:55", quotes(us, "US", date, "12:55"), None), ("13:06", quotes(us, "US", date, "13:06", session="post"), None))
     assert a["half"] and not a["over"] and b["over"] and b["n"]["live"] == 57
+    # the volume of a half day is compared with that of a normal day up to the same time, also once trading is over
+    share, = js("livecall", {"calls": [{"fn": "volumeShare", "args": ["US", 780]}]}, tmp_path)
+    assert b["rows"]["US:S5"]["lv"]["rv"] == pytest.approx(900_000 / (share * 2_000_000), abs=.006)
+    # results published at 13:30, after the early close, are not in the day's price
+    rows = {"US:S5": [{"d": date, "t": "13:30", "k": "results", "f": "8-K", "i": "2.02", "u": "https://www.sec.gov/Archives/edgar/data/1/000000000126000008/x.htm", "seen": at("US", date, "13:40")}]}
+    c, = run(tmp_path, us, "US", date, ("13:50", quotes(us, "US", date, "13:50", session="post"), news(at("US", date, "13:50"), rows)))
+    assert "its results came out after this price (2026-12-24)" in plain(c["rows"]["US:S5"]["gates"]) and c["rows"]["US:S5"]["lv"]["nw"][0]["t"] == "13:30"
     holiday, = run(tmp_path, us, "US", "2026-12-25", ("11:00", None, None))
     assert holiday["n"]["wait"] == 57 and holiday["off"] is None                            # Christmas: nothing is late, nothing is current
 

@@ -92,6 +92,11 @@ def dispatch(repo: str, token: str, workflow: str, inputs: dict) -> None:
 
 
 # ------------------------------------------------------------------ schedule
+def trades_on(m: str, day) -> bool:
+    """Is it a trading day of this market? (the exchanges' own holiday lists; a day they don't know counts as one)"""
+    return day.weekday() < 5 and day.isoformat() not in LP.DAYS["HOLIDAYS"][m]
+
+
 def due_updates(now: datetime, done: dict, phase_name: str) -> list[tuple[str, dict]]:
     """Full updates to start now, per market and trading day, from its AFTER_CLOSE time for CATCH_UP_HOURS, in two
     steps: first prices, scores and charts from the company data already saved (about an hour), then the market's
@@ -99,7 +104,7 @@ def due_updates(now: datetime, done: dict, phase_name: str) -> list[tuple[str, d
     out = []
     for m, (h, mi) in AFTER_CLOSE.items():
         lt = LP.local(m, now)
-        if lt.weekday() >= 5:
+        if not trades_on(m, lt.date()):
             continue
         at = lt.replace(hour=h, minute=mi, second=0, microsecond=0)
         if not at <= lt < at + timedelta(hours=CATCH_UP_HOURS):
@@ -119,7 +124,7 @@ def next_update_time(now: datetime, done: dict) -> datetime:
         lt = LP.local(m, now)
         for k in range(8):
             d = (lt + timedelta(days=k))
-            if d.weekday() >= 5:
+            if not trades_on(m, d.date()):
                 continue
             at = d.replace(hour=h, minute=mi, second=0, microsecond=0)
             day = at.date().isoformat()
@@ -137,12 +142,27 @@ def held(done: dict, tried: dict, now: datetime, retry_s: float = 300) -> dict:
     return out
 
 
-def next_fetch(t_last: float, every: int) -> float:
-    """When the next refresh is due after one at t_last (UTC seconds): ALIGN_S seconds after a multiple of `every`
-    (so the last 5-minute bar is complete), at least half an interval later."""
-    earliest = t_last + every / 2
-    nxt = int(earliest) // every * every + ALIGN_S
-    return nxt if nxt >= earliest else nxt + every
+def pace(market: str, now: datetime, sess: str, every: int, was: int, res: dict) -> tuple[int, bool]:
+    """(a slower rhythm in seconds or 0, no trading today), decided after each refresh. When the source refuses most requests,
+    the next refresh comes as usual; refused again, it is asked half as often each time, down to every 30 minutes. As soon as it
+    answers, the normal rhythm is back. No price of today an hour after the opening means an exchange that is closed though the
+    calendar doesn't know it."""
+    lt = LP.local(market, now)
+    day = lt.date().isoformat()
+    refused = res["kept"] + res["failed"]
+    idle = sess != "pre" and res["day"] != day and lt.hour * 60 + lt.minute > LP.regular(market, day)[0] + 60
+    if idle:
+        return 1800, True
+    return (0 if refused <= res["ok"] else min(1800, was * 2) if was else every), False
+
+
+def next_fetch(t_last: float, every: int, base: int | None = None) -> float:
+    """When the next refresh is due after one at t_last (UTC seconds), with `every` seconds between them: ALIGN_S seconds after a
+    multiple of `base`, the normal rhythm (so the last 5-minute bar is complete), and at least half of that earlier or later."""
+    base = base or every
+    earliest = t_last + every - base / 2
+    nxt = int(earliest) // base * base + ALIGN_S
+    return nxt if nxt >= earliest else nxt + base
 
 
 def first_work(now: datetime, done: dict) -> datetime:
@@ -325,22 +345,15 @@ def main(argv=None):
                 continue
             if now.timestamp() < due.get(m, 0) - 1:
                 continue
-            every = max(every, slow.get(m, 0))
             http.open_circuit.clear()
             http.failures.clear()
             reading = pool.submit(read_news, Path(a.out), m, index_rows, news_http, site, now)
             res = LP.run(Path(a.out), m, index_rows, http, budget_s=240, now=now, sess=sess)
-            total = res["ok"] + res["failed"]
-            # Yahoo refusing most requests: ask half as often (up to every 30 minutes) until it answers again
-            slow[m] = min(1800, every * 2) if total and res["ok"] < total / 2 else 0
-            lt = LP.local(m, now)
-            no_trading = res["day"] != lt.strftime("%Y-%m-%d") and sess != "pre" and \
-                lt.hour * 60 + lt.minute > LP.WINDOWS[m][0][0] + 60
-            if no_trading:
-                slow[m] = 1800       # an exchange holiday: the answers stay on the last trading day
-            due[m] = next_fetch(now.timestamp(), max(every, slow[m]))
+            slow[m], no_trading = pace(m, now, sess, every, slow.get(m, 0), res)
+            due[m] = next_fetch(now.timestamp(), max(every, slow[m]), every)
+            every = max(every, slow[m])
             markets[m] = {"session": sess, "updated": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "day": res["day"],
-                          "ok": res["ok"], "failed": res["failed"], "every_s": max(every, slow[m]),
+                          "ok": res["ok"], "failed": res["kept"] + res["failed"], "every_s": every,
                           "next": datetime.fromtimestamp(due[m], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                           "no_trading_today": no_trading}
             print(json.dumps(res), flush=True)

@@ -94,6 +94,15 @@ jobs:
           COLLECT: ${{ inputs.collect }}
         run: python -m engine.run --phase "$SPP_PHASE" --budget-minutes 290 --collect-markets "$COLLECT"
 
+      - name: Take the newest page code (a change may have been published while this run worked)
+        if: always()
+        run: |
+          [ -f build/data/index.json ] || exit 0
+          parts="site scripts/quick_grades.js scripts/quick_stats.json scripts/quick_midday.json scripts/news_checks.json"
+          if git fetch -q --depth 1 origin main && ! git diff --quiet HEAD FETCH_HEAD -- $parts; then
+            git checkout -q FETCH_HEAD -- $parts && cp -r site/* build/ && echo "page code of $(git rev-parse --short FETCH_HEAD)"
+          fi
+
       - name: Quick-trade grades for every security (site/quickgrade.js)
         if: always()
         run: |
