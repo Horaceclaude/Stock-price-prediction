@@ -5,7 +5,7 @@
  "who": "Names near the top of the list, the year's US losers that could become a Buy at the turn of the year, and every security the same sector news touches. A name that isn't listed here was not checked by a person: it gets 0 points for this part.",
  "rules": [
   "analyst downgrade: -3",
-  "analyst target price cut, rating kept: -2",
+  "analyst target price or profit forecast cut, rating kept: -2",
   "weak business update that isn't a results announcement (sales, deliveries, monthly loan losses): -2",
   "sector or market news that explains a fall and is still open (a law, interest rates, a commodity price): -2",
   "news that directly hurts the company's own business (for example a law aimed at it): -4",
@@ -317,45 +317,53 @@
   "HK:1112": {
    "items": [
     {
+     "date": "2026-12-14",
+     "source": "AASTOCKS (in Chinese)",
+     "url": "https://www.aastocks.com/tc/stocks/news/aafn-con/now.1559432/latest-news",
+     "title": "The shares fell 22.6% in one day, the first trading day after a special dividend was announced. Analysts expect a much lower profit in the first half of 2027, because the first half of 2026 was unusually good. CICC cut its 2027 profit forecast by 9% and kept its positive rating",
+     "effect": -2,
+     "why": "analysts expect lower profits in early 2027"
+    },
+    {
+     "date": "2026-12-22",
+     "source": "AASTOCKS (in Chinese)",
+     "url": "https://www.aastocks.com/tc/stocks/news/aafn-con/now.1560722/latest-news",
+     "title": "The Chinese video platform Douyin asks for opinions on a rule that would stop live-stream sales of food supplements with seven ingredients (not in force yet). Daiwa expects some pressure for a short time; CLSA expects H&H to gain, because its products follow the rules",
+     "effect": 0,
+     "why": "analysts disagree about the effect"
+    },
+    {
      "date": "2026-12-15",
      "source": "HKEXnews",
      "url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1215/2026121500785.pdf",
      "title": "Special dividend of HK$0.44 a share: from 23 December 2026 a buyer no longer gets it (paid 11 January 2027)",
      "effect": 0,
      "why": "dividend"
-    },
-    {
-     "date": "2026-12-22",
-     "source": "web search",
-     "url": "",
-     "title": "No news found that explains the fall since late November 2026",
-     "effect": 0,
-     "why": "nothing found"
     }
    ],
    "cause": [
-    "unclear",
-    "unclear: no company news found that explains the decline since late November 2026",
-    "not clear: no company news was found that explains the fall since late November 2026",
-    null
+    "mixed",
+    "mixed: the one-day decline of 22.6% on 14 December 2026 followed a special-dividend announcement and softer earnings expectations for the first half of 2027 (CICC cut its 2027 forecast by 9%); the brokers describe the pressure as short-term",
+    "mixed: the shares fell 22.6% on 14 December 2026, after a special dividend was announced and analysts expected lower profits in the first half of 2027 (CICC cut its 2027 forecast by 9%); they say the weak time is short",
+    "https://www.aastocks.com/tc/stocks/news/aafn-con/now.1559432/latest-news"
    ]
   },
   "HK:0023": {
    "items": [
     {
-     "date": "2026-12-22",
-     "source": "web search",
-     "url": "",
-     "title": "No news found that explains the fall; Hong Kong bank shares have been weak in December 2026",
-     "effect": 0,
-     "why": "nothing found"
+     "date": "2026-12-17",
+     "source": "AASTOCKS (in Chinese)",
+     "url": "https://www.aastocks.com/tc/stocks/analysis/stock-aafn-con/23/HK6/NOW.1560055/hk-stock-news",
+     "title": "BofA Securities cut its price target from HK$12.35 to HK$11.88, cut its profit forecasts for 2026 to 2028 and kept its negative rating (Underperform). UBS had cut its target from HK$21.5 to HK$19.3 earlier in the month and kept its Buy rating",
+     "effect": -2,
+     "why": "BofA and UBS cut their price targets"
     }
    ],
    "cause": [
     "unclear",
-    "unclear: no company-specific trigger found",
-    "not clear: no company news was found that explains the fall",
-    null
+    "unclear: broker target cuts on expected credit costs and slower fee income; no company announcement explains the decline",
+    "not clear: two banks cut their price targets because of bad loans and slower income; no news from the company itself explains the fall",
+    "https://www.aastocks.com/tc/stocks/analysis/stock-aafn-con/23/HK6/NOW.1560055/hk-stock-news"
    ]
   },
   "HK:0981": {
@@ -835,6 +843,14 @@
   "HK:0006": {
    "items": [
     {
+     "date": "2026-12-20",
+     "source": "AASTOCKS (in Chinese)",
+     "url": "https://www.aastocks.com/tc/stocks/news/aafn-con/now.1560513/latest-news",
+     "title": "Morgan Stanley raised its price target for Power Assets from HK$56 to HK$72.6 but keeps its neutral rating: the dividends are easy to foresee, but it expects US government bonds to pay more",
+     "effect": 0,
+     "why": "an analyst's view, not company news"
+    },
+    {
      "date": "2026-12-22",
      "source": "web search",
      "url": "",
@@ -853,6 +869,14 @@
   "HK:1038": {
    "items": [
     {
+     "date": "2026-12-20",
+     "source": "AASTOCKS (in Chinese)",
+     "url": "https://www.aastocks.com/tc/stocks/news/aafn-con/now.1560513/latest-news",
+     "title": "Morgan Stanley raised its price target for CK Infrastructure from HK$64 to HK$80.5 but keeps its neutral rating: the dividends are easy to foresee, but it expects US government bonds to pay more",
+     "effect": 0,
+     "why": "an analyst's view, not company news"
+    },
+    {
      "date": "2026-12-22",
      "source": "web search",
      "url": "",
@@ -870,6 +894,14 @@
   },
   "HK:0002": {
    "items": [
+    {
+     "date": "2026-12-20",
+     "source": "AASTOCKS (in Chinese)",
+     "url": "https://www.aastocks.com/tc/stocks/news/aafn-con/now.1560513/latest-news",
+     "title": "Morgan Stanley raised its price target for CLP from HK$74 to HK$86.6 but keeps its neutral rating: the dividends are easy to foresee, but it expects US government bonds to pay more",
+     "effect": 0,
+     "why": "an analyst's view, not company news"
+    },
     {
      "date": "2026-12-22",
      "source": "web search",
@@ -989,11 +1021,11 @@
    "items": [
     {
      "date": "2026-12-22",
-     "source": "web search",
-     "url": "",
-     "title": "Only a routine renewal of leasing limits with CK Hutchison (18 December 2026) was found",
+     "source": "Investing.com (Zhitong, in Chinese)",
+     "url": "https://hk.investing.com/news/stock-market-news/article-1814950",
+     "title": "JPMorgan keeps its positive rating (Overweight) with a target of HK$52. The company won a housing site in Sha Tin, its first since 2022",
      "effect": 0,
-     "why": "nothing found"
+     "why": "an analyst's view, not company news"
     }
    ]
   },
@@ -1486,6 +1518,221 @@
      "title": "Marvell is buying Lumentum: 4.5 Marvell shares for each Lumentum share (agreed on 1 November 2026). The papers for the shareholders' vote came out on 22 December, so the price moves with Marvell's",
      "effect": 0,
      "why": "the price follows Marvell's"
+    }
+   ]
+  },
+  "HK:1797": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "Investing.com (Zhitong, in Chinese)",
+     "url": "https://hk.investing.com/news/stock-market-news/article-1816793",
+     "title": "The shares fell up to 5.7% during the day: the video platform Douyin, where East Buy sells by live stream, proposed on 18 December to stop live-stream sales of some food supplements (not in force yet). Daiwa expects a small effect and keeps its Buy rating",
+     "effect": -2,
+     "why": "a sales platform may stop live sales of some products"
+    }
+   ],
+   "cause": [
+    "unclear",
+    "regulatory and open: Douyin's draft rule of 18 December 2026 on live-stream sales of certain food supplements; Daiwa expects a limited effect",
+    "open: the video platform Douyin proposed on 18 December 2026 to stop live-stream sales of some food supplements; Daiwa expects a small effect",
+    "https://www.moomoo.com/hans/news/post/1008248374"
+   ]
+  },
+  "HK:9688": {
+   "items": [
+    {
+     "date": "2026-12-09",
+     "source": "Investing.com (Zhitong, in Chinese)",
+     "url": "https://cn.investing.com/news/stock-market-news/article-3705784",
+     "title": "CICC raised its price target by 15% to HK$23.3 and kept its positive rating. On 7 December the US health regulator (FDA) gave the company's cancer drug candidate Zoci a faster review status",
+     "effect": 0,
+     "why": "known for two weeks"
+    }
+   ]
+  },
+  "HK:0669": {
+   "items": [
+    {
+     "date": "2026-12-16",
+     "source": "Futu News",
+     "url": "https://news.futunn.com/en/post/1007488340/citi-maintains-buy-rating-on-techtronic-industries-00669-with-a",
+     "title": "The shares fell 11% from 11 to 15 December. Citi's reasons: AI data centres are being built more slowly, and US tariffs on goods from Vietnam are uncertain. Citi keeps its Buy rating and its target of HK$168",
+     "effect": -2,
+     "why": "US tariffs on goods from Vietnam are uncertain"
+    }
+   ],
+   "cause": [
+    "unclear",
+    "macro and open: slower AI data-centre deployment and uncertain US tariffs on Vietnam (Citi, 16 December 2026); not company-specific",
+    "open: AI data centres are being built more slowly and US tariffs on goods from Vietnam are uncertain (Citi, 16 December 2026); it isn't about the company itself",
+    "https://news.futunn.com/en/post/1007488340/citi-maintains-buy-rating-on-techtronic-industries-00669-with-a"
+   ]
+  },
+  "HK:1579": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "Investing.com (Zhitong, in Chinese)",
+     "url": "https://hk.investing.com/news/stock-market-news/article-1816979",
+     "title": "Goldman Sachs cut its profit forecasts for 2026 to 2028 by 5% to 6% (currency losses, fewer subsidies). It keeps its Buy rating; the target is HK$21.4 (before: HK$21.5)",
+     "effect": -2,
+     "why": "Goldman Sachs cut its profit forecasts"
+    }
+   ]
+  },
+  "HK:2319": {
+   "items": [
+    {
+     "date": "2026-12-15",
+     "source": "Futu News",
+     "url": "https://news.futunn.com/en/post/1007658465/morgan-stanley-maintains-an-overweight-rating-on-mengniu-dairy-2319",
+     "title": "Morgan Stanley raised its price target from HK$22 to HK$25.2 and kept its positive rating (Overweight)",
+     "effect": 0,
+     "why": "known for a week"
+    },
+    {
+     "date": "2026-12-23",
+     "source": "Longbridge",
+     "url": "https://longbridge.com/en/news/309534906",
+     "title": "Deutsche Bank raised its price target from HK$20.8 to HK$25.5 and kept its Buy rating",
+     "effect": 0,
+     "why": "an analyst's view, not company news"
+    }
+   ]
+  },
+  "HK:1972": {
+   "items": [
+    {
+     "date": "2026-12-16",
+     "source": "Futu News (in Chinese)",
+     "url": "https://news.futunn.com/hk/post/1007506287/citi-maintains-buy-rating-on-swire-properties-01972-with-a",
+     "title": "Citi cut its profit forecasts for 2026 to 2028 and expects the share price to stay under pressure for a short time. It keeps its Buy rating and its target of HK$29",
+     "effect": -2,
+     "why": "Citi cut its profit forecasts"
+    },
+    {
+     "date": "2026-12-22",
+     "source": "Guandian (in Chinese)",
+     "url": "https://www.guandian.hk/article/20261222/10105002.html",
+     "title": "CICC keeps its positive rating and expects 28% more core profit in 2026",
+     "effect": 0,
+     "why": "an analyst's view, not company news"
+    }
+   ]
+  },
+  "HK:1997": {
+   "items": [
+    {
+     "date": "2026-12-18",
+     "source": "Longbridge",
+     "url": "https://longbridge.com/en/news/309251704",
+     "title": "The shares fell in early December after weak Hong Kong shop sales in October. HSBC raised its price target to HK$37.5; JPMorgan keeps its positive rating with a target of HK$35.7",
+     "effect": 0,
+     "why": "known since early December"
+    }
+   ]
+  },
+  "HK:0939": {
+   "items": [
+    {
+     "date": "2026-12-21",
+     "source": "IntelliNews",
+     "url": "https://www.intellinews.com/chinas-thin-bank-margins-keep-lending-rates-frozen-for-a-19th-month/",
+     "title": "China left its lending rates unchanged for the 19th month in a row, because the profit margins of its banks are already thin",
+     "effect": 0,
+     "why": "no change"
+    }
+   ]
+  },
+  "HK:3988": {
+   "items": [
+    {
+     "date": "2026-12-21",
+     "source": "IntelliNews",
+     "url": "https://www.intellinews.com/chinas-thin-bank-margins-keep-lending-rates-frozen-for-a-19th-month/",
+     "title": "China left its lending rates unchanged for the 19th month in a row, because the profit margins of its banks are already thin",
+     "effect": 0,
+     "why": "no change"
+    }
+   ]
+  },
+  "HK:3328": {
+   "items": [
+    {
+     "date": "2026-12-21",
+     "source": "IntelliNews",
+     "url": "https://www.intellinews.com/chinas-thin-bank-margins-keep-lending-rates-frozen-for-a-19th-month/",
+     "title": "China left its lending rates unchanged for the 19th month in a row, because the profit margins of its banks are already thin",
+     "effect": 0,
+     "why": "no change"
+    }
+   ]
+  },
+  "HK:2359": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news found for December 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ],
+   "note": [
+    [
+     "US policy risk: on the Pentagon's 1260H list since June 2026, which makes it a biotechnology company of concern under the BIOSECURE Act; the company calls the listing a mistake",
+     "US risk: since June 2026 it is on a US Defense Department list, so a US law (the BIOSECURE Act) can stop some customers from buying from it; the company calls the listing a mistake",
+     "https://www.fiercepharma.com/pharma/wuxi-apptec-lands-us-government-list-companies-china-military-ties"
+    ]
+   ]
+  },
+  "HK:1070": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news found for December 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "HK:6699": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news found for December 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "HK:2356": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news found for December 2026",
+     "effect": 0,
+     "why": "nothing found"
+    }
+   ]
+  },
+  "HK:0003": {
+   "items": [
+    {
+     "date": "2026-12-23",
+     "source": "web search",
+     "url": "",
+     "title": "No company news or new analyst report found for December 2026",
+     "effect": 0,
+     "why": "nothing found"
     }
    ]
   }

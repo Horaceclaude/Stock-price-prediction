@@ -121,7 +121,7 @@ price had reacted, the next 5 days were no worse than those of equally jumpy sto
 the page is another matter: the price has not reacted yet, so the page says so, and new results block a Buy.
 
 News a person checked is kept in `scripts/news_checks.json` with source, date and link. It counts for 7 days, with fixed points:
-downgrade -3; price target cut -2; weak business update -2; sector or market news that explains the fall and is still open -2;
+downgrade -3; price target or profit forecast cut -2; weak business update -2; sector or market news that explains the fall and is still open -2;
 news that directly hurts the company's own business (for example a law aimed at it) -4; results or guidance worse than expected,
 if not already counted, -4; new good company news +3; buybacks, events that can go either way, or nothing found 0. All items
 together count for -5 to +5. Names that are not in the file were not checked by a person; the card says so.
