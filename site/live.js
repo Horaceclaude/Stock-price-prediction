@@ -1,5 +1,5 @@
 /* Live prices and quick-trade scores between the full updates. scripts/live_keeper.py pushes small files to the branch
-   "live" every 2 minutes in trading hours (every 4 in the US pre-market and after hours): the latest price of every
+   "live" every 5 minutes in trading hours (every 10 in the US pre-market and after hours): the latest price of every
    security, today's 5-minute bars of each one, and every quick-trade score worked out again from these prices and the
    day's official company news (grades.json). GitHub serves them from raw.githubusercontent.com, which keeps a file for
    up to 5 minutes. A file of one exact version (its commit) is never out of date, and a name nobody has asked for yet is
@@ -20,7 +20,7 @@
     if (market === "HK") return h.half ? [[570, h.end, "regular"]] : [[570, 720, "regular"], [720, 780, "lunch"], [780, h.end, "regular"]];
     return [[240, 570, "pre"], [570, h.close, "regular"], [h.close, h.half ? 1020 : 1200, "post"]];
   }
-  const EVERY = { regular: 2, thin: 4 };      // minutes between two updates (REG and THIN in scripts/live_prices.py)
+  const EVERY = { regular: 5, thin: 10 };      // minutes between two updates (REG and THIN in scripts/live_prices.py)
   const POLL_MS = 90 * 1000, TICK_MS = 5 * 1000;
   const CALLS = [["a", 18], ["b", 28], ["c", 45], ["d", 75]];   // the signposts of an update, and how many seconds after its time to ask for each
   const LOST_MS = 100 * 1000, TRIES = 2, GAP_MS = 60 * 1000;    // no signpost found: ask GitHub's counted interface, this often

@@ -549,7 +549,7 @@ def test_a_round_that_fails_does_not_end_the_run(tmp_path, monkeypatch):
             if len(published) == 1:
                 raise OSError("disk")
 
-    def prices(out, m, rows, http, budget_s, now, sess):
+    def prices(out, m, rows, http, budget_s, now, sess, gently=False):
         rounds.append((m, sess, now.strftime("%H:%M:%S")))
         if len(rounds) == 1:
             raise KeyError("an answer nobody expected")
@@ -572,16 +572,16 @@ def test_a_round_that_fails_does_not_end_the_run(tmp_path, monkeypatch):
     monkeypatch.setattr(LK.LP, "run", prices)
     for k, v in (("GITHUB_REPOSITORY", "o/r"), ("GH_TOKEN", "x"), ("GITHUB_RUN_ID", "77"), ("RUNNER_TEMP", str(tmp_path))):
         monkeypatch.setenv(k, v)
-    LK.main(["--out", str(tmp_path / "live"), "--minutes", "7"])
-    assert rounds == [("US", "regular", "15:00:15"), ("US", "regular", "15:02:20"), ("US", "regular", "15:04:20"), ("US", "regular", "15:06:20")]
+    LK.main(["--out", str(tmp_path / "live"), "--minutes", "17"])
+    assert rounds == [("US", "regular", "15:00:15"), ("US", "regular", "15:05:20"), ("US", "regular", "15:10:20"), ("US", "regular", "15:15:20")]
     us = [x["markets"]["US"] for x in published if "updated" in x["markets"].get("US", {})]
-    assert [x["updated"] for x in us] == ["2026-12-23T15:02:20Z", "2026-12-23T15:04:20Z", "2026-12-23T15:06:20Z"]
+    assert [x["updated"] for x in us] == ["2026-12-23T15:05:20Z", "2026-12-23T15:10:20Z", "2026-12-23T15:15:20Z"]
     # each update is left under the name that the update before promised: an open page can work it out
     at = lambda t: int(datetime.fromisoformat(t).timestamp())                                       # noqa: E731
-    assert names[-2:] == [[f"US-{at('2026-12-23T15:04:20+00:00')}"], [f"US-{at('2026-12-23T15:06:20+00:00')}"]] and us[-1]["next"] == "2026-12-23T15:08:20Z"
-    assert [x["good"] for x in us] == ["2026-12-23T15:02:20Z", "2026-12-23T15:04:20Z", "2026-12-23T15:04:20Z"]     # the last time new prices came in
+    assert names[-2:] == [[f"US-{at('2026-12-23T15:10:20+00:00')}"], [f"US-{at('2026-12-23T15:15:20+00:00')}"]] and us[-1]["next"] == "2026-12-23T15:20:20Z"
+    assert [x["good"] for x in us] == ["2026-12-23T15:05:20Z", "2026-12-23T15:10:20Z", "2026-12-23T15:10:20Z"]     # the last time new prices came in
     assert sent == [("live.yml", {"after": "77"})]                      # and at its end it starts its successor
-    assert len(feeds) == 1                                             # the news feeds are read every 10 minutes at most
+    assert len(feeds) == 2                                             # 15:00 and 15:10: the news feeds are read every 10 minutes at most
 
 
 def test_the_news_feeds_are_kept_with_the_time_of_their_last_reading(tmp_path, monkeypatch):
@@ -675,3 +675,41 @@ print("ok")
 """
     r = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True)
     assert r.stdout.strip() == "ok", r.stderr[-600:]
+
+
+def test_after_a_refusal_one_request_goes_first_and_a_long_run_asks_less_often(tmp_path):
+    rows = [{"id": f"US:S{i}", "m": "US", "y": f"S{i}"} for i in range(70)]
+    now = datetime(2026, 12, 23, 17, 22, 20, tzinfo=timezone.utc)
+
+    class Refusing:
+        asked = 0
+
+        def get_json(self, url, params, **kw):
+            self.asked += 1
+            return None
+
+    h = Refusing()
+    res = LP.run(tmp_path, "US", rows, h, now=now, sess="regular", gently=True)
+    assert res["ok"] == 0 and res["failed"] == 71 and h.asked == 2           # one list of names, at the two addresses; not all four lists
+    h = Refusing()
+    LP.run(tmp_path, "US", rows, h, now=now, sess="regular")
+    assert h.asked == 8
+
+    class Answering(Refusing):
+        def get_json(self, url, params, **kw):
+            self.asked += 1
+            t = int(now.timestamp()) - 60
+            return {s: {"timestamp": [t], "close": [10.0], "chartPreviousClose": 9.0} for s in params["symbols"].split(",")}
+
+    h = Answering()
+    res = LP.run(tmp_path, "US", rows, h, now=now, sess="regular", gently=True)
+    assert res["ok"] == 71 and h.asked == 4                                  # answered: the others follow at once, each once
+
+    class Http:
+        stats = {LP.HOST: {"ok": 1700, "refused": 60, "fail": 10, "cached": 5}}
+    assert LK.asked_so_far(Http) == LP.TRIED and 300 == LP.REG < LP.THIN == 600
+    # a run of 345 minutes in regular trading: 59 rounds of 30 requests, then every 10 minutes: under the 1,950 that were refused
+    n, t = 0, 0
+    while t < 345 * 60:
+        n, t = n + 30, t + (LP.THIN if n + 30 >= LP.TRIED else LP.REG)
+    assert n < 1950

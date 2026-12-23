@@ -1,8 +1,8 @@
-name: Live prices and scores (every 2-4 minutes on trading days)
+name: Live prices and scores (every 5-10 minutes on trading days)
 
 # One run keeps the website's live prices and quick-trade scores fresh for up to about 5 h 45 min, then starts its
-# successor (scripts/live_keeper.py). It refreshes the market that is trading every 2 minutes (US pre-market and after
-# hours every 4): prices, the day's official company news, and the scores worked out from both. It pushes the files to
+# successor (scripts/live_keeper.py). It refreshes the market that is trading every 5 minutes (US pre-market and after
+# hours every 10): prices, the day's official company news, and the scores worked out from both. It pushes the files to
 # the branch "live" (read by the website from raw.githubusercontent.com), and starts the full update (nightly.yml)
 # right after each market closes: 16:40 HKT and 16:25 New York time.
 #

@@ -41,13 +41,17 @@ SPARK = "https://query1.finance.yahoo.com/v7/finance/spark"
 SPARK_PRICES = "https://query1.finance.yahoo.com/v8/finance/spark"
 BATCH = 20                 # the most securities one request may name (40 were refused with HTTP 400 on 23 December 2026)
 AT_ONCE = 4                # requests under way at the same time; each answer takes about 0.2 s
-GAP_S = 0.25               # seconds between the starts of two requests: a market's 30 requests take about 8 s
+GAP_S = 0.6                # seconds between the starts of two requests: a market's 30 requests take about 18 s
 HOST = "query1.finance.yahoo.com"
 ZONES = {"HK": "Asia/Hong_Kong", "US": "America/New_York"}
-# Seconds between two refreshes: 2 minutes in regular trading, 4 in the thin US trading before the opening and after the close.
-# With the download and the page's own check, a price on the page is at most about 5 minutes behind its source. The page's
+# Seconds between two refreshes: 5 minutes in regular trading, 10 in the thin US trading before the opening and after the close. Faster
+# doesn't work for long: on 23 December 2026 the source answered 65 rounds 2 minutes apart (1,950 requests in 130 minutes), then refused
+# all. With 5 and 10 minutes it had refused none in the runs of 22 and 23 December, the longest with 59 rounds (1,770 requests); a run
+# that has made as many asks every 10 minutes from then on (live_keeper.py).
+# With the download and the page's own check, a price on the page is at most about 6 minutes behind its source. The page's
 # texts give the same numbers (EVERY in site/live.js).
-REG, THIN = 120, 240
+REG, THIN = 300, 600
+TRIED = 1770               # so many requests from one machine the source has answered without a refusal
 # Fetch windows on the exchange's clock, weekdays: (from minute, to minute after local midnight, session, seconds
 # between refreshes). Hong Kong: data delayed 15 minutes, so 09:35-12:25 and 13:10-16:35. US: real-time data.
 WINDOWS = {
@@ -297,10 +301,11 @@ def ask(http: Http, chunk: list[str], params: dict, late) -> tuple[dict, str] | 
 
 
 def run(out: Path, market: str, index_rows: list[dict], http: Http, budget_s: float = 420, now: datetime | None = None,
-        sess: str | None = None) -> dict:
+        sess: str | None = None, gently: bool = False) -> dict:
     """One refresh of one market: fetch, merge with today's stored bars, write quotes.json and the bars files. Every security is
     counted once: "ok" was read now, "kept" gave no answer now and keeps its earlier prices of today, "failed" has none today.
-    "quiet" lists the ones that were read but that nobody has traded today: the answer's last trade is from an earlier day."""
+    "quiet" lists the ones that were read but that nobody has traded today: the answer's last trade is from an earlier day.
+    gently: the source refused last time, so one request goes first, and the others only when it is answered."""
     now = now or datetime.now(timezone.utc)
     sess = sess or phase(market, now)[0]
     params = dict(FETCH.get(sess if market == "US" else "regular", FETCH["regular"]), range="1d")
@@ -319,8 +324,13 @@ def run(out: Path, market: str, index_rows: list[dict], http: Http, budget_s: fl
     t0 = time.time()
     quotes, ok, failed, shapes, newest, kept, metas, missing, quiet = {}, 0, 0, set(), None, 0, [], [], []
     chunks = [syms[i:i + BATCH] for i in range(0, len(syms), BATCH)]
-    with ThreadPoolExecutor(AT_ONCE) as pool:
-        answers = list(pool.map(lambda c: ask(http, c, params, lambda: time.time() - t0 > budget_s), chunks))
+    late = lambda: time.time() - t0 > budget_s    # noqa: E731
+    first = [ask(http, chunks[0], params, late)] if gently and chunks else []
+    if first and not (first[0] or ({},))[0]:
+        answers = first + [None] * (len(chunks) - 1)
+    else:
+        with ThreadPoolExecutor(AT_ONCE) as pool:
+            answers = first + list(pool.map(lambda c: ask(http, c, params, late), chunks[len(first):]))
     t_read = time.time() - t0
     for chunk, answer in zip(chunks, answers):
         got, shape = answer or ({}, "not asked")                         # the round's time was over: what we have stays

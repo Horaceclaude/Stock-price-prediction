@@ -37,6 +37,7 @@ class Http:
         self.failures: dict[str, int] = {}
         self.open_circuit: set[str] = set()
         self.stats: dict[str, dict] = {}
+        self.refusals: dict[str, int] = {}          # the last refusal of a host: its HTTP status
 
     # ------------------------------------------------------------------ helpers
     def _key(self, url: str, params: dict | None) -> Path:
@@ -112,6 +113,7 @@ class Http:
                 return None
             if r.status_code in (403, 429, 500, 502, 503, 504):
                 self._stat(host, "refused")
+                self.refusals[host] = r.status_code
                 self.failures[host] = self.failures.get(host, 0) + 1
                 if self.failures[host] >= 8:
                     log.warning("Too many refusals from %s (HTTP %d); not calling it again this run.", host, r.status_code)

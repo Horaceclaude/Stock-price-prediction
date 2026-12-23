@@ -1,4 +1,4 @@
-/* The quick-trade score during the trading day. After every price refresh (every 2 minutes while a market trades)
+/* The quick-trade score during the trading day. After every price refresh (every 5 minutes while a market trades)
    scripts/live_grades.js works out every score again from the latest prices and the day's official company news; site/live.js
    fetches that file (grades.json, one per market). This file decides which score is the current one (today's live one, or the
    closing one of the full update), says how old its price is and what has changed since the update before, and draws today's

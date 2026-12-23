@@ -38,7 +38,7 @@ or ETF it gives:
   labels and formulas are the same in both. `site/lang.js` is the switch, `site/words.js` puts the nightly engine's own
   sentences into both wordings, and `tests/test_wording.py` checks that no text is left with one version only and that
   both versions carry the same numbers;
-- **live prices every 2 minutes in trading hours**, US pre-market and after hours included (`.github/workflows/live.yml`,
+- **live prices every 5 minutes in trading hours**, US pre-market and after hours included (`.github/workflows/live.yml`,
   `scripts/live_keeper.py`, `scripts/live_prices.py`): every security's latest price and today's 5-minute bars go to
   the branch `live`, which charts, stock pages, the rankings and Quick trades read straight from GitHub and refresh
   by themselves (delayed; Hong Kong by at least 15 minutes). After every refresh the same job reads the newest official
@@ -117,7 +117,7 @@ or ETF it gives:
   5 trading days at most) on every stock and fund since 2015. The label comes only from the score: Buy 70-100, Watch 60-69,
   Avoid 0-59 ("no quick trade now"). A Buy also needs 95% confidence that the average result after costs is above zero, a known date of
   the next results that is not within the week, no bad company news, and a kind of moment whose past Buys really made money: at the
-  moment both kinds in the US, none in Hong Kong. It is never forced. The score follows the market every 2 minutes during the day.
+  moment both kinds in the US, none in Hong Kong. It is never forced. The score follows the market every 5 minutes during the day.
   Method, tests and limits: `docs/QUICK_TRADE_GRADE.md`; how 116 other websites rank: `docs/RANKING_100_SITES.md`.
 - **Official company news, read every night and three times a day** for every stock: SEC filings and HKEXnews announcements
   (results, new shares, investigations, takeovers, buybacks) and Hong Kong ex-dividend dates from the exchange's dividend forms.
@@ -283,8 +283,8 @@ site/               the static website (reads build/data/*.json); chart.js, indi
                     "When to sell" tool; quickgrade.js and quicktrade.js the quick-trade score, livescore.js the scores during the day,
                     calendar.js trading days and half days; metrics.js (price steps, volatility, liquidity) and fees.js (trading
                     costs, break-even) are shared by every card; vendor/ holds Lightweight Charts
-scripts/            quick_grades.js scores every security at each deploy, live_grades.js every 2 minutes during the day;
+scripts/            quick_grades.js scores every security at each deploy, live_grades.js every 5 minutes during the day;
                     quick_stats.json and quick_midday.json hold the history tests, made by
                     scripts/research/; news_rules.js judges the news by fixed rules (no AI)
-.github/workflows/  full update (after each close), live prices (every 2 minutes, keeps itself running), news, tests
+.github/workflows/  full update (after each close), live prices (every 5 minutes, keeps itself running), news, tests
 ```

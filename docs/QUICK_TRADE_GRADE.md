@@ -257,7 +257,7 @@ observation and allow for overlapping weeks; from about 2 on, luck is an unlikel
 
 ## During the trading day (since 23 December 2026)
 
-`scripts/live_grades.js` works the whole score out again after every price refresh: every 2 minutes while a market trades. The day so
+`scripts/live_grades.js` works the whole score out again after every price refresh: every 5 minutes while a market trades. The day so
 far is taken as today's price bar, and everything is recalculated by the same rules: how low the price is, RSI, averages, ATR, the market's
 own 5-day change, chances, target range, stop, score and label, with the official filings of the day. Fixed snapshots are kept at the Hong Kong lunch break and at noon
 in New York. After the close the official closing prices replace the live score.
@@ -452,6 +452,6 @@ the score, and few names at the top. What it does differently: it says how past 
   Yahoo's were wrong or missing. HKEX's own daily file is also asked for every night (`engine/data/hkex.py`), but its site refuses
   GitHub's computers (every request on 22 December 2026), so this check only works where the site answers
 - `tests/test_quick_grade.py`: the tests
-- `scripts/live_grades.js`, `scripts/live_keeper.py`, `scripts/live_prices.py`, `scripts/live_news.py`: the score during the day (prices, official news, scores) every 2 minutes; `site/livescore.js`: which score is the current one and everything the page says about it
+- `scripts/live_grades.js`, `scripts/live_keeper.py`, `scripts/live_prices.py`, `scripts/live_news.py`: the score during the day (prices, official news, scores) every 5 minutes; `site/livescore.js`: which score is the current one and everything the page says about it
 - `scripts/quick_midday.json`: the test of scores during the day; made by `scripts/research/midday.py`
 - `docs/RANKING_100_SITES.md`: how other websites rank stocks and funds

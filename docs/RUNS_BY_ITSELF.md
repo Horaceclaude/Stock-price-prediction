@@ -7,7 +7,7 @@ the result. You can close the page at any time; the next time you open it, the n
 
 | When (trading days) | What | Where in the code |
 |---|---|---|
-| Every 2 minutes while the US or Hong Kong trades; every 4 minutes in the US pre-market and after hours | New prices for all 584 US and 560 Hong Kong securities, then the quick-trade score, label, target prices, stop-loss and today's score history | `scripts/live_keeper.py`, `live_prices.py`, `live_grades.js` |
+| Every 5 minutes while the US or Hong Kong trades; every 10 minutes in the US pre-market and after hours | New prices for all 584 US and 560 Hong Kong securities, then the quick-trade score, label, target prices, stop-loss and today's score history | `scripts/live_keeper.py`, `live_prices.py`, `live_grades.js` |
 | With each of these updates | The newest official company papers (SEC, HKEXnews) | `scripts/live_news.py` |
 | Every 10 minutes | Analysts' actions and bad company news, judged by fixed rules | `engine/headlines.py`, `scripts/news_rules.js` |
 | 12:00 to 13:00 in Hong Kong, and 12:00 in New York | A fixed snapshot of the scores ("at lunch", "at noon") | `scripts/live_grades.js` |
@@ -20,7 +20,7 @@ An open page looks for a new update by itself and shows it, usually within a min
 
 | Data | Source | Delay |
 |---|---|---|
-| US prices | Yahoo Finance (free, no key) | practically none: the last trade was 6 seconds old at the median when read (US session of 23 December 2026), plus up to 2 minutes until the next update and 17 to 47 seconds (in a test) to reach the page |
+| US prices | Yahoo Finance (free, no key) | practically none: the last trade was 6 seconds old at the median when read (US session of 23 December 2026), plus up to 5 minutes until the next update and about 30 to 60 seconds to reach the page |
 | Hong Kong prices | Yahoo Finance (free, no key) | at least 15 minutes, by the exchange's rule for free data |
 | Company papers | SEC EDGAR, HKEXnews | minutes |
 | Analysts' actions, bad company news (US) | feeds of Defense World and Investing.com | minutes to hours: whenever they write about it |

@@ -11,8 +11,8 @@ market is trading, and before it stops it starts its successor. A refresh has th
 watchdog: one that finds a live run already working ends at once.
 
 What it does, every few minutes on weekdays:
-  * Hong Kong 09:35-12:25 and 13:10-16:35 HKT (prices delayed 15 minutes): every 2 minutes;
-  * US pre-market 04:00-09:30 and after hours 16:00-20:15 New York time: every 4 minutes; regular session every 2;
+  * Hong Kong 09:35-12:25 and 13:10-16:35 HKT (prices delayed 15 minutes): every 5 minutes;
+  * US pre-market 04:00-09:30 and after hours 16:00-20:15 New York time: every 10 minutes; regular session every 5;
   * every 10 minutes: the two public news feeds with analysts' actions and bad news (engine/headlines.py), judged by fixed rules
     (scripts/news_rules.js); no AI is asked anywhere;
   * the scores move with the prices of the regular session only; the refreshes at the Hong Kong lunch break (the last one
@@ -55,7 +55,7 @@ AFTER_CLOSE = {"HK": (16, 40), "US": (16, 25)}     # local time at which the ful
 CATCH_UP_HOURS = 3                                   # a keeper started later still starts a missed update
 STEP_GAP_S = 120                                     # the second full update of a day starts this long after the first
 SUCCESSOR_WITHIN_H = 12                              # keep the chain going if a market trades within this time
-ALIGN_S = 20                                         # fetch 20 s after each 2- or 4-minute mark
+ALIGN_S = 20                                         # fetch 20 s after each 5- or 10-minute mark
 NEWS_S = 240                                         # the official company news is asked for at most this often
 FEED_S = 600                                         # the two news feeds with analysts' actions and bad news: at most this often
 FEED_ALARM_H = 96                                    # the owner is told when a feed has been silent for this long (longer than a weekend)
@@ -269,6 +269,12 @@ def pace(market: str, now: datetime, sess: str, every: int, was: int, res: dict)
     if idle:
         return 1800, True
     return (0 if refused <= res["ok"] else min(1800, was * 2) if was else every), False
+
+
+def asked_so_far(http: Http) -> int:
+    """The requests this run has sent to the price source."""
+    s = http.stats.get(LP.HOST) or {}
+    return s.get("ok", 0) + s.get("refused", 0) + s.get("fail", 0)
 
 
 def next_fetch(t_last: float, every: int, base: int | None = None) -> float:
@@ -524,6 +530,8 @@ def main(argv=None):
                 print("index reload failed:", exc, flush=True)
         for m in ("HK", "US"):
             sess, every = LP.phase(m, now)
+            if asked_so_far(http) >= LP.TRIED:                             # more than ever went well: less often from now on
+                every = max(every, LP.THIN)
             if sess == "closed":
                 due.pop(m, None)
                 opens = stamp(LP.next_window(m, now))
@@ -546,7 +554,7 @@ def main(argv=None):
                     print("reading the news feeds:", type(feeds[1].exception()).__name__, feeds[1].exception(), flush=True)
                 feeds = (now.timestamp(), feed_pool.submit(read_feeds, Path(a.out), index_rows, feed_http, now))
             try:
-                res = LP.run(Path(a.out), m, index_rows, http, budget_s=240, now=now, sess=sess)
+                res = LP.run(Path(a.out), m, index_rows, http, budget_s=240, now=now, sess=sess, gently=bool(slow.get(m)))
             except Exception as exc:  # noqa: BLE001  (the website shows the age of the last prices; the next round tries again)
                 print(f"prices of {m} not updated: {type(exc).__name__} {exc}", flush=True)
                 due[m] = next_fetch(now.timestamp(), every)
@@ -558,7 +566,7 @@ def main(argv=None):
             markets[m] = {"session": sess, "updated": stamp(now), "day": res["day"],
                           "ok": res["ok"], "failed": res["kept"] + res["failed"], "every_s": every, "next": stamp(due[m]),
                           "no_trading_today": no_trading, "good": stamp(now) if res["ok"] > res["kept"] + res["failed"] else (markets.get(m) or {}).get("good")}
-            print(json.dumps(res), flush=True)
+            print(json.dumps(dict(res, asked=asked_so_far(http), refused=http.refusals.get(LP.HOST))), flush=True)
             markets[m]["scores"] = score(Path(a.out), m, reading, now)
             changed.append(m)
             if markets[m]["scores"].get("from"):
