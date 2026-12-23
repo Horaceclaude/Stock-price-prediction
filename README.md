@@ -157,6 +157,9 @@ publishes a static site on GitHub Pages.
 > Educational quantitative model, **not investment advice**. No model predicts prices exactly; the site
 > shows probabilities and states each forecast's uncertainty and track record.
 
+**It runs without anyone, and without any AI.** What happens when, how late the data is, what the programs do when something breaks, and
+what still gets old with time: `docs/RUNS_BY_ITSELF.md`.
+
 ## One-time setup (about 5 minutes)
 
 1. **Enable GitHub Pages**: repository *Settings → Pages → Build and deployment → Source: GitHub Actions*.
@@ -246,6 +249,8 @@ closer look* only when the experts sound positive **and** the site's own tested 
 | Risk-free rates | US Treasury, HKMA open API |
 | Country risk premiums | Damodaran |
 | Expert videos (titles and descriptions) | YouTube public channel feeds |
+| US analysts' ratings and target prices, bad company news (headlines and summaries) | public news feeds of Defense World and Investing.com |
+| General financial news (headlines) | 9 public newsroom feeds (list in `news_feeds.json`) |
 
 The client identifies itself honestly, paces requests, backs off when a site refuses, and stops calling
 it for the rest of the run after repeated refusals. Stocks whose data could not be refreshed keep their last
