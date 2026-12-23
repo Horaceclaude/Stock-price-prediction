@@ -22,7 +22,7 @@ jobs:
     if: contains(github.event.inputs.what || 'sec news', 'sec')
     runs-on: ubuntu-latest
     env:
-      SEC_CONTACT_EMAIL: ${{ vars.SEC_CONTACT_EMAIL }}
+      SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL || vars.SEC_CONTACT_EMAIL }}
       TICKERS: ${{ github.event.inputs.tickers }}
     steps:
       - uses: actions/checkout@v4

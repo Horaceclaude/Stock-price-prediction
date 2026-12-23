@@ -14,7 +14,8 @@ REPO_URL = "https://github.com/Horaceclaude/Stock-price-prediction"
 USER_AGENT = f"StockPricePrediction/1.0 (+{REPO_URL})"
 
 # The SEC requires automated clients to declare a real contact email in the User-Agent.
-# Set it as a GitHub repository variable named SEC_CONTACT_EMAIL. Without it, SEC is not called.
+# Set it as a GitHub repository secret named SEC_CONTACT_EMAIL (a secret is hidden in the job logs, a variable is not).
+# Without it, SEC is not called.
 SEC_CONTACT_EMAIL = os.environ.get("SEC_CONTACT_EMAIL", "").strip()
 
 HORIZON_DAYS = 252          # 1-year forecast

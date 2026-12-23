@@ -268,7 +268,7 @@
       <p class="small"><b>${L("Set-up", "What is happening now")}:</b> ${kind}${place ? ` · ${place}` : ""}${g.label === "Avoid" ? `<br><span class="muted">${L("“Avoid” means no quick trade now. It is not a view on holding this for years; see the long-term rating for that.", "\"Avoid\" means: no quick trade now. It says nothing about keeping it for years; the long-term rating on this page is for that.")}</span>` : ""}</p>
       <div class="grid g4 qt-tiles">
         ${tr0 ? tile(L("Last trade", "Price now"), P(p.close), L(`${day(row.d)}, ${tr0} ${zone}`, `price of ${day(row.d)}, ${tr0} ${zone}`))
-          : tile(L("Last close", "Price now"), P(p.close), L(`close of ${day(row.d)}`, `closing price of ${day(row.d)}`))}
+          : tile(L("Last close", "Last closing price"), P(p.close), L(`close of ${day(row.d)}`, `closing price of ${day(row.d)}`))}
         ${tile(L("How low", "How low it is now"), `${low}<span class="muted small"> / 10</span>`, lowBits(f).slice(0, 3).map((x) => `<span class="nw">${both(x)}</span>`).join(" · "))}
         ${tile(L("Target range", "Target price range"), `${lv(p.t1)} – ${lv(p.target)}`, L(`<b>${pct(up1, 1, true)} to ${pct(up2, 1, true)}</b> within 5 trading days`, `a rise of <b>${pct(up1, 1, true)} to ${pct(up2, 1, true)}</b>, within 5 trading days`))}
         ${tile(L("P(target before stop)", "Chance to get there before the stop"), `${pc(od.p1)} / ${pc(od.pt)}`, L("first target / second target", "lower target / higher target"))}

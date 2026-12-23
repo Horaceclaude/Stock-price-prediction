@@ -60,7 +60,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 345
     env:
-      SEC_CONTACT_EMAIL: ${{ vars.SEC_CONTACT_EMAIL }}
+      SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL || vars.SEC_CONTACT_EMAIL }}
       SPP_PHASE: ${{ inputs.phase || vars.UNIVERSE_PHASE || 'phase1' }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:

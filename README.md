@@ -161,10 +161,11 @@ publishes a static site on GitHub Pages.
 
 1. **Enable GitHub Pages**: repository *Settings → Pages → Build and deployment → Source: GitHub Actions*.
 2. **SEC contact email** (needed for the official US financial statements, insider trades and 10-K text):
-   *Settings → Secrets and variables → Actions → Variables → New repository variable*,
+   *Settings → Secrets and variables → Actions → Secrets → New repository secret*,
    name `SEC_CONTACT_EMAIL`, value = an email you are happy to send to sec.gov (it goes only in the request
-   header the SEC requires; it is never published). Without it, US stocks fall back to Yahoo's fundamentals
-   and a built-in list of 121 large US companies.
+   header the SEC requires). Use a **secret**: GitHub hides it in the job logs. A *variable* of the same name works
+   too, but its value is printed in the logs, and the logs of a public repository can be read by anyone signed in to
+   GitHub. Without the address, US stocks fall back to Yahoo's fundamentals and a built-in list of 121 large US companies.
 3. **First run**: *Actions → Full update (after each market closes) → Run workflow* (phase `phase1`), then
    *Actions → Live prices → Run workflow*. The live job keeps itself running on weekdays and starts the full update
    after each close. The site appears at `https://<your-user>.github.io/<repo>/`.

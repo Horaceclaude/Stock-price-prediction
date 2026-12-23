@@ -55,7 +55,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       SPP_PHASE: ${{ vars.UNIVERSE_PHASE || 'phase1' }}
-      SEC_CONTACT_EMAIL: ${{ vars.SEC_CONTACT_EMAIL }}   # the SEC asks automated readers for a contact address
+      SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL || vars.SEC_CONTACT_EMAIL }}   # the SEC asks automated readers for a contact address
     steps:
       - uses: actions/checkout@v4
         with:
