@@ -15,7 +15,6 @@ import os
 import shutil
 import sys
 import time
-from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -29,6 +28,7 @@ from .data import macro
 from .data.http import Http
 from .data.prices import clean_prices, price_history
 from .data.universe import build_universe
+from .keep import Kept, kept
 from .equations import quality as Q
 from .equations import valuation as V
 from .data import sectors
@@ -43,6 +43,7 @@ from .pipeline import quickscore as QS
 from .pipeline import models as M
 from .pipeline import panel as P
 from .pipeline import score as SC
+from .spread import spread
 
 log = logging.getLogger("engine")
 INDEX = {"US": ("^GSPC", "S&P 500"), "HK": ("^HSI", "Hang Seng Index")}
@@ -195,6 +196,13 @@ def hvz_panel(bundles: list[dict], fx_now: dict) -> dict:
 
 # ------------------------------------------------------------------ worker
 def _analyze_one(args):
+    """One security's analysis. Its slow models are used again when their input hasn't changed (engine/keep.py)."""
+    with Kept(args[0]["meta"]["id"]) as store:
+        res = _analyze(args)
+    return res, store.hits, store.misses
+
+
+def _analyze(args):
     bundle, ctx, mm = args
     ctx = dict(ctx)
     ctx["market_model"] = mm
@@ -205,6 +213,28 @@ def _analyze_one(args):
     except Exception as exc:  # pragma: no cover
         import traceback
         return {"id": bundle["meta"]["id"], "failed": f"{exc}\n{traceback.format_exc()[-1500:]}"}
+
+
+def panel_rows(f, todo: list[tuple], workers: int, what: str) -> list[pd.DataFrame]:
+    """f(bundle, ...) for every security on all cores, in their order; one that fails is reported and left out."""
+    def one(x):
+        try:
+            return f(*x)
+        except Exception as exc:  # noqa: BLE001
+            return f"{exc}"
+    out = spread(one, todo, workers)
+    for x, r in zip(todo, out):
+        if isinstance(r, str):
+            log.warning("%s %s failed: %s", what, x[0]["meta"]["id"], r)
+    return [r for r in out if not isinstance(r, str)]
+
+
+def market_model(f, panel: pd.DataFrame, m: str, x) -> dict:
+    """One market's model from its own rows. When they are the same as last time (the other market closed), so is the result."""
+    with Kept(f"{f.__name__} {m}") as store:
+        out = kept(f)(panel[panel["market"] == m].reset_index(drop=True), m, x)
+        log.info("%s %s: %s", m, f.__name__, "same input as before, result used again" if store.hits else "worked out")
+    return out
 
 
 # ------------------------------------------------------------------ main
@@ -397,8 +427,7 @@ def main(argv=None):
         return P.hk_short_series(int(b["meta"]["hk_code"]), mw.get("hk_short_positions"), adv)
 
     # ---------------- 2. panel
-    frames = []
-    ins_now, short_now = {}, {}
+    ins_now, short_now, todo = {}, {}, []
     for b in bundles:
         ins, sh = insider_for(b), short_for(b)
         if b["meta"]["is_etf"]:  # ETFs are not part of the cross-sectional stock models
@@ -414,26 +443,18 @@ def main(argv=None):
             short_now[b["meta"]["id"]] = float(sh.dropna().iloc[-1]) if sh.notna().any() else np.nan
         rep = b["meta"].get("reporting_currency")
         trd = b["meta"].get("price_currency") or b["meta"].get("trading_currency")
-        try:
-            frames.append(P.stock_panel(b, idx_ret[b["meta"]["market"]], rf_m.get(b["meta"]["market"], pd.Series(dtype=float)),
-                                        fx_hist.get((rep, trd)), ins, sh))
-        except Exception as exc:
-            log.warning("panel %s failed: %s", b["meta"]["id"], exc)
+        todo.append((b, idx_ret[b["meta"]["market"]], rf_m.get(b["meta"]["market"], pd.Series(dtype=float)), fx_hist.get((rep, trd)), ins, sh))
+    frames = panel_rows(P.stock_panel, todo, a.workers, "panel")
     panel = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
     log.info("panel rows: %d (%.0fs)", len(panel), time.time() - t0)
     # weekly panel for 1-day ... 1-month horizons, and each stock's round-trip trading cost (Eq 63)
-    sframes, costs = [], {}
+    costs = {}
     for b in bundles:
         px = b["prices"]
         etp, stamp = MS.cost_flags(b["meta"])
         costs[b["meta"]["id"]] = MS.round_trip_cost(b["meta"]["market"], MS.spread_estimate(
             px["high"], px["low"], px["close"], b["meta"]["market"], etp=etp), stamp)
-        if b["meta"]["is_etf"]:
-            continue
-        try:
-            sframes.append(P.short_panel(b, idx_ret[b["meta"]["market"]]))
-        except Exception as exc:
-            log.warning("short panel %s failed: %s", b["meta"]["id"], exc)
+    sframes = panel_rows(P.short_panel, [(b, idx_ret[b["meta"]["market"]]) for b in stocks_only], a.workers, "short panel")
     spanel = pd.concat(sframes, ignore_index=True) if sframes else pd.DataFrame()
     log.info("weekly panel rows: %d (%.0fs)", len(spanel), time.time() - t0)
 
@@ -442,7 +463,7 @@ def main(argv=None):
     for m in markets:
         mb = [b for b in stocks_only if b["meta"]["market"] == m]
         agg = market_aggregates(mb, fx_now, m, rf[m], damo)
-        models[m] = M.run_market(panel, m, agg["erp"]) if len(panel) else {"status": "no data", "live": {}, "selected": []}
+        models[m] = market_model(M.run_market, panel, m, agg["erp"]) if len(panel) else {"status": "no data", "live": {}, "selected": []}
         hvz = hvz_panel(mb, fx_now)
         latest = panel[(panel["market"] == m)]
         med_gap = float(latest[latest["date"] == latest["date"].max()]["fv_gap"].median()) if len(latest) else 0.0
@@ -469,7 +490,7 @@ def main(argv=None):
         models[m]["rf_source"] = rf["source"].get(m)
         models[m]["hvz_r2"] = hvz.get("r2")
         log.info("%s model: %s, selected=%s", m, models[m].get("status"), models[m].get("selected"))
-        sm = M.run_short_market(spanel, m, costs) if len(spanel) else {"status": "no data", "horizons": {}}
+        sm = market_model(M.run_short_market, spanel, m, {k: v for k, v in costs.items() if k.startswith(m + ":")}) if len(spanel) else {"status": "no data", "horizons": {}}
         # today's signal values feed only the Quick score (Eq 90): keep them out of what every analysis worker gets
         quick_inputs[m] = {h: {"selected": hv.get("selected") or [], "live_z": hv.pop("live_z", {}),
                                "live_raw": hv.pop("live_raw", {}), "signs": hv.pop("signs", {})}
@@ -494,11 +515,9 @@ def main(argv=None):
                     "iv": iv_map.get(b["meta"]["id"]), "options_listed": b["meta"]["id"] in has_options, "insider_npr": ins_now.get(b["meta"]["id"]),
                     "short_ratio": short_now.get(b["meta"]["id"])})
         jobs.append((b, ctx, {k: v for k, v in models[m].items() if k not in ("ic_table",)}))
-    results = []
-    with ProcessPoolExecutor(max_workers=a.workers) as ex:
-        futs = [ex.submit(_analyze_one, j) for j in jobs]
-        for f in as_completed(futs):
-            results.append(f.result())
+    done = spread(_analyze_one, jobs, a.workers)
+    results = [r for r, _, _ in done]
+    log.info("slow models: %d results used again because their input is the same as before, %d worked out", sum(x[1] for x in done), sum(x[2] for x in done))
     ok = [r for r in results if "failed" not in r]
     failed = [r for r in results if "failed" in r]
     for r in failed[:10]:

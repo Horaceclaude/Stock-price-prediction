@@ -11,6 +11,8 @@ from __future__ import annotations
 import numpy as np
 from scipy import optimize, stats
 
+from ..keep import kept
+
 TRADING_DAYS = 252
 
 
@@ -67,6 +69,7 @@ def merton_jump_estimate(std_resid, daily_returns, cond_vol, threshold: float = 
 
 
 # ---------------------------------------------------------------- Eq 28
+@kept
 def monte_carlo_1y(
     s0: float,
     target_mu_log: float,

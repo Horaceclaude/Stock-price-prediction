@@ -14,8 +14,11 @@ import numpy as np
 import pandas as pd
 from scipy import optimize
 
+from ..keep import kept
+
 
 # ---------------------------------------------------------------- Eq 19 ARIMA
+@kept
 def arima_forecast(returns, horizon: int = 12,
                    orders=((0, 0, 0), (1, 0, 0), (0, 0, 1), (1, 0, 1), (2, 0, 0))) -> dict:
     """phi(L)(1-L)^d y_t = c + theta(L) e_t. Returns are already stationary (d = 0, see ADF).
@@ -79,6 +82,7 @@ def _kalman_run(y, x, q_alpha, q_beta, r_obs):
     return np.array(alphas), np.array(betas), loglik
 
 
+@kept
 def kalman_beta(stock_returns, market_returns) -> dict:
     """State x_t = [alpha_t, beta_t] follows a random walk; observation y_t = alpha_t + beta_t m_t + v_t.
 
@@ -133,6 +137,7 @@ def ou_fit_panel(df: pd.DataFrame, id_col: str, x_col: str, x_next_col: str) -> 
 
 
 # ---------------------------------------------------------------- Eq 46 Hamilton
+@kept
 def hamilton_regimes(returns) -> dict:
     """r_t = mu_{s_t} + sigma_{s_t} e_t,  P(s_t = j | s_{t-1} = i) = p_ij  (two regimes)."""
     from statsmodels.tsa.regime_switching.markov_regression import MarkovRegression

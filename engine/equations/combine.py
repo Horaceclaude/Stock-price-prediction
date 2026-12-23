@@ -22,7 +22,7 @@ def ic_series(panel: pd.DataFrame, feature: str, target: str, date_col: str = "d
 
     All dates at once. Average ranks are whole or half numbers, and so are their distances from the mean rank (n + 1) / 2: their sums
     of products are exact in floating point whatever the order, and the last steps are those of numpy.corrcoef. So the result is the
-    same to the last bit as ranking and correlating one date after the other (tests/test_equations.py)."""
+    same to 13 digits (on most computers to the last one) as ranking and correlating one date after the other (tests/test_equations.py)."""
     x, y = panel[feature].to_numpy(float), panel[target].to_numpy(float)
     keep = ~(np.isnan(x) | np.isnan(y) | pd.isna(panel[date_col]).to_numpy())
     if not keep.any():

@@ -14,6 +14,8 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+from ..keep import kept
+
 
 def log_returns(prices) -> pd.Series:
     """Eq 1: r_t = ln(P_t / P_{t-1})."""
@@ -22,6 +24,7 @@ def log_returns(prices) -> pd.Series:
     return np.log(p / p.shift(1)).dropna()
 
 
+@kept
 def adf_test(log_prices, regression: str = "ct") -> dict:
     """Eq 2: dy_t = a + b t + g y_{t-1} + sum d_j dy_{t-j} + e_t ; H0: g = 0 (unit root)."""
     from statsmodels.tsa.stattools import adfuller
