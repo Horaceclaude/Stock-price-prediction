@@ -180,7 +180,7 @@ class Replay:
             ev, usual = (Q.expected(d, f, q, Mx.base, Mx.eff, Mx.gap[1]) for q in (s, np.zeros_like(s)))
             sc, _ = Q.score(d, ob[w], Mx.tab, *ev, self.cost, (*usual, s == Q.STATES.index("yearend")))
             out[w] = np.where(d["S"] | d["E"], sc, np.nan)
-        return np.floor(out + .5), F.get("loser", np.zeros((nd, self.J), bool))
+        return np.floor(out + .5), Q.is_loser(P) if "loser" in F else np.zeros((nd, self.J), bool)
 
     def trade(self, P: dict, k: int):
         """buy at mark k's price; stop and second target of the site's plan for the rest of the day and 5 more days, then the close"""
@@ -225,7 +225,7 @@ def test(m: str, data: Path, hourly: Path) -> dict:
         w = D["yr"] == y
         sc[w] = np.where((D["S"] | D["E"])[w], G.Z.scored(Mx, w)[0], np.nan)
     close, S = np.floor(sc[W][:, cols] + .5), D["S"][W][:, cols]
-    losers = (G.Z.F["loser"] if m == "US" else np.zeros(D["c"].shape, bool))[W][:, cols]
+    losers = (Q.is_loser(D) if m == "US" else np.zeros(D["c"].shape, bool))[W][:, cols]
     label = lambda s: (s >= 70) * 2 + ((s >= 60) & (s < 70))     # noqa: E731
     marks, first = [], np.full(close.shape, -1)
     N, X, J = (np.full(close.shape, np.nan) for _ in range(3))

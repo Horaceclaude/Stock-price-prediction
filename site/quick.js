@@ -301,7 +301,7 @@
     break: ["Breakout, volume at least 1.5 times the average", "A breakout with at least 1.5 times the usual trading"], break3: ["Breakout, volume at least 3 times the average", "A breakout with at least 3 times the usual trading"],
     year_high: ["New 250-day high", "A new highest price in 250 trading days"], winners: ["Top 10% by 12-month return", "The best 10% over 12 months"], jumped8: ["Up 8% or more in 5 trading days", "Rose 8% or more in 5 trading days"],
     good: ["Up 5% or more on results", "Rose 5% or more after its results"], bad: ["Low after results", "Low after its results"], due: ["Results due within 5 trading days", "Results about to come out (within 5 trading days)"],
-    loser: ["The year's losers, last trading days of the year", "The year's losers, bought in the last trading days of the year"], all: ["All stocks", "Every share"],
+    loser: ["The year's losers, last trading days of the year", "The year's losers, bought in the last trading days of the year"], loser_up: ["Of these: already up 5% or more in 5 trading days, or RSI(14) above 70", "Of these: those that had just jumped (5% or more in 5 trading days, or a 14-day RSI above 70)"], all: ["All stocks", "Every share"],
   };
   function signalTable(G) {
     const S = window.SITE, P = window.QUICKGRADE.pct, H = (G.history || {}).markets || {}, T = (m, k) => ((((H[m] || {}).tested || {})[k]) || {}).all;

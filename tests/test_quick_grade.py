@@ -187,14 +187,14 @@ def ref_moment(x, o):
     trend, up = x["above200"] and x["trend50"], x["brk"]["on"]
     dip = 20 * clip01((20 - x["rsi2"]) / 15) * clip01(((o["rs"] or 0) - .5) / .4) * trend
     good = o["results"] and x["r5"] >= .05 and o["market"] == "HK"
-    run = 0 if up or good else 10 * max(clip01((x["r5"] - .05) / .10), clip01((x["rsi"] - 70) / 15))
-    p = 10 + max(dip, 5 * o["low"] / 30) - run
+    ran = max(clip01((x["r5"] - .05) / .10), clip01((x["rsi"] - 70) / 15))
+    p = 10 + max(dip, 5 * o["low"] / 30) - (0 if up or good else 10 * ran)
     if up:
         p = max(p, 15 + 5 * clip01((x["brk"]["vr"] - 1.5) / 1.5))
     if good:
         p = max(p, 28)
     if o["market"] == "US" and o["left"] <= 4 and x["r250"] <= -.20:
-        p = max(p, 30)
+        p = max(p, 10 + 20 * (1 - ran))                      # one that has already run up has less of the rebound left
     return min(30, max(0, p))
 
 
@@ -215,7 +215,8 @@ def moment(tmp_path, *cases):
 def test_points_of_the_moment(tmp_path):
     cases = [({}, {}), ({"rsi2": 3}, {"rs": .95}), ({"rsi2": 10}, {"rs": .7}), ({"rsi2": 3, "trend50": False}, {"rs": .95}), ({"rsi2": 3}, {"rs": None}), ({"rsi2": 4}, {"rs": .55, "low": 24}),
              ({"r5": .08}, {}), ({"r5": .30, "rsi": 90}, {}), ({"rsi": 76}, {}), ({"r5": .12, "brk": {"on": True, "vr": 2}}, {}), ({"brk": {"on": True, "vr": 5}}, {}),
-             ({"r5": .06}, {"results": True, "market": "HK"}), ({"r5": .06}, {"results": True}), ({"r250": -.3}, {"left": 4}), ({"r250": -.3}, {"left": 5}), ({"r250": -.3}, {"left": 4, "market": "HK"}), ({}, {"low": 30})]
+             ({"r5": .06}, {"results": True, "market": "HK"}), ({"r5": .06}, {"results": True}), ({"r250": -.3}, {"left": 4}), ({"r250": -.3}, {"left": 5}), ({"r250": -.3}, {"left": 4, "market": "HK"}), ({}, {"low": 30}),
+             ({"r250": -.3, "r5": .10}, {"left": 4}), ({"r250": -.3, "rsi": 76}, {"left": 4}), ({"r250": -.3, "r5": .20}, {"left": 4}), ({"r250": -.3, "r5": .05, "rsi": 70}, {"left": 4})]
     full, _, parts, _ = moment(tmp_path, *cases)
     for (x, o), p in zip(full, parts):
         assert p["score"] == pytest.approx(ref_moment(x, o)), (x, o)
@@ -223,6 +224,8 @@ def test_points_of_the_moment(tmp_path):
     got = [round(p["score"], 6) for p in parts]
     assert got[0] == 10 and got[1] == 30 and got[7] == 0 and got[13] == 30 and got[14] == got[15] == 10 and got[16] == 15      # an ordinary day; a deep dip in a very strong stock; run away; year-end loser
     assert parts[9]["lift"][0] == "break" and parts[11]["lift"] == ["good", 28] and parts[13]["lift"] == ["loser", 30] and parts[12]["lift"] is None
+    # a year's loser that has just run up: the bonus fades from 30 to an ordinary day's 10
+    assert got[17:21] == [20, 22, 10, 30] and [k for k, _ in (q["lift"] for q in parts[17:21])] == ["loser"] * 4
 
 
 def test_kind_of_moment_first_match_wins(tmp_path):
@@ -237,9 +240,10 @@ def test_kind_of_moment_first_match_wins(tmp_path):
     # the name shown on the card
     kinds = call(tmp_path, *[("setupKind", [x, {**o, "sit": t, "set": q}, p["parts"]["dip"]]) for (x, o), q, p, t in zip(full, sets, parts, sits)])
     assert kinds == ["due", "sell", "sell", "results", "newshares", "newshares", "good", "strong", "break", "dip", "own5", "own5", "own10", "own5", "slide", "strong", "sell", "dip", "slide", "strong", "strong"]
-    full, sets, parts, sits = moment(tmp_path, ({"rsi2": 9}, {"rs": .9}), ({"r5": .09}, {}), ({"rsi": 76}, {}), ({"top": True}, {}), ({"r250": -.4}, {"left": 3, "rs": .1}), ({}, {"rs": .69}))
+    full, sets, parts, sits = moment(tmp_path, ({"rsi2": 9}, {"rs": .9}), ({"r5": .09}, {}), ({"rsi": 76}, {}), ({"top": True}, {}), ({"r250": -.4}, {"left": 3, "rs": .1}), ({}, {"rs": .69}),
+                                     ({"r250": -.4, "r5": .09}, {"left": 3}), ({"r250": -.4, "r5": .12}, {"left": 3}), ({"r250": -.4, "rsi": 79}, {"left": 3}))
     kinds = call(tmp_path, *[("setupKind", [x, {**o, "sit": t, "set": q}, p["parts"]["dip"]]) for (x, o), q, p, t in zip(full, sets, parts, sits)])
-    assert kinds == ["dipping", "hot", "hot", "high", "loser", "none"]
+    assert kinds == ["dipping", "hot", "hot", "high", "loser", "none", "loser", "hot", "hot"]      # a loser that has run up by more than half: named after the jump
 
 
 def test_facts_behind_the_moment_and_the_strength(tmp_path):
@@ -253,6 +257,18 @@ def test_facts_behind_the_moment_and_the_strength(tmp_path):
     short = path(n=200, seed=5)
     (f,) = call(tmp_path, ("facts", [{"d": short}]))
     assert f["mom"] is None and f["r250"] is None                                         # less than a year of prices: strength unknown
+
+
+def test_looking_ahead_at_an_unchanged_price(tmp_path):
+    """facts() with P.flat: the changes over 5, 20 and 250 days as if the price stayed where it is on those trading days"""
+    ahead = [day("2026-12-23"), day("2026-12-24")]
+    for d, div in ((path(seed=8, n=300, year=-.4, week=.12, noise=.02), []), (path(seed=9, n=300, year=.3, week=-.08), [[day("2026-12-18"), .8]])):
+        longer = {k: v + (ahead if k == "t" else [v[-1]] * 2 if k == "v" else [d["c"][-1]] * 2) for k, v in d.items()}
+        now, flat, real = call(tmp_path, ("facts", [{"d": d, "div": div}]), ("facts", [{"d": d, "div": div, "flat": ahead}]), ("facts", [{"d": longer, "div": div}]))
+        for k in ("r5", "r20", "r250", "close", "day"):
+            assert flat[k] == pytest.approx(real[k], abs=1e-12), k
+        assert flat["r5"] != pytest.approx(now["r5"], abs=1e-4) and flat["days"] == longer["t"] and not flat["brk"]["on"]
+        assert all(flat[k] == now[k] for k in ("atr", "rsi", "rsi2", "s20", "s50", "s200", "support", "mom", "turnover"))     # these stay as they are today
 
 
 def test_a_breakout_needs_a_quiet_spell_a_new_high_and_volume(tmp_path):
@@ -292,6 +308,11 @@ def test_average_result_is_the_sum_of_measured_steps(m, tmp_path):
     assert loser["gross"] == pytest.approx(base + A * (E["own5"][0] + E.get("loser", [0])[0]))
     assert rank_low["gross"] == pytest.approx(base + A * (E["own5"][0] + E["rank_low"][0])) and rank_high["gross"] == pytest.approx(base + A * (E["own5"][0] + E["rank_high"][0]))
     assert strong["gross"] == pytest.approx(base + A * (E["own5"][0] + E["strong"][0])) and bad["gross"] == pytest.approx(base + A * E["newshares"][0])
+    # the year-end rebound fades in a straight line as the price runs up: half of it is left at +10% in 5 days, nothing from +15% or RSI 85
+    half, gone, late = call(tmp_path, *[("expected", [f"@{m}", {**o, "sit": "none", "x": {**x, **q}, "set": on("loser")}]) for q in ({"r5": .10}, {"r5": .15}, {"r5": 0, "rsi": 85})])
+    L = E.get("loser", [0, 0])
+    assert half["gross"] == pytest.approx(base + .5 * A * L[0]) and half["se"] == pytest.approx(math.hypot(se(), .5 * A * L[1]))
+    assert gone["gross"] == pytest.approx(base) == pytest.approx(late["gross"]) and gone["se"] == pytest.approx(se()) and not any(k == "loser" for k, _ in gone["steps"])
     calm = call(tmp_path, ("expected", [f"@{m}", {**o, "x": {**x, "atrPct": .02}, "sit": "dip", "set": on("dip")}]))[0]
     assert dip["gross"] - base == pytest.approx(2.5 * (calm["gross"] - base))        # a stock that is 2.5 times as jumpy: 2.5 times the effect
     assert fund["gross"] == pytest.approx(.4 * B["normal"][0] + S["plan"]) and fund["se"] == pytest.approx(math.hypot(.4 * B["normal"][1], S["gap_se"]))     # a fund moves with its index by its beta
@@ -603,9 +624,11 @@ def test_build_stores_rows_that_give_the_same_score(tmp_path):
         assert w["ev"]["net"] == pytest.approx(w["ev"]["g"] - w["cost"]["rt"], abs=2e-5)
     assert rows["US:S1"]["row"]["od"]["sit"] in ("results", "sell", "sell10") and rows["US:S0"]["row"]["nw"]["ch"] == "official"
     assert rows["US:SPY"]["beta"] == pytest.approx(1) and rows["US:SPY"]["row"]["nw"]["ch"] == "fund"
-    # the year's losers: how they would score once the year-end days start (24 December 2026)
-    ahead = [x["row"]["ahead"] for i, x in rows.items() if i.startswith("US:") and x["row"]["f"]["r250"] <= -.20]
-    assert ahead and all(a["day"] == "2026-12-24" for a in ahead) and not any("ahead" in x["row"] for i, x in rows.items() if i.startswith("HK:"))
+    # the year's losers: how they would score once the year-end days start (24 December 2026, two trading days ahead) at unchanged
+    # prices. Who is one of them depends on the 12-month change on that day, not today's
+    change = {f"US:S{k}": (lambda c: c[-1] / c[-1 - 248] - 1)(json.loads((root / "prices" / f"US_S{k}.json").read_text())["d"]["c"]) for k in range(56)}
+    ahead = {i: x["row"]["ahead"] for i, x in rows.items() if "ahead" in x["row"]}
+    assert set(ahead) == {i for i, v in change.items() if v <= -.20} and len(ahead) > 5 and all(a["day"] == "2026-12-24" for a in ahead.values())
     # strength: the share of the market's stocks with a lower 12-month return, the last month left out; too few stocks: unknown
     mom = {i: x["row"]["f"]["mom"] for i, x in rows.items() if i.startswith("US:S") and i != "US:SPY"}
     for i, v in mom.items():
@@ -649,6 +672,8 @@ def test_history_tables_are_complete():
             q = S["tested"][k]["all"]
             assert q["n"] >= 300 and all(len(q[z]) == 2 for z in ("net", "extra")) and (k == "all" or len(q["alike"]) == 2), (m, k)
     assert STATS["markets"]["US"]["buy_ok"] and not STATS["markets"]["HK"]["buy_ok"] and STATS["calm"] == .6
+    late, every = (STATS["markets"]["US"]["tested"][k]["all"] for k in ("loser_up", "loser"))
+    assert 300 <= late["n"] < every["n"] and late["net"][0] < every["net"][0]                  # the year's losers that had already run up did worse
     L = STATS["markets"]["US"]["losers"]
     assert len(L) == 13 and all(set(q) == {"year", "n", "extra", "avg", "up8"} for q in L)
 
@@ -701,17 +726,19 @@ def test_the_research_script_gives_the_same_points(research, tmp_path):
     d = [path(seed=s, n=300, year=rng.uniform(-.5, .9), week=rng.uniform(-.14, .14), noise=.008 + .001 * s) for s in range(24)]
     F, rs, down, win, net, big = call(tmp_path, *[("facts", [{"d": x}]) for x in d]), rng.uniform(0, 1, 24), rng.uniform(0, .35, 24), rng.uniform(.4, .6, 24), rng.uniform(-.004, .005, 24), rng.uniform(0, .3, 24)
     flags = [{"results": bool(k % 5 == 0), "bad": bool(k % 7 == 0), "due": bool(k % 4 == 0), "unknown": bool(k % 6 == 1)} for k in range(24)]
-    for mk in ("US", "HK"):
+    for mk, left in (("US", 60), ("HK", 60), ("US", 4)):
         R = lambda f: np.array([[f(k) for k in range(24)]])                                                # noqa: E731
         brk = R(lambda k: F[k]["brk"]["on"])
         res, bad = R(lambda k: flags[k]["results"]), R(lambda k: flags[k]["bad"])
         D = {"m": mk, "S": np.ones((1, 24), bool), "E": np.zeros((1, 24), bool), "rs": rs[None], "rsi2": R(lambda k: F[k]["rsi2"]), "r5": R(lambda k: F[k]["r5"]), "r20": R(lambda k: F[k]["r20"]), "d20": R(lambda k: F[k]["d20"]), "rsi": R(lambda k: F[k]["rsi"]),
              "near": R(lambda k: F[k]["support"]["gap"] if F[k]["support"] else np.inf), "trend": R(lambda k: F[k]["above200"] and F[k]["trend50"]), "a200": R(lambda k: F[k]["above200"]), "o200": R(lambda k: F[k]["trend50"]),
-             "vr": R(lambda k: F[k]["brk"]["vr"]), "brk": brk, "res": res, "bad": bad, "good": res & (R(lambda k: F[k]["r5"]) >= .05) & ~bad, "left": np.array([60]), "r250": R(lambda k: F[k]["r250"]), "mk": np.array([.01]),
+             "vr": R(lambda k: F[k]["brk"]["vr"]), "brk": brk, "res": res, "bad": bad, "good": res & (R(lambda k: F[k]["r5"]) >= .05) & ~bad, "left": np.array([left]), "r250": R(lambda k: F[k]["r250"]), "mk": np.array([.01]),
              "soon": R(lambda k: flags[k]["due"]), "nodate": R(lambda k: flags[k]["unknown"]), "tv": np.full((1, 24), 1.5e6)}
         want = research.points(D, {"win": win[None], "net": net[None], "big": big[None], "down": down[None]})
         news = [{**NO_NEWS, "results": {"d": "2026-12-20"} if q["results"] else None, "bad": {"d": "2026-12-20", "k": "legal"} if q["bad"] else None} for q in flags]
-        o = [{"market": mk, "fund": False, "left": 60, "rs": float(rs[k]), "news": news[k]} for k in range(24)]
+        o = [{"market": mk, "fund": False, "left": left, "rs": float(rs[k]), "news": news[k]} for k in range(24)]
+        jumped = research.is_loser(D) & (research.ran_up(D) > 0)
+        assert left > 4 or (jumped.any() and (research.is_loser(D) & ~jumped).any())         # both sorts of the year's losers are among the cases
         low = [q["score"] for q in call(tmp_path, *[("lowPoints", [f]) for f in F])]
         sets = call(tmp_path, *[("setups", [f, q]) for f, q in zip(F, o)])
         got = {"moment": call(tmp_path, *[("momentPart", [f, {**q, "set": z}, v]) for f, q, z, v in zip(F, o, sets, low)]), "strength": call(tmp_path, *[("strengthPart", [f, float(v)]) for f, v in zip(F, rs)]),

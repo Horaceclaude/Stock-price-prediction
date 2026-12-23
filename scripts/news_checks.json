@@ -1,7 +1,7 @@
 {
  "checked_on": "2026-12-23",
  "applies_days": 7,
- "window": "news from 8 to 23 December 2026 and events up to 31 December 2026, found by web search on 22 and 23 December 2026. Pages were read as search extracts, not opened one by one; HKEXnews documents were read in full.",
+ "window": "news from 8 to 23 December 2026 and events up to 31 December 2026, found by web search on 22 and 23 December 2026. The US names near the top of the two lists were searched a second time, more thoroughly, on 23 December. Pages were read as search extracts, not opened one by one; HKEXnews documents were read in full. \"Nothing found\" is not proof that there was no news.",
  "who": "Names near the top of the list, the year's US losers that could become a Buy at the turn of the year, and every security the same sector news touches. A name that isn't listed here was not checked by a person: it gets 0 points for this part.",
  "rules": [
   "analyst downgrade: -3",
@@ -13,7 +13,7 @@
   "new good company news that isn't in the price yet: +3",
   "share buyback, an event that can go either way, or nothing found: 0",
   "all items together count for -5 to +5",
-  "a cause marked lasting, or an open danger for the company: 59 points at most, so Avoid",
+  "a cause marked lasting, or an open danger for the company (such as an investigation, a recall or a break-in) that came out in the last 5 trading days: 59 points at most, so Avoid. An older danger is shown as a warning without a limit, because the price has had time to take it in",
   "a decision that can go either way (\"block\"): 69 points at most, so no Buy"
  ],
  "groups": [
@@ -644,6 +644,14 @@
      "title": "Truist cut its price target from $65 to $53 and kept its Hold rating; 7 analysts say Buy, 23 Hold and 3 Sell",
      "effect": -2,
      "why": "Truist cut its price target"
+    },
+    {
+     "date": "2026-12-22",
+     "source": "MarketBeat",
+     "url": "https://www.marketbeat.com/instant-alerts/analyst-fiserv-nasdaq-fisv-price-target-cut-to-5400-by-analysts-at-td-cowen-2026-12-22/",
+     "title": "TD Cowen cut its price target from $59 to $54 and kept its Hold rating",
+     "effect": -2,
+     "why": "TD Cowen cut its price target"
     }
    ]
   },
@@ -798,12 +806,20 @@
   "US:CSX": {
    "items": [
     {
-     "date": "2026-12-22",
-     "source": "web search",
-     "url": "",
-     "title": "No company news from 12 to 22 December 2026 was found that would move CSX",
-     "effect": 0,
-     "why": "nothing found"
+     "date": "2026-12-10",
+     "source": "MarketBeat",
+     "url": "https://www.marketbeat.com/instant-alerts/analyst-csx-nasdaq-csx-stock-dropped-to-hold-by-deutsche-bank-2026-12-10/",
+     "title": "Deutsche Bank downgraded CSX from Buy to Hold and cut its price target from $59 to $55",
+     "effect": -3,
+     "why": "Deutsche Bank lowered its rating"
+    },
+    {
+     "date": "2026-12-08",
+     "source": "GuruFocus",
+     "url": "https://www.gurufocus.com/news/9244692/csx-downgraded-by-jefferies-to-hold-price-target-lowered-to-55",
+     "title": "Jefferies downgraded CSX from Buy to Hold and cut its price target from $58 to $55",
+     "effect": -3,
+     "why": "Jefferies lowered its rating"
     }
    ]
   },
@@ -822,12 +838,12 @@
   "US:BDX": {
    "items": [
     {
-     "date": "2026-12-22",
-     "source": "web search",
-     "url": "",
-     "title": "No company news from 12 to 22 December 2026 was found that would move Becton Dickinson",
+     "date": "2026-12-10",
+     "source": "Benzinga",
+     "url": "https://www.benzinga.com/node/64050142",
+     "title": "On its day for investors it set goals for its business years 2028 to 2030: sales growth of at least 4% a year and adjusted profit per share up 7% to 9% a year. The shares closed 2.9% lower, as much as the whole market that day",
      "effect": 0,
-     "why": "nothing found"
+     "why": "known since 10 December"
     }
    ]
   },
@@ -846,9 +862,9 @@
   "HK:0006": {
    "items": [
     {
-     "date": "2026-12-20",
-     "source": "AASTOCKS (in Chinese)",
-     "url": "https://www.aastocks.com/tc/stocks/news/aafn-con/now.1560513/latest-news",
+     "date": "2026-12-21",
+     "source": "Caiwen News (in Chinese)",
+     "url": "https://www.caiwennews.com/article/1757273.shtml",
      "title": "Morgan Stanley raised its price target for Power Assets from HK$56 to HK$72.6 but keeps its neutral rating: the dividends are easy to foresee, but it expects US government bonds to pay more",
      "effect": 0,
      "why": "an analyst's view, not company news"
@@ -872,9 +888,9 @@
   "HK:1038": {
    "items": [
     {
-     "date": "2026-12-20",
-     "source": "AASTOCKS (in Chinese)",
-     "url": "https://www.aastocks.com/tc/stocks/news/aafn-con/now.1560513/latest-news",
+     "date": "2026-12-21",
+     "source": "Caiwen News (in Chinese)",
+     "url": "https://www.caiwennews.com/article/1757273.shtml",
      "title": "Morgan Stanley raised its price target for CK Infrastructure from HK$64 to HK$80.5 but keeps its neutral rating: the dividends are easy to foresee, but it expects US government bonds to pay more",
      "effect": 0,
      "why": "an analyst's view, not company news"
@@ -898,9 +914,9 @@
   "HK:0002": {
    "items": [
     {
-     "date": "2026-12-20",
-     "source": "AASTOCKS (in Chinese)",
-     "url": "https://www.aastocks.com/tc/stocks/news/aafn-con/now.1560513/latest-news",
+     "date": "2026-12-21",
+     "source": "Caiwen News (in Chinese)",
+     "url": "https://www.caiwennews.com/article/1757273.shtml",
      "title": "Morgan Stanley raised its price target for CLP from HK$74 to HK$86.6 but keeps its neutral rating: the dividends are easy to foresee, but it expects US government bonds to pay more",
      "effect": 0,
      "why": "an analyst's view, not company news"
@@ -984,9 +1000,16 @@
    ],
    "cause": [
     "mixed",
-    "mixed: the decline of 4.1% in 5 trading days reverses the one-day jump of 14 December 2026; the gold fund 2840 lost 3.1% in the same days. A data breach reported on 12 November is still being investigated",
-    "mixed: the fall of 4.1% in 5 trading days only gives back the jump of 14 December 2026; the gold fund 2840 lost 3.1% in the same days. A theft of customer data reported on 12 November is still being investigated",
-    "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1112/2026111201492.pdf"
+    "mixed: the decline of 4.1% in 5 trading days reverses the one-day jump of 14 December 2026; the gold fund 2840 lost 3.1% in the same days",
+    "mixed: the fall of 4.1% in 5 trading days only gives back the jump of 14 December 2026; the gold fund 2840 lost 3.1% in the same days",
+    "https://wap.eastmoney.com/a/202612143954640773.html"
+   ],
+   "note": [
+    [
+     "customer-data breach: unauthorised access to its IT systems was found on 9 November 2026 and announced on 12 November; the investigation is still open and no update was found in December. The shares closed 4.5% lower on 13 November (HK$13.45 to HK$12.85) and stood at HK$12.63 on 22 December 2026",
+     "hackers got into its computers (found on 9 November 2026, announced on 12 November). This is still being investigated, and no update was found in December. The shares closed 4.5% lower on 13 November (from HK$13.45 to HK$12.85) and stood at HK$12.63 on 22 December 2026",
+     "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1112/2026111201492.pdf"
+    ]
    ]
   },
   "HK:0622": {
@@ -1165,6 +1188,14 @@
      "title": "Wells Fargo downgraded Uber to Equal Weight and cut its price target from $87 to $64: it expects driverless taxis to take part of its business",
      "effect": -3,
      "why": "Wells Fargo downgraded it"
+    },
+    {
+     "date": "2026-12-08",
+     "source": "GuruFocus",
+     "url": "https://www.gurufocus.com/news/9245560/uber-downgraded-by-moffettnathanson-price-target-cut-to-82",
+     "title": "MoffettNathanson downgraded Uber from Buy to Neutral and cut its price target to $82",
+     "effect": -3,
+     "why": "MoffettNathanson lowered its rating"
     }
    ]
   },
@@ -1177,6 +1208,14 @@
      "title": "BNP Paribas Exane downgraded CRH from Outperform to Neutral with a $108 target",
      "effect": -3,
      "why": "BNP Paribas downgraded it"
+    },
+    {
+     "date": "2026-12-10",
+     "source": "GuruFocus",
+     "url": "https://www.gurufocus.com/news/9250910/crh-price-target-lowered-by-b-of-a-securities-to-107",
+     "title": "Bank of America cut its price target from $115 to $107 and kept its Buy rating",
+     "effect": -2,
+     "why": "Bank of America cut its price target"
     }
    ]
   },
@@ -1221,6 +1260,22 @@
      "title": "It agreed to buy the car website Cars.com for about $993 million in cash",
      "effect": 0,
      "why": "a purchase can go either way"
+    },
+    {
+     "date": "2026-12-21",
+     "source": "Defense World",
+     "url": "https://www.defenseworld.net/2026/12/22/capital-one-financial-nysecof-price-target-cut-to-212-00-by-analysts-at-truist-financial.html",
+     "title": "Truist cut its price target from $255 to $212 and kept its Buy rating",
+     "effect": -2,
+     "why": "Truist cut its price target"
+    },
+    {
+     "date": "2026-12-08",
+     "source": "GuruFocus",
+     "url": "https://www.gurufocus.com/news/9245509/cof-maintained-overweight-by-jp-morgan-price-target-lowered-to-225",
+     "title": "JPMorgan cut its price target from $241 to $225 and kept its good rating (Overweight)",
+     "effect": -2,
+     "why": "JPMorgan cut its price target"
     }
    ]
   },
@@ -1233,6 +1288,14 @@
      "title": "Card loans it had to write off rose for the second month in a row, to 1.7% in November (October: 1.6%)",
      "effect": -2,
      "why": "more card loans had to be written off"
+    },
+    {
+     "date": "2026-12-21",
+     "source": "GuruFocus",
+     "url": "https://www.gurufocus.com/news/9266213/axp-maintained-buy-by-truist-securities-pt-lowered-to-357",
+     "title": "Truist cut its price target from $370 to $357 and kept its Buy rating",
+     "effect": -2,
+     "why": "Truist cut its price target"
     }
    ]
   },
@@ -1257,7 +1320,22 @@
      "title": "The shares fell 6.7% on 11 December after hackers claimed to have stolen the bank's data. The bank says it is looking into it and that no customer accounts were affected; the shares rose again on 14 December",
      "effect": 0,
      "why": "looks settled for now"
+    },
+    {
+     "date": "2026-12-14",
+     "source": "Investing.com",
+     "url": "https://www.investing.com/news/analyst-ratings/huntington-bancshares-stock-price-target-cut-to-18-by-da-davidson-amid-data-breach-93CH-5085372",
+     "title": "DA Davidson cut its price target from $20 to $18 because of the break-in and changed forecasts, and kept its Buy rating",
+     "effect": -2,
+     "why": "DA Davidson cut its price target"
     }
+   ],
+   "note": [
+    [
+     "cyber incident disclosed on 11 December 2026: hackers claim to have taken internal data; the bank's investigation is still open and it has seen no evidence that customer data was compromised",
+     "hackers say they stole the bank's internal data (known since 11 December 2026). The bank is still looking into it; so far it sees no sign that customers' data was taken",
+     "https://www.investing.com/news/analyst-ratings/huntington-bancshares-stock-price-target-cut-to-18-by-da-davidson-amid-data-breach-93CH-5085372"
+    ]
    ]
   },
   "US:APP": {
@@ -1281,6 +1359,14 @@
      "title": "The EU allowed a planned purchase on the condition that it first sells one product line",
      "effect": 0,
      "why": "can go either way"
+    },
+    {
+     "date": "2026-12-20",
+     "source": "Daily Political",
+     "url": "https://www.dailypolitical.com/2026/12/20/boston-scientific-nysebsx-price-target-raised-to-53-00.html",
+     "title": "Truist raised its price target from $51 to $53",
+     "effect": 0,
+     "why": "an analyst's view, not company news"
     }
    ]
   },
@@ -1302,21 +1388,36 @@
      "date": "2026-12-23",
      "source": "web search",
      "url": "",
-     "title": "No company news from 8 to 23 December 2026 was found that would move Workday",
+     "title": "No company news from 8 to 23 December 2026 was found that would move Workday, also not in a second, more thorough search",
      "effect": 0,
      "why": "nothing found"
     }
+   ],
+   "note": [
+    [
+     "after its quarterly results several brokers cut their price targets on 25 November 2026 (Morgan Stanley to $175, underweight; Citigroup to $188; Piper Sandler to $185)",
+     "after its quarterly results, several banks cut their price targets on 25 November 2026 (Morgan Stanley to $175, with a negative view; Citigroup to $188; Piper Sandler to $185)",
+     "https://www.marketbeat.com/instant-alerts/analyst-workday-nasdaq-wday-stock-price-target-cut-by-morgan-stanley-2026-11-25/"
+    ]
    ]
   },
   "US:ISRG": {
    "items": [
     {
-     "date": "2026-12-23",
-     "source": "web search",
-     "url": "",
-     "title": "No company news from 8 to 23 December 2026 was found that would move Intuitive Surgical",
+     "date": "2026-12-17",
+     "source": "MarketScreener",
+     "url": "https://www.marketscreener.com/news/baird-adjusts-intuitive-surgical-price-target-to-530-from-550-ce7850ddd881f62d",
+     "title": "Baird cut its price target from $550 to $530",
+     "effect": -2,
+     "why": "Baird cut its price target"
+    },
+    {
+     "date": "2026-12-11",
+     "source": "GuruFocus",
+     "url": "https://www.gurufocus.com/news/9253201/short-seller-sees-20-downside-in-intuitive-surgical-isrg-on-2027-earnings-reset",
+     "title": "A short seller, who earns money when the price falls, says the shares could lose almost 20%, because profits in 2027 would disappoint",
      "effect": 0,
-     "why": "nothing found"
+     "why": "one investor who gains from a fall"
     }
    ]
   },
@@ -1326,142 +1427,180 @@
      "date": "2026-12-23",
      "source": "web search",
      "url": "",
-     "title": "No company news from 8 to 23 December 2026 was found that would move Atlassian",
+     "title": "No company news from 8 to 23 December 2026 was found that would move Atlassian, also not in a second, more thorough search",
      "effect": 0,
      "why": "nothing found"
     }
+   ],
+   "note": [
+    [
+     "the shares opened at $154.92 on 6 November 2026, after a close of $183.29, on its quarterly results; several price targets were cut",
+     "the shares opened at $154.92 on 6 November 2026, after $183.29 the evening before, because of its quarterly results; several banks cut their price targets",
+     "https://www.marketbeat.com/instant-alerts/price-atlassian-nasdaq-team-shares-gap-down-on-analyst-downgrade-2026-11-06/"
+    ]
    ]
   },
   "US:CEG": {
    "items": [
     {
-     "date": "2026-12-23",
-     "source": "web search",
-     "url": "",
-     "title": "No company news from 8 to 23 December 2026 was found that would move Constellation Energy",
+     "date": "2026-12-19",
+     "source": "Trefis",
+     "url": "https://www.trefis.com/stock/ceg/articles/636926/constellation-energy-stock-climbs-21-on-a-5-day-winning-streak/2026-12-19",
+     "title": "The shares rose 21% in the five trading days to 18 December. No news from the company explains it; the whole US market jumped on 17 December",
      "effect": 0,
-     "why": "nothing found"
+     "why": "the price move, not company news"
     }
    ]
   },
   "US:INTU": {
    "items": [
     {
-     "date": "2026-12-23",
-     "source": "web search",
-     "url": "",
-     "title": "No company news from 8 to 23 December 2026 was found that would move Intuit",
+     "date": "2026-12-08",
+     "source": "The Motley Fool",
+     "url": "https://www.fool.com/investing/2026/12/08/why-intuit-stock-popped-today/",
+     "title": "The shares rose after the investor Michael Burry said he had bought some; the forecast it cut in November (sales growth of 8% to 9%, before 9% to 10%) still stands",
      "effect": 0,
-     "why": "nothing found"
+     "why": "already in the price"
     }
    ]
   },
   "US:ZTS": {
    "items": [
     {
-     "date": "2026-12-23",
-     "source": "web search",
-     "url": "",
-     "title": "No company news from 8 to 23 December 2026 was found that would move Zoetis",
+     "date": "2026-12-10",
+     "source": "Company filing (SEC)",
+     "url": "https://www.sec.gov/Archives/edgar/data/0001555280/000155528026000052/zts-20261210.htm",
+     "title": "It raised its quarterly dividend by 3.8% to $0.55 a share, to be paid on 2 March 2027",
      "effect": 0,
-     "why": "nothing found"
+     "why": "a small, usual step"
     }
    ]
   },
   "US:DASH": {
    "items": [
     {
-     "date": "2026-12-23",
-     "source": "web search",
-     "url": "",
-     "title": "No company news from 8 to 23 December 2026 was found that would move DoorDash",
+     "date": "2026-12-21",
+     "source": "MarketBeat",
+     "url": "https://www.marketbeat.com/instant-alerts/analyst-doordash-nasdaq-dash-stock-price-target-cut-by-truist-financial-2026-12-21/",
+     "title": "Truist cut its price target from $340 to $267 and kept its Buy rating",
+     "effect": -2,
+     "why": "Truist cut its price target"
+    },
+    {
+     "date": "2026-12-22",
+     "source": "TipRanks",
+     "url": "https://www.tipranks.com/news/doordash-stock-dash-flattens-as-u-s-government-seeks-more-details-on-17-5b-instacart-cart-deal",
+     "title": "The US Justice Department asked for more information about the planned $17.5 billion purchase of Instacart; the company still expects to complete it",
      "effect": 0,
-     "why": "nothing found"
+     "why": "can go either way"
     }
    ]
   },
   "US:APO": {
    "items": [
     {
-     "date": "2026-12-23",
-     "source": "web search",
-     "url": "",
-     "title": "No company news from 8 to 23 December 2026 was found that would move Apollo",
+     "date": "2026-12-05",
+     "source": "Benzinga",
+     "url": "https://www.benzinga.com/markets/private-markets/26/12/63891438/blackstone-investors-keep-heading-for-the-exit-as-redemption-requests-hit-9",
+     "title": "Investors want money back from private-credit funds: at Blackstone's big fund about 9% this quarter. No news about Apollo itself from 8 to 23 December was found",
      "effect": 0,
-     "why": "nothing found"
+     "why": "known since early December"
     }
    ]
   },
   "US:BX": {
    "items": [
     {
-     "date": "2026-12-23",
-     "source": "web search",
-     "url": "",
-     "title": "No company news from 8 to 23 December 2026 was found that would move Blackstone",
+     "date": "2026-12-05",
+     "source": "Benzinga",
+     "url": "https://www.benzinga.com/markets/private-markets/26/12/63891438/blackstone-investors-keep-heading-for-the-exit-as-redemption-requests-hit-9",
+     "title": "Investors asked for about 9% of the money in Blackstone's big private-credit fund back this quarter (about 10% the quarter before); the fund pays out 5%. No newer company news was found up to 23 December",
      "effect": 0,
-     "why": "nothing found"
+     "why": "known since early December"
     }
    ]
   },
   "US:KKR": {
    "items": [
     {
-     "date": "2026-12-23",
-     "source": "web search",
-     "url": "",
-     "title": "No company news from 8 to 23 December 2026 was found that would move KKR",
+     "date": "2026-12-05",
+     "source": "Benzinga",
+     "url": "https://www.benzinga.com/markets/private-markets/26/12/63891438/blackstone-investors-keep-heading-for-the-exit-as-redemption-requests-hit-9",
+     "title": "Investors want money back from private-credit funds: at Blackstone's big fund about 9% this quarter. No news about KKR itself from 8 to 23 December was found",
      "effect": 0,
-     "why": "nothing found"
+     "why": "known since early December"
     }
    ]
   },
   "US:MELI": {
    "items": [
     {
-     "date": "2026-12-23",
-     "source": "web search",
-     "url": "",
-     "title": "No company news from 8 to 23 December 2026 was found that would move MercadoLibre",
+     "date": "2026-12-09",
+     "source": "Stock Analysis",
+     "url": "https://stockanalysis.com/stocks/meli/forecast/",
+     "title": "Bank of America and Goldman Sachs kept their Buy ratings (price targets $2,000 and $2,100); no company news from 8 to 23 December was found",
      "effect": 0,
-     "why": "nothing found"
+     "why": "an analyst's view, not company news"
     }
    ]
   },
   "US:BKNG": {
    "items": [
     {
-     "date": "2026-12-23",
-     "source": "web search",
-     "url": "",
-     "title": "No company news from 8 to 23 December 2026 was found that would move Booking Holdings",
-     "effect": 0,
-     "why": "nothing found"
+     "date": "2026-12-18",
+     "source": "GuruFocus",
+     "url": "https://www.gurufocus.com/news/9264375/bkng-maintained-by-wells-fargo-pt-lowered-to-152",
+     "title": "Wells Fargo cut its price target from $179 to $152 and kept its neutral rating (Equal Weight)",
+     "effect": -2,
+     "why": "Wells Fargo cut its price target"
+    },
+    {
+     "date": "2026-12-14",
+     "source": "GuruFocus",
+     "url": "https://www.gurufocus.com/news/9264375/bkng-maintained-by-wells-fargo-pt-lowered-to-152",
+     "title": "Jefferies cut its price target from $180 to $170",
+     "effect": -2,
+     "why": "Jefferies cut its price target"
     }
    ]
   },
   "US:NFLX": {
    "items": [
     {
-     "date": "2026-12-23",
-     "source": "web search",
-     "url": "",
-     "title": "No company news from 8 to 23 December 2026 was found that would move Netflix",
-     "effect": 0,
-     "why": "nothing found"
+     "date": "2026-12-14",
+     "source": "MarketBeat",
+     "url": "https://www.marketbeat.com/instant-alerts/price-netflix-nasdaq-nflx-shares-down-4-following-analyst-downgrade-2026-12-14/",
+     "title": "Jefferies cut its price target from $85 to $80 and kept its Buy rating; the shares closed 4.0% lower that day",
+     "effect": -2,
+     "why": "Jefferies cut its price target"
+    },
+    {
+     "date": "2026-12-11",
+     "source": "GuruFocus",
+     "url": "https://www.gurufocus.com/news/9252606/netflix-slips-as-piper-sandler-cuts-rating-and-price-target",
+     "title": "Piper Sandler downgraded Netflix from Overweight to Neutral and cut its price target from $78 to $70: people watched 23% fewer hours of its top-10 titles this quarter than a year ago",
+     "effect": -3,
+     "why": "Piper Sandler lowered its rating"
     }
    ]
   },
   "US:PDD": {
    "items": [
     {
-     "date": "2026-12-23",
-     "source": "web search",
-     "url": "",
-     "title": "No company news from 8 to 23 December 2026 was found that would move PDD",
+     "date": "2026-12-22",
+     "source": "ad hoc news",
+     "url": "https://www.ad-hoc-news.de/boerse/news/corporate-news/pdd-holdings-stock-expands-southeast-asia-e-commerce-push/70695115",
+     "title": "It is expanding its online shops in South-East Asia; no other company news from 8 to 23 December was found",
      "effect": 0,
-     "why": "nothing found"
+     "why": "small news"
     }
+   ],
+   "note": [
+    [
+     "the European Commission's preliminary finding of 17 November 2026 that Temu breaches the Digital Services Act is still open (fine of up to 6% of worldwide turnover)",
+     "still open: the EU said on 17 November 2026 that its shop Temu breaks EU rules (not final yet); the fine can be up to 6% of a year's sales",
+     "https://finance.yahoo.com/markets/stocks/articles/europe-could-fine-temu-6-140548253.html"
+    ]
    ]
   },
   "US:TME": {
@@ -1470,7 +1609,7 @@
      "date": "2026-12-23",
      "source": "web search",
      "url": "",
-     "title": "No company news from 8 to 23 December 2026 was found that would move Tencent Music",
+     "title": "No company news from 8 to 23 December 2026 was found that would move Tencent Music, also not in a second, more thorough search",
      "effect": 0,
      "why": "nothing found"
     }
@@ -1479,12 +1618,12 @@
   "US:INFY": {
    "items": [
     {
-     "date": "2026-12-23",
-     "source": "web search",
-     "url": "",
-     "title": "No company news from 8 to 23 December 2026 was found that would move Infosys",
-     "effect": 0,
-     "why": "nothing found"
+     "date": "2026-12-11",
+     "source": "Tickeron",
+     "url": "https://tickeron.com/blogs/why-is-infosys-limited-infy-stock-down-3-69-today-65852/",
+     "title": "CLSA downgraded Infosys and three other large Indian IT companies from Hold to Underperform (a negative view)",
+     "effect": -3,
+     "why": "CLSA lowered its rating"
     }
    ]
   },
@@ -1494,7 +1633,7 @@
      "date": "2026-12-23",
      "source": "web search",
      "url": "",
-     "title": "No company news from 8 to 23 December 2026 was found that would move HDFC Bank",
+     "title": "No company news from 8 to 23 December 2026 was found that would move HDFC Bank, also not in a second, more thorough search",
      "effect": 0,
      "why": "nothing found"
     }
@@ -1503,12 +1642,20 @@
   "US:LNG": {
    "items": [
     {
-     "date": "2026-12-23",
-     "source": "web search",
-     "url": "",
-     "title": "No company news from 8 to 23 December 2026 was found that would move Cheniere Energy",
+     "date": "2026-12-15",
+     "source": "MarketBeat",
+     "url": "https://www.marketbeat.com/instant-alerts/analyst-cheniere-energy-nyse-lng-cut-to-equal-weight-at-morgan-stanley-2026-12-15/",
+     "title": "Morgan Stanley downgraded Cheniere Energy from Overweight to Equal Weight and cut its price target from $322 to $319",
+     "effect": -3,
+     "why": "Morgan Stanley lowered its rating"
+    },
+    {
+     "date": "2026-12-16",
+     "source": "Investing.com",
+     "url": "https://www.investing.com/news/analyst-ratings/mizuho-raises-cheniere-energy-stock-price-target-to-340-from-300-on-growth-outlook-93CH-5089655",
+     "title": "Mizuho raised its price target from $300 to $340 and kept its good rating (Outperform)",
      "effect": 0,
-     "why": "nothing found"
+     "why": "an analyst's view, not company news"
     }
    ]
   },
@@ -1938,12 +2085,12 @@
   "US:TCOM": {
    "items": [
     {
-     "date": "2026-12-23",
-     "source": "web search",
-     "url": "",
-     "title": "No company news from December 2026 was found that would move Trip.com",
+     "date": "2026-12-22",
+     "source": "GlobeNewswire (law firm)",
+     "url": "https://www.globenewswire.com/news-release/2026/12/22/3426170/0/en/tcom-investor-alert-trip-com-group-limited-securities-class-action-notice-contact-suewallst.html",
+     "title": "A law firm calls on shareholders to join a lawsuit: it says the company hid the practices for which China fined it in July 2026",
      "effect": 0,
-     "why": "nothing found"
+     "why": "can go either way"
     }
    ]
   },
@@ -1962,12 +2109,12 @@
   "US:CX": {
    "items": [
     {
-     "date": "2026-12-23",
-     "source": "web search",
-     "url": "",
-     "title": "No company news from December 2026 was found that would move Cemex",
+     "date": "2026-12-02",
+     "source": "Baseball News Source (MarketBeat)",
+     "url": "https://baseballnewssource.com/2026/12/02/cemex-nysecx-insider-sells-212506-shares-of-company-stock/11371199.html",
+     "title": "HSBC (1 December) and RBC (2 December) raised their ratings to a good one; no company news from 8 to 23 December was found",
      "effect": 0,
-     "why": "nothing found"
+     "why": "an analyst's view, not company news"
     }
    ]
   },
@@ -1986,12 +2133,12 @@
   "US:ED": {
    "items": [
     {
-     "date": "2026-12-23",
-     "source": "web search",
-     "url": "",
-     "title": "No company news from December 2026 was found that would move Consolidated Edison",
-     "effect": 0,
-     "why": "nothing found"
+     "date": "2026-12-15",
+     "source": "MarketBeat",
+     "url": "https://www.marketbeat.com/instant-alerts/analyst-morgan-stanley-has-lowered-expectations-for-consolidated-edison-nyse-ed-stock-price-2026-12-15/",
+     "title": "Morgan Stanley cut its price target from $105 to $102 and kept its negative rating (Underweight)",
+     "effect": -2,
+     "why": "Morgan Stanley cut its price target"
     }
    ]
   },
@@ -2010,12 +2157,12 @@
   "US:SPG": {
    "items": [
     {
-     "date": "2026-12-23",
-     "source": "web search",
-     "url": "",
-     "title": "No company news from December 2026 was found that would move Simon Property",
-     "effect": 0,
-     "why": "nothing found"
+     "date": "2026-12-17",
+     "source": "GuruFocus",
+     "url": "https://www.gurufocus.com/news/9262083/spg-price-target-lowered-by-mizuho-to-232",
+     "title": "Mizuho cut its price target from $239 to $232 and kept its neutral rating",
+     "effect": -2,
+     "why": "Mizuho cut its price target"
     }
    ]
   },
@@ -2052,6 +2199,30 @@
      "title": "No company news from December 2026 was found. Still open: whether the US Congress delays lower Medicare prices for lab tests again",
      "effect": 0,
      "why": "nothing found; the Medicare prices can go either way"
+    }
+   ]
+  },
+  "US:B": {
+   "items": [
+    {
+     "date": "2026-12-08",
+     "source": "MarketBeat",
+     "url": "https://www.marketbeat.com/instant-alerts/price-barrick-mining-nyse-b-stock-falls-14-after-analyst-downgrade-2026-12-08/",
+     "title": "UBS cut its price target from $50 to $45 and kept its Buy rating",
+     "effect": -2,
+     "why": "UBS cut its price target"
+    }
+   ]
+  },
+  "US:CPNG": {
+   "items": [
+    {
+     "date": "2026-12-09",
+     "source": "Trefis",
+     "url": "https://www.trefis.com/stock/cpng/articles/632557/what-moved-coupang-stock/2026-12-09",
+     "title": "The shares rose 5.9% on 8 December without news from the company; no company news up to 23 December was found",
+     "effect": 0,
+     "why": "the price move, not company news"
     }
    ]
   }

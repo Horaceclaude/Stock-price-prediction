@@ -5,8 +5,8 @@ stock, with odds that pay for the costs and a loss that is limited beforehand. T
 adds points and the most points add up to exactly 100:
 
   moment    0-30  is now a good moment? 10 is an ordinary day. A short dip in a strong rising stock, a breakout from a
-                  quiet spell on heavy volume, good results (Hong Kong), the year-end rebound of the year's losers (US);
-                  a price that has just run away gets less than 10
+                  quiet spell on heavy volume, good results (Hong Kong), the year-end rebound of the year's losers (US;
+                  the bonus fades when the price has already run up); a price that has just run away gets less than 10
   strength  0-20  is it one of the strong ones? its 12-month return against all stocks of its market, and its trend
   odds      0-25  how likely and how big is the gain? chance of a gain after costs, average result, chance of +8%
   news      0-10  is there a reason? 5 is neutral
@@ -344,6 +344,17 @@ def market_state(D):
     return k
 
 
+def is_loser(D):
+    """one of the year's losers (US stocks down 20% or more over 12 months) in the last 5 trading days of the year"""
+    return (D["left"] <= 4)[:, None] & (D["r250"] <= -.20) & D["S"]
+
+
+def ran_up(D):
+    """how far the price has just run away: 0 (up to +5% in 5 days and RSI(14) 70) to 1 (from +15% or RSI 85)"""
+    h = MOMENT["hot"]
+    return np.maximum(clip01((D["r5"] - h[1]) / (h[2] - h[1])), clip01((D["rsi"] - h[3]) / (h[4] - h[3])))
+
+
 def situations(D):
     """one per security and day: the first that applies."""
     S, E, mk = D["S"], D["E"], D["mk"][:, None]
@@ -363,7 +374,7 @@ def signs(D, o):
          "dip": S & D["dip"], "break": S & D["brk"], "good": S & D["good"], "hot": S & D["hot"], "high": S & D["high"], "strong": S & (D["rs"] >= .9), "weak": S & (D["rs"] <= .1),
          "rank_low": L & S & (D["rank"] < .5), "rank_high": S & (D["rank"] > .9)}
     if D["m"] == "US":
-        F["loser"] = ((D["left"] <= 4)[:, None] & (D["r250"] <= -.20)) & S
+        F["loser"] = (is_loser(D) * (1 - ran_up(D))).astype(np.float32)        # a share from 0 to 1: a loser that has already run up has less of the rebound left
     return F
 
 
@@ -509,12 +520,14 @@ def sign_effects(D, J, F, per):
 
 def loser_effect(D, X, J, F, y0, y1):
     """US stocks down 20%+ over 12 months, bought in the last 5 trading days of the year: one number per December, in typical days
-    (the same in percent is only for the page: year, extra, stock-days)."""
+    (the same in percent is only for the page: year, extra, stock-days). The rebound of a loser that has not run up; it is taken to
+    fade in a straight line to nothing as the price runs up (least squares: result = effect x share)."""
     v, n = [], D["n"]
     for y in range(max(2013, y0), min(2025, y1) + 1):
-        q = F["loser"] & ~D["soon"] & (D["yr"] == y)[:, None] & np.isfinite(J)
+        q = (F["loser"] > 0) & ~D["soon"] & (D["yr"] == y)[:, None] & np.isfinite(J)
         if q.sum() >= 5:
-            v.append((y, *(float(np.median([np.nanmean(J[q] / z), np.nanmean(X[q] / z)])) for z in (1, n[q])), int(q.sum())))
+            w = F["loser"][q].astype(float)
+            v.append((y, *(float(np.median([(w * k[q] / z).sum() / (w * w).sum() for k in (J, X)])) for z in (1, n[q])), int(q.sum())))
     a, w = np.array([x[2] for x in v]), np.array([min(x[3], 50) for x in v], float)
     mu = (a * w).sum() / w.sum()
     se = np.sqrt((w ** 2 * (a - mu) ** 2).sum()) / w.sum() * np.sqrt(len(a) / (len(a) - 1))
@@ -528,7 +541,7 @@ def expected(D, F, st, base, eff, gap_se):
     v2 = (np.array([base[k][1] for k in STATES])[st][:, None] * b) ** 2 + gap_se ** 2
     ev = ev + np.where(D["S"], GAP[D["m"]], 0) + PLAN[D["m"]]
     for k, e in eff.items():
-        ev, v2 = ev + np.where(F[k], e[0] * D["n"], 0), v2 + np.where(F[k], (e[1] * D["n"]) ** 2, 0)
+        ev, v2 = ev + np.where(F[k] > 0, F[k] * e[0] * D["n"], 0), v2 + np.where(F[k] > 0, (F[k] * e[1] * D["n"]) ** 2, 0)
     return np.minimum(ev, CALM * D["n"]), np.sqrt(v2)
 
 
@@ -590,13 +603,13 @@ def points(D, P):
     M, S, E, us, L = MOMENT, D["S"], D["E"], D["m"] == "US", np.where(D["E"], low_flag(D, True), low_flag(D))
     rs = np.nan_to_num(D["rs"])
     depth, strong = clip01((M["depth"][0] - D["rsi2"]) / (M["depth"][0] - M["depth"][1])), clip01((rs - M["strong"][0]) / (M["strong"][1] - M["strong"][0]))
-    run = np.maximum(clip01((D["r5"] - M["hot"][1]) / (M["hot"][2] - M["hot"][1])), clip01((D["rsi"] - M["hot"][3]) / (M["hot"][4] - M["hot"][3])))
+    run = ran_up(D)
     good, brk = D["good"] & S & (M["good"][D["m"]] > M["usual"]), D["brk"] & S
     mo = M["usual"] + np.maximum((M["most"] - M["usual"]) * depth * strong * D["trend"], M["rebound"] * low_points(D) / 30) - np.where(good | brk, 0, M["hot"][0] * run)
     mo = np.where(brk, np.maximum(mo, M["break"][0] + M["break"][1] * clip01((D["vr"] - M["break"][2]) / (M["break"][3] - M["break"][2]))), mo)
     mo = np.where(good, np.maximum(mo, M["good"][D["m"]]), mo)
     if us:
-        mo = np.where(((D["left"] <= 4)[:, None] & (D["r250"] <= -.2)) & S, M["most"], mo)
+        mo = np.where(is_loser(D), np.maximum(mo, M["usual"] + (M["most"] - M["usual"]) * (1 - run)), mo)
     news = NEWS["neutral"] + NEWS["market"] * ((D["mk"] <= -.03)[:, None] & L) + NEWS["results"] * (L & D["res"] & S) + NEWS["bad"] * (L & D["bad"] & S)
     A = SAFETY
     return dict(moment=np.clip(mo, 0, M["most"]), strength=STRENGTH["rank"] * rs + STRENGTH["above200"] * D["a200"] + STRENGTH["50over200"] * D["o200"],
@@ -638,7 +651,8 @@ def tested(D, R, X, J, cost):
          "break": D["brk"] & calm, "break3": D["brk"] & (D["vr"] >= 3) & calm, "year_high": (c >= lag(hi, 1)) & calm, "winners": (D["rs"] >= .9) & calm, "jumped8": (D["r5"] >= .08) & calm,
          "good": D["res"] & (D["r5"] >= .05) & calm, "bad": D["res"] & (D["r5"] <= -.05) & calm, "due": D["soon"]}
     if D["m"] == "US":
-        T["loser"] = (D["left"] <= 4)[:, None] & (D["r250"] <= -.20) & calm
+        T["loser"] = is_loser(D) & calm
+        T["loser_up"] = T["loser"] & (ran_up(D) > 0)
     out, N = {}, np.where(S, R - cost, np.nan)
     f = lambda y, w: (lambda q: [round(q[0], 5), round(q[1], 1)] if q[2] >= 30 else None)(tstat(y, w))
     for k, w in T.items():
@@ -693,7 +707,7 @@ def run(folder: Path, m: str) -> dict:
     D, R, full = Z.D, Z.R, Z.full
     out = {"first": str(np.datetime64(int(D["T"][full][0]), "D")), "last": str(np.datetime64(int(D["T"][-1]), "D")), "stocks": int(D["S"][full].any(0).sum()), "funds": int(D["E"][full].any(0).sum()),
            "stock_days": int((D["S"] | D["E"])[full].sum()), "gap": GAP[m], "plan": PLAN[m], "cost": COST[m]}
-    M, loser = Z.measured(), Z.F.get("loser", np.zeros(D["S"].shape, bool))
+    M, loser = Z.measured(), is_loser(D) if m == "US" else np.zeros(D["S"].shape, bool)
     tests = {"oos": (*Z.unseen(), Z.late), "all": (*Z.scored(M, np.ones(len(D["T"]), bool)), full)}
     out["kinds"], proven = {}, np.zeros(D["S"].shape, bool)
     for k, w in zip(KINDS, (loser, ~loser)):                    # each kind of moment has to earn the Buy label: in both tests, and not by luck
@@ -708,7 +722,7 @@ def run(folder: Path, m: str) -> dict:
     out["tested"] = tested(D, R, Z.X, Z.J, Z.cost)
     out.update(base=M.base, effects=M.eff, situations=M.tab, gap_measured=M.gap[0], gap_se=M.gap[1])
     if M.years:
-        q = Z.F["loser"] & ~D["soon"] & np.isfinite(R)
+        q = (Z.F["loser"] > 0) & ~D["soon"] & np.isfinite(R)
         out["losers"] = [{"year": y, "n": n, "extra": round(e, 4), "avg": round(float(R[q & (D["yr"] == y)[:, None]].mean()), 4), "up8": round(float((D["up"][q & (D["yr"] == y)[:, None]] >= .08).mean()), 3)} for y, e, n in M.years]
     k = np.where((D["S"] | D["E"])[-1])[0]
     out["_today"] = {str(D["ids"][j]): [round(float(P[q][-1, j]), 4) for q in (*PARTS, "net", "win", "big", "down", "conf")] + [round(float(sc[-1, j]), 2), SITS[Z.o[-1, j]]] for j in k}

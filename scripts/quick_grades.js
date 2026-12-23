@@ -67,23 +67,26 @@ function compare(items) {
 // opts.web: { id: news checked by a person }; opts.left: { US: n } trading days left in the year (to look ahead)
 function build(items, opts) {
   const o = opts || {}, F = items.filings || {}, checked = new Set(F.checked || []);
-  const one = (x, left) => {
+  // flat: trading days ahead on which the price is taken to stay as it is
+  const later = (P, flat) => (flat ? Object.assign({}, P, { flat }) : P);
+  const one = (x, left, flat) => {
     if (!x.r || !x.P) return null;
-    const m = x.r.market;
+    const m = x.r.market, mk = flat && items.ix[m] ? QG.marketNow(later(items.ix[m], flat), m) : items.market[m];
     try {
-      return QG.grade(x.r, x.P, { stats: items.stats, market: items.market[m], left, beta: x.beta, rs: x.rs, filings: (F.securities || {})[x.r.id], checked: checked.has(x.r.id), dividends: (F.dividends || {})[x.r.id], web: o.web && o.web[x.r.id] });
+      return QG.grade(x.r, later(x.P, flat), { stats: items.stats, market: mk, left, beta: x.beta, rs: x.rs, filings: (F.securities || {})[x.r.id], checked: checked.has(x.r.id), dividends: (F.dividends || {})[x.r.id], web: o.web && o.web[x.r.id] });
     } catch (e) { return null; }
   };
   const rows = items.map((x) => {
     const m = x.r && x.r.market, mk = m && items.market[m];
     const left = o.left && isNum(o.left[m]) ? o.left[m] : undefined, g = one(x, left);
     if (!g) return null;
-    // the year's losers in the US, before their year-end days: the score they would have when those days start, at today's price
+    // the year's losers in the US, before their year-end days: the score they would have at the close on which those days start, if
+    // every price stayed as it is until then
     const n = isNum(left) ? left : mk.left;
     let ahead = null;
-    if (m === "US" && !g.core.fund && g.core.x.r250 <= -0.20 && n > WINDOW && n <= 9) {
-      const a = one(x, WINDOW);
-      if (a) ahead = { day: QG.iso(QG.tradingDay(g.core.x.day, n - WINDOW, m)), score: a.score, label: a.label, net: a.net, win: a.win, p1: a.core.odds.p1, pt: a.core.odds.pt, ps: a.core.odds.ps };
+    if (m === "US" && !g.core.fund && n > WINDOW && n <= 9) {
+      const flat = Array.from({ length: n - WINDOW }, (_, i) => QG.tradingDay(QG.dayOf(mk.day), i + 1, m)), a = one(x, WINDOW, flat);
+      if (a && a.core.x.r250 <= -0.20) ahead = { day: QG.iso(flat[flat.length - 1]), score: a.score, label: a.label, net: a.net, win: a.win, p1: a.core.odds.p1, pt: a.core.odds.pt, ps: a.core.odds.ps };
     }
     return { id: x.r.id, it: x.it, r: x.r, g, ahead };
   });
