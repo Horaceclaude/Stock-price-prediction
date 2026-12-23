@@ -186,6 +186,16 @@ if (mode === "indicators") {
   const placed = Object.fromEntries(out.rows.filter(Boolean).map((x) => [x.id, x.row]));
   B.places(placed);
   out.monotonic = QG.monotonic(out.rows.filter(Boolean).map((x) => ({ score: x.row.g, label: x.row.v }))).length;
+} else if (mode === "livecall") {
+  // calls of scripts/live_grades.js functions: { calls: [{ fn, args }] }
+  const G = require(path.join(__dirname, "../../scripts/live_grades.js"));
+  out = d.calls.map((c) => G[c.fn](...c.args));
+} else if (mode === "liveday") {
+  // the updates of one trading day: { dir, market, steps: [{ now, quotes, news, dir }] }; every step reads the closing data again and
+  // gets the file of the step before, as the 5-minute job does
+  const A = require(path.join(__dirname, "../../scripts/quick_grades.js")), G = require(path.join(__dirname, "../../scripts/live_grades.js"));
+  let old = null;
+  out = d.steps.map((s) => { old = JSON.stringify(G.live(A.load(s.dir || d.dir, null, { market: d.market }), d.market, s.quotes, s.news, old && JSON.parse(old), s.now)); return JSON.parse(old); });
 } else if (mode === "handchecked") {
   // news checked by a person (scripts/news_checks.json): { market, file }
   out = require(path.join(__dirname, "../../scripts/quick_grades.js")).handChecked({ market: d.market }, d.file);

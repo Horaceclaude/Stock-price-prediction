@@ -24,20 +24,29 @@ function paidDividends(P, rows) {
   P.div = div.sort((a, b) => a[0] - b[0]);
 }
 
-function load(dir, statsFile) {
-  const read = (p) => { try { return JSON.parse(fs.readFileSync(path.join(dir, p), "utf8")); } catch (e) { return null; } };
+// opts.market: one market only
+function load(dir, statsFile, opts) {
+  const o = opts || {}, read = (p) => { try { return JSON.parse(fs.readFileSync(path.join(dir, p), "utf8")); } catch (e) { return null; } };
   const stats = JSON.parse(fs.readFileSync(statsFile || path.join(__dirname, "quick_stats.json"), "utf8"));
   const items = [];
   items.stats = stats;
   items.filings = read("filings.json");
   items.ix = {};
   items.market = {};
-  for (const m of Object.keys(stats.markets)) { const P = read(`prices/${INDEX[m]}.json`); items.ix[m] = P; items.market[m] = P ? QG.marketNow(P, m) : null; }
+  for (const m of Object.keys(stats.markets)) { if (!o.market || o.market === m) items.ix[m] = read(`prices/${INDEX[m]}.json`); }
   for (const it of read("index.json") || []) {
+    if (o.market && it.m !== o.market) continue;
     const fid = it.id.replace(":", "_"), r = read(`stocks/${fid}.json`), P = read(`prices/${fid}.json`);
     if (P && P.d) paidDividends(P, ((items.filings || {}).dividends || {})[it.id]);
     items.push({ it, r, P });
   }
+  return compare(items);
+}
+
+// what only a comparison shows: the market's own last 5 days, each security's strength among its market's stocks, and how much a
+// fund moves with its index
+function compare(items) {
+  for (const [m, P] of Object.entries(items.ix)) items.market[m] = P ? QG.marketNow(P, m) : null;
   // strength: the share of the market's stocks with a lower 12-month return (the last month left out, ties count half). Only
   // stocks that can be traded are counted; funds get their place among the stocks
   const X = items.map(({ r, P }) => (r && P && P.d ? QG.facts(P) : null));
@@ -162,4 +171,4 @@ if (require.main === module) {
   console.log(`quick-trade scores: ${Object.keys(rows).length} securities in ${((Date.now() - t0) / 1000).toFixed(1)}s`, JSON.stringify(counts), JSON.stringify(items.market), "official news read:", JSON.stringify(F.read || {}));
 }
 
-module.exports = { load, build, row, places, handChecked };
+module.exports = { load, compare, build, row, places, handChecked, INDEX };

@@ -150,14 +150,57 @@ def us_company(http: Http, cik: int, since: date, max_age: float = 5 * 3600) -> 
     return {"results": results, "recent": sorted(recent, key=lambda x: (x["d"], x["t"]), reverse=True)}
 
 
+SEC_LATEST = "https://www.sec.gov/cgi-bin/browse-edgar"
+LATEST_FORMS = ("8-K", "6-K", "424B5", "NT 10", "SC TO-T", "DEFM14A")      # what us_latest reads: the forms classify_us knows
+
+
+def parse_latest(text: str) -> list[dict]:
+    """The SEC's list of latest filings (an Atom feed, newest first) as [{cik, d, t, k, f, i, u, acc}]; other forms and
+    filings without news of note have k None."""
+    out = []
+    for e in re.findall(r"<entry>(.*?)</entry>", str(text or ""), re.S):
+        title = unescape((re.search(r"<title>(.*?)</title>", e, re.S) or [None, ""])[1])
+        m = re.match(r"\s*(.+?) - .*\((\d{10})\) \((.+?)\)\s*$", title, re.S)
+        when, link = re.search(r"<updated>(.*?)</updated>", e), re.search(r'<link[^>]*href="([^"]+)"', e)
+        acc = re.search(r"accession-number=([\d-]+)", e)
+        if not m or not when or not acc:
+            continue
+        form, items = m[1].strip(), sorted(set(re.findall(r"Item (\d\.\d\d)", unescape(e))))
+        day, clock = _new_york(when[1])
+        out.append({"cik": int(m[2]), "role": m[3], "d": day, "t": clock, "k": classify_us(form, ",".join(items)), "f": form,
+                    "i": ",".join(x for x in items if x != "9.01"), "u": unescape(link[1]) if link else None, "acc": acc[1]})
+    return out
+
+
+def us_latest(http: Http, since: datetime, seen: set[str] | None = None, forms=LATEST_FORMS, pages: int = 12) -> tuple[list[dict], list[str]]:
+    """Every filing of these forms accepted since `since`, for the whole market (newest first), and the forms that could not
+    be read. Reads 100 at a time, back to `since` or to a page whose filings were all seen before."""
+    out, missed, stamp = [], [], since.astimezone(ZoneInfo("America/New_York")).strftime("%Y-%m-%d %H:%M")
+    for form in forms:
+        for p in range(pages):
+            text = http.get_text(SEC_LATEST, {"action": "getcurrent", "type": form, "company": "", "dateb": "", "owner": "include", "start": str(100 * p),
+                                              "count": "100", "output": "atom"}, max_age=0, cache=False, timeout=40, retries=1)
+            if not text or "<feed" not in text:
+                missed.append(form)
+                break
+            rows = parse_latest(text)
+            new = [r for r in rows if r["acc"] not in (seen or ())]
+            out += [r for r in new if f'{r["d"]} {r["t"]}' >= stamp and r["f"].startswith(form)]
+            if text.count("<entry>") < 100 or not new or (rows and f'{rows[-1]["d"]} {rows[-1]["t"]}' < stamp):
+                break
+    return sorted(out, key=lambda r: (r["d"], r["t"]), reverse=True), missed
+
+
 # ---------------------------------------------------------------------- Hong Kong
-def hk_day(http: Http, day: date, today: date) -> list[dict] | None:
-    """Every announcement published on one day (a past day is final and kept; today and yesterday are read again)."""
+def hk_day(http: Http, day: date, today: date, fresh: bool = False) -> list[dict] | None:
+    """Every announcement published on one day (a past day is final and kept; today and yesterday are read again).
+    fresh: ask for today's list anew and return None when that fails, instead of an earlier answer."""
+    anew = {"cache": False, "retries": 1} if fresh and day == today else {}
     s = day.strftime("%Y%m%d")
     j = http.get_json(HKEX_SEARCH, {
         "sortDir": "0", "sortByOptions": "DateTime", "category": "0", "market": "SEHK", "stockId": "-1", "documentType": "-1",
         "fromDate": s, "toDate": s, "title": "", "searchType": "0", "t1code": "-2", "t2Gcode": "-2", "t2code": "-2",
-        "rowRange": "4000", "lang": "E"}, max_age=None if (today - day).days > 2 else 1800)
+        "rowRange": "4000", "lang": "E"}, max_age=None if (today - day).days > 2 else 1800, **anew)
     if not j:
         return None
     try:
@@ -170,12 +213,12 @@ def _hk_text(s: str) -> str:
     return re.sub(r"\s+", " ", unescape(re.sub(r"<br\s*/?>", " ", str(s or "")))).strip()
 
 
-def hk_market(http: Http, since: date, today: date) -> tuple[dict, list[str]]:
-    """({stock code: [filings, newest first]}, days that could not be read)."""
+def hk_market(http: Http, since: date, today: date, fresh: bool = False) -> tuple[dict, list[str]]:
+    """({stock code: [filings, newest first]}, days that could not be read). fresh: see hk_day."""
     by: dict[int, list[dict]] = {}
     missed, d = [], today
     while d >= since:
-        rows = hk_day(http, d, today)
+        rows = hk_day(http, d, today, fresh)
         if rows is None:
             missed.append(d.isoformat())
         for r in rows or []:

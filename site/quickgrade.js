@@ -23,13 +23,15 @@
    stock and fund of the site since 2015 and stored how it ended after each kind of moment (scripts/quick_stats.json).
    Price changes are measured with dividends added back, so a dividend day doesn't look like a fall.
 
-   Pure functions. The nightly build (scripts/quick_grades.js) works out every security; the stock page shows that row and
-   prices it again with the reader's own trading costs (finish). */
+   Pure functions. The nightly build (scripts/quick_grades.js) works out every security from closing prices, and
+   scripts/live_grades.js does it again every 5 minutes while a market trades, with the day so far as today's bar (P.partial);
+   the stock page shows that row and prices it again with the reader's own trading costs (finish). */
 (function (root) {
   "use strict";
   const node = typeof module !== "undefined" && module.exports;
   const M = node ? require("./metrics.js") : root.METRICS;
   const IND = node ? require("./indicators.js") : root.IND;
+  const CAL = node ? require("./calendar.js") : root.CALENDAR;
   // every reason is written in both wordings, Pro and Plain, joined in one string (site/lang.js: L.join; L.dual shows it)
   const J = (node ? require("./lang.js") : root.L).join;
   const isNum = (x) => typeof x === "number" && isFinite(x);
@@ -73,9 +75,9 @@
   const iso = (t) => new Date(t * DAY).toISOString().slice(0, 10);
   const dayOf = (s) => { const t = Date.parse(String(s || "").slice(0, 10) + "T00:00:00Z"); return isFinite(t) ? Math.round(t / DAY) : null; };
   const dow = (t) => (((t + 4) % 7) + 7) % 7;                          // 0 = Sunday (day 0, 1 Jan 1970, was a Thursday)
-  // exchange holidays around the turn of the year (the only time the score needs the calendar)
+  // no trading on day t: the exchanges' own list (site/calendar.js), and by rule around the turn of any year (the score's past tests)
   function closed(t, market) {
-    if (dow(t) === 0 || dow(t) === 6) return true;
+    if (dow(t) === 0 || dow(t) === 6 || CAL.holiday(iso(t), market)) return true;
     const x = iso(t), y = +x.slice(0, 4), md = x.slice(5), xmas = dow(dayOf(`${y}-12-25`)), ny = dow(dayOf(`${y}-01-01`));
     if (md === "12-25" || md === "01-01") return true;
     if (market === "HK") return (md === "12-26") || (md === "12-27" && (xmas === 0 || xmas === 6)) || (md === "01-02" && ny === 0);
@@ -106,6 +108,7 @@
   }
 
   // ------------------------------------------------------------------ how low: chart facts on the last day
+  // P.partial: the last bar is a day that is still trading, so its volume doesn't count for the usual turnover
   function facts(P) {
     const d = P && P.d;
     if (!d || !d.c || d.c.length < 60) return null;
@@ -124,8 +127,8 @@
     }
     let hi = -Infinity;
     for (let i = Math.max(0, n - 250); i < n; i++) hi = Math.max(hi, a.h[i]);
-    const tv = [];
-    for (let i = Math.max(0, n - 20); i < n; i++) if (isNum(d.c[i]) && isNum(d.v && d.v[i])) tv.push(d.c[i] * d.v[i]);
+    const tv = [], whole = P.partial ? n - 1 : n;
+    for (let i = Math.max(0, whole - 20); i < whole; i++) if (isNum(d.c[i]) && isNum(d.v && d.v[i])) tv.push(d.c[i] * d.v[i]);
     const paid = (w) => (P.div || []).reduce((s, [t, amt]) => s + (t > d.t[Math.max(0, k - w)] && t <= d.t[k] && amt > 0 ? amt : 0), 0);
     const s20 = avg(20), s50 = avg(50), s200 = avg(200), rel = (s) => (isNum(s) ? c[k] / s - 1 : null);
     return { close: c[k], atr, atrPct: atr / c[k], rsi, r1: ret(1), r5: ret(5), r20: ret(20), r250: ret(250), s20, s50, s200, d20: rel(s20), d50: rel(s50), d200: rel(s200),
@@ -261,7 +264,7 @@
         if (q !== null && q > from20 && !out.older && (r.k === "results" || BAD.has(r.k) || SHARES.has(r.k))) out.older = r;
         continue;
       }
-      if (r.k === "results" && q > t[k]) out.pending = out.pending || r;            // published after the last close: not in the price yet
+      if (r.k === "results" && (q > t[k] || r.after)) out.pending = out.pending || r;            // published after this price (r.after: later on the same day): not in it yet
       else if (r.k === "results") out.results = out.results || r;
       else if (BAD.has(r.k)) out.bad = out.bad || r;
       else if (SHARES.has(r.k)) out.shares = out.shares || r;
@@ -392,8 +395,9 @@
 
   // ex-dividend dates inside the trade (filings.json: { x date, a HK dollars per share or null, raw as announced, u }).
   // next: on the day we would buy; later: while we would hold it (then we get the dividend, and the price falls by about as much)
-  function exDividend(rows, t, market) {
-    const day1 = tradingDay(t, 1, market), end = tradingDay(t, H, market), next = [], later = [];
+  // today: we would buy now, during day t, not at the next open
+  function exDividend(rows, t, market, today) {
+    const day1 = today ? t : tradingDay(t, 1, market), end = tradingDay(t, H, market), next = [], later = [];
     for (const q of rows || []) { const d = dayOf(q.x); if (d === null || d <= t || d > end) continue; (d <= day1 ? next : later).push(q); }
     const known = next.filter((q) => isNum(q.a) && q.a > 0);
     return next.length || later.length ? { next, later, off: known.reduce((a, q) => a + q.a, 0), unknown: next.length > known.length } : null;
@@ -466,7 +470,7 @@
   // results due within the next 5 trading days: a date checked by a person first, else the site's estimate
   function resultsDue(r, x, news, web) {
     const st = r.short_term || {};
-    if (news.pending) return { date: news.pending.d, sure: true, after: true };
+    if (news.pending) return { date: news.pending.d + (news.pending.after && news.pending.t ? " " + news.pending.t : ""), sure: true, after: true };
     if (web && web.results) { const d = dayOf(web.results); return d !== null && d > x.day && d <= x.day + 7 ? { date: web.results, sure: true } : null; }
     const n = st.results_in_trading_days;
     return !news.results && st.next_results_date && isNum(n) && n >= 1 && n <= H && !r.is_etf ? { date: st.next_results_date, sure: false } : null;
@@ -498,7 +502,7 @@
     const o = { r, x, fund, market: r.market, state, left, low, lowScore: lo.score, news, due, web, mk: mk.r5, rank, rs, beta: ctx.beta };
     o.set = setups(x, o);
     o.sit = situation(o);
-    const ex = exDividend(ctx.dividends, x.day, r.market);
+    const ex = exDividend(ctx.dividends, x.day, r.market, !!P.partial);
     const mo = momentPart(x, o, lo.score), pl = plan(r, x, ex ? ex.off : 0), ev = expected(S, o), od = odds(ctx.stats, r.market, o.sit, pl.ks, x.atrPct, ev.gross);
     const hard = [];
     if (stale) hard.push(J(`stale price: no trades for ${r.stale_days} days`, `nobody has traded it for ${r.stale_days} days, so its price is old`));
@@ -515,7 +519,7 @@
     // what stands in the way of a Buy, whatever the costs
     const gates = [];
     if (state === "fall3" || state === "fall5") gates.push(J(`market-wide decline (index ${pct(mk.r5, 1, true)} over 5 trading days, limit −3%): rebounds are positive on average but not reliable, and losses cluster in crashes`, `the whole market is falling (${pct(mk.r5, 1, true)} in 5 trading days; the limit is −3%): bounces make money on average, but not reliably, and in crashes many of them lose at once`));
-    if (due) gates.push(due.after ? J(`results published after the last close (${due.date}): the price has not reacted yet`, `its results came out after the last close (${due.date}), so this price doesn't include them yet`)
+    if (due) gates.push(due.after ? J(`results published after this price (${due.date}): it has not reacted yet`, `its results came out after this price (${due.date}), so the price doesn't include them yet`)
       : due.sure ? J(`results due on ${due.date} (verified): the price can gap through the stop`, `results are due on ${due.date} (checked): the price can jump past the stop when they come out`)
         : J(`results expected around ${due.date} (estimated from past announcement dates, unconfirmed): the price can gap through the stop`, `results may come out around ${due.date} (our guess from past dates, not confirmed): the price can jump past the stop`));
     if (!known) gates.push(J("next results date unknown to our sources: check it first, because the price can gap through the stop on that day", "we don't know when its next results come out, so check the date first: the price can jump past the stop on that day"));

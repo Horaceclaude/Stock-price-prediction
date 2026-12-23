@@ -1,19 +1,24 @@
-/* Live prices between the full updates. scripts/live_keeper.py pushes small files to the branch "live" every 5
-   minutes in trading hours (every 10 in the US pre-market and after hours): the latest price of every security and
-   today's 5-minute bars of each one. GitHub serves them from raw.githubusercontent.com (cached up to 5 minutes), and
-   open pages ask again every 90 seconds, so prices and charts move without reloading. Prices are delayed (Hong Kong
-   by at least 15 minutes) and every use shows their time. Scores are not recalculated from live prices: they use
-   closing prices and are recalculated by the full update that starts after each market closes. */
+/* Live prices and quick-trade scores between the full updates. scripts/live_keeper.py pushes small files to the branch
+   "live" every 5 minutes in trading hours (every 10 in the US pre-market and after hours): the latest price of every
+   security, today's 5-minute bars of each one, and every quick-trade score worked out again from these prices and the
+   day's official company news (grades.json). GitHub serves them from raw.githubusercontent.com, which keeps a file for
+   up to 5 minutes; asking for a file of one exact version (its commit) avoids that wait, so after each update is due an
+   open page asks GitHub for the newest version. Prices are delayed (Hong Kong by at least 15 minutes) and every use
+   shows their time. */
 (function () {
   "use strict";
+  const node = typeof module !== "undefined" && module.exports;
   const W = typeof window !== "undefined" ? window : {};
+  const CAL = node ? require("./calendar.js") : W.CALENDAR;
   const ZONE = { HK: "Asia/Hong_Kong", US: "America/New_York" };
   const CITY = { HK: "HKT", US: "New York time" };
   const NAME = { HK: "Hong Kong", US: "US" };
-  // sessions on the exchange's clock (minutes after midnight), as in scripts/live_prices.py
-  const SESS = { HK: [[570, 720, "regular"], [720, 780, "lunch"], [780, 970, "regular"]],
-                 US: [[240, 570, "pre"], [570, 960, "regular"], [960, 1200, "post"]] };
-  const REG = { HK: [570, 970], US: [570, 960] };
+  // sessions on the exchange's clock (minutes after midnight), as in scripts/live_prices.py; half days: site/calendar.js
+  function sessions(date, market) {
+    const h = CAL.hours(date, market);
+    if (market === "HK") return h.half ? [[570, h.end, "regular"]] : [[570, 720, "regular"], [720, 780, "lunch"], [780, h.end, "regular"]];
+    return [[240, 570, "pre"], [570, h.close, "regular"], [h.close, h.half ? 1020 : 1200, "post"]];
+  }
   const POLL_MS = 90 * 1000;
   const store = {};
 
@@ -49,21 +54,24 @@
     const now = d || new Date(), p = parts(market, now);
     return Math.round((Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi) - Math.floor(now.getTime() / 60000) * 60000) / 60000);
   }
-  // session at a moment: pre, regular, lunch, post, before (weekday, before trading), after (weekday, after), weekend
+  // session at a moment: pre, regular, lunch, post, before (trading day, before trading), after (trading day, after), weekend, holiday;
+  // half: the market closes early that day
   function session(market, d) {
     const p = parts(market, d);
     if (p.wd === "Sat" || p.wd === "Sun") return Object.assign({ name: "weekend" }, p);
-    for (const [a, b, n] of SESS[market]) if (p.mins >= a && p.mins < b) return Object.assign({ name: n }, p);
-    return Object.assign({ name: p.mins < SESS[market][0][0] ? "before" : "after" }, p);
+    if (CAL.holiday(p.date, market)) return Object.assign({ name: "holiday" }, p);
+    const S = sessions(p.date, market), half = CAL.half(p.date, market);
+    for (const [a, b, n] of S) if (p.mins >= a && p.mins < b) return Object.assign({ name: n, half }, p);
+    return Object.assign({ name: p.mins < S[0][0] ? "before" : "after", half }, p);
   }
-  // the next 09:30 on the exchange's clock (weekdays; holidays are not known here), as a Date
+  const isoOf = (t) => new Date(t).toISOString().slice(0, 10);
+  // the next 09:30 on the exchange's clock, as a Date
   function nextOpen(market, d) {
     const now = d || new Date(), off = offsetMin(market, now), loc = now.getTime() + off * 60000;
     const base = new Date(loc);
     for (let k = 0; k < 8; k++) {
       const t = Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate() + k, 9, 30);
-      const wd = new Date(t).getUTCDay();
-      if (wd === 0 || wd === 6 || t <= loc) continue;
+      if (t <= loc || CAL.closed(isoOf(t), market)) continue;
       return new Date(t - off * 60000);
     }
     return null;
@@ -80,7 +88,8 @@
   };
   const day = (sec, market) => new Date(sec * 1000).toLocaleDateString("en-CA", { timeZone: ZONE[market] });   // YYYY-MM-DD
   const clock = (sec, market) => exClock(new Date(sec * 1000), market) + " " + CITY[market] + yours(new Date(sec * 1000), market);
-  const sessionOfBar = (market, tLocal) => { const m = Math.floor((((tLocal % 86400) + 86400) % 86400) / 60); return m < REG[market][0] ? "pre" : m >= REG[market][1] ? "post" : "regular"; };
+  const regularEnd = (market, tLocal) => CAL.hours(isoOf(tLocal * 1000), market).end;
+  const sessionOfBar = (market, tLocal) => { const m = Math.floor((((tLocal % 86400) + 86400) % 86400) / 60); return m < 570 ? "pre" : m >= regularEnd(market, tLocal) ? "post" : "regular"; };
 
   // the exchange's time zone at a moment: {abbr: "EST", utc: "UTC-5", label: "New York time (EST)"}
   function zone(market, d) {
@@ -107,14 +116,13 @@
     const same = d.toLocaleDateString("en-CA") === new Date(tLocal * 1000).toISOString().slice(0, 10);
     return `${same ? "" : d.toLocaleDateString("en-GB", { weekday: "short" }) + " "}${myClock(d)} your time`;
   }
-  // when the full update for a market next starts (16:40 HKT, 16:25 New York time, weekdays), as a Date
+  // when the full update for a market next starts (16:40 HKT, 16:25 New York time, trading days), as a Date
   function nextUpdate(market, d) {
     const now = d || new Date(), off = offsetMin(market, now), loc = now.getTime() + off * 60000, base = new Date(loc);
     const [h, m] = market === "HK" ? [16, 40] : [16, 25];
     for (let k = 0; k < 8; k++) {
       const t = Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate() + k, h, m);
-      const wd = new Date(t).getUTCDay();
-      if (wd === 0 || wd === 6 || t <= loc) continue;
+      if (t <= loc || CAL.closed(isoOf(t), market)) continue;
       return new Date(t - off * 60000);
     }
     return null;
@@ -127,34 +135,37 @@
     return `${dayTxt} at ${exClock(date, market)} ${CITY[market]}${yours(date, market)}`;
   }
 
+  // "on Monday at 09:30 HKT (…)": the next opening
+  function opens(market, s, now) {
+    const open = nextOpen(market, now), od = open ? parts(market, open) : null;
+    return open ? `${od.date === s.date ? "today" : "on " + open.toLocaleDateString("en-GB", { timeZone: ZONE[market], weekday: "long" })} at 09:30 ${CITY[market]}${yours(open, market)}` : "";
+  }
   // one line on the state of a market, e.g. "US pre-market trading (thin, from 04:00); the regular session opens
   // today at 09:30 New York time (22:30 your time)."
   function marketLine(market, st, d) {
     const now = d || new Date(), s = session(market, now), n = NAME[market];
-    if (st && st.no_trading_today && s.name !== "weekend") return `${n} market: no trading today (a holiday); prices are from the last trading day.`;
-    const open = nextOpen(market, now);
-    const od = open ? parts(market, open) : null;
-    const when = open ? `${od.date === s.date ? "today" : "on " + open.toLocaleDateString("en-GB", { timeZone: ZONE[market], weekday: "long" })} at 09:30 ${CITY[market]}${yours(open, market)}` : "";
-    if (s.name === "regular") return `${n} market open.`;
+    if (s.name === "holiday" || (st && st.no_trading_today && s.name !== "weekend")) return `${n} market: no trading today (a holiday); prices are from the last trading day. It opens ${opens(market, s, now)}.`;
+    const when = opens(market, s, now);
+    const c = s.half ? (market === "HK" ? "12:00" : "13:00") : "16:00";
+    if (s.name === "regular") return s.half ? `${n} market open; half day: it closes at ${c} ${CITY[market]}.` : `${n} market open.`;
     if (s.name === "lunch") return `${n} market: lunch break until 13:00 HKT.`;
     if (s.name === "pre") return `${n} pre-market trading (thin, from 04:00); the regular session opens ${when}.`;
-    if (s.name === "post") return `${n} market closed at 16:00 ${CITY[market]}; after-hours trading (thin) until 20:00.`;
+    if (s.name === "post") return `${n} market closed at ${c} ${CITY[market]}${s.half ? " (half day)" : ""}; after-hours trading (thin) until ${s.half ? "17:00" : "20:00"}.`;
     if (s.name === "before") return `${n} market opens ${when}${market === "US" ? "; pre-market trading from 04:00" : ""}.`;
-    return `${n} market closed; it opens ${when}.`;
+    return `${n} market closed${s.half ? ` at ${c} ${CITY[market]} (half day)` : ""}; it opens ${when}.`;
   }
   // the same line in plain words
   function marketLinePlain(market, st, d) {
     const now = d || new Date(), s = session(market, now), n = NAME[market];
-    if (st && st.no_trading_today && s.name !== "weekend") return `${n} stock market: closed today (a holiday), so the prices are from the last trading day.`;
-    const open = nextOpen(market, now);
-    const od = open ? parts(market, open) : null;
-    const when = open ? `${od.date === s.date ? "today" : "on " + open.toLocaleDateString("en-GB", { timeZone: ZONE[market], weekday: "long" })} at 09:30 ${CITY[market]}${yours(open, market)}` : "";
-    if (s.name === "regular") return `${n} stock market: open now.`;
+    if (s.name === "holiday" || (st && st.no_trading_today && s.name !== "weekend")) return `${n} stock market: closed today (a holiday), so the prices are from the last trading day. It opens ${opens(market, s, now)}.`;
+    const when = opens(market, s, now);
+    const c = s.half ? (market === "HK" ? "12:00" : "13:00") : "16:00";
+    if (s.name === "regular") return s.half ? `${n} stock market: open now, but only for half a day: it closes at ${c} ${CITY[market]}.` : `${n} stock market: open now.`;
     if (s.name === "lunch") return `${n} stock market: on a lunch break until 13:00 HKT.`;
     if (s.name === "pre") return `${n} stock market: early trading before the opening (few people trade, from 04:00). The normal session starts ${when}.`;
-    if (s.name === "post") return `${n} stock market: closed at 16:00 ${CITY[market]}. Late trading (few people trade) goes on until 20:00.`;
+    if (s.name === "post") return `${n} stock market: closed at ${c} ${CITY[market]}${s.half ? " (half day)" : ""}. Late trading (few people trade) goes on until ${s.half ? "17:00" : "20:00"}.`;
     if (s.name === "before") return `${n} stock market: opens ${when}${market === "US" ? "; some early trading happens from 04:00" : ""}.`;
-    return `${n} stock market: closed. It opens ${when}.`;
+    return `${n} stock market: closed${s.half ? ` at ${c} ${CITY[market]} (half day)` : ""}. It opens ${when}.`;
   }
   const marketLineHTML = (market, st, d) => {
     const e = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -230,7 +241,7 @@
     const lastNight = src.t.length ? src.t[src.t.length - 1] : -Infinity;
     if (lastLive <= lastNight) return null;
     // the full update's last bar is final once its session had ended; before that, live bars win from that bar on
-    const nightDone = src.t.length > 0 && Math.floor((((lastNight % 86400) + 86400) % 86400) / 60) >= REG[mk][1] - 10;
+    const nightDone = src.t.length > 0 && Math.floor((((lastNight % 86400) + 86400) % 86400) / 60) >= regularEnd(mk, lastNight) - 10;
     const liveFrom = nightDone ? lastNight + 1 : lastNight;
     const rows = new Map();
     src.t.forEach((t, k) => rows.set(t, [t, src.o[k], src.h[k], src.l[k], src.c[k], (src.v || [])[k] || 0, 0]));
@@ -285,6 +296,6 @@
 
   W.LIVE = { quote, quotes, bars, status, merge, watch, day, clock, repo, session, nextOpen, marketLine, marketLineHTML, sessionOfBar, offsetMin,
              zone, barUTC, yourTimeOfBar, nextUpdate, whenText, _poll: poll };
-  if (typeof module !== "undefined") module.exports = { merge, session, nextOpen, marketLine, sessionOfBar, offsetMin, parts, withBars, patchBars,
+  if (node) module.exports = { merge, session, nextOpen, marketLine, sessionOfBar, offsetMin, parts, withBars, patchBars,
                                                          zone, barUTC, yourTimeOfBar, nextUpdate, whenText };
 })();

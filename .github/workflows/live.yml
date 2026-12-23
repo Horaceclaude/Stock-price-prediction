@@ -1,9 +1,10 @@
-name: Live prices (every 5-10 minutes on trading days)
+name: Live prices and scores (every 5-10 minutes on trading days)
 
-# One run keeps the website's live prices fresh for up to about 5 h 45 min, then starts its successor
-# (scripts/live_keeper.py). It refreshes the market that is trading every 5 minutes (US pre-market and after hours
-# every 10), pushes the files to the branch "live" (read by the website from raw.githubusercontent.com), and starts
-# the full update (nightly.yml) right after each market closes: 16:40 HKT and 16:25 New York time.
+# One run keeps the website's live prices and quick-trade scores fresh for up to about 5 h 45 min, then starts its
+# successor (scripts/live_keeper.py). It refreshes the market that is trading every 5 minutes (US pre-market and after
+# hours every 10): prices, the day's official company news, and the scores worked out from both. It pushes the files to
+# the branch "live" (read by the website from raw.githubusercontent.com), and starts the full update (nightly.yml)
+# right after each market closes: 16:40 HKT and 16:25 New York time.
 #
 # GitHub starts timed runs late, often by hours, so the timers below are only a watchdog: a timed run that finds a
 # live run already working stops at once; if the chain ever breaks, the next timed run starts it again.
@@ -54,16 +55,18 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       SPP_PHASE: ${{ vars.UNIVERSE_PHASE || 'phase1' }}
+      SEC_CONTACT_EMAIL: ${{ vars.SEC_CONTACT_EMAIL }}   # the SEC asks automated readers for a contact address
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
             engine
             scripts
+            site
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Install
         run: pip install requests
-      - name: Keep the live prices fresh
+      - name: Keep the live prices and scores fresh
         run: python scripts/live_keeper.py --out live --minutes "${{ inputs.minutes || '345' }}" --after "${{ inputs.after }}"
