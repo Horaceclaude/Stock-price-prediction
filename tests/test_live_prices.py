@@ -57,8 +57,8 @@ def test_trading_hours_and_symbols():
     assert LP.markets_open(at(8, 50)) == [] and LP.markets_open(at(15, 0, 13)) == []   # between sessions; Sunday
     assert LP.markets_open(at(8, 34)) == ["HK"] and LP.markets_open(at(21, 19)) == ["US"]   # after each close
     # Monday 14 Dec, 10:50 UTC = 05:50 New York: the US pre-market (the user's screenshot of a US share)
-    assert LP.phase("US", at(10, 50)) == ("pre", 600) and LP.phase("HK", at(10, 50))[0] == "closed"
-    assert LP.phase("US", at(15, 0)) == ("regular", 300) and LP.phase("US", at(22, 0)) == ("post", 600)
+    assert LP.phase("US", at(10, 50)) == ("pre", LP.THIN) and LP.phase("HK", at(10, 50))[0] == "closed"
+    assert LP.phase("US", at(15, 0)) == ("regular", LP.REG) and LP.phase("US", at(22, 0)) == ("post", LP.THIN)
     assert LP.phase("US", at(1, 30, 15))[0] == "closed"                                  # 20:30 New York
     assert LP.phase("HK", at(4, 40))[0] == "closed" and LP.phase("HK", at(5, 15))[0] == "regular"   # lunch
     # summer time moves the US windows an hour earlier in UTC
@@ -334,8 +334,8 @@ def test_refusals_slow_the_job_down_step_by_step_and_the_opening_does_not():
 def test_half_days_and_holidays():
     """24 December 2026: Hong Kong trades the morning only, New York closes at 13:00; 25 December: no trading."""
     z = lambda d, h, m=0: datetime(2026, 12, d, h, m, tzinfo=timezone.utc)   # noqa: E731
-    assert LP.phase("HK", z(24, 4, 20)) == ("regular", 300) and LP.phase("HK", z(24, 5, 30))[0] == "closed"
-    assert LP.phase("US", z(24, 17, 59))[0] == "regular" and LP.phase("US", z(24, 18, 10)) == ("post", 600) and LP.phase("US", z(24, 22, 30))[0] == "closed"
+    assert LP.phase("HK", z(24, 4, 20)) == ("regular", LP.REG) and LP.phase("HK", z(24, 5, 30))[0] == "closed"
+    assert LP.phase("US", z(24, 17, 59))[0] == "regular" and LP.phase("US", z(24, 18, 10)) == ("post", LP.THIN) and LP.phase("US", z(24, 22, 30))[0] == "closed"
     assert LP.phase("US", z(25, 15))[0] == LP.phase("HK", z(25, 3))[0] == "closed"
     assert LP.next_window("HK", z(24, 5)) == z(28, 1, 35) and LP.next_window("US", z(24, 23)) == z(28, 9)
     noon = 1797206400 + 10 * 86400                                                        # 24 Dec on the exchange's clock
@@ -510,6 +510,17 @@ def test_the_days_scores_are_not_replaced_by_nothing_when_github_does_not_answer
     b.open()
     (tmp_path / "live" / "status.json").write_text("{}")
     assert b.publish("first") and subprocess.run(["git", "-C", str(src), "show", "live:status.json"], capture_output=True, text=True).stdout == "{}"
+    # an update leaves signposts under the promised name; each gives the status and the version (commit) that has the files
+    show = lambda what: subprocess.run(["git", "-C", str(src), "show", what], capture_output=True, text=True).stdout        # noqa: E731
+    for k in range(3):
+        (tmp_path / "live" / "status.json").write_text(json.dumps({"k": k}))
+        assert b.publish("round", [f"US-{1000 + k}"])
+    sign = json.loads(show("live:next/US-1002-a.json"))
+    assert sign["k"] == 2 and len(sign["v"]) == 40 and json.loads(show(sign["v"] + ":status.json")) == {"k": 2} and show("live:next/US-1002-d.json") == show("live:next/US-1002-a.json")
+    assert json.loads(show("live:next/US-1000-b.json"))["k"] == 0 and show("live:status.json") == '{"k": 2}'
+    assert subprocess.run(["git", "-C", str(src), "rev-list", "--count", "live"], capture_output=True, text=True).stdout.strip() == "2"       # a snapshot, no history
+    (tmp_path / "live" / "status.json").write_text("{}")
+    b.publish("last")
     c = LK.Branch(tmp_path / "again", "o/r", "secret-token")           # the next run continues from it
     c.url = b.url
     c.open()
@@ -517,7 +528,7 @@ def test_the_days_scores_are_not_replaced_by_nothing_when_github_does_not_answer
 
 
 def test_a_round_that_fails_does_not_end_the_run(tmp_path, monkeypatch):
-    clock, rounds, sent, published = [datetime(2026, 12, 23, 15, 0, tzinfo=timezone.utc).timestamp()], [], [], []
+    clock, rounds, sent, published, names = [datetime(2026, 12, 23, 15, 0, tzinfo=timezone.utc).timestamp()], [], [], [], []
 
     class Now(datetime):
         @classmethod
@@ -531,7 +542,8 @@ def test_a_round_that_fails_does_not_end_the_run(tmp_path, monkeypatch):
         def open(self):
             self.folder.mkdir()
 
-        def publish(self, msg):
+        def publish(self, msg, promised=None):
+            names.append(promised)
             published.append(json.loads((self.folder / "status.json").read_text()))
             if len(published) == 1:
                 raise OSError("disk")
@@ -558,9 +570,13 @@ def test_a_round_that_fails_does_not_end_the_run(tmp_path, monkeypatch):
     monkeypatch.setattr(LK.LP, "run", prices)
     for k, v in (("GITHUB_REPOSITORY", "o/r"), ("GH_TOKEN", "x"), ("GITHUB_RUN_ID", "77"), ("RUNNER_TEMP", str(tmp_path))):
         monkeypatch.setenv(k, v)
-    LK.main(["--out", str(tmp_path / "live"), "--minutes", "12"])
-    assert rounds == [("US", "regular", "15:00:15"), ("US", "regular", "15:05:20"), ("US", "regular", "15:10:20")]
-    assert [x["markets"]["US"]["updated"] for x in published] == ["2026-12-23T15:05:20Z", "2026-12-23T15:10:20Z"]
+    LK.main(["--out", str(tmp_path / "live"), "--minutes", "7"])
+    assert rounds == [("US", "regular", "15:00:15"), ("US", "regular", "15:02:20"), ("US", "regular", "15:04:20"), ("US", "regular", "15:06:20")]
+    us = [x["markets"]["US"] for x in published if "updated" in x["markets"].get("US", {})]
+    assert [x["updated"] for x in us] == ["2026-12-23T15:02:20Z", "2026-12-23T15:04:20Z", "2026-12-23T15:06:20Z"]
+    # each update is left under the name that the update before promised: an open page can work it out
+    at = lambda t: int(datetime.fromisoformat(t).timestamp())                                       # noqa: E731
+    assert names[-2:] == [[f"US-{at('2026-12-23T15:04:20+00:00')}"], [f"US-{at('2026-12-23T15:06:20+00:00')}"]] and us[-1]["next"] == "2026-12-23T15:08:20Z"
     assert sent == [("live.yml", {"after": "77"})]                      # and at its end it starts its successor
 
 

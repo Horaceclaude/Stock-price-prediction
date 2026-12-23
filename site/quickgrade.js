@@ -25,7 +25,7 @@
    Price changes are measured with dividends added back, so a dividend day doesn't look like a fall.
 
    Pure functions. The nightly build (scripts/quick_grades.js) works out every security from closing prices, and
-   scripts/live_grades.js does it again every 5 minutes while a market trades, with the day so far as today's bar (P.partial);
+   scripts/live_grades.js does it again every 2 minutes while a market trades, with the day so far as today's bar (P.partial);
    the stock page shows that row and prices it again with the reader's own trading costs (finish). */
 (function (root) {
   "use strict";

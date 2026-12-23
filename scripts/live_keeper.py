@@ -11,8 +11,8 @@ market is trading, and before it stops it starts its successor. A refresh has th
 watchdog: one that finds a live run already working ends at once.
 
 What it does, every few minutes on weekdays:
-  * Hong Kong 09:35-12:25 and 13:10-16:35 HKT (prices delayed 15 minutes): every 5 minutes;
-  * US pre-market 04:00-09:30 and after hours 16:00-20:15 New York time: every 10 minutes; regular session every 5;
+  * Hong Kong 09:35-12:25 and 13:10-16:35 HKT (prices delayed 15 minutes): every 2 minutes;
+  * US pre-market 04:00-09:30 and after hours 16:00-20:15 New York time: every 4 minutes; regular session every 2;
   * the scores move with the prices of the regular session only; the refreshes at the Hong Kong lunch break (the last one
     before 13:00) and at noon in New York are kept as marked updates of the day;
   * pushes the files to the branch "live" (one commit, replaced each time), which the website reads;
@@ -52,7 +52,11 @@ AFTER_CLOSE = {"HK": (16, 40), "US": (16, 25)}     # local time at which the ful
 CATCH_UP_HOURS = 3                                   # a keeper started later still starts a missed update
 STEP_GAP_S = 120                                     # the second full update of a day starts this long after the first
 SUCCESSOR_WITHIN_H = 12                              # keep the chain going if a market trades within this time
-ALIGN_S = 20                                         # fetch 20 s after each 5- or 10-minute mark (bars complete)
+ALIGN_S = 20                                         # fetch 20 s after each 2- or 4-minute mark
+NEWS_S = 240                                         # the official company news is asked for at most this often
+OVERLAP_S = 150                                      # the next run is started this long before the end, so it is ready to take over
+CALLS = "abcd"                                       # an open page may ask this often for one update (see Branch.publish)
+SIGNS = 40                                           # how many of the latest updates keep their signpost
 
 
 # ------------------------------------------------------------------ GitHub
@@ -172,6 +176,18 @@ def held(done: dict, tried: dict, now: datetime, retry_s: float = 300) -> dict:
     return out
 
 
+def signpost(m: str, x: dict | None) -> list[str]:
+    """The name an open page works out for a market's update from the time the update before promised it for."""
+    try:
+        return [f"{m}-{int(datetime.fromisoformat(x['next'].replace('Z', '+00:00')).timestamp())}"]
+    except (KeyError, TypeError, ValueError):
+        return []
+
+
+def stamp(t) -> str:
+    return (t if hasattr(t, "strftime") else datetime.fromtimestamp(t, timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def pace(market: str, now: datetime, sess: str, every: int, was: int, res: dict) -> tuple[int, bool]:
     """(a slower rhythm in seconds or 0, no trading today), decided after each refresh. When the source refuses most requests,
     the next refresh comes as usual; refused again, it is asked half as often each time, down to every 30 minutes. As soon as it
@@ -231,13 +247,32 @@ class Branch:
         self.git("config", "user.name", "github-actions[bot]")
         self.git("config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
 
-    def publish(self, msg: str) -> bool:
-        """One commit on the branch, replaced each time (the files are a snapshot, history is not needed)."""
+    def publish(self, msg: str, promised: list[str] | None = None) -> bool:
+        """Two commits, replaced each time (a snapshot; history is not needed): the files, and on top of them the signposts.
+
+        GitHub keeps every file of a branch for up to 5 minutes, but a name nobody has asked for yet is read afresh. So each
+        update leaves a small file under a name an open page can work out: next/<market>-<time it was promised for>-<call>.json,
+        which holds the status and the version (commit) of the files. A name asked for too early stays "not found" for a minute,
+        hence several calls: a page asks for the first a few seconds after the promised time, then for the next one."""
+        signs = self.folder / "next"
+        self.git("add", "-A", "--", ".", ":(exclude)next")
+        tree = self.git("write-tree").stdout.strip()
+        v = self.git("commit-tree", tree, "-m", msg).stdout.strip()
+        status = {}
+        try:
+            status = json.loads((self.folder / "status.json").read_text())
+        except (OSError, ValueError):
+            pass
+        signs.mkdir(exist_ok=True)
+        for name in promised or []:
+            for c in CALLS:
+                (signs / f"{name}-{c}.json").write_text(json.dumps(dict(status, v=v), separators=(",", ":")))
+        old = sorted(signs.glob("*.json"), key=lambda p: p.name.split("-")[1])[:-SIGNS * len(CALLS)]
+        for p in old:
+            p.unlink()
         self.git("add", "-A")
-        has_head = self.git("rev-parse", "--verify", "-q", "HEAD", check=False).returncode == 0
-        if has_head and self.git("diff", "--cached", "--quiet", check=False).returncode == 0:
-            return False
-        self.git("commit", "-q", *(["--amend"] if has_head else []), "-m", msg)
+        top = self.git("commit-tree", self.git("write-tree").stdout.strip(), "-p", v, "-m", msg).stdout.strip()
+        self.git("update-ref", "refs/heads/live", top)
         for i in range(3):
             r = self.git("push", "-q", "-f", self.url, "HEAD:live", check=False)
             if r.returncode == 0:
@@ -320,6 +355,22 @@ def score(out: Path, market: str, reading: Future, now: datetime) -> dict:
         return {"ok": False, "updated": stamp, "why": "failed"}
 
 
+def hand_over(repo: str, token: str, me: int, now: datetime, done: dict) -> bool:
+    """Starts the next run if there is work within SUCCESSOR_WITHIN_H (it waits until this one has ended); otherwise the watchdog
+    timer starts one. False: it could not be started, so it is tried again."""
+    soon = first_work(now, done)
+    if soon - now >= timedelta(hours=SUCCESSOR_WITHIN_H):
+        print(f"nothing to do before {soon:%a %H:%M} UTC; the watchdog timer starts the next run", flush=True)
+        return True
+    try:
+        dispatch(repo, token, WORKFLOW, {"after": str(me)})
+        print("started the next live run", flush=True)
+        return True
+    except (RuntimeError, requests.RequestException) as exc:
+        print("could not start the next live run:", exc, flush=True)
+        return False
+
+
 # ------------------------------------------------------------------ main loop
 def main(argv=None):
     ap = argparse.ArgumentParser()
@@ -356,12 +407,14 @@ def main(argv=None):
     src = a.index or LP.site_data_url()
     index_rows, index_at = patiently("reading the list of securities", lambda: LP.load_index(src)), time.time()
     temp = Path(os.environ.get("RUNNER_TEMP", "/tmp"))
-    http, news_http = Http(cache_dir=temp / "live_cache"), Http(cache_dir=temp / "live_cache")
+    http, news_http = Http(cache_dir=temp / "live_cache", gaps={LP.HOST: LP.GAP_S}), Http(cache_dir=temp / "live_cache")
     site = SiteData(temp / "live_site_data", repo, token)
     pool = ThreadPoolExecutor(1)                         # reads the news while the prices are downloaded
     due: dict[str, float] = {}
     slow: dict[str, int] = {}
     tried: dict[str, tuple[int, float]] = {}
+    news: dict[str, tuple[float, Future]] = {}           # when the news of a market was last asked for, and the answer
+    handed = False
     now = datetime.now(timezone.utc)
     if first_work(now, done) - now > timedelta(hours=SUCCESSOR_WITHIN_H):
         print(f"nothing to do before {first_work(now, done):%a %H:%M} UTC; the watchdog timer starts a run later", flush=True)
@@ -370,7 +423,9 @@ def main(argv=None):
 
     while time.time() < deadline - 20:
         now = datetime.now(timezone.utc)
-        changed = []
+        changed, promised = [], []
+        if not handed and time.time() > deadline - OVERLAP_S:
+            handed = hand_over(repo, token, me, now, done)
         if time.time() - index_at > 2 * 3600:
             try:
                 index_rows, index_at = LP.load_index(src), time.time()
@@ -380,15 +435,21 @@ def main(argv=None):
             sess, every = LP.phase(m, now)
             if sess == "closed":
                 due.pop(m, None)
-                if (markets.get(m) or {}).get("session") not in (None, "closed"):
-                    markets[m] = dict(markets.get(m) or {}, session="closed")
+                opens = stamp(LP.next_window(m, now))
+                if (markets.get(m) or {}).get("session", "closed") != "closed" or (markets.get(m) or {}).get("next", opens) != opens:
+                    promised += signpost(m, markets.get(m))
+                    markets[m] = dict(markets.get(m) or {}, session="closed", next=opens)
                     changed.append(m)
                 continue
             if now.timestamp() < due.get(m, 0) - 1:
                 continue
             http.open_circuit.clear()
             http.failures.clear()
-            reading = pool.submit(read_news, Path(a.out), m, index_rows, news_http, site, now)
+            http.gaps[LP.HOST] = 1.2 if slow.get(m) else LP.GAP_S          # after refusals: gently
+            asked, reading = news.get(m, (0, None))
+            if not reading or now.timestamp() - asked >= NEWS_S - 10 or (reading.done() and reading.exception()):
+                reading = pool.submit(read_news, Path(a.out), m, index_rows, news_http, site, now)
+                news[m] = (now.timestamp(), reading)
             try:
                 res = LP.run(Path(a.out), m, index_rows, http, budget_s=240, now=now, sess=sess)
             except Exception as exc:  # noqa: BLE001  (the website shows the age of the last prices; the next round tries again)
@@ -398,9 +459,9 @@ def main(argv=None):
             slow[m], no_trading = pace(m, now, sess, every, slow.get(m, 0), res)
             due[m] = next_fetch(now.timestamp(), max(every, slow[m]), every)
             every = max(every, slow[m])
-            markets[m] = {"session": sess, "updated": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "day": res["day"],
-                          "ok": res["ok"], "failed": res["kept"] + res["failed"], "every_s": every,
-                          "next": datetime.fromtimestamp(due[m], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            promised += signpost(m, markets.get(m))
+            markets[m] = {"session": sess, "updated": stamp(now), "day": res["day"],
+                          "ok": res["ok"], "failed": res["kept"] + res["failed"], "every_s": every, "next": stamp(due[m]),
                           "no_trading_today": no_trading}
             print(json.dumps(res), flush=True)
             markets[m]["scores"] = score(Path(a.out), m, reading, now)
@@ -421,11 +482,12 @@ def main(argv=None):
             status = {"generated": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "run": me, "markets": markets,
                       "updates_started": done,
                       "note": "Prices from Yahoo Finance (Hong Kong delayed by at least 15 minutes) and the quick-trade scores "
-                              "worked out from them, every 5 minutes in regular trading and every 10 in the US pre-market "
-                              "and after hours."}
+                              f"worked out from them, every {LP.REG // 60} minutes in regular trading and every {LP.THIN // 60} in the "
+                              "US pre-market and after hours."}
             status_path.write_text(json.dumps(status, separators=(",", ":")))
             try:
-                branch.publish(f"Live prices {now:%Y-%m-%dT%H:%MZ}")
+                branch.publish(f"Live prices {now:%Y-%m-%dT%H:%MZ}", promised)
+                print(f"round finished {time.time() - now.timestamp():.0f} s after it started", flush=True)
             except (RuntimeError, subprocess.SubprocessError, OSError) as exc:
                 print("publishing failed, the next round tries again:", exc, flush=True)
         # sleep until the next refresh, window, full update or the end of this run
@@ -434,17 +496,8 @@ def main(argv=None):
         nxt = min(min(wake), deadline - 20)
         time.sleep(min(max(nxt - time.time(), 5), 600))
 
-    # hand over to a new run if there is work within SUCCESSOR_WITHIN_H; otherwise the watchdog timer starts one
-    now = datetime.now(timezone.utc)
-    soon = first_work(now, done)
-    if soon - now < timedelta(hours=SUCCESSOR_WITHIN_H):
-        try:
-            dispatch(repo, token, WORKFLOW, {"after": str(me)})
-            print("started the next live run", flush=True)
-        except (RuntimeError, requests.RequestException) as exc:
-            print("could not start the next live run:", exc, flush=True)
-    else:
-        print(f"nothing to do before {soon:%a %H:%M} UTC; the watchdog timer starts the next run", flush=True)
+    if not handed:
+        hand_over(repo, token, me, datetime.now(timezone.utc), done)
 
 
 if __name__ == "__main__":

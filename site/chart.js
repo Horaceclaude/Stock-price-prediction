@@ -143,7 +143,7 @@
     el.innerHTML = `<div class="card pchart"><h2>📈 ${L("Price chart", "Price chart")}</h2><p class="muted small">Loading…</p></div>`;
     const [P0, I0] = await Promise.all([load("prices/" + fid + ".json"), load("intraday/" + fid + ".json")]);
     let P = P0, I = I0;
-    // live feed (every 5 minutes in trading hours, 10 in the US pre-market and after hours, delayed): today's bars
+    // live feed (every 2 minutes in trading hours, 4 in the US pre-market and after hours, delayed): today's bars
     // extend the latest session; the chart redraws itself when new ones arrive
     let live = null;
     if (P && P.d && window.LIVE) {
@@ -492,8 +492,8 @@
       else add("Daily bars as of the last close.", "Each bar is one day, up to the last close.");
       if (live) {
         const upTo = `${esc(new Date(live.upTo * 1000).toISOString().slice(11, 16))} ${esc(zl ? zl.label : "exchange time")}`;
-        add(`Includes live quotes up to ${upTo} (refreshed every 5 minutes in regular trading hours${us ? ", every 10 in pre-market and after-hours trading" : ""}, delayed${hk ? " by at least 15 minutes" : ""}; these bars are built from 1-minute prices and carry no volume until the full update after the close).`,
-            `Today's newest prices are included up to ${upTo} (refreshed every 5 minutes while the market is open${us ? ", every 10 before the opening and after the close" : ""}, a little late${hk ? ", at least 15 minutes" : ""}; these bars are built from 1-minute prices, and the number of shares traded is added by the full update after the close).`);
+        add(`Includes live quotes up to ${upTo} (refreshed every 2 minutes in regular trading hours${us ? ", every 4 in pre-market and after-hours trading" : ""}, delayed${hk ? " by at least 15 minutes" : ""}; these bars are built from 1-minute prices and carry no volume until the full update after the close).`,
+            `Today's newest prices are included up to ${upTo} (refreshed every 2 minutes while the market is open${us ? ", every 4 before the opening and after the close" : ""}, a little late${hk ? ", at least 15 minutes" : ""}; these bars are built from 1-minute prices, and the number of shares traded is added by the full update after the close).`);
         if (live.extended && s.intraday) add("Faded bars: pre-market (04:00-09:30) and after-hours (16:00-20:00) trading, which is thin; the daily bar uses the regular session only.", "The pale bars are trades before the opening (04:00-09:30) or after the close (16:00-20:00), when few people trade; the daily bar uses only normal trading hours.");
       }
       if (st.type === "ha") add("Heikin Ashi candles are averages that smooth the trend: they do not show the actual open and close (the read-out above does).", "Heikin Ashi candles are averages that make the direction easier to see: they don't show the real first and last prices (the line above the chart does).");

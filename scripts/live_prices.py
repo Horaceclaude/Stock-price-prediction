@@ -26,6 +26,7 @@ import os
 import re
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -38,13 +39,20 @@ from engine.data.http import Http  # noqa: E402
 # extended hours, a server error on its side, seen on 14 Dec 2026).
 SPARK = "https://query1.finance.yahoo.com/v7/finance/spark"
 SPARK_PRICES = "https://query1.finance.yahoo.com/v8/finance/spark"
-BATCH = 20
+BATCH = 20                 # the most securities one request may name (40 were refused with HTTP 400 on 23 December 2026)
+AT_ONCE = 4                # requests under way at the same time; each answer takes about 0.2 s
+GAP_S = 0.25               # seconds between the starts of two requests: a market's 30 requests take about 8 s
+HOST = "query1.finance.yahoo.com"
 ZONES = {"HK": "Asia/Hong_Kong", "US": "America/New_York"}
+# Seconds between two refreshes: 2 minutes in regular trading, 4 in the thin US trading before the opening and after the close.
+# With the download and the page's own check, a price on the page is at most about 5 minutes behind its source. The page's
+# texts give the same numbers (EVERY in site/live.js).
+REG, THIN = 120, 240
 # Fetch windows on the exchange's clock, weekdays: (from minute, to minute after local midnight, session, seconds
 # between refreshes). Hong Kong: data delayed 15 minutes, so 09:35-12:25 and 13:10-16:35. US: real-time data.
 WINDOWS = {
-    "HK": [(9 * 60 + 35, 12 * 60 + 25, "regular", 300), (13 * 60 + 10, 16 * 60 + 35, "regular", 300)],
-    "US": [(4 * 60, 9 * 60 + 30, "pre", 600), (9 * 60 + 30, 16 * 60 + 5, "regular", 300), (16 * 60 + 5, 20 * 60 + 15, "post", 600)],
+    "HK": [(9 * 60 + 35, 12 * 60 + 25, "regular", REG), (13 * 60 + 10, 16 * 60 + 35, "regular", REG)],
+    "US": [(4 * 60, 9 * 60 + 30, "pre", THIN), (9 * 60 + 30, 16 * 60 + 5, "regular", REG), (16 * 60 + 5, 20 * 60 + 15, "post", THIN)],
 }
 # what each fetch asks for: 1-minute prices in the regular session (5-minute bars with a real high and low), 5-minute
 # prices in the thin extended hours (much smaller answers)
@@ -56,8 +64,8 @@ REGULAR = {"HK": (9 * 60 + 30, 16 * 60 + 10), "US": (9 * 60 + 30, 16 * 60)}   # 
 # trading at 17:00
 HALF_REGULAR = {"HK": (9 * 60 + 30, 12 * 60 + 10), "US": (9 * 60 + 30, 13 * 60)}
 HALF_WINDOWS = {
-    "HK": [(9 * 60 + 35, 12 * 60 + 35, "regular", 300)],
-    "US": [(4 * 60, 9 * 60 + 30, "pre", 600), (9 * 60 + 30, 13 * 60 + 5, "regular", 300), (13 * 60 + 5, 17 * 60 + 15, "post", 600)],
+    "HK": [(9 * 60 + 35, 12 * 60 + 35, "regular", REG)],
+    "US": [(4 * 60, 9 * 60 + 30, "pre", THIN), (9 * 60 + 30, 13 * 60 + 5, "regular", REG), (13 * 60 + 5, 17 * 60 + 15, "post", THIN)],
 }
 
 
@@ -275,6 +283,19 @@ def trading_hours(metas: list[dict]) -> list[int] | None:
     return list(max(n, key=n.get)) if n else None
 
 
+def ask(http: Http, chunk: list[str], params: dict, late) -> tuple[dict, str] | None:
+    """The answer for up to BATCH securities: (symbol -> prices, its shape), or None when the round's time is over."""
+    if late():
+        return None
+    q = dict(params, symbols=",".join(chunk))
+    j = http.get_json(SPARK, q, max_age=0, cache=False, timeout=30, retries=1)
+    got = parse_spark(j)
+    if not got and params.get("includePrePost") != "true":               # prices only, better than none
+        j = http.get_json(SPARK_PRICES, q, max_age=0, cache=False, timeout=30, retries=1)
+        got = parse_spark(j)
+    return got, "spark.result" if isinstance(j, dict) and "spark" in j else "by-symbol" if got else "none"
+
+
 def run(out: Path, market: str, index_rows: list[dict], http: Http, budget_s: float = 420, now: datetime | None = None,
         sess: str | None = None) -> dict:
     """One refresh of one market: fetch, merge with today's stored bars, write quotes.json and the bars files. Every security is
@@ -297,19 +318,13 @@ def run(out: Path, market: str, index_rows: list[dict], http: Http, budget_s: fl
         pass
     t0 = time.time()
     quotes, ok, failed, shapes, newest, kept, metas, missing, quiet = {}, 0, 0, set(), None, 0, [], [], []
-    for i in range(0, len(syms), BATCH):
-        if time.time() - t0 > budget_s:
-            failed += len(syms) - i
-            missing += [by_sym[q]["id"] for q in syms[i:]]
-            break
-        chunk = syms[i:i + BATCH]
-        ask = dict(params, symbols=",".join(chunk))
-        j = http.get_json(SPARK, ask, max_age=0, cache=False, timeout=30, retries=1)
-        got = parse_spark(j)
-        if not got and params.get("includePrePost") != "true":           # prices only, better than none
-            j = http.get_json(SPARK_PRICES, ask, max_age=0, cache=False, timeout=30, retries=1)
-            got = parse_spark(j)
-        shapes.add("spark.result" if isinstance(j, dict) and "spark" in j else "by-symbol" if got else "none")
+    chunks = [syms[i:i + BATCH] for i in range(0, len(syms), BATCH)]
+    with ThreadPoolExecutor(AT_ONCE) as pool:
+        answers = list(pool.map(lambda c: ask(http, c, params, lambda: time.time() - t0 > budget_s), chunks))
+    t_read = time.time() - t0
+    for chunk, answer in zip(chunks, answers):
+        got, shape = answer or ({}, "not asked")                         # the round's time was over: what we have stays
+        shapes.add(shape)
         for sym in chunk:
             d = got.get(sym)
             row = by_sym[sym]
@@ -397,7 +412,7 @@ def run(out: Path, market: str, index_rows: list[dict], http: Http, budget_s: fl
            "q": quotes}
     (folder / "quotes.json").write_text(json.dumps(doc, separators=(",", ":")))
     return {"market": market, "session": sess, "ok": ok, "failed": failed, "kept": kept, "quiet": len(quiet), "day": newest,
-            "shapes": sorted(shapes), "volumes": sum(1 for q in quotes.values() if q[8]), "seconds": round(time.time() - t0)}
+            "shapes": sorted(shapes), "volumes": sum(1 for q in quotes.values() if q[8]), "seconds": round(time.time() - t0, 1), "seconds_reading": round(t_read, 1)}
 
 
 def load_index(src: str) -> list[dict]:
@@ -424,7 +439,7 @@ def main():
         print("no market is trading now; nothing to do")
         return
     index_rows = load_index(src or site_data_url())
-    http = Http(cache_dir=Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "live_cache")
+    http = Http(cache_dir=Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "live_cache", gaps={HOST: GAP_S})
     for m in mk:
         s = phase(m, now)[0]
         print(json.dumps(run(out, m, index_rows, http, now=now, sess=s if s != "closed" else "regular")))

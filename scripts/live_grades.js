@@ -1,4 +1,4 @@
-// The quick-trade score while a market trades. scripts/live_keeper.py runs this after every price refresh (every 5 minutes): the
+// The quick-trade score while a market trades. scripts/live_keeper.py runs this after every price refresh (every 2 minutes): the
 // day so far becomes today's bar, the official company news of the day is added, and the whole score (site/quickgrade.js) is worked
 // out again with the same rules as at the close.
 //

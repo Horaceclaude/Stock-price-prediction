@@ -9,6 +9,7 @@ import gzip
 import hashlib
 import json
 import logging
+import threading
 import time
 from pathlib import Path
 from urllib.parse import urlencode, urlparse
@@ -27,9 +28,11 @@ class SecNotConfigured(RuntimeError):
 
 
 class Http:
-    def __init__(self, cache_dir: Path | None = None):
+    def __init__(self, cache_dir: Path | None = None, gaps: dict[str, float] | None = None):
         self.cache_dir = Path(cache_dir or config.CACHE) / "http"
         self.session = requests.Session()
+        self.gaps = gaps or {}                      # seconds between two requests to a host, when not the usual ones
+        self.lock = threading.Lock()                # several threads may ask: each start gets its own moment
         self.last_call: dict[str, float] = {}
         self.failures: dict[str, int] = {}
         self.open_circuit: set[str] = set()
@@ -51,11 +54,12 @@ class Http:
         return {"User-Agent": config.USER_AGENT, "Accept": "*/*"}
 
     def _pace(self, host: str):
-        gap = config.HOST_INTERVAL.get(host, config.DEFAULT_INTERVAL)
-        wait = self.last_call.get(host, 0) + gap - time.time()
-        if wait > 0:
-            time.sleep(wait)
-        self.last_call[host] = time.time()
+        gap = self.gaps.get(host) or config.HOST_INTERVAL.get(host, config.DEFAULT_INTERVAL)
+        with self.lock:
+            now = time.time()
+            at = self.last_call[host] = max(now, self.last_call.get(host, 0) + gap)
+        if at > now:
+            time.sleep(at - now)
 
     def _stat(self, host: str, key: str):
         s = self.stats.setdefault(host, {"ok": 0, "cached": 0, "fail": 0, "refused": 0})

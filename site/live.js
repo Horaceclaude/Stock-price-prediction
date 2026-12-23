@@ -1,10 +1,11 @@
 /* Live prices and quick-trade scores between the full updates. scripts/live_keeper.py pushes small files to the branch
-   "live" every 5 minutes in trading hours (every 10 in the US pre-market and after hours): the latest price of every
+   "live" every 2 minutes in trading hours (every 4 in the US pre-market and after hours): the latest price of every
    security, today's 5-minute bars of each one, and every quick-trade score worked out again from these prices and the
    day's official company news (grades.json). GitHub serves them from raw.githubusercontent.com, which keeps a file for
-   up to 5 minutes; asking for a file of one exact version (its commit) avoids that wait, so after each update is due an
-   open page asks GitHub for the newest version. Prices are delayed (Hong Kong by at least 15 minutes) and every use
-   shows their time. */
+   up to 5 minutes. A file of one exact version (its commit) is never out of date, and a name nobody has asked for yet is
+   read afresh: each update leaves a signpost under a name that the update before has announced, next/<market>-<its time>-<call>.json,
+   with the status and the new version. So an open page has a new price some seconds after it is published, without asking
+   GitHub's counted interface (60 questions an hour). Hong Kong prices are at least 15 minutes late; every use shows its time. */
 (function () {
   "use strict";
   const node = typeof module !== "undefined" && module.exports;
@@ -19,13 +20,15 @@
     if (market === "HK") return h.half ? [[570, h.end, "regular"]] : [[570, 720, "regular"], [720, 780, "lunch"], [780, h.end, "regular"]];
     return [[240, 570, "pre"], [570, h.close, "regular"], [h.close, h.half ? 1020 : 1200, "post"]];
   }
-  const POLL_MS = 90 * 1000, TICK_MS = 15 * 1000;
-  const PUBLISH_MS = 25 * 1000;               // an update is on GitHub about this long after it starts
-  const TRIES = 3, GAP_MS = 20 * 1000;        // how often to ask for one expected update, and the wait in between
-  const REF_MS = 100 * 1000;                  // how long the version GitHub named counts as the newest
+  const EVERY = { regular: 2, thin: 4 };      // minutes between two updates (REG and THIN in scripts/live_prices.py)
+  const POLL_MS = 90 * 1000, TICK_MS = 5 * 1000;
+  const CALLS = [["a", 18], ["b", 28], ["c", 45], ["d", 75]];   // the signposts of an update, and how many seconds after its time to ask for each
+  const LOST_MS = 100 * 1000, TRIES = 2, GAP_MS = 60 * 1000;    // no signpost found: ask GitHub's counted interface, this often
+  const REF_MS = 330 * 1000;                  // how long the newest version known counts as the newest
   const KEEP = 8;                             // questions left for the reader's own "Refresh now" (GitHub answers 60 an hour)
   const MARKETS = ["HK", "US"];
-  const store = {};
+  const store = {}, asked = {};
+  let booted = false, booting = null;
   let ref = null, refAt = 0, left = null;      // the newest version, when GitHub named it, and how many questions are left this hour
 
   function repo() {
@@ -41,6 +44,7 @@
   const newer = (a, b) => (a === null ? b : b === null ? a : stamp(a) > stamp(b) ? a : b);
   // one request per file per poll interval, shared by every part of the page; a failed one keeps the last answer
   function get(path, maxAgeMs = POLL_MS - 5000, ms = 8000) {
+    if (!booted && path !== "status.json") return boot().then(() => get(path, maxAgeMs, ms));
     const c = store[path], v = version();
     if (c && (Date.now() - c.at < maxAgeMs || (v && c.v === v))) return c.p;
     const url = "https://raw.githubusercontent.com/" + repo() + "/" + (v || "live") + "/" + path;
@@ -49,6 +53,33 @@
     e.p = Promise.all([got, prev]).then(([a, b]) => { if (a === null) e.v = null; return newer(a, b); });
     store[path] = e;
     return e.p;
+  }
+  // follow the signposts from the last update known to the newest one; true when there was a new one
+  async function follow() {
+    let st = await get("status.json"), found = false;
+    for (let hop = 0; hop < 6; hop++) {
+      let step = false;
+      for (const m of MARKETS) {
+        const n = Date.parse((((st && st.markets) || {})[m] || {}).next), late = (Date.now() - n) / 1000;
+        if (!(late >= CALLS[0][1]) || late > 20 * 60) continue;             // nothing is due yet, or the updates have stopped
+        const q = asked[m] && asked[m].next === n ? asked[m] : (asked[m] = { next: n, calls: {}, n: 0, at: 0 });
+        const c = CALLS.find(([k, s]) => !q.calls[k] && late >= s);
+        if (!c) continue;
+        q.calls[c[0]] = 1;
+        const url = `https://raw.githubusercontent.com/${repo()}/live/next/${m}-${n / 1000}-${c[0]}.json`;
+        const d = await within(fetch(url, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null), 8000);
+        if (!d || !/^[0-9a-f]{40}$/.test(d.v || "") || !(stamp(d) > stamp(st))) continue;
+        ref = d.v; refAt = Date.now(); st = d; step = found = true;
+        store["status.json"] = { at: refAt, v: ref, p: Promise.resolve(d) };
+      }
+      if (!step) break;
+    }
+    return found;
+  }
+  // the first files a page asks for wait for this (at most 2.5 seconds), so it starts with the newest prices
+  function boot() {
+    if (!booting) booting = within(follow().catch(() => false), 2500).then(() => { booted = true; });
+    return booting;
   }
   // ask GitHub for the newest version of the branch "live"; false when it didn't answer (or this reader has asked 60 times this hour)
   async function newest() {
@@ -296,7 +327,7 @@
   }
 
   // ------------------------------------------------------------------ refresh while a page is open
-  const watchers = new Set(), lastSeen = {}, asked = {};
+  const watchers = new Set(), lastSeen = {};
   let timer = null, polledAt = 0;
   function watch(fn) {
     watchers.add(fn);
@@ -313,20 +344,19 @@
     if (changed.HK || changed.US) for (const fn of [...watchers]) { try { fn(changed); } catch (e) { /* a page that is gone */ } }
     return changed;
   }
-  // the newest version now: after each update is due, and when the reader asks. ok: GitHub named it; changed: per market
-  async function refresh() { const ok = await newest(); return { ok, changed: await poll() }; }
+  // the newest version now, when the reader asks (or no signpost was found). ok: it is the newest for sure; changed: per market
+  async function refresh() { const ok = await follow() || await newest(); return { ok, changed: await poll() }; }
+  let ticking = false;
   async function tick() {
-    if ((typeof document !== "undefined" && document.hidden) || !watchers.size) return;
-    const st = await get("status.json"), now = Date.now();
-    let due = false;
-    for (const m of MARKETS) {
-      const x = ((st && st.markets) || {})[m], n = x && x.session !== "closed" ? Date.parse(x.next) : NaN;
-      if (!(now >= n + PUBLISH_MS) || now > n + 15 * 60000) continue;        // nothing is due yet, or the updates have stopped
-      const q = asked[m] && asked[m].next === n ? asked[m] : (asked[m] = { next: n, n: 0, at: 0 });
-      if (q.n < TRIES && now - q.at >= GAP_MS) { q.n++; q.at = now; due = true; }
-    }
-    if (due && !(left !== null && left < KEEP)) await refresh();
-    else if (now - polledAt >= POLL_MS) await poll();
+    if (ticking || (typeof document !== "undefined" && document.hidden) || !watchers.size) return;
+    ticking = true;
+    try {
+      if (await follow()) { await poll(); return; }
+      const now = Date.now(), lost = MARKETS.map((m) => asked[m]).filter((q) => q && now - q.next >= LOST_MS && now - q.next < 20 * 60000 && q.n < TRIES && now - q.at >= GAP_MS);
+      const st = lost.length ? await get("status.json") : null, still = lost.filter((q) => MARKETS.some((m) => asked[m] === q && Date.parse((((st && st.markets) || {})[m] || {}).next) === q.next));
+      if (still.length && !(left !== null && left < KEEP)) { still.forEach((q) => { q.n++; q.at = now; }); if (await newest()) await get("status.json", 0); await poll(); }
+      else if (now - polledAt >= POLL_MS) await poll();
+    } finally { ticking = false; }
   }
   if (typeof document !== "undefined") {
     document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
@@ -335,8 +365,8 @@
     MARKETS.forEach((m) => get(m + "/quotes.json").then((d) => { const p = m + "/quotes.json"; if (d && lastSeen[p] === undefined) lastSeen[p] = d.generated; }));
   }
 
-  W.LIVE = { quote, quotes, bars, status, grades, merge, watch, refresh, day, clock, repo, session, parts, nextOpen, marketLine, marketLineHTML, sessionOfBar, offsetMin,
-             zone, barUTC, yourTimeOfBar, nextUpdate, whenText, CITY, _poll: poll, _tick: tick };
-  if (node) module.exports = { merge, session, clock, day, CITY, nextOpen, marketLine, sessionOfBar, offsetMin, parts, withBars, patchBars,
+  W.LIVE = { EVERY, quote, quotes, bars, status, grades, merge, watch, refresh, day, clock, repo, session, parts, nextOpen, marketLine, marketLineHTML, sessionOfBar, offsetMin,
+             zone, barUTC, yourTimeOfBar, nextUpdate, whenText, CITY, _poll: poll, _tick: tick, _follow: follow };
+  if (node) module.exports = { EVERY, merge, session, clock, day, CITY, nextOpen, marketLine, sessionOfBar, offsetMin, parts, withBars, patchBars,
                                                          zone, barUTC, yourTimeOfBar, nextUpdate, whenText };
 })();

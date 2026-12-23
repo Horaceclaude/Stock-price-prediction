@@ -4,7 +4,7 @@
 > input of the one quick-trade score: since 2015, low US stocks with a weak rank did about 0.1% worse over 5 days, and Hong
 > Kong stocks with a rank above 90 about 0.1% better. See docs/QUICK_TRADE_GRADE.md.
 >
-> **Update (23 Dec 2026):** the quick-trade score (score, label, target range, stop, chances) is now worked out again every 5 minutes
+> **Update (23 Dec 2026):** the quick-trade score (score, label, target range, stop, chances) is now worked out again every 2 minutes
 > while a market trades. How, and how well a score from the middle of the day did in the past: "During the trading day" in
 > docs/QUICK_TRADE_GRADE.md. The other ratings and forecasts still change once a day, after the close.
 
@@ -21,7 +21,7 @@ and costs that are never forgotten. That is what this upgrade does.
 
 | What professionals have | Why it decides short-term trading | What this site has |
 |---|---|---|
-| Real-time prices and the full order book, in microseconds | Most of a short-term edge is gone within seconds to minutes | Prices refreshed every 5 minutes in trading hours (10 in the US pre-market and after hours), delayed (Hong Kong by at least 15 minutes, as the exchange requires for free data) |
+| Real-time prices and the full order book, in microseconds | Most of a short-term edge is gone within seconds to minutes | Prices refreshed every 2 minutes in trading hours (4 in the US pre-market and after hours), delayed (Hong Kong by at least 15 minutes, as the exchange requires for free data) |
 | Costs of a few hundredths of a percent, often rebates for providing prices | Short-term edges are about 0.1-0.5% per trade; retail costs are similar or bigger (Hong Kong: 0.1% stamp duty each way plus the spread) | Shows the expected result after costs for every security and holding period |
 | Hundreds of positions at once | A small edge only shows up reliably across many trades; with 3-5 positions, luck dominates | Ranks the whole market, but each user holds a few |
 | Paid data: analyst revisions, order flow, options flow, card spending, web traffic | The signals with the most short-term power are in data that costs millions a year | Free data only: prices, volume, results, filings, short selling, news headlines |
@@ -54,8 +54,8 @@ for years beats most short-term traders, professional or not.
 | 6. Explain each day's score | Which signals moved it, in plain words | Done: the top 3 drivers on every stock page and in the Quick trades list |
 | 7. Change since yesterday and history | A score that moves should show how | Done: ▲/▼ change and a 20-day history from a nightly archive |
 | 8. Live track record of the score itself | Keep every day's scores and check them against what happened | Done: starts with the first archived day and fills in by itself |
-| 9. Fresher prices during the day | Prices between the full updates | Done: **live prices every 5 minutes in trading hours**, US pre-market and after hours included, on charts, stock pages, the rankings and the Quick trades list, which update by themselves while open |
-| 10. Recalculate the score during the day | A score from mid-session prices | Done since 23 December 2026 for the **quick-trade score**, every 5 minutes, after a test on about three years of hourly prices (`scripts/research/midday.py`). Not done for the short-term models of this page: they are trained and tested on closing prices |
+| 9. Fresher prices during the day | Prices between the full updates | Done: **live prices every 2 minutes in trading hours**, US pre-market and after hours included, on charts, stock pages, the rankings and the Quick trades list, which update by themselves while open |
+| 10. Recalculate the score during the day | A score from mid-session prices | Done since 23 December 2026 for the **quick-trade score**, every 2 minutes, after a test on about three years of hourly prices (`scripts/research/midday.py`). Not done for the short-term models of this page: they are trained and tested on closing prices |
 | 11. Regime-dependent weights | Different weights in calm and stressed markets | Not yet: needs its own out-of-sample test first |
 | 12. Real-time data and order books | Tick data, depth, trade flow | Not possible for free: exchange licences |
 
@@ -65,28 +65,33 @@ for years beats most short-term traders, professional or not.
   to 7 hours, and sometimes not at all. On 14 December 2026 the 15-minute live timer did not run once, the YouTube &
   news refresh set for 05:41 UTC ran at 10:59, and the nightly update set for 22:17 UTC usually starts about 23:30.
   Runs started by a `workflow_dispatch` event begin within seconds, so one run of `.github/workflows/live.yml`
-  (`scripts/live_keeper.py`) loops for up to 5 h 45 min and then starts its successor. The timers remain only as a
+  (`scripts/live_keeper.py`) loops for up to 5 h 45 min and starts its successor 2.5 minutes before its end, which takes over within
+  seconds. If a run crashes, its last job (`again`) starts the next one (at most three times an hour). The timers remain only as a
   watchdog (a timed run that finds a live run working stops at once). The job keeps one of GitHub's free runners busy
   on weekdays, mostly waiting between refreshes.
 - **What it fetches.** Every security's prices from Yahoo's spark endpoint, 20 securities per request (about 30
-  requests per market, paced, with an honest User-Agent): 1-minute prices in the regular session, turned into
+  requests per market, up to 4 at the same time and at most 4 started per second, with an honest User-Agent; after a round with refusals
+  one at a time, 1.2 seconds apart): 1-minute prices in the regular session, turned into
   5-minute bars; 5-minute prices in the US pre-market (04:00-09:30 New York time) and after hours (16:00-20:00),
   from the older v7 spark endpoint (the v8 one answers HTTP 400 when asked for extended hours, seen on 14 December).
   The closing auction's print (16:00:00 New York time) ends the last regular bar, so it counts as the day's close.
-  Every 5 minutes in regular trading, every 10 in the extended hours. Hong Kong: 09:30-12:00 and 13:00-16:10
+  Every 2 minutes in regular trading, every 4 in the extended hours (5 and 10 until 23 December 2026). Hong Kong: 09:30-12:00 and 13:00-16:10
   (closing auction included), fetched until 16:35 because of the 15-minute delay.
 - **Where it goes.** Small files on the branch `live` (`<market>/quotes.json`, `<market>/bars/<id>.json`,
-  `<market>/news.json`, `<market>/grades.json`, `status.json`), read by the website straight from GitHub. GitHub keeps copies for up
-  to 5 minutes, so an open page asks every 90 seconds which version is the newest and then loads exactly that one: prices, charts,
-  scores and the market's state change without reloading. "Refresh now" does the same at once.
+  `<market>/news.json`, `<market>/grades.json`, `status.json`), read by the website straight from GitHub. GitHub keeps a copy of
+  every file for up to 5 minutes, but a name nobody has asked for yet is read afresh. So each update also leaves a signpost,
+  `next/<market>-<time the update was promised for>-<a to d>.json`, with the status and the exact version (commit) of the files, which
+  is never out of date. An open page knows the promised time from the update before, asks for the signpost 18, 28, 45 and 75 seconds
+  after it, and loads that version: in a simulation a new price was on the page 17 to 27 seconds after the update had started. Without a
+  signpost the page asks GitHub's counted interface (60 questions an hour) once or twice, and it still reads the plain files every 90 seconds.
 - **What is worked out with it.** After every refresh `scripts/live_news.py` reads the newest official filings (SEC, HKEXnews) and
   `scripts/live_grades.js` works out the quick-trade score of every security again. A test run on GitHub on 23 December 2026 took about
   35 seconds per update: 551 of 560 Hong Kong securities got a new score each time. Nobody had traded the other 9 that day (the
   source's answer named last trades from 21 December back to July 2024): such a security is shown as "no trade yet today" and keeps the
   score of its last close.
 - **When the source gives nothing.** A refresh without one fresh price is not an update: every security keeps its last good score and
-  is marked "not updated: data unavailable", with the time of that score. The job asks again after 5 minutes, then after 10, 20 and at
-  most 30, and returns to 5 minutes with the first good answer. "No trading today" is said only when no price of today has arrived an
+  is marked "not updated: data unavailable", with the time of that score. The job asks again after 2 minutes, then after 4, 8, 16 and at
+  most 30, and returns to 2 minutes with the first good answer. "No trading today" is said only when no price of today has arrived an
   hour after the opening.
 - **What the pages show.** Each market's state (open, lunch break, pre-market, after hours, closed, with the next
   opening time in the exchange's and the reader's time zone); the stock page's live line (live price, pre-market,
