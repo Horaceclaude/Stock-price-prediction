@@ -103,7 +103,7 @@ function row(x) {
     od: { sit: c.sit, n: d.n, days: d.days, p1: r4(d.p1), pt: r4(d.pt), ps: r4(d.ps), pn: r4(d.pn), rt: r5(d.rt), rs: r5(d.rs), rn: r5(d.rn), up: r4(d.up), dn: r4(d.down), gain: d.gain.map(r4) },
     ev: { g: r5(c.ev.gross), se: r5(c.ev.se), u: c.ev.usual ? c.ev.usual.map(r5) : undefined, st: c.ev.steps.map(([k, v]) => [k, r6(v)]) },
     nw: { pts: nw.pts, cause: nw.cause, why: nw.why, note: nw.note.length ? nw.note : undefined, items: nw.items, ch: nw.checked, person: nw.person ? 1 : 0 },
-    due: c.due, state: c.state, isLow: c.isLow ? 1 : 0, beta: c.fund ? r2(c.beta) : undefined,
+    due: c.due, nodate: c.known ? undefined : 1, state: c.state, isLow: c.isLow ? 1 : 0, beta: c.fund ? r2(c.beta) : undefined,
     cost: { b: r6(g.cost.buy), s: r6(g.cost.sell), rt: r6(g.cost.roundTrip) },
     gates: c.gates, hard: c.hard, lev: c.lev ? 1 : 0, d: c.asOf,
     ahead: x.ahead ? { day: x.ahead.day, g: x.ahead.score, v: x.ahead.label, net: r5(x.ahead.net), win: r4(x.ahead.win), p1: r4(x.ahead.p1), pt: r4(x.ahead.pt), ps: r4(x.ahead.ps) } : undefined,

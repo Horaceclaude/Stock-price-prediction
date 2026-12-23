@@ -61,7 +61,7 @@ def path(end="2026-12-22", n=320, start=100.0, year=0.0, week=0.0, noise=0.006, 
 def stock(d, market="US", spread=0.0001, fees=0.000014, sid="TEST", **kw):
     r = {"id": f"{market}:{sid}", "symbol": sid, "market": market, "currency": "USD" if market == "US" else "HKD",
          "price": d["c"][-1], "price_date": iso(d["t"][-1]), "board_lot": 1, "stale_days": 0, "is_etf": False,
-         "short_term": {"spread": spread, "fees_per_side": fees, "quick_score": {"score": 60}}}
+         "short_term": {"spread": spread, "fees_per_side": fees, "quick_score": {"score": 60}, "next_results_date": "2027-06-30", "results_in_trading_days": 120}}
     r.update(kw)
     return r
 
@@ -279,16 +279,18 @@ def test_average_result_is_the_sum_of_measured_steps(m, tmp_path):
     e = lambda **k: ("expected", [f"@{m}", {**o, **k}])                                                                                                            # noqa: E731
     plain, dip, loser, rank_low, rank_high, strong, bad, fund, nobeta, year = call(
         tmp_path, e(), e(sit="dip", set=on("dip")), e(set=on("loser")), e(rank=.2), e(rank=.95), e(rs=.95), e(sit="newshares", set=on("bad")), e(fund=True, beta=.4, sit="f_low"), e(fund=True, beta=None, sit="f_low"), e(state="yearend"))
-    base = B["normal"][0] + fixed
-    se = lambda *q: math.sqrt(sum(v[1] ** 2 for v in q))                                                                                                            # noqa: E731
-    assert plain["gross"] == pytest.approx(base + E["own5"][0], abs=1e-12) and plain["se"] == pytest.approx(se(B["normal"], E["own5"])) and plain["usual"] is None
-    assert dip["gross"] == pytest.approx(base + E["dip"][0]) and dip["se"] == pytest.approx(se(B["normal"], E["dip"]))
-    assert loser["gross"] == pytest.approx(base + E["own5"][0] + E.get("loser", [0])[0])
-    assert rank_low["gross"] == pytest.approx(base + E["own5"][0] + E["rank_low"][0]) and rank_high["gross"] == pytest.approx(base + E["own5"][0] + E["rank_high"][0])
-    assert strong["gross"] == pytest.approx(base + E["own5"][0] + E["strong"][0]) and bad["gross"] == pytest.approx(base + E["newshares"][0])
-    assert fund["gross"] == pytest.approx(.4 * B["normal"][0] + S["plan"]) and fund["se"] == pytest.approx(.4 * B["normal"][1])     # a fund moves with its index by its beta
+    base, A = B["normal"][0] + fixed, x["atrPct"]                    # a sign's effect is in typical days: × the stock's typical day's move
+    se = lambda *signs: math.sqrt(B["normal"][1] ** 2 + S["gap_se"] ** 2 + sum((v[1] * A) ** 2 for v in signs))        # the measured errors, not shrunk  # noqa: E731
+    assert plain["gross"] == pytest.approx(base + A * E["own5"][0], abs=1e-12) and plain["se"] == pytest.approx(se(E["own5"])) and plain["usual"] is None
+    assert dip["gross"] == pytest.approx(base + A * E["dip"][0]) and dip["se"] == pytest.approx(se(E["dip"]))
+    assert loser["gross"] == pytest.approx(base + A * (E["own5"][0] + E.get("loser", [0])[0]))
+    assert rank_low["gross"] == pytest.approx(base + A * (E["own5"][0] + E["rank_low"][0])) and rank_high["gross"] == pytest.approx(base + A * (E["own5"][0] + E["rank_high"][0]))
+    assert strong["gross"] == pytest.approx(base + A * (E["own5"][0] + E["strong"][0])) and bad["gross"] == pytest.approx(base + A * E["newshares"][0])
+    calm = call(tmp_path, ("expected", [f"@{m}", {**o, "x": {**x, "atrPct": .02}, "sit": "dip", "set": on("dip")}]))[0]
+    assert dip["gross"] - base == pytest.approx(2.5 * (calm["gross"] - base))        # a stock that is 2.5 times as jumpy: 2.5 times the effect
+    assert fund["gross"] == pytest.approx(.4 * B["normal"][0] + S["plan"]) and fund["se"] == pytest.approx(math.hypot(.4 * B["normal"][1], S["gap_se"]))     # a fund moves with its index by its beta
     assert nobeta["gross"] == pytest.approx(S["plan"])               # unknown beta: nothing is assumed
-    assert year["gross"] == pytest.approx(B["yearend"][0] + fixed + E["own5"][0]) and year["usual"] == pytest.approx([plain["gross"], plain["se"]])      # the ordinary week is kept for the certainty
+    assert year["gross"] == pytest.approx(B["yearend"][0] + fixed + A * E["own5"][0]) and year["usual"] == pytest.approx([plain["gross"], plain["se"]])      # the ordinary week is kept for the certainty
     for q in (plain, dip, loser, rank_low, strong, bad, fund, year):
         assert sum(v for _, v in q["steps"]) == pytest.approx(q["gross"], abs=1e-12)
 
@@ -374,7 +376,7 @@ def test_a_buy_and_everything_that_stops_one(tmp_path):
     still = path(end="2026-10-14", year=.30, noise=.002, spread=.004, seed=4)
     cases = {
         "buy": (r, P, ctx), "market falls": (r, P, {**ctx, "market": market(54, -.035, "2026-10-14")}), "filings unread": (r, P, {**ctx, "checked": False}),
-        "results due": ({**r, "short_term": {**st, "next_results_date": "2026-10-19", "results_in_trading_days": 3}}, P, ctx), "fell on results": ({**r}, {"d": {**d, "c": d["c"][:-1] + [d["c"][-4] * .93], "l": d["l"][:-1] + [d["c"][-4] * .92]}}, f("results")),
+        "results due": ({**r, "short_term": {**st, "next_results_date": "2026-10-19", "results_in_trading_days": 3}}, P, ctx), "results date unknown": ({**r, "short_term": {**st, "next_results_date": None, "results_in_trading_days": None}}, P, ctx), "fell on results": ({**r}, {"d": {**d, "c": d["c"][:-1] + [d["c"][-4] * .93], "l": d["l"][:-1] + [d["c"][-4] * .92]}}, f("results")),
         "results after the close": (r, P, f("results", "2026-10-14", t="17:00")), "investigation": (r, P, f("legal")), "new shares": (r, P, f("dilute")), "takeover": (r, P, f("takeover", "2026-09-30")),
         "blocked by hand": (r, P, {**ctx, "web": {"block": ["pro", "plain"]}}), "lasting cause": (r, P, {**ctx, "web": {"cause": ["lasting", "pro", "plain", None]}}), "Hong Kong": (hk[1], {"d": hk[0]}, hk[2]),
         "old price": ({**r, "stale_days": 3}, P, ctx), "leveraged": ({**r, "is_etf": True, "etf": {"leveraged_inverse": True}}, P, {**ctx, "beta": 1}),
@@ -386,11 +388,16 @@ def test_a_buy_and_everything_that_stops_one(tmp_path):
     b = G["buy"]
     assert b["label"] == "Buy" and b["score"] >= 70 and not b["gates"] and not b["hard"] and b["core"]["kind"] == "dip" and b["core"]["sit"] == "dip"
     assert b["conf"] >= .95 and b["net"] > 0 and b["points"]["moment"] > 25 and b["points"]["strength"] == pytest.approx(14 * .95 + 6)
-    for k in ("market falls", "filings unread", "results due", "fell on results", "results after the close", "investigation", "new shares", "takeover", "blocked by hand", "lasting cause", "Hong Kong"):
+    for k in ("market falls", "filings unread", "results due", "results date unknown", "fell on results", "results after the close", "investigation", "new shares", "takeover", "blocked by hand", "lasting cause", "Hong Kong"):
         assert G[k]["score"] <= 69 and G[k]["label"] != "Buy" and G[k]["gates"], k
     for k in ("old price", "leveraged", "thin", "no trading", "rare trades", "pinned"):
         assert G[k]["score"] <= 49 and G[k]["label"] == "Avoid" and G[k]["hard"], k
-    assert G["Hong Kong"]["raw"] >= 70 and any("no Buy label in this market" in t for t in G["Hong Kong"]["gates"])      # its own history test: not distinguishable from luck
+    # an unknown results date earns nothing for safety, like one that is due; a date a person has looked up makes it known
+    assert G["results date unknown"]["core"]["safety"]["parts"]["due"] == 0 == G["results due"]["core"]["safety"]["parts"]["due"] and b["core"]["safety"]["parts"]["due"] == 3
+    r0 = cases["results date unknown"][0]
+    known = [x["g"] for x in grade(tmp_path, (r0, P, {**ctx, "web": {"results": "2026-11-12"}}), (r0, P, {**ctx, "web": {"results": "2026-10-16"}}))]
+    assert known[0]["label"] == "Buy" and known[0]["core"]["known"] and known[1]["label"] == "Watch" and known[1]["core"]["due"]["sure"]
+    assert G["Hong Kong"]["raw"] >= 70 and any("no Buy label for this kind of moment" in t for t in G["Hong Kong"]["gates"])      # its own history test: not distinguishable from luck
     assert "takeover offer" in G["pinned"]["hard"][0] and not any("takeover" in t for t in G["pinned"]["gates"])
     # "nobody traded it" is said only when that is true of all 20 days
     assert "last 20 days" in G["no trading"]["hard"][0] and "13 of" not in G["no trading"]["hard"][0]
@@ -476,8 +483,9 @@ def test_checked_news_file(tmp_path):
 
 def test_safety_points(tmp_path):
     x, none = {"support": {"gap": 1}}, {"support": None}
-    q = [({"x": x, "down": .16, "due": None, "usd": 5e6}, 7 * .5 + 8), ({"x": none, "down": .02, "due": None, "usd": 5e6}, 13), ({"x": x, "down": 0, "due": {"date": "x"}, "usd": 5e6}, 12),
-         ({"x": x, "down": 0, "due": None, "usd": 1e6}, 12 + 3 * math.log(5) / math.log(25)), ({"x": x, "down": 0, "due": None, "usd": 2e5}, 12), ({"x": x, "down": 0, "due": None, "usd": 1e9}, 15), ({"x": none, "down": .9, "due": {"date": "x"}, "usd": 1}, 0)]
+    o = lambda x, down, usd, **k: {"x": x, "down": down, "usd": usd, "due": None, "known": True, **k}                          # noqa: E731
+    q = [(o(x, .16, 5e6), 7 * .5 + 8), (o(none, .02, 5e6), 13), (o(x, 0, 5e6, due={"date": "x"}), 12), (o(x, 0, 5e6, known=False), 12),
+         (o(x, 0, 1e6), 12 + 3 * math.log(5) / math.log(25)), (o(x, 0, 2e5), 12), (o(x, 0, 1e9), 15), (o(none, .9, 1, due={"date": "x"}), 0)]
     for (o, want), got in zip(q, call(tmp_path, *[("safetyPart", [o]) for o, _ in q])):
         assert got["score"] == pytest.approx(want)
 
@@ -610,15 +618,27 @@ def test_history_tables_are_complete():
             assert [b["label"] for b in S[name]] == ["Buy", "Watch", "Avoid", "top10", "all", "0-29", "30-39", "40-49", "50-59", "60-69", "70-100"]
             q = {b["label"]: b for b in S[name]}
             assert q["Buy"]["n"] + q["Watch"]["n"] + q["Avoid"]["n"] == q["all"]["n"] and q["Buy"]["n"] == q["70-100"]["n"] and q["Watch"]["n"] == q["60-69"]["n"]
-        # a market has Buys only when they made money after costs in both of its tests, reliably over all years
-        a, b = (next(q for q in S[k] if q["label"] == "Buy") for k in ("test_all", "test_oos"))
-        assert S["buy_ok"] == bool(a["net"] > 0 and (a["net_t"] or 0) >= 2 and b["net"] > 0), m
+        # a kind of moment has the Buy label only when its scores of 70 or more made money after costs in both tests, and not by luck
+        assert set(S["kinds"]) == {"yearend", "other"} and S["buy_ok"] == any(k["ok"] for k in S["kinds"].values()), m
+        for k in S["kinds"].values():
+            assert k["ok"] == all(q["n"] >= 300 and q["net"] > 0 and (q["net_t"] or 0) >= 2 for q in (k["oos"], k["all"])), m
+        for t in ("oos", "all"):                                     # the Buys of the tables are those of the kinds that earned it
+            assert next(q for q in S["test_" + t] if q["label"] == "Buy")["n"] == sum(k[t]["n"] for k in S["kinds"].values() if k["ok"]), m
         assert set(S["base"]) == {"normal", "fall3", "fall5", "yearend", "yearend_raw"}
+        # an effect is shrunk by its own uncertainty, but its standard error stays the one that was measured
+        for k, (used, se, raw, t, n) in S["effects"].items():
+            assert se == pytest.approx(abs(raw / t), rel=1e-6) and used == pytest.approx(raw * t * t / (1 + t * t), rel=1e-6), (m, k)
+        # the trade against its index: what is used is not rosier than what was measured
+        assert S["gap"] + S["plan"] <= S["gap_measured"] + 1e-4 and .0002 < S["gap_se"] < .001, m
+        # the turn of the year is compared with the ordinary weeks of the same years, and the smaller average is used
+        Y = S["base"]["yearend_raw"]
+        assert all(len(Y[k]) == 5 for k in ("all", "since2003")) and S["base"]["yearend"][3] == min(Y["all"][0], Y["since2003"][0]) and S["base"]["normal"][3] == min(Y["all"][4], Y["since2003"][4])
         for k in ("all", "dip", "dip_weak", "fell5", "rsi30", "band", "break", "break3", "year_high", "winners", "jumped8", "good", "bad", "due"):
             q = S["tested"][k]["all"]
             assert q["n"] >= 300 and all(len(q[z]) == 2 for z in ("net", "extra")) and (k == "all" or len(q["alike"]) == 2), (m, k)
     assert STATS["markets"]["US"]["buy_ok"] and not STATS["markets"]["HK"]["buy_ok"] and STATS["calm"] == .6
-    assert len(STATS["markets"]["US"]["losers"]) == 13
+    L = STATS["markets"]["US"]["losers"]
+    assert len(L) == 13 and all(set(q) == {"year", "n", "extra", "avg", "up8"} for q in L)
 
 
 @pytest.fixture(scope="module")
@@ -647,12 +667,28 @@ def test_browser_and_research_script_use_the_same_rules(research, tmp_path):
     assert A == {**a, "down": list(a["down"])} and (calm, sure, buy, watch) == (research.CALM, research.CONF, research.BUY, research.WATCH)
 
 
+def test_the_market_average_is_the_smaller_of_two_and_knows_only_the_past(research):
+    """an index with a boom until 2002 and slower years after: the slower average counts, and later years never change an earlier view
+    (a trade of a year's last week ends in the first days of the next year, so "later" starts in mid-January)"""
+    days = np.arange(np.datetime64("1990-01-01"), np.datetime64("2027-01-01"))
+    days = days[np.is_busday(days)]
+    t, yr = days.astype("datetime64[D]").astype(int), days.astype("datetime64[Y]").astype(int) + 1970
+    up = np.where(yr < 2003, .0010, .0004) + .0001 * np.sin(np.arange(len(t)))
+    D = lambda up: {"m": "US", "idx": {"_GSPC": {"t": t.tolist(), "p": (100 * np.exp(np.cumsum(up))).tolist()}}}               # noqa: E731
+    now = research.market_average(D(up))
+    assert now["normal"][0] == pytest.approx(math.expm1(5 * .0004), abs=3e-5) and now["yearend_raw"]["all"][4] > now["normal"][0] == now["yearend_raw"]["since2003"][4]
+    crash = np.where(days >= np.datetime64("2020-01-15"), -.02, up)
+    past, same, seen = research.market_average(D(up), 2019), research.market_average(D(crash), 2019), research.market_average(D(crash))
+    for k in ("normal", "yearend"):
+        assert same[k] == past[k] != seen[k], k
+
+
 def test_the_research_script_gives_the_same_points(research, tmp_path):
     """points() of the research script on the facts of the browser's code, against the browser's own points"""
     rng = np.random.default_rng(7)
     d = [path(seed=s, n=300, year=rng.uniform(-.5, .9), week=rng.uniform(-.14, .14), noise=.008 + .001 * s) for s in range(24)]
     F, rs, down, win, net, big = call(tmp_path, *[("facts", [{"d": x}]) for x in d]), rng.uniform(0, 1, 24), rng.uniform(0, .35, 24), rng.uniform(.4, .6, 24), rng.uniform(-.004, .005, 24), rng.uniform(0, .3, 24)
-    flags = [{"results": bool(k % 5 == 0), "bad": bool(k % 7 == 0), "due": bool(k % 4 == 0)} for k in range(24)]
+    flags = [{"results": bool(k % 5 == 0), "bad": bool(k % 7 == 0), "due": bool(k % 4 == 0), "unknown": bool(k % 6 == 1)} for k in range(24)]
     for mk in ("US", "HK"):
         R = lambda f: np.array([[f(k) for k in range(24)]])                                                # noqa: E731
         brk = R(lambda k: F[k]["brk"]["on"])
@@ -660,14 +696,14 @@ def test_the_research_script_gives_the_same_points(research, tmp_path):
         D = {"m": mk, "S": np.ones((1, 24), bool), "E": np.zeros((1, 24), bool), "rs": rs[None], "rsi2": R(lambda k: F[k]["rsi2"]), "r5": R(lambda k: F[k]["r5"]), "r20": R(lambda k: F[k]["r20"]), "d20": R(lambda k: F[k]["d20"]), "rsi": R(lambda k: F[k]["rsi"]),
              "near": R(lambda k: F[k]["support"]["gap"] if F[k]["support"] else np.inf), "trend": R(lambda k: F[k]["above200"] and F[k]["trend50"]), "a200": R(lambda k: F[k]["above200"]), "o200": R(lambda k: F[k]["trend50"]),
              "vr": R(lambda k: F[k]["brk"]["vr"]), "brk": brk, "res": res, "bad": bad, "good": res & (R(lambda k: F[k]["r5"]) >= .05) & ~bad, "left": np.array([60]), "r250": R(lambda k: F[k]["r250"]), "mk": np.array([.01]),
-             "soon": R(lambda k: flags[k]["due"]), "tv": np.full((1, 24), 1.5e6)}
+             "soon": R(lambda k: flags[k]["due"]), "nodate": R(lambda k: flags[k]["unknown"]), "tv": np.full((1, 24), 1.5e6)}
         want = research.points(D, {"win": win[None], "net": net[None], "big": big[None], "down": down[None]})
         news = [{**NO_NEWS, "results": {"d": "2026-12-20"} if q["results"] else None, "bad": {"d": "2026-12-20", "k": "legal"} if q["bad"] else None} for q in flags]
         o = [{"market": mk, "fund": False, "left": 60, "rs": float(rs[k]), "news": news[k]} for k in range(24)]
         low = [q["score"] for q in call(tmp_path, *[("lowPoints", [f]) for f in F])]
         sets = call(tmp_path, *[("setups", [f, q]) for f, q in zip(F, o)])
         got = {"moment": call(tmp_path, *[("momentPart", [f, {**q, "set": z}, v]) for f, q, z, v in zip(F, o, sets, low)]), "strength": call(tmp_path, *[("strengthPart", [f, float(v)]) for f, v in zip(F, rs)]),
-               "safety": call(tmp_path, *[("safetyPart", [{"x": f, "down": float(v), "due": {"date": "x"} if q["due"] else None, "usd": 1.5e6}]) for f, v, q in zip(F, down, flags)])}
+               "safety": call(tmp_path, *[("safetyPart", [{"x": f, "down": float(v), "due": {"date": "x"} if q["due"] else None, "known": not q["unknown"], "usd": 1.5e6}]) for f, v, q in zip(F, down, flags)])}
         for k, v in got.items():
             assert [q["score"] for q in v] == pytest.approx(want[k][0].tolist(), abs=1e-4), (mk, k)
         fin = call(tmp_path, *[("finish", [{"moment": 0, "strength": 0, "news": 0, "safety": 0, "gross": float(net[k]), "se": .001, "usual": None, "gain": [float(win[k])] * 11, "up": float(big[k]), "hard": [], "gates": []}, {"roundTrip": 0}]) for k in range(24)])

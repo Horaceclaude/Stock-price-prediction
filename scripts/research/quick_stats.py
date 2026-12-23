@@ -20,12 +20,18 @@ scripts/quick_stats.json, which site/quickgrade.js turns into chances:
               measured from the last close; a gap through a level fills at the open; a day that touches both levels
               counts as the stop; no trade if the open is already beyond a level.
   tables      per market and situation: how often each result happened
-  average     the index's usual next 5 days (by its own last 5 days and by the time of year; S&P 500 since 1970, Hang
-              Seng since 1986) plus the measured effect of each sign against equally jumpy stocks on the same day. Every
-              effect is shrunk by its own uncertainty: effect x t^2 / (1 + t^2)
-  test        the finished score on every past stock-day, once with everything measured up to 2019 and tested on
-              2020-2026, once measured on all years. The points themselves were chosen after looking at all years, so
-              the real future is likely to be somewhat worse than the test
+  average     the index's usual next 5 days (by its own last 5 days and by the time of year; the smaller of two averages:
+              its whole history, S&P 500 since 1970 and Hang Seng since 1986, and the years since 2003) plus the measured
+              effect of each sign against equally jumpy stocks on the same day. Effects are measured in typical days (ATR) and
+              so count more for jumpy stocks: this fitted calm, middle and jumpy stocks better than one percentage for all, in
+              both markets. Every effect is shrunk by its own uncertainty: effect x t^2 / (1 + t^2); its standard error is not
+              shrunk with it, so "95% sure" stays careful
+  test        the finished score on every past stock-day, twice: "unseen years" (each year since 2020 is scored with averages
+              and chances measured only on the years before it) and "all years" (measured on the same years: a description of
+              the past, not a test). The points themselves were chosen after looking at all years, so the real future is
+              likely to be somewhat worse than both
+  kinds       a kind of moment earns the Buy label only on its own record: trades that scored 70 or more must have made money
+              after costs, and not by luck (t of at least 2), in both tests. Until then its score stops at 69
 
 Only securities listed today are in the data (delisted ones are missing), so averages are a little too good; the effects
 are measured between stocks on the same day, which removes most of that.
@@ -44,6 +50,7 @@ import re
 import sys
 import warnings
 from pathlib import Path
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -67,12 +74,15 @@ SAFETY = {"down": (7, .30, .02), "support": 2, "due": 3, "turnover": 3}
 COST = {"US": (.0005, .0003), "HK": (.0040, .0015)}            # round trip in the tests (stocks, funds): fees, stamp duty, spread and
                                                                 # a little slippage, slightly more than the site's usual estimates
 PLAN = {"US": -.0005, "HK": -.0010}                            # what using the stop costs on average (measured: plan minus holding)
-GAP = {"US": 0.0, "HK": -.0005}                                # the average site stock against its index
+GAP = {"US": 0.0, "HK": -.0005}                                # the average site stock against its index (trade_gap measures both together)
+RECENT = 2003                                                   # the market's average is the smaller of its whole history and the years since then
+NO_DATE = 270                                                   # no results for this many trading days: the next date is unknown
 CALM = .6                                                       # the average result is never taken to be more than 0.6 of a typical day: what the calmest
                                                                 # stocks really made in the market's best weeks (Hong Kong, turn of the year: 0.57)
-# A Buy (70 or more) also needs: at least CONF confidence that the average result after costs is above zero; no results due
-# within the week; no official bad news, no fall on results; and a market that is not itself falling (index above -3% over
-# 5 days). Otherwise the score stops at 69.
+# A Buy (70 or more) also needs: at least CONF confidence that the average result after costs is above zero (at the turn of the
+# year, with that time's market average or an ordinary week's, whichever is surer); a known results date that is not within the
+# week; official filings that could be read, without bad news or a fall on results; and a market that is not itself
+# falling (index above -3% over 5 days). Otherwise the score stops at 69.
 CONF = .95
 BUY, WATCH = 70, 60
 RANGES = ((0, 30), (30, 40), (40, 50), (50, 60), (60, 70), (70, 101))
@@ -208,7 +218,7 @@ def load(folder: Path, m: str) -> dict:
     D["beta"] = beta(c, ir, etf)
     D["rank"] = np.where((q := np.load(folder / m / f"{m}_ranks.npz")["rank3"]) == 255, np.nan, q / 200.).astype(np.float32)
     flags = us_flags(folder, D) if m == "US" else hk_flags(folder, D)
-    D.update(cov=flags["cov"], res=(since <= 4) | last(flags["results"]), bad=last(flags["bad"]) | last(flags["dilute"]), other=last(flags["other"]))
+    D.update(cov=flags["cov"] | (m == "HK"), nodate=(since > NO_DATE) & ~soon & ~etf[None], res=(since <= 4) | last(flags["results"]), bad=last(flags["bad"]) | last(flags["dilute"]), other=last(flags["other"]))
     setups(D, v)
     return D
 
@@ -381,6 +391,9 @@ def play(D, ks, kt=KT):
     return np.clip(R, -.6, .6), code, near
 
 
+KINDS = ("yearend", "other")                                    # kinds of Buy with a record of their own: the year's losers in its last days, and all other moments
+
+
 def against(R, S, n):
     """result minus the same day's average stock (X) and minus the same day's equally jumpy stocks (J)."""
     avg = lambda w: np.nanmean(np.where(w, R, np.nan), 1, keepdims=True)
@@ -412,9 +425,10 @@ def tables(D, o, per, plans):
 
 
 # ---------------------------------------------------------------------- the average result: market + signs
-def market_average(D, y0=0, y1=9999):
-    """the index's next 5 days (from the next close) after its own last 5 days, and in the last 10 trading days of a year.
-    [value used, its standard error, days or years, the raw average]"""
+def market_average(D, y1=9999):
+    """the index's next 5 days (from the next close) after its own last 5 days, and in the last 10 trading days of a year. Each is
+    the smaller of two averages: the index's whole history and the years since 2003 (the Hang Seng's early boom would flatter it).
+    What differs from an ordinary week is shrunk. [value used, standard error of the raw average, days or years, the raw average]"""
     I = D["idx"]["_GSPC" if D["m"] == "US" else "_HSI"]
     t, p = np.array(I["t"]), np.array(I["p"], float)
     yr = years_of(t)
@@ -425,8 +439,8 @@ def market_average(D, y0=0, y1=9999):
     r5 = np.r_[np.full(5, np.nan), p[5:] / p[:-5] - 1]
     f = np.full(len(p), np.nan)
     f[:-6] = p[6:] / p[1:-5] - 1
-    use = np.isfinite(r5) & np.isfinite(f) & (yr >= y0) & (yr <= y1)
     v, yend = np.nan_to_num(f), left <= 9
+    use = np.isfinite(r5) & np.isfinite(f) & (yr <= y1)
 
     def nw(z):
         mu = v[z].mean()
@@ -434,35 +448,44 @@ def market_average(D, y0=0, y1=9999):
         s = (e * e).sum()
         for q in range(1, 5):
             s += 2 * (1 - q / 5) * (e[q:] * e[:-q]).sum()
-        return mu, np.sqrt(max(s, 1e-12)) / z.sum(), int(z.sum())
-    o = nw(use & (r5 > -.03) & ~yend)
-
-    def rel(a, n):                                              # the difference from a normal week, shrunk
-        d, se = a[0] - o[0], np.hypot(a[1], o[1])
-        k = (d / se) ** 2 / (1 + (d / se) ** 2)
-        return [o[0] + d * k, float(np.hypot(o[1], se * k)), n, a[0]]
-    out = {"normal": [o[0], o[1], o[2], o[0]]}
-    for name, z in (("fall3", (r5 <= -.03) & (r5 > -.05)), ("fall5", r5 <= -.05)):
-        a = nw(use & z & ~yend)
-        out[name] = rel(a, a[2])
+        return float(mu), float(np.sqrt(max(s, 1e-12)) / z.sum()), int(z.sum())
 
     def per_year(lo):                                           # one number per year: the days of one December move together
         w = [v[q].mean() for y in np.unique(yr) if y >= lo and (q := use & yend & (yr == y)).sum() >= 8]
-        return np.mean(w), np.std(w, ddof=1) / np.sqrt(len(w)), len(w), int((np.array(w) > 0).sum())
-    a, b = per_year(0), per_year(2003 if y1 >= 2010 else 0)
-    c = a if a[0] <= b[0] else b                                # the smaller of the long and the recent average
-    out["yearend"] = rel(c, c[2])
-    out["yearend_raw"] = {"all": [float(x) for x in a], "since2003": [float(x) for x in b]}
-    return {k: ([float(x) for x in v_] if isinstance(v_, list) else v_) for k, v_ in out.items()}
+        return float(np.mean(w)), float(np.std(w, ddof=1) / np.sqrt(len(w))), len(w), int((np.array(w) > 0).sum())
+    kinds, out = {"normal": r5 > -.03, "fall3": (r5 <= -.03) & (r5 > -.05), "fall5": r5 <= -.05}, {}
+    for name, z in kinds.items():
+        out[name] = min((nw(use & z & ~yend & (yr >= lo)) for lo in (0, RECENT)), key=lambda a: a[0])
+    ends = {k: per_year(lo) + (nw(use & kinds["normal"] & ~yend & (yr >= lo))[0],) for k, lo in (("all", 0), ("since2003", RECENT))}
+    out["yearend"] = min(ends.values(), key=lambda a: a[0])
+    o = out["normal"]
+
+    def rel(a):                                                 # the difference from an ordinary week, shrunk
+        d, se = a[0] - o[0], np.hypot(a[1], o[1])
+        return [float(o[0] + shrink(d, se)), max(a[1], o[1]), a[2], a[0]]
+    return {"normal": [o[0], o[1], o[2], o[0]], **{k: rel(out[k]) for k in ("fall3", "fall5", "yearend")}, "yearend_raw": {k: list(a) for k, a in ends.items()}}
+
+
+def trade_gap(D, R, y1=9999):
+    """the average stock's trade against the index's next 5 days, one number per day since 2015: [average, standard error]. GAP and
+    PLAN together stand for it (rounded, on the careful side); its uncertainty is part of every average's."""
+    I = D["idx"]["_GSPC" if D["m"] == "US" else "_HSI"]
+    t, p = np.array(I["t"]), np.array(I["p"], float)
+    k = np.searchsorted(t, D["T"])
+    ok = (k < len(t) - 6) & (t[np.minimum(k, len(t) - 1)] == D["T"]) & (D["yr"] >= START) & (D["yr"] <= y1)
+    k = np.minimum(k, len(t) - 7)
+    d = np.where(ok, np.nanmean(np.where(D["S"], R, np.nan), 1) - (p[k + 6] / p[k + 1] - 1), np.nan)[:, None]
+    mu, tt, _ = tstat(d, np.isfinite(d))
+    return [mu, abs(mu / tt)]
 
 
 def sign_effects(D, J, F, per):
-    """each sign's effect on the trade against equally jumpy stocks on the same day (one regression; months are the
-    independent units). [value used, its standard error, raw effect, t, stock-days]"""
+    """each sign's effect on the trade, in typical days, against equally jumpy stocks on the same day (one regression; months are
+    the independent units). [value used, standard error of the raw effect, raw effect, t, stock-days]"""
     names = [k for k in F if k != "loser"]
     w = D["S"] & ~D["soon"] & per[:, None] & np.isfinite(J)
     ii = np.where(w)
-    Y = J[ii].astype(float)
+    Y = (J[ii] / D["n"][ii]).astype(float)
     X = np.stack([F[k][ii] for k in names], 1).astype(float)
     _, g = np.unique(ii[0] * 8 + np.digitize(D["n"][ii], [b for _, b in JUMPY]), return_inverse=True)
     N = np.bincount(g)
@@ -480,31 +503,32 @@ def sign_effects(D, J, F, per):
     for a, j in enumerate(np.where(keep)[0]):
         se = float(np.sqrt(V[a, a]))
         t = b[a] / se
-        out[names[j]] = [float(shrink(b[a], se)), float(se * t * t / (1 + t * t)), float(b[a]), float(t), int(X[:, j].sum())]
+        out[names[j]] = [float(shrink(b[a], se)), se, float(b[a]), float(t), int(X[:, j].sum())]
     return out
 
 
 def loser_effect(D, X, J, F, y0, y1):
-    """US stocks down 20%+ over 12 months, bought in the last 5 trading days of the year: one number per December."""
-    v = []
+    """US stocks down 20%+ over 12 months, bought in the last 5 trading days of the year: one number per December, in typical days
+    (the same in percent is only for the page: year, extra, stock-days)."""
+    v, n = [], D["n"]
     for y in range(max(2013, y0), min(2025, y1) + 1):
         q = F["loser"] & ~D["soon"] & (D["yr"] == y)[:, None] & np.isfinite(J)
         if q.sum() >= 5:
-            v.append((y, float(np.median([np.nanmean(J[q]), np.nanmean(X[q])])), int(q.sum())))
-    a, w = np.array([x[1] for x in v]), np.array([min(x[2], 50) for x in v], float)
+            v.append((y, *(float(np.median([np.nanmean(J[q] / z), np.nanmean(X[q] / z)])) for z in (1, n[q])), int(q.sum())))
+    a, w = np.array([x[2] for x in v]), np.array([min(x[3], 50) for x in v], float)
     mu = (a * w).sum() / w.sum()
     se = np.sqrt((w ** 2 * (a - mu) ** 2).sum()) / w.sum() * np.sqrt(len(a) / (len(a) - 1))
     t = mu / se
-    return [float(shrink(mu, se)), float(se * t * t / (1 + t * t)), float(mu), float(t), int(sum(x[2] for x in v))], v
+    return [float(shrink(mu, se)), float(se), float(mu), float(t), int(sum(x[3] for x in v))], [(y, e, k) for y, e, _, k in v]
 
 
-def expected(D, F, st, base, eff):
+def expected(D, F, st, base, eff, gap_se):
     b = np.where(D["E"], np.nan_to_num(D["beta"]), 1).astype(np.float32)
     ev = np.array([base[k][0] for k in STATES])[st][:, None] * b
-    v2 = (np.array([base[k][1] for k in STATES])[st][:, None] * b) ** 2
+    v2 = (np.array([base[k][1] for k in STATES])[st][:, None] * b) ** 2 + gap_se ** 2
     ev = ev + np.where(D["S"], GAP[D["m"]], 0) + PLAN[D["m"]]
     for k, e in eff.items():
-        ev, v2 = ev + np.where(F[k], e[0], 0), v2 + np.where(F[k], e[1] ** 2, 0)
+        ev, v2 = ev + np.where(F[k], e[0] * D["n"], 0), v2 + np.where(F[k], (e[1] * D["n"]) ** 2, 0)
     return np.minimum(ev, CALM * D["n"]), np.sqrt(v2)
 
 
@@ -528,7 +552,7 @@ def share_above(q, x):
     return np.where(np.abs(q[:, 1]) < 3.4, np.clip((lo + .2 - x) / .2, 0, 1), q[:, 1] > x)
 
 
-def score(D, o, tab, ev, se, cost, sure=None):
+def score(D, o, tab, ev, se, cost, usual):
     from scipy.interpolate import RegularGridInterpolator as RG
     from scipy.stats import norm
     n, ks = D["n"], stop_distance(D)
@@ -549,12 +573,12 @@ def score(D, o, tab, ev, se, cost, sure=None):
         win[z] = RG((np.array(KS), ag, eg), P, bounds_error=False, fill_value=None)(np.stack([ks[z], np.clip(n[z], .001, .1), np.clip(ev[z], eg[0], eg[-1])], 1))
     net = ev - cost
     P = dict(win=win, big=big, down=down, net=net, conf=norm.cdf(net / np.maximum(se, 1e-9)))
-    if sure is not None:                                       # the turn of the year: it is enough to be sure with the odds of an ordinary week
-        P["conf"] = np.maximum(P["conf"], np.where(sure[2][:, None], norm.cdf((sure[0] - cost) / np.maximum(sure[1], 1e-9)), 0))
+    if usual[2].any():                                         # the turn of the year: it is enough to be sure with an ordinary week's market average (the better known one)
+        P["conf"] = np.maximum(P["conf"], np.where(usual[2][:, None], norm.cdf((usual[0] - cost) / np.maximum(usual[1], 1e-9)), 0))
     P.update(points(D, P))
     raw = np.round(sum(np.round(P[k], 2) for k in PARTS), 2)
     L = np.where(D["E"], low_flag(D, True), low_flag(D))
-    ok = (net > 0) & (P["conf"] >= CONF) & (D["mk"] > -.03)[:, None] & ~D["soon"] & ~(D["bad"] & D["S"]) & ~(D["res"] & L & D["S"])
+    ok = (net > 0) & (P["conf"] >= CONF) & (D["mk"] > -.03)[:, None] & ~D["soon"] & ~D["nodate"] & (D["cov"] | D["E"]) & ~(D["bad"] & D["S"]) & ~(D["res"] & L & D["S"])
     return np.where(ok, raw, np.minimum(raw, 69)), P
 
 
@@ -577,26 +601,32 @@ def points(D, P):
     A = SAFETY
     return dict(moment=np.clip(mo, 0, M["most"]), strength=STRENGTH["rank"] * rs + STRENGTH["above200"] * D["a200"] + STRENGTH["50over200"] * D["o200"],
                 odds=pts(P["win"], ODDS["win"]) + pts(P["net"], ODDS["avg"]) + pts(P["big"], ODDS["big"]), news=np.clip(news, 0, NEWS["most"]),
-                safety=pts(P["down"], A["down"]) + A["support"] * np.isfinite(D["near"]) + A["due"] * ~D["soon"] + A["turnover"] * clip01(np.log(np.maximum(D["tv"], 2e5) / 2e5) / np.log(25)))
+                safety=pts(P["down"], A["down"]) + A["support"] * np.isfinite(D["near"]) + A["due"] * ~(D["soon"] | D["nodate"]) + A["turnover"] * clip01(np.log(np.maximum(D["tv"], 2e5) / 2e5) / np.log(25)))
+
+
+def record(D, R, P, test, cost):
+    """what happened to a group of past trades: a function of the group's name and its mask."""
+    N = np.where(D["S"] | D["E"], R - cost, np.nan)            # after costs
+    g = np.isfinite(N) & test[:, None]
+    X, J = against(R, D["S"], D["n"])                           # against the day's average stock, and against its equally jumpy stocks
+
+    def one(name, z, by_year=False):
+        z = z & g
+        if not z.any():
+            return {"label": name, "n": 0}
+        t1, t2, t3 = tstat(N, z), tstat(X, z), tstat(J, z & np.isfinite(J))
+        yr = {str(int(y)): [int(q.sum()), round(float(N[q].mean()), 4)] for y in np.unique(D["yr"]) if (q := z & (D["yr"] == y)[:, None]).any()} if by_year else None
+        return {"label": name, "n": int(z.sum()), "days": int(z.any(1).sum()), "of_days": int(g.any(1).sum()), "years": int(len(np.unique(D["yr"][z.any(1)]))), "net": float(N[z].mean()), "net_t": t1[1] if t1[2] >= 30 else None,
+                "extra": float(np.nanmean(X[z])), "extra_t": t2[1] if t2[2] >= 30 else None, "alike": t3[0] if t3[2] >= 30 else None, "alike_t": t3[1] if t3[2] >= 30 else None, "gain": float((N[z] > 0).mean()), "said_gain": float(np.nanmean(P["win"][z])), "up8": float((D["up"][z] >= .08).mean()),
+                "said_up8": float(np.nanmean(P["big"][z])), "dn8": float((D["dn"][z] <= -.08).mean()), "said_net": float(P["net"][z].mean()), "by_year": yr}
+    return one, g
 
 
 def bands(D, R, sc, P, test, cost):
-    """what happened after each score, per range of 10 points, per label and after buying each day's 10 highest scores."""
-    N = np.where(D["S"] | D["E"], R - cost, np.nan)            # after costs
-    g = np.isfinite(N) & test[:, None]
-    X = R - np.nanmean(np.where(D["S"], R, np.nan), 1, keepdims=True)
+    """the record after each score: per label, after buying each day's 10 highest scores, and per range of points."""
+    one, g = record(D, R, P, test, cost)
     order, sc = np.argsort(np.argsort(-np.where(g, sc, -1.), 1), 1), np.floor(sc + .5)
-    out = []
-    for name, z in [("Buy", g & (sc >= BUY)), ("Watch", g & (sc >= WATCH) & (sc < BUY)), ("Avoid", g & (sc < WATCH)), ("top10", g & (order < 10)), ("all", g)] + [(f"{a}-{b - 1}", g & (sc >= a) & (sc < b)) for a, b in RANGES]:
-        if not z.any():
-            out.append({"label": name, "n": 0})
-            continue
-        t1, t2 = tstat(N, z), tstat(X, z)
-        yr = lambda a: {str(int(y)): [int(q.sum()), round(float(a[q].mean()), 4)] for y in np.unique(D["yr"]) if (q := z & (D["yr"] == y)[:, None]).any()}
-        out.append({"label": name, "n": int(z.sum()), "days": int(z.any(1).sum()), "of_days": int(g.any(1).sum()), "years": int(len(np.unique(D["yr"][z.any(1)]))), "net": float(N[z].mean()), "net_t": t1[1] if t1[2] >= 30 else None,
-                    "extra": float(np.nanmean(X[z])), "extra_t": t2[1] if t2[2] >= 30 else None, "gain": float((N[z] > 0).mean()), "said_gain": float(np.nanmean(P["win"][z])), "up8": float((D["up"][z] >= .08).mean()),
-                    "said_up8": float(np.nanmean(P["big"][z])), "dn8": float((D["dn"][z] <= -.08).mean()), "said_net": float(P["net"][z].mean()), "by_year": yr(N) if name in ("Buy", "top10") else None})
-    return out
+    return [one(*x) for x in [("Buy", sc >= BUY, True), ("Watch", (sc >= WATCH) & (sc < BUY)), ("Avoid", sc < WATCH), ("top10", order < 10, True), ("all", g)] + [(f"{a}-{b - 1}", (sc >= a) & (sc < b)) for a, b in RANGES]]
 
 
 def tested(D, R, X, J, cost):
@@ -623,39 +653,65 @@ def tested(D, R, X, J, cost):
     return out
 
 
-def run(folder: Path, m: str) -> dict:
+def prepare(folder: Path, m: str) -> SimpleNamespace:
+    """everything the tests need: the data, the trade's results, and the two steps "measure the averages" and "score the days"."""
     D = load(folder, m)
-    o, st, F_ks = situations(D), market_state(D), stop_distance(D)
+    o, st = situations(D), market_state(D)
     F = signs(D, o)
-    R, _, _ = play(D, F_ks)
+    R, code, _ = play(D, stop_distance(D))
     X, J = against(R, D["S"], D["n"])
     plans = [play(D, np.full(D["c"].shape, s, np.float32)) for s in KS]
-    full = D["yr"] >= START
+    full, days, yend = D["yr"] >= START, len(D["T"]), STATES.index("yearend")
     cost = np.where(D["E"].any(0), COST[m][1], COST[m][0])[None, :].astype(np.float32)
-    out = {"first": str(np.datetime64(int(D["T"][full][0]), "D")), "last": str(np.datetime64(int(D["T"][-1]), "D")), "stocks": int(D["S"][full].any(0).sum()), "funds": int(D["E"][full].any(0).sum()),
-           "stock_days": int((D["S"] | D["E"])[full].sum()), "gap": GAP[m], "plan": PLAN[m], "cost": COST[m]}
-    for name, y1, test in (("oos", 2019, D["yr"] >= 2020), ("all", 9999, full)):
+
+    def measured(y1=9999):                                      # every average and chance, from the years up to y1
         per = full & (D["yr"] <= y1)
-        base, eff, tab = market_average(D, 0, y1), sign_effects(D, J, F, per), tables(D, o, per, plans)
-        years = None
+        base, eff, tab, years = market_average(D, y1), sign_effects(D, J, F, per), tables(D, o, per, plans), None
         if m == "US":
             eff["loser"], years = loser_effect(D, X, J, F, 2013, y1)
-        ev, se = expected(D, F, st, base, eff)
-        usual = expected(D, F, np.zeros_like(st), base, eff)
-        sc, P = score(D, o, tab, ev, se, cost, (*usual, st == STATES.index("yearend")))
-        out["test_" + name] = bands(D, R, sc, P, test, cost)
-        if name == "all":                                       # a market's Buys are only switched on when they made money after costs in its own test, and not by luck
-            b, late = out["test_all"][0], out["test_oos"][0]
-            out["buy_ok"] = bool(b["n"] >= 300 and (b["net_t"] or 0) >= 2 and late["n"] >= 300 and (late["net_t"] or 0) >= 2)
-            out["tested"] = tested(D, R, X, J, cost)
-        if name == "all":
-            out.update(base=base, effects=eff, situations=tab)
-            if years:
-                q = F["loser"] & ~D["soon"] & np.isfinite(R)
-                out["losers"] = [{"year": y, "n": n, "extra": round(e, 4), "avg": round(float(R[q & (D["yr"] == y)[:, None]].mean()), 4), "up8": round(float((D["up"][q & (D["yr"] == y)[:, None]] >= .08).mean()), 3)} for y, e, n in years]
-            t = -1
-            k = np.where((D["S"] | D["E"])[t])[0]
-            out["_today"] = {str(D["ids"][j]): [round(float(P[q][t, j]), 4) for q in (*PARTS, "net", "win", "big", "down", "conf")] + [round(float(sc[t, j]), 2), SITS[o[t, j]]] for j in k}
+        return SimpleNamespace(base=base, eff=eff, tab=tab, gap=trade_gap(D, R, y1), years=years)
+
+    def scored(M, z):                                           # the finished score on the days z, with the averages M
+        part = lambda x: x[z] if isinstance(x, np.ndarray) and x.ndim and len(x) == days else x
+        d, f, s = {k: part(x) for k, x in D.items()}, {k: x[z] for k, x in F.items()}, st[z]
+        ev, usual = (expected(d, f, q, M.base, M.eff, M.gap[1]) for q in (s, np.zeros_like(s)))
+        return score(d, o[z], M.tab, *ev, cost, (*usual, s == yend))
+
+    def unseen(first=2020):                                     # each year with what the years before it showed
+        sc, P = np.full(D["c"].shape, np.nan), {}
+        for y in np.unique(D["yr"][D["yr"] >= first]):
+            z = D["yr"] == y
+            sc[z], p = scored(measured(y - 1), z)
+            for k, x in p.items():
+                P.setdefault(k, np.full(sc.shape, np.nan, np.float32))[z] = x
+        return sc, P
+    return SimpleNamespace(D=D, o=o, st=st, F=F, R=R, code=code, X=X, J=J, full=full, late=D["yr"] >= 2020, cost=cost, measured=measured, scored=scored, unseen=unseen)
+
+
+def run(folder: Path, m: str) -> dict:
+    Z = prepare(folder, m)
+    D, R, full = Z.D, Z.R, Z.full
+    out = {"first": str(np.datetime64(int(D["T"][full][0]), "D")), "last": str(np.datetime64(int(D["T"][-1]), "D")), "stocks": int(D["S"][full].any(0).sum()), "funds": int(D["E"][full].any(0).sum()),
+           "stock_days": int((D["S"] | D["E"])[full].sum()), "gap": GAP[m], "plan": PLAN[m], "cost": COST[m]}
+    M, loser = Z.measured(), Z.F.get("loser", np.zeros(D["S"].shape, bool))
+    tests = {"oos": (*Z.unseen(), Z.late), "all": (*Z.scored(M, np.ones(len(D["T"]), bool)), full)}
+    out["kinds"], proven = {}, np.zeros(D["S"].shape, bool)
+    for k, w in zip(KINDS, (loser, ~loser)):                    # each kind of moment has to earn the Buy label: in both tests, and not by luck
+        a = {t: record(D, R, P, test, Z.cost)[0]("Buy", (np.floor(sc + .5) >= BUY) & w, True) for t, (sc, P, test) in tests.items()}
+        ok = all(q["n"] >= 300 and (q["net_t"] or 0) >= 2 for q in a.values())
+        out["kinds"][k], proven = {"ok": ok, **a}, proven | (w & ok)
+    for t, (sc, P, test) in tests.items():
+        out["test_" + t] = bands(D, R, np.where(proven, sc, np.minimum(sc, 69)), P, test, Z.cost)
+    out["buy_ok"] = bool(proven.any())
+    sc, P, _ = tests["all"]
+    sc = np.where(proven, sc, np.minimum(sc, 69))
+    out["tested"] = tested(D, R, Z.X, Z.J, Z.cost)
+    out.update(base=M.base, effects=M.eff, situations=M.tab, gap_measured=M.gap[0], gap_se=M.gap[1])
+    if M.years:
+        q = Z.F["loser"] & ~D["soon"] & np.isfinite(R)
+        out["losers"] = [{"year": y, "n": n, "extra": round(e, 4), "avg": round(float(R[q & (D["yr"] == y)[:, None]].mean()), 4), "up8": round(float((D["up"][q & (D["yr"] == y)[:, None]] >= .08).mean()), 3)} for y, e, n in M.years]
+    k = np.where((D["S"] | D["E"])[-1])[0]
+    out["_today"] = {str(D["ids"][j]): [round(float(P[q][-1, j]), 4) for q in (*PARTS, "net", "win", "big", "down", "conf")] + [round(float(sc[-1, j]), 2), SITS[Z.o[-1, j]]] for j in k}
     return out
 
 
@@ -680,10 +736,12 @@ def main() -> int:
     for m, v in mk.items():
         print("==", m, v["first"], "to", v["last"], v["stocks"], "stocks", v["funds"], "funds", v["stock_days"], "days")
         print("  market", {k: [round(100 * q, 2) for q in (x[0], x[1], x[3])] for k, x in v["base"].items() if k != "yearend_raw"})
-        print("  Buy label switched on:", v["buy_ok"])
+        print("  the trade against its index %.3f (se %.3f), used %.3f" % (100 * v["gap_measured"], 100 * v["gap_se"], 100 * (v["gap"] + v["plan"])))
+        for k, q in v["kinds"].items():
+            print("  Buys, kind %-8s label on: %s" % (k, q["ok"]), " | ".join("%s: n %d%s" % (t, q[t]["n"], "" if not q[t]["n"] else " on %d days, after costs %+.2f%% (t %s), extra %+.2f%% (t %s), alike %+.2f%% (t %s), gains %.0f%%, by year %s" % (q[t]["days"], 100 * q[t]["net"], q[t]["net_t"] and round(q[t]["net_t"], 1), 100 * q[t]["extra"], q[t]["extra_t"] and round(q[t]["extra_t"], 1), 100 * (q[t]["alike"] or 0), q[t]["alike_t"] and round(q[t]["alike_t"], 1), 100 * q[t]["gain"], q[t]["by_year"])) for t in ("oos", "all")))
         for k, x in v["tested"].items():
             print("  tested %-9s" % k, " | ".join("%s n %d after costs %s extra %s alike %s" % (q, x[q]["n"], *["-" if x[q][z] is None else "%+.2f (t %.1f)" % (100 * x[q][z][0], x[q][z][1]) for z in ("net", "extra", "alike")]) for q in ("early", "late", "all")))
-        print("  signs", {k: "%.2f (raw %.2f, t %.1f, n %d)" % (100 * x[0], 100 * x[2], x[3], x[4]) for k, x in v["effects"].items()})
+        print("  signs, in typical days", {k: "%.3f (raw %.3f, t %.1f, n %d)" % (x[0], x[2], x[3], x[4]) for k, x in v["effects"].items()})
         for t in ("test_oos", "test_all"):
             for b in v[t]:
                 if b["n"]:

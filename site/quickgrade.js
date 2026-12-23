@@ -13,10 +13,11 @@
    The label comes only from the score: Buy 70-100, Watch 60-69, Avoid 0-59. Two limits are part of the score:
    - at most 49 when it can't be traded sensibly (old price, thin trading, very jumpy, hardly moves, leveraged or inverse fund,
      price pinned to a takeover offer);
-   - at most 69 (so never a Buy) unless we are at least 95% sure that the average result after costs is above zero, the whole
-     market isn't falling, no results are due within the week, a fall didn't come with results, there is no bad official news,
-     new shares or takeover, the official company news could be read, and scores of 70 or more made money after costs in this
-     market's own test (they did in the US, not reliably in Hong Kong).
+   - at most 69 (so never a Buy) unless we are at least 95% sure that the average result after costs is above zero (at the turn
+     of the year, with that time's market average or an ordinary week's, whichever is surer), the whole market isn't falling, the
+     next results date is known and not within the week, a fall didn't come with results, there is no bad official news, new
+     shares or takeover, the official company news could be read, and this kind of moment has earned the Buy label: trades
+     that scored 70 or more made money after costs, and not by luck, in both history tests (so far in the US, not in Hong Kong).
 
    The chances come from history, not from a feeling: scripts/research/quick_stats.py replayed this same trade on every
    stock and fund of the site since 2015 and stored how it ended after each kind of moment (scripts/quick_stats.json).
@@ -292,14 +293,17 @@
   }
 
   // ------------------------------------------------------------------ the average result, step by step
-  // S: one market's part of quick_stats.json. Every step is a measured average, shrunk by its own uncertainty.
-  // usual: the same with an ordinary week's market average; at the turn of the year it is enough to be sure with that one
+  // S: one market's part of quick_stats.json. Every step is a measured average, shrunk by its own uncertainty; the standard error
+  // is the one before shrinking, plus that of the trade against its index (gap_se). A sign's effect is measured in typical days
+  // (ATR), so it moves a jumpy stock's average more than a calm one's.
+  // usual: the same with an ordinary week's market average; at the turn of the year it is enough to be sure with that one (few
+  // year-ends exist, so their average is the less certain of the two)
   function expected(S, o) {
     const { x, fund, state, sit, rank, rs, set } = o, low = isLow(x, fund), b = fund ? (isNum(o.beta) ? o.beta : 0) : 1;
     const B = S.base[state], steps = [["market", B[0] * b]];
-    let v = (B[1] * b) ** 2;
+    let v = (B[1] * b) ** 2 + (S.gap_se || 0) ** 2;
     if (!fund && S.gap) steps.push(["gap", S.gap]);
-    const sign = (k, on) => { const e = S.effects[k]; if (on && e) { steps.push([k, e[0]]); v += e[1] ** 2; } };
+    const sign = (k, on) => { const e = S.effects[k]; if (on && e) { steps.push([k, e[0] * x.atrPct]); v += (e[1] * x.atrPct) ** 2; } };
     if (!fund) {
       for (const k of ["own5", "own10", "slide", "results", "sell10"]) sign(k, sit === k);
       sign("newshares", low && set.bad && sit !== "due");
@@ -395,6 +399,13 @@
     return next.length || later.length ? { next, later, off: known.reduce((a, q) => a + q.a, 0), unknown: next.length > known.length } : null;
   }
 
+  // the year-end rebound of the year's losers in the US, one number per December: how much better they did than comparable stocks
+  // on average (a year counts by its number of cases, 50 at most), and in how many years they did
+  function losersEdge(S) {
+    const years = (S || {}).losers || [], w = years.map((q) => Math.min(q.n, 50)), sum = w.reduce((a, q) => a + q, 0);
+    return { avg: sum ? years.reduce((a, q, i) => a + q.extra * w[i], 0) / sum : null, up: years.filter((q) => q.extra > 0).length, years };
+  }
+
   // ------------------------------------------------------------------ news (0-10, neutral 5), why it is low, and what could make it rise
   // o: { r, x, fund, market, state, left, low, news: official(), due, web }. web: news checked by a person (scripts/news_checks.json)
   function newsPart(S, o) {
@@ -438,12 +449,12 @@
     if (set.dip && !fund) seen("dip", "Short pullback in a strong uptrend", "A short dip in a strong, rising share");
     if (set.brk) seen("break", "Breakout from a quiet range on high volume", "It broke out of a quiet spell with heavy trading");
     if (set.good) seen("good", "Good reaction to results", "Its price jumped after its results");
-    if (state === "yearend") { const Y = S.base.yearend_raw, y = Y.all[0] <= Y.since2003[0] ? Y.all : Y.since2003, q = S.base.normal, z = us ? ["S&P 500", "the US market (S&P 500)"] : ["Hang Seng Index", "the Hong Kong market (Hang Seng Index)"];
-      why.push([J(`Turn of the year: signals in the last 10 sessions of the year were followed by an average ${z[0]} return of ${pct(y[0], 2, true)} over 5 trading days (${y[2]} years, positive in ${y[3]}), against ${pct(q[3], 2, true)} normally`, `The turn of the year: bought in the last 10 trading days of a year, ${z[1]} made ${pct(y[0], 2, true)} on average in 5 trading days (${y[2]} years, a gain in ${y[3]} of them), against ${pct(q[3], 2, true)} normally`), null]); }
+    if (state === "yearend") { const Y = S.base.yearend_raw, y = Y.all[0] <= Y.since2003[0] ? Y.all : Y.since2003, z = us ? ["S&P 500", "the US market (S&P 500)"] : ["Hang Seng Index", "the Hong Kong market (Hang Seng Index)"];
+      why.push([J(`Turn of the year: signals in the last 10 sessions of the year were followed by an average ${z[0]} return of ${pct(y[0], 2, true)} over 5 trading days (${y[2]} years, positive in ${y[3]}), against ${pct(y[4], 2, true)} in ordinary weeks of the same years`, `The turn of the year: bought in the last 10 trading days of a year, ${z[1]} made ${pct(y[0], 2, true)} on average in 5 trading days (${y[2]} years, a gain in ${y[3]} of them), against ${pct(y[4], 2, true)} in ordinary weeks of the same years`), null]); }
     if (sell) why.push([J(`Rebound after a market-wide decline: after index falls of this size the next 5 trading days averaged ${pct(S.base[state][3], 2, true)}, with large losses in crashes`, `A bounce after the whole market fell: after falls this big, the next 5 trading days made ${pct(S.base[state][3], 2, true)} on average, but with big losses in crashes`), null]);
-    if (loser && left <= 9) { const L = S.losers || [], up = L.filter((q) => q.extra > 0).length;
-      why.push([J(`Year-end rebound of the year's losers (${pct(x.r250, 0, true)} over 12 months): bought in the last 5 trading days of the year, they beat comparable stocks by ${pct(S.effects.loser[2], 1)} on average, in ${up} of ${L.length} years${left > 4 ? `; the window opens at the close of ${iso(tradingDay(x.day, left - 4, market))}` : "; the window is open"}`,
-        `The year's losers often bounce at the turn of the year (this one: ${pct(x.r250, 0, true)} in 12 months): bought in the last 5 trading days of the year, they did ${pct(S.effects.loser[2], 1)} better than similar shares on average, in ${up} of ${L.length} years${left > 4 ? `; those days start at the close of ${iso(tradingDay(x.day, left - 4, market))}` : "; those days are now"}`), null]); }
+    if (loser && left <= 9) { const { avg: edge, up, years: L } = losersEdge(S);
+      why.push([J(`Year-end rebound of the year's losers (${pct(x.r250, 0, true)} over 12 months): bought in the last 5 trading days of the year, they beat comparable stocks by ${pct(edge, 1)} on average, in ${up} of ${L.length} years${left > 4 ? `; the window opens at the close of ${iso(tradingDay(x.day, left - 4, market))}` : "; the window is open"}`,
+        `The year's losers often bounce at the turn of the year (this one: ${pct(x.r250, 0, true)} in 12 months): bought in the last 5 trading days of the year, they did ${pct(edge, 1)} better than similar shares on average, in ${up} of ${L.length} years${left > 4 ? `; those days start at the close of ${iso(tradingDay(x.day, left - 4, market))}` : "; those days are now"}`), null]); }
     if (news.good) why.push([J(`Positive profit alert (${news.good.d})`, `It said its profit will be higher (${news.good.d})`), news.good.u]);
     if (news.buyback) why.push([J(`The company is buying back its own shares (${news.buyback.d})`, `The company is buying back its own shares (${news.buyback.d})`), news.buyback.u]);
     for (const it of (web && web.why) || []) why.push([J(it[0], it[1] || it[0]), it[2] || null]);
@@ -461,10 +472,14 @@
     return !news.results && st.next_results_date && isNum(n) && n >= 1 && n <= H && !r.is_etf ? { date: st.next_results_date, sure: false } : null;
   }
 
+  // is the day of its next results known? A person's check, the site's estimate and results that have just come out all count.
+  // It isn't for most foreign companies on US exchanges: their filings (Form 6-K) don't say which report holds results
+  const dateKnown = (r, news, web) => !!(r.is_etf || news.pending || news.results || (web && web.results) || (r.short_term || {}).next_results_date);
+
   // ------------------------------------------------------------------ how safe is it if things go wrong? (0-15, more is safer)
   function safetyPart(o) {
-    const { x, down, due, usd } = o;
-    const p = { down: part(down, SAFETY.down), support: x.support ? SAFETY.support : 0, due: due ? 0 : SAFETY.due,
+    const { x, down, due, known, usd } = o;
+    const p = { down: part(down, SAFETY.down), support: x.support ? SAFETY.support : 0, due: due || !known ? 0 : SAFETY.due,
                 turnover: isNum(usd) && usd > 0 ? SAFETY.turnover * clamp(Math.log(Math.max(usd, MIN_TURNOVER_USD) / MIN_TURNOVER_USD) / Math.log(25), 0, 1) : 0 };
     return { score: p.down + p.support + p.due + p.turnover, parts: p };
   }
@@ -477,7 +492,7 @@
     if (!x || !mk || !S || !(r.price > 0) || !(x.atr > 0)) return null;
     const fund = !!r.is_etf, lev = !!(r.etf && r.etf.leveraged_inverse), stale = (r.stale_days || 0) > 1;
     const usd = r.currency === "HKD" ? x.turnover / PEG : x.turnover, left = isNum(ctx.left) ? ctx.left : mk.left, state = stateOf(mk.r5, left);
-    const news = official(ctx.filings, x.days, ctx.checked, (P.results || [])), web = ctx.web || null, due = resultsDue(r, x, news, web);
+    const news = official(ctx.filings, x.days, ctx.checked, (P.results || [])), web = ctx.web || null, due = resultsDue(r, x, news, web), known = dateKnown(r, news, web);
     const q = ((r.short_term || {}).quick_score || {}).score, rank = isNum(q) ? q / 100 : null, low = isLow(x, fund);
     const lo = lowPoints(x), rs = isNum(ctx.rs) ? ctx.rs : null;
     const o = { r, x, fund, market: r.market, state, left, low, lowScore: lo.score, news, due, web, mk: mk.r5, rank, rs, beta: ctx.beta };
@@ -503,6 +518,7 @@
     if (due) gates.push(due.after ? J(`results published after the last close (${due.date}): the price has not reacted yet`, `its results came out after the last close (${due.date}), so this price doesn't include them yet`)
       : due.sure ? J(`results due on ${due.date} (verified): the price can gap through the stop`, `results are due on ${due.date} (checked): the price can jump past the stop when they come out`)
         : J(`results expected around ${due.date} (estimated from past announcement dates, unconfirmed): the price can gap through the stop`, `results may come out around ${due.date} (our guess from past dates, not confirmed): the price can jump past the stop`));
+    if (!known) gates.push(J("next results date unknown to our sources: check it first, because the price can gap through the stop on that day", "we don't know when its next results come out, so check the date first: the price can jump past the stop on that day"));
     if (!fund && low && news.results) gates.push(J(`the fall came with results (${news.results.d}): such falls rebound less than others`, `the fall came with its results (${news.results.d}): such falls bounce less than others`));
     if (!fund && (news.bad || news.shares)) { const w = news.bad || news.shares, i = KIND[w.k].split("\u2063"); gates.push(J(`official news: ${i[0]} (${w.d})`, `official company news: ${i[1] || i[0]} (${w.d})`)); }
     if (news.takeover && x.atrPct >= 0.01) gates.push(J(`takeover or privatisation announced (${news.takeover.d}): the price follows the offer`, `a takeover offer was announced (${news.takeover.d}), so the price now follows the offer`));
@@ -510,13 +526,15 @@
     if (ex && ex.unknown) gates.push(J(`ex-dividend on ${ex.next[0].x}, amount not announced: the price levels can't be adjusted for it`, `from ${ex.next[0].x} a buyer no longer gets its dividend, and the amount isn't announced yet, so the price levels here may be too high`));
     if (web && web.cause && web.cause[0] === "lasting" && !news.bad && !news.shares) gates.push(J("the news checked by a person points to a lasting cause of the decline", "the news a person checked says the reason for the fall will probably last"));
     if (web && web.block) gates.push(J(web.block[0], web.block[1] || web.block[0]));
-    if (S.buy_ok === false) {
-      const q = (S.test_all || [])[0] || {}, a = pct(q.net, 2, true);
-      gates.push(J(`no Buy label in this market: in its history test, scores of 70 or more returned ${a} on average after costs, not distinguishable from luck (t = ${isNum(q.net_t) ? q.net_t.toFixed(1) : "–"}, 2 required)`,
-        `no Buy in this market for now: in our test, its scores of 70 or more made ${a} on average after costs, and that can be luck (our test of certainty gives ${isNum(q.net_t) ? q.net_t.toFixed(1) : "–"}; 2 is needed)`));
+    const rec = (S.kinds || {})[(o.set || {}).loser ? "yearend" : "other"];                      // the record of this kind of Buy
+    if (rec && !rec.ok) {
+      const q = rec.all || {}, z = rec.oos || {}, a = pct(q.net, 2, true), b = pct(z.net, 2, true), y = String(S.last || "").slice(0, 4);
+      gates.push(q.n && z.n ? J(`no Buy label for this kind of moment in this market: its scores of 70 or more returned ${a} on average after costs over all years since 2015 and ${b} in the unseen years 2020–${y}, not reliably above zero`,
+        `no Buy for this kind of moment in this market for now: its scores of 70 or more made ${a} on average after costs over all years since 2015, and ${b} in 2020–${y}, years the score had not seen. That is not reliably above zero`)
+        : J("no Buy label for this kind of moment in this market: too few past cases with a score of 70 or more", "no Buy for this kind of moment in this market for now: too few past cases scored 70 or more"));
     }
-    return { id: r.id, x, fund, lev, stale, hard, gates, usd, ex, plan: pl, ev, odds: od, low: lo, isLow: low, sit: o.sit, kind: setupKind(x, o, mo.parts.dip), state, left, due, news: newsPart(S, o), set: o.set, moment: mo, strength: strengthPart(x, rs),
-             safety: safetyPart({ x, down: od.down, due, usd }), rank, rs, beta: ctx.beta, asOf: r.price_date };
+    return { id: r.id, x, fund, lev, stale, hard, gates, usd, ex, plan: pl, ev, odds: od, low: lo, isLow: low, sit: o.sit, kind: setupKind(x, o, mo.parts.dip), state, left, due, known, news: newsPart(S, o), set: o.set, moment: mo, strength: strengthPart(x, rs),
+             safety: safetyPart({ x, down: od.down, due, known, usd }), rank, rs, beta: ctx.beta, asOf: r.price_date };
   }
 
   // ------------------------------------------------------------------ the score, with costs (default or the reader's)
@@ -596,7 +614,7 @@
   }
 
   const API = { grade, core, finish, fromRow, modelEvidence, facts, adjust, breakout, lowPoints, isLow, stopDist, marketNow, stateOf, beta, official, setups, setupKind, SETUP, momentPart, strengthPart, situation, expected, tilt, odds, curveAt, newsPart,
-                resultsDue, safetyPart, exDividend, plan, show, costs, size, monotonic, label, Phi, leftInYear, tradingDay, closed, iso, dayOf, part, pct, KIND, CURVE, H, K1, KT, SHARP, PEG, PARTS, NAMES, LOW, MOMENT, STRENGTH, ODDS,
+                resultsDue, dateKnown, losersEdge, safetyPart, exDividend, plan, show, costs, size, monotonic, label, Phi, leftInYear, tradingDay, closed, iso, dayOf, part, pct, KIND, CURVE, H, K1, KT, SHARP, PEG, PARTS, NAMES, LOW, MOMENT, STRENGTH, ODDS,
                 NEWS, SAFETY, BUY, WATCH, CAP_GATE, CAP_HARD, P_SURE, CALM, MIN_TURNOVER_USD, RANK };
   if (node) module.exports = API;
   if (root && typeof window !== "undefined") root.QUICKGRADE = API;
