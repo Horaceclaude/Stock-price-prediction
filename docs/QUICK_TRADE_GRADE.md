@@ -42,11 +42,14 @@ shows the place in its market (for example "US no. 1 of 584"), as most ranking s
   that it is above zero (at the turn of the year the higher of two confidences counts: with that week's average and with an ordinary
   week's); the whole market is falling (index down 3% or more in 5 days); results are due within the week, **the date of the next
   results is not known**, or results came out after the last price; the fall came with results; official bad news, new shares or a
-  takeover offer; checked news says the cause is lasting or that a decision is due that can move the price sharply; the official
+  takeover offer; checked news says that a decision is due that can move the price sharply either way; the official
   news could not be read; the share goes ex-dividend on the next trading day and the amount is not announced yet; **this kind of
   moment has not earned the label**: trades of 70 or more points of the same kind (the year's losers around New Year, or all other
   moments) must have made money after costs, and reliably (t of 2 or more), in both tests below. In the US both kinds pass; Hong
   Kong fails, so Hong Kong has no Buy label.
+- **59 at most (so Avoid)** when a person who checked the news found a lasting reason for the fall or an open danger for the
+  company (for example a safety investigation of its product). The history tests contain no hand-checked news, so this limit is a
+  judgement, not a measured rule.
 - **49 at most (so Avoid)** when it can't be traded sensibly: old price, turnover under US$200,000 a day, a typical day's move
   above 10% or below 0.1% of the price, a leveraged or inverse fund, or a price pinned to a takeover offer (typical day under 1%).
 

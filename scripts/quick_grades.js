@@ -115,7 +115,7 @@ function row(x) {
     nw: { pts: nw.pts, cause: nw.cause, why: nw.why, note: nw.note.length ? nw.note : undefined, items: nw.items, ch: nw.checked, person: nw.person ? 1 : 0 },
     due: c.due, nodate: c.known ? undefined : 1, state: c.state, isLow: c.isLow ? 1 : 0, beta: c.fund ? r2(c.beta) : undefined,
     cost: { b: r6(g.cost.buy), s: r6(g.cost.sell), rt: r6(g.cost.roundTrip) },
-    gates: c.gates, hard: c.hard, lev: c.lev ? 1 : 0, d: c.asOf,
+    gates: c.gates, danger: c.danger.length ? c.danger : undefined, hard: c.hard, lev: c.lev ? 1 : 0, d: c.asOf,
     ahead: x.ahead ? { day: x.ahead.day, g: x.ahead.score, v: x.ahead.label, net: r5(x.ahead.net), win: r4(x.ahead.win), p1: r4(x.ahead.p1), pt: r4(x.ahead.pt), ps: r4(x.ahead.ps) } : undefined,
   };
   const q = QG.finish(QG.fromRow(out), { roundTrip: out.cost.rt });
@@ -163,7 +163,7 @@ if (require.main === module) {
   const F = items.filings || {};
   const out = {
     generated: new Date().toISOString(), version: 4, horizon_days: QG.H, parts: QG.PARTS, ranges: { Buy: [QG.BUY, 100], Watch: [QG.WATCH, QG.BUY - 1], Avoid: [0, QG.WATCH - 1] },
-    caps: { gate: QG.CAP_GATE, hard: QG.CAP_HARD }, sure: QG.P_SURE, market: items.market,
+    caps: { gate: QG.CAP_GATE, news: QG.CAP_NEWS, hard: QG.CAP_HARD }, sure: QG.P_SURE, market: items.market,
     history: { made: items.stats.made, markets: map(items.stats.markets, ({ situations, ...m }) => m), midday: (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, "quick_midday.json"), "utf8")).markets; } catch (e) { return undefined; } })() },
     filings: { read_utc: F.generated_utc || null, read: F.read || {}, checked: (F.checked || []).length, dividends_read: F.dividends_read || null },
     costs: "the site's default trading costs (spread estimate, fees and stamp duty)", news_checked: Object.keys(web).length, counts, rows,

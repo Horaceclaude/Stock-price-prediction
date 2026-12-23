@@ -3,7 +3,7 @@ for a trade of up to one week?"
 - five parts that only add points: moment 30, strength 20, odds 25, news 10, safety 15, together exactly 100;
 - every measure is worked out again here from the price bars, with dividends added back;
 - the label comes only from the score (Buy 70-100, Watch 60-69, Avoid 0-59), so a higher score never has a worse label;
-- the two limits: 69 when a Buy condition fails, 49 when it can't be traded sensibly;
+- the three limits: 69 when a Buy condition fails, 59 for a lasting cause or an open danger in the checked news, 49 when it can't be traded sensibly;
 - the average result is a plain sum of measured steps, and the chances of every ending add up to that average;
 - the targets and the stop sit on prices the exchange accepts, and the position size risks no more than the set share;
 - official news: only the last 5 trading days count, a filing after 16:00 belongs to the next trading day;
@@ -349,14 +349,15 @@ def test_score_labels_and_caps(tmp_path):
     ranges = call(tmp_path, *[("label", [s]) for s in (0, 59, 60, 69, 70, 100, None)])
     assert ranges == ["Avoid", "Avoid", "Watch", "Watch", "Buy", "Buy", None]
     c = {"moment": 26.0, "strength": 17.5, "news": 5.0, "safety": 13.0, "gross": .0035, "se": .001, "usual": None, "gain": [.52 - 4 * q for q in GRID], "up": .08, "hard": [], "gates": []}
-    good, gated, hard, unsure, season, loses, dear = call(
-        tmp_path, ("finish", [c, {"roundTrip": .001}]), ("finish", [{**c, "gates": ["x"]}, {"roundTrip": .001}]), ("finish", [{**c, "hard": ["x"]}, {"roundTrip": .001}]), ("finish", [{**c, "se": .003}, {"roundTrip": .001}]),
+    good, danger, both, gated, hard, unsure, season, loses, dear = call(
+        tmp_path, ("finish", [c, {"roundTrip": .001}]), ("finish", [{**c, "danger": ["bad"], "gates": ["x"]}, {"roundTrip": .001}]), ("finish", [{**c, "danger": ["bad"], "hard": ["x"]}, {"roundTrip": .001}]), ("finish", [{**c, "gates": ["x"]}, {"roundTrip": .001}]), ("finish", [{**c, "hard": ["x"]}, {"roundTrip": .001}]), ("finish", [{**c, "se": .003}, {"roundTrip": .001}]),
         ("finish", [{**c, "se": .003, "usual": [.0025, .0005]}, {"roundTrip": .001}]), ("finish", [{**c, "gross": .0005}, {"roundTrip": .001}]), ("finish", [c, {"roundTrip": .003}]))
     win = .52 - 4 * .001
     odds = 10 * clip01((win - .44) / .12) + 10 * clip01((.0025 + .003) / .007) + 5 * clip01((.08 - .03) / .22)
     assert good["points"]["odds"] == pytest.approx(odds, abs=.00501) and good["score"] == math.floor(26 + 17.5 + odds + 5 + 13 + .5) and good["label"] == "Buy" and good["cap"] is None and not good["gates"]
     assert good["conf"] == pytest.approx(NormalDist().cdf(.0025 / .001), abs=1e-6) and good["sum"] == pytest.approx(sum(good["points"].values()), abs=1e-9)
     assert gated["score"] == 69 and gated["raw"] == good["raw"] and gated["label"] == "Watch" and gated["cap"] == 69          # one Buy condition fails
+    assert danger["score"] == 59 == danger["cap"] and danger["label"] == "Avoid" and danger["raw"] == good["raw"] and danger["gates"] == ["bad", "x"] and both["score"] == 49     # real bad news; the strictest limit counts
     assert hard["score"] == 49 and hard["label"] == "Avoid" and hard["cap"] == 49                                              # can't be traded sensibly
     assert unsure["score"] == 69 and unsure["conf"] < .95 and len(unsure["gates"]) == 1                                        # fewer than 95 in 100
     assert season["label"] == "Buy" and season["seasonal"] and season["conf"] == pytest.approx(NormalDist().cdf(.0015 / .0005), abs=1e-6)       # sure with an ordinary week's odds
@@ -384,7 +385,7 @@ def test_a_buy_and_everything_that_stops_one(tmp_path):
         "buy": (r, P, ctx), "market falls": (r, P, {**ctx, "market": market(54, -.035, "2026-10-14")}), "filings unread": (r, P, {**ctx, "checked": False}),
         "results due": ({**r, "short_term": {**st, "next_results_date": "2026-10-19", "results_in_trading_days": 3}}, P, ctx), "results date unknown": ({**r, "short_term": {**st, "next_results_date": None, "results_in_trading_days": None}}, P, ctx), "fell on results": ({**r}, {"d": {**d, "c": d["c"][:-1] + [d["c"][-4] * .93], "l": d["l"][:-1] + [d["c"][-4] * .92]}}, f("results")),
         "results after the close": (r, P, f("results", "2026-10-14", t="17:00")), "investigation": (r, P, f("legal")), "new shares": (r, P, f("dilute")), "takeover": (r, P, f("takeover", "2026-09-30")),
-        "blocked by hand": (r, P, {**ctx, "web": {"block": ["pro", "plain"]}}), "lasting cause": (r, P, {**ctx, "web": {"cause": ["lasting", "pro", "plain", None]}}), "Hong Kong": (hk[1], {"d": hk[0]}, hk[2]),
+        "blocked by hand": (r, P, {**ctx, "web": {"block": ["pro", "plain"]}}), "open danger": (r, P, {**ctx, "web": {"danger": ["pro", "plain"]}}), "lasting cause": (r, P, {**ctx, "web": {"cause": ["lasting", "pro", "plain", None]}}), "Hong Kong": (hk[1], {"d": hk[0]}, hk[2]),
         "old price": ({**r, "stale_days": 3}, P, ctx), "leveraged": ({**r, "is_etf": True, "etf": {"leveraged_inverse": True}}, P, {**ctx, "beta": 1}),
         "thin": (r, {"d": {**d, "v": [500] * len(d["v"])}}, ctx), "no trading": (r, {"d": {**d, "v": [0] * len(d["v"])}}, ctx),
         "rare trades": (r, {"d": {**d, "v": [0] * (len(d["v"]) - 7) + [900] * 7}}, ctx),
@@ -394,8 +395,11 @@ def test_a_buy_and_everything_that_stops_one(tmp_path):
     b = G["buy"]
     assert b["label"] == "Buy" and b["score"] >= 70 and not b["gates"] and not b["hard"] and b["core"]["kind"] == "dip" and b["core"]["sit"] == "dip"
     assert b["conf"] >= .95 and b["net"] > 0 and b["points"]["moment"] > 25 and b["points"]["strength"] == pytest.approx(14 * .95 + 6)
-    for k in ("market falls", "filings unread", "results due", "results date unknown", "fell on results", "results after the close", "investigation", "new shares", "takeover", "blocked by hand", "lasting cause", "Hong Kong"):
+    for k in ("market falls", "filings unread", "results due", "results date unknown", "fell on results", "results after the close", "investigation", "new shares", "takeover", "blocked by hand", "Hong Kong"):
         assert G[k]["score"] <= 69 and G[k]["label"] != "Buy" and G[k]["gates"], k
+    for k in ("open danger", "lasting cause"):                                                       # real bad news found by a person: not even a Watch
+        assert G[k]["score"] == 59 == G[k]["cap"] and G[k]["raw"] >= 70 and G[k]["label"] == "Avoid" and G[k]["gates"][0] == G[k]["core"]["danger"][0], k
+    assert G["blocked by hand"]["score"] == 69
     for k in ("old price", "leveraged", "thin", "no trading", "rare trades", "pinned"):
         assert G[k]["score"] <= 49 and G[k]["label"] == "Avoid" and G[k]["hard"], k
     # an unknown results date earns nothing for safety, like one that is due; a date a person has looked up makes it known
@@ -477,6 +481,7 @@ def test_checked_news_file(tmp_path):
             assert q["url"].startswith("https://") or q["effect"] == 0, name                        # points only with a source
         if x.get("cause"):
             assert x["cause"][0] in ("temporary", "mixed", "lasting", "unclear") and all(x["cause"][1:3]), name
+        assert all(len(x[k]) in (2, 3) and all(x[k]) and x[k][-1].startswith("https://") == (len(x[k]) == 3) for k in ("danger", "block") if k in x), name     # Pro, Plain, a link
         for q in x.get("why", []) + x.get("note", []):
             assert len(q) == 3 and q[0] and q[1] and (q[2] is None or q[2].startswith("https://")), name
     day = lambda k: {"US": {"day": (on + dt.timedelta(k)).isoformat()}, "HK": {"day": on.isoformat()}}
@@ -484,6 +489,7 @@ def test_checked_news_file(tmp_path):
     group = next(g for g in D["groups"] if "HK:1128" in g["ids"])
     assert got["HK:1128"]["items"] == D["securities"]["HK:1128"]["items"] + group["items"] and got["HK:1128"]["cause"] == group["cause"]     # its own news first, then the sector's
     assert got["HK:0981"]["cause"][0] == "lasting" and set(got) == set(D["securities"]) | {i for g in D["groups"] for i in g["ids"]}
+    assert "danger" in got["US:SN"]                                                                  # an open safety investigation of its product
     assert js("handchecked", {"market": day(7)}, tmp_path) and js("handchecked", {"market": day(8)}, tmp_path) == {}
 
 

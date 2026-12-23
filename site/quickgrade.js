@@ -10,9 +10,10 @@
      odds     0-25  chance of a gain after costs, average result after costs, chance of a rise of 8% or more
      news     0-10  5 is neutral
      safety   0-15  chance of a fall of 8% or more, support below the price, results due, turnover
-   The label comes only from the score: Buy 70-100, Watch 60-69, Avoid 0-59. Two limits are part of the score:
+   The label comes only from the score: Buy 70-100, Watch 60-69, Avoid 0-59. Three limits are part of the score:
    - at most 49 when it can't be traded sensibly (old price, thin trading, very jumpy, hardly moves, leveraged or inverse fund,
      price pinned to a takeover offer);
+   - at most 59 when a person who checked the news found a lasting cause of the fall or an open danger for the company;
    - at most 69 (so never a Buy) unless we are at least 95% sure that the average result after costs is above zero (at the turn
      of the year, with that time's market average or an ordinary week's, whichever is surer), the whole market isn't falling, the
      next results date is known and not within the week, a fall didn't come with results, there is no bad official news, new
@@ -54,7 +55,7 @@
   const ODDS = { win: [10, 0.44, 0.56], avg: [10, -0.003, 0.004], big: [5, 0.03, 0.25] };             // points, the value that earns none, the value that earns all
   const NEWS = { neutral: 5, market: 1, results: -2, bad: -4, hand: 5 };
   const SAFETY = { down: [7, 0.30, 0.02], support: 2, due: 3, turnover: 3 };
-  const BUY = 70, WATCH = 60, CAP_GATE = 69, CAP_HARD = 49;
+  const BUY = 70, WATCH = 60, CAP_GATE = 69, CAP_NEWS = 59, CAP_HARD = 49;
   const P_SURE = 0.95;                 // a Buy needs this confidence that the average result after costs is above zero
   const CALM = 0.6;                    // the average result is never taken to be more than 0.6 of a typical day's move
   const EXPLAIN = 12;                  // from this many of the 30 "how low" points on, the page explains why the price is low
@@ -530,8 +531,11 @@
     if (news.takeover && x.atrPct >= 0.01) gates.push(J(`takeover or privatisation under way (official document of ${news.takeover.d}): the price follows the offer`, `a takeover is under way (official paper of ${news.takeover.d}), so the price now follows the offer`));
     if (!fund && !news.checked) gates.push(J("official company filings could not be read", "the official company news could not be read"));
     if (ex && ex.unknown) gates.push(J(`ex-dividend on ${ex.next[0].x}, amount not announced: the price levels can't be adjusted for it`, `from ${ex.next[0].x} a buyer no longer gets its dividend, and the amount isn't announced yet, so the price levels here may be too high`));
-    if (web && web.cause && web.cause[0] === "lasting" && !news.bad && !news.shares) gates.push(J("the news checked by a person points to a lasting cause of the decline", "the news a person checked says the reason for the fall will probably last"));
-    if (web && web.block) gates.push(J(web.block[0], web.block[1] || web.block[0]));
+    if (web && web.block) gates.push(J(web.block[0], web.block[1] || web.block[0]));                  // a decision that can go either way
+    // real bad news, found by a person: a lasting cause of the fall, or an open danger for the company
+    const danger = [];
+    if (web && web.danger) danger.push(J(web.danger[0], web.danger[1] || web.danger[0]));
+    if (web && web.cause && web.cause[0] === "lasting") danger.push(J("the news checked by a person points to a lasting cause of the decline", "the news a person checked says the reason for the fall will probably last"));
     const rec = (S.kinds || {})[(o.set || {}).loser ? "yearend" : "other"];                      // the record of this kind of Buy
     if (rec && !rec.ok) {
       const q = rec.all || {}, z = rec.oos || {}, a = pct(q.net, 2, true), b = pct(z.net, 2, true), y = String(S.last || "").slice(0, 4);
@@ -539,13 +543,13 @@
         `no Buy for this kind of moment in this market for now: its scores of 70 or more made ${a} on average after costs over all years since 2015, and ${b} in 2020–${y}, years the score had not seen. That is not reliably above zero`)
         : J("no Buy label for this kind of moment in this market: too few past cases with a score of 70 or more", "no Buy for this kind of moment in this market for now: too few past cases scored 70 or more"));
     }
-    return { id: r.id, x, fund, lev, stale, hard, gates, usd, ex, plan: pl, ev, odds: od, low: lo, isLow: low, sit: o.sit, kind: setupKind(x, o, mo.parts.dip), state, left, due, known, news: newsPart(S, o), set: o.set, moment: mo, strength: strengthPart(x, rs),
+    return { id: r.id, x, fund, lev, stale, hard, danger, gates, usd, ex, plan: pl, ev, odds: od, low: lo, isLow: low, sit: o.sit, kind: setupKind(x, o, mo.parts.dip), state, left, due, known, news: newsPart(S, o), set: o.set, moment: mo, strength: strengthPart(x, rs),
              safety: safetyPart({ x, down: od.down, due, known, usd }), rank, rs, beta: ctx.beta, asOf: r.price_date };
   }
 
   // ------------------------------------------------------------------ the score, with costs (default or the reader's)
   // c: { moment, strength, news, safety (points), gross, se, usual ([average, standard error] with an ordinary week's odds, or null),
-  //      gain (curve), up, hard[], gates[] }
+  //      gain (curve), up, hard[], danger[], gates[] }
   function finish(c, cost) {
     const net = c.gross - cost.roundTrip, sure = (g, se) => (se > 0 ? Phi((g - cost.roundTrip) / se) : g > cost.roundTrip ? 1 : 0);
     const now = sure(c.gross, c.se), usual = c.usual ? sure(c.usual[0], c.usual[1]) : 0, conf = Math.max(now, usual), win = curveAt(CURVE, c.gain, Math.max(0, cost.roundTrip));
@@ -554,12 +558,13 @@
     const two = (x) => Math.round(x * 100) / 100;
     const points = { moment: two(c.moment), strength: two(c.strength), odds: two(odds.win + odds.avg + odds.big), news: two(c.news), safety: two(c.safety) };
     const sum = two(points.moment + points.strength + points.odds + points.news + points.safety), raw = Math.round(sum);
-    const hard = c.hard.slice(), gates = [];
+    const hard = c.hard.slice(), danger = c.danger || [], gates = danger.slice();
     if (!(net > 0)) gates.push(J(`negative expected value: ${pct(net, 2, true)} on average after costs of ${pct(cost.roundTrip, 2)}`, `on average this trade loses money: ${pct(net, 2, true)} after costs of ${pct(cost.roundTrip, 2)}`));
     else if (!(conf >= P_SURE)) gates.push(J(`expected value after costs ${pct(net, 2, true)}, with only ${Math.floor(100 * conf)}% confidence that it is above zero (${Math.round(100 * P_SURE)}% required)`, `the average result after costs is ${pct(net, 2, true)}, but we are only ${Math.floor(100 * conf)}% sure that it is really above zero (${Math.round(100 * P_SURE)}% is needed)`));
     gates.push(...c.gates);
     let score = raw, cap = null;
-    if (hard.length) { if (score > CAP_HARD) { score = CAP_HARD; cap = CAP_HARD; } } else if (gates.length && score > CAP_GATE) { score = CAP_GATE; cap = CAP_GATE; }
+    const most = hard.length ? CAP_HARD : danger.length ? CAP_NEWS : gates.length ? CAP_GATE : 100;
+    if (score > most) { score = most; cap = most; }
     if (!hard.length && score < BUY && !cap) gates.unshift(J(`score ${raw}: at least ${BUY} is required`, `it scores ${raw}; at least ${BUY} is needed`));
     return { score, raw, sum, cap, label: label(score), points, rise: odds, net, conf, seasonal: usual > now, win, hard, gates };
   }
@@ -569,11 +574,11 @@
     const c = core(r, P, ctx);
     if (!c) return null;
     const cost = costs(r, fees);
-    return Object.assign({ id: r.id, core: c, plan: c.plan, cost }, finish({ moment: c.moment.score, strength: c.strength.score, news: c.news.score, safety: c.safety.score, gross: c.ev.gross, se: c.ev.se, usual: c.ev.usual, gain: c.odds.gain, up: c.odds.up, hard: c.hard, gates: c.gates }, cost));
+    return Object.assign({ id: r.id, core: c, plan: c.plan, cost }, finish({ moment: c.moment.score, strength: c.strength.score, news: c.news.score, safety: c.safety.score, gross: c.ev.gross, se: c.ev.se, usual: c.ev.usual, gain: c.odds.gain, up: c.odds.up, hard: c.hard, danger: c.danger, gates: c.gates }, cost));
   }
 
   // the numbers finish() needs, from a row of quick_grades.json
-  const fromRow = (row) => ({ moment: row.pts.moment, strength: row.pts.strength, news: row.pts.news, safety: row.pts.safety, gross: row.ev.g, se: row.ev.se, usual: row.ev.u || null, gain: row.od.gain, up: row.od.up, hard: row.hard || [], gates: row.gates || [] });
+  const fromRow = (row) => ({ moment: row.pts.moment, strength: row.pts.strength, news: row.pts.news, safety: row.pts.safety, gross: row.ev.g, se: row.ev.se, usual: row.ev.u || null, gain: row.od.gain, up: row.od.up, hard: row.hard || [], danger: row.danger || [], gates: row.gates || [] });
 
   // does a market's short-term model (Eq 90) pass its own test? q: quick.json "quick"[market] (horizon weights and the
   // out-of-sample test of buying its top 10% against the average share). Passes when the weighted average of the z-scores of
@@ -621,7 +626,7 @@
 
   const API = { grade, core, finish, fromRow, modelEvidence, facts, adjust, breakout, lowPoints, isLow, stopDist, marketNow, stateOf, beta, official, setups, setupKind, SETUP, momentPart, strengthPart, situation, expected, tilt, odds, curveAt, newsPart,
                 resultsDue, dateKnown, losersEdge, safetyPart, exDividend, plan, show, costs, size, monotonic, label, Phi, leftInYear, tradingDay, closed, iso, dayOf, hm, closeTime, part, pct, KIND, CURVE, H, K1, KT, SHARP, PEG, PARTS, NAMES, LOW, MOMENT, STRENGTH, ODDS,
-                NEWS, SAFETY, BUY, WATCH, CAP_GATE, CAP_HARD, P_SURE, CALM, MIN_TURNOVER_USD, RANK };
+                NEWS, SAFETY, BUY, WATCH, CAP_GATE, CAP_NEWS, CAP_HARD, P_SURE, CALM, MIN_TURNOVER_USD, RANK };
   if (node) module.exports = API;
   if (root && typeof window !== "undefined") root.QUICKGRADE = API;
 })(typeof window !== "undefined" ? window : globalThis);

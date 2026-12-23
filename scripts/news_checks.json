@@ -13,7 +13,8 @@
   "new good company news that isn't in the price yet: +3",
   "share buyback, an event that can go either way, or nothing found: 0",
   "all items together count for -5 to +5",
-  "a cause marked lasting: no Buy"
+  "a cause marked lasting, or an open danger for the company: 59 points at most, so Avoid",
+  "a decision that can go either way (\"block\"): 69 points at most, so no Buy"
  ],
  "groups": [
   {
@@ -1107,7 +1108,7 @@
     "open: the US health regulator (FDA) is looking into injuries (eyes, burns) from its CryoGlow LED face masks since 22 December 2026; no recall so far",
     "https://finance.yahoo.com/healthcare/articles/sharkninja-shares-drop-fda-flags-195119529.html"
    ],
-   "block": [
+   "danger": [
     "the FDA safety review of its CryoGlow LED face masks is open (announced 22 December 2026)",
     "the US health regulator is still looking into injuries from its CryoGlow LED face masks (since 22 December 2026)",
     "https://finance.yahoo.com/healthcare/articles/sharkninja-shares-drop-fda-flags-195119529.html"
