@@ -16,7 +16,7 @@ from .. import config
 from ..data import fundamentals as F
 from ..data import hkex, sectors, us_extra
 from ..data.http import Http
-from ..data.prices import is_current, price_history
+from ..data.prices import is_current, price_history, repair_from_exchange
 from ..equations import text_signals
 
 log = logging.getLogger(__name__)
@@ -301,4 +301,46 @@ def refresh_prices(http: Http, bundles: list[dict], deadline: float | None = Non
         if st is not None:
             os.utime(p, (st.st_atime, st.st_mtime))   # company data keeps its own age
         out["refreshed"] += 1
+    return out
+
+
+def check_hk_prices(http: Http, bundles: list[dict], today: date | None = None, days: int = 14, budget: float = 600) -> dict:
+    """Compare Hong Kong prices with the exchange's own, and repair missing or wrong days (prices.repair_from_exchange):
+    the days kept with the code (hkex.saved_quotations), and the last two weeks from the exchange's daily quotations as
+    far as its site answers (it refuses GitHub's computers: after four days in a row without an answer no more are
+    asked for). Changes the bundles in memory only: the check is repeated in every run. The newest days come first;
+    after `budget` seconds no further day is downloaded (each file is about 20 MB, and only days not read before are
+    downloaded)."""
+    today, start = today or datetime.now(timezone.utc).date(), time.monotonic()
+    out: dict = {"days": [], "saved": 0, "asked": 0, "equal": 0, "corrected": 0, "added": 0, "unclear": [], "repaired": []}
+    hk = [b for b in bundles if b["meta"].get("market") == "HK" and b["meta"].get("hk_code") and b.get("prices") is not None]
+    if not hk:
+        return out
+    quotes = hkex.saved_quotations()
+    out["saved"], silent = len(quotes), 0
+    for k in range(days + 1):
+        d = today - timedelta(days=k)
+        if d in quotes or d.weekday() >= 5:
+            continue
+        if silent >= 4:
+            break
+        if time.monotonic() - start > budget:
+            log.warning("daily quotations of %s and earlier not read: more than %.0f seconds spent", d, budget)
+            break
+        out["asked"] += 1
+        q = hkex.daily_quotations(http, d)
+        silent = 0 if q else silent + 1
+        if q:
+            quotes[d] = q
+    out["days"] = [d.isoformat() for d in sorted(quotes)]
+    for b in hk:
+        code = int(b["meta"]["hk_code"])
+        rows = {d: q[code] for d, q in quotes.items() if code in q}
+        b["prices"], info = repair_from_exchange(b["prices"], rows)
+        for k in ("equal", "corrected", "added"):
+            out[k] += info[k]
+        if info["unclear"]:
+            out["unclear"].append(b["meta"]["id"])
+        if info["corrected"] or info["added"]:
+            out["repaired"].append(b["meta"]["id"])
     return out

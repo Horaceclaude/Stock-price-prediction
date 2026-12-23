@@ -6,6 +6,7 @@
 - Directors' dealings (Disclosure of Interests daily summaries)
 - Daily short-selling turnover and SFC weekly aggregated short positions
 - Stock-option settlement prices and implied volatility (RP006 files)
+- The exchange's own daily quotations (close, high, low, volume), to check and repair the price history
 """
 from __future__ import annotations
 
@@ -179,6 +180,87 @@ def pdf_text(http: Http, url: str, news_id: str | None = None) -> str | None:
     with gzip.open(path, "wt", encoding="utf-8") as fh:
         fh.write(text)
     return text
+
+
+# ---------------------------------------------------------------- the exchange's own daily prices
+_QUOTE = re.compile(r"^[*#+@% ]*?(\d{1,5}) (.{16}) ([A-Z]{3}) +([\d.,]+|-|N/A) +([\d.,]+|-|N/A) +([\d.,]+|-|N/A) +([\d,]+|-)\s*$")
+_QUOTE2 = re.compile(r"^\s{20,}([\d.,]+|-|N/A) +([\d.,]+|-|N/A) +([\d.,]+|-|N/A) +([\d,]+|-)\s*$")
+_SALE = re.compile(r"(?<![\w.,-])([A-Z]?)([\d,]+)-(\d[\d.]*)")
+
+
+def _quote_num(s: str) -> float | None:
+    try:
+        return float(s.replace(",", ""))
+    except ValueError:
+        return None            # "-" or "N/A": no price that day
+
+
+def parse_daily_quotations(text: str) -> dict[int, dict]:
+    """{stock code: {"c" close, "h" high, "l" low, "v" shares traded, "o" first matched trade, "p" previous close, "ccy"}}
+    from HKEX's "Daily Quotations" page (Main Board and trading-only stocks). A share without a trade has no high, low or
+    volume; its close is the exchange's nominal price."""
+    text = re.sub(r"<[^>]+>", "", text).replace("&amp;", "&").replace("\r", "")
+    cut = re.search(r"^ +SALES RECORDS FOR ALL STOCKS\s*$", text, re.M)
+    head, sales = (text[:cut.start()], text[cut.end():]) if cut else (text, "")
+    out: dict[int, dict] = {}
+    lines = head.split("\n")
+    for a, b in zip(lines, lines[1:]):
+        m = _QUOTE.match(a)
+        q = _QUOTE2.match(b) if m else None
+        if q is None or int(m.group(1)) >= 10000 or int(m.group(1)) in out:   # 5-digit codes: warrants, bonds
+            continue
+        out[int(m.group(1))] = {"ccy": m.group(3), "p": _quote_num(m.group(4)), "h": _quote_num(m.group(6)), "v": _quote_num(m.group(7)),
+                                "c": _quote_num(q.group(1)), "l": _quote_num(q.group(3))}
+    end = re.search(r"^ +SALES RECORDS OVER", sales, re.M)
+    code = None
+    for line in (sales[:end.start()] if end else sales).split("\n"):
+        m = re.match(r"^ {0,4}(\d{1,5}) .{16}(.*)$", line)
+        if m and not line.startswith("      "):
+            code, line = int(m.group(1)), m.group(2)
+        if code not in out or out[code].get("o"):
+            continue
+        # the first trade matched by the system: letters mark odd lots, manual, special-lot and pre-opening direct trades
+        for kind, _, price in _SALE.findall(line):
+            if kind in ("", "Y", "U"):
+                out[code]["o"] = float(price)
+                break
+    return out
+
+
+def saved_quotations() -> dict[date, dict[int, dict]]:
+    """Official prices kept with the code (hk_quotes.json: funds only, the days on which the price source was wrong), in
+    the form of daily_quotations. They are there because the exchange's site does not answer GitHub's computers for the
+    daily file (22 Dec 2026: every request refused)."""
+    try:
+        j = json.loads((Path(__file__).parent / "hk_quotes.json").read_text(encoding="utf-8"))
+        return {date.fromisoformat(d): {int(c): dict(zip("chlvo", r)) for c, r in t.items()} for d, t in j["days"].items()}
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        log.warning("saved Hong Kong prices not read: %s", exc)
+        return {}
+
+
+def daily_quotations(http: Http, day: date) -> dict[int, dict] | None:
+    """One trading day's official prices. The page is about 20 MB, so only the parsed table is kept (for good: a past
+    day never changes). None when the exchange has no page for the day (holiday, or not published yet)."""
+    path = Path(config.CACHE) / "hk_quotes" / f"{day:%Y%m%d}.json.gz"
+    if path.exists():
+        with gzip.open(path, "rt", encoding="utf-8") as fh:
+            return {int(k): v for k, v in json.load(fh).items()}
+    raw = http.get(f"https://www.hkex.com.hk/eng/stat/smstat/dayquot/d{day:%y%m%d}e.htm", cache=False, timeout=60, retries=0)
+    if raw is None:
+        return None
+    text = raw.decode("latin-1")
+    if f"DATE: {day.day:02d} {day:%b}".upper() not in text[:20000].upper():
+        log.warning("daily quotations of %s: the page shows another date", day)
+        return None
+    out = parse_daily_quotations(text)
+    if len(out) < 1500:
+        log.warning("daily quotations of %s: only %d rows read, not used", day, len(out))
+        return None
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with gzip.open(path, "wt", encoding="utf-8") as fh:
+        json.dump(out, fh, separators=(",", ":"))
+    return out
 
 
 # ---------------------------------------------------------------- statement parser

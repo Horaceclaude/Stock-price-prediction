@@ -44,6 +44,8 @@ jobs:
   prices:
     if: contains(github.event.inputs.what || '', 'prices')
     runs-on: ubuntu-latest
+    env:
+      SEC_CONTACT_EMAIL: ${{ vars.SEC_CONTACT_EMAIL }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

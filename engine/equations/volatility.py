@@ -128,7 +128,11 @@ def fit_garch(returns, kind: str = "gjr", dist: str = "t", horizon: int = TRADIN
 def _fit_garch_window(r, kind: str, dist: str, horizon: int) -> dict:
     from arch import arch_model
 
-    r = r * 100.0  # percent for numerical stability
+    # In percent for numerical stability. A cash-like fund (Treasury bills) moves less than 0.1% a day: its returns are
+    # scaled up further, to a standard deviation of 1, or the optimiser stops at meaningless parameters.
+    sd = float(np.std(r.values))
+    k = 100.0 if not (0 < sd < 0.001) else 1.0 / sd
+    r = r * k
     model = arch_model(r, mean="Constant", vol="GARCH", p=1, o=1 if kind == "gjr" else 0, q=1,
                        dist="t" if dist == "t" else "normal", rescale=False)
     with warnings.catch_warnings():
@@ -149,21 +153,24 @@ def _fit_garch_window(r, kind: str, dist: str, horizon: int) -> dict:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         fc = res.forecast(horizon=horizon, reindex=False)
-    path = fc.variance.values[-1] / 1e4
+    path = fc.variance.values[-1] / k**2
+    # a fit that says the price will move over 5 times as much as it ever did on average is broken, not a forecast
+    if not np.all(np.isfinite(path)) or path.min() < 0 or path.mean() > 25 * sd**2 * max(1.0, 63 / horizon):
+        return {"ok": False, "reason": "unusable forecast (far above the price's own movement)"}
     std_resid = (res.resid / res.conditional_volatility).dropna().values
     return {
         "ok": True,
         "kind": kind,
         "dist": dist,
-        "mu_daily": float(p.get("mu", 0.0) / 100.0),
-        "omega": float(omega / 1e4),
+        "mu_daily": float(p.get("mu", 0.0) / k),
+        "omega": float(omega / k**2),
         "alpha": float(alpha),
         "gamma": float(gamma),
         "beta": float(beta),
         "nu": float(nu) if np.isfinite(nu) else None,
         "persistence": float(persistence),
-        "long_run_vol_annual": float(np.sqrt(omega / 1e4 / (1 - persistence) * TRADING_DAYS)),
-        "current_var_daily": float((res.conditional_volatility.iloc[-1] / 100.0) ** 2),
+        "long_run_vol_annual": float(np.sqrt(omega / k**2 / (1 - persistence) * TRADING_DAYS)),
+        "current_var_daily": float((res.conditional_volatility.iloc[-1] / k) ** 2),
         "next_var_daily": float(path[0]),
         "var_h": float(path.sum()),
         "var_path": [float(v) for v in path],

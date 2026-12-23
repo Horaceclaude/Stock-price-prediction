@@ -23,6 +23,7 @@ import numpy as np
 import pandas as pd
 
 from . import config
+from .data import filings as FIL
 from .data import fundamentals as F
 from .data import macro
 from .data.http import Http
@@ -273,6 +274,16 @@ def main(argv=None):
     # prices up to each market's latest close, however recent the rest of a bundle is (runs follow each close)
     px_stats = COL.refresh_prices(http, bundles, deadline=t0 + budget * 0.75)
     log.info("daily prices after the latest close: %s", px_stats)
+    # Hong Kong: the exchange's own prices, as far as they can be read; missing or wrong days are repaired
+    if "HK" in markets:
+        try:
+            chk = COL.check_hk_prices(http, bundles)
+            log.info("Hong Kong prices checked against the exchange's own (%d days, %d of them kept with the code; last %s; %d days asked "
+                     "for): %d days equal, %d corrected, %d added in %d securities; not comparable: %s", len(chk["days"]), chk["saved"],
+                     (chk["days"] or ["none"])[-1], chk["asked"], chk["equal"], chk["corrected"], chk["added"], len(chk["repaired"]),
+                     chk["unclear"][:20])
+        except Exception as exc:  # noqa: BLE001  (the prices as downloaded stay)
+            log.warning("Hong Kong prices not checked: %s", exc)
     # tonight's universe decides what each security is (a cached bundle may predate a change, e.g. ETF tags)
     rowmap = uni.set_index("id").to_dict("index")
     for b in bundles:
@@ -304,6 +315,22 @@ def main(argv=None):
     bundles = keep
     stocks_only = [b for b in bundles if not b["meta"]["is_etf"]]
     log.info("analysing %d securities (%d ETFs)", len(bundles), len(bundles) - len(stocks_only))
+
+    # official company news of the last weeks (SEC filings, HKEXnews announcements): keeps the results calendar current
+    # and tells the quick-trade score whether a fall came with company news. It never stops the run.
+    filings: dict = {}
+    try:
+        prev = Path(config.STORE) / "site_data" / "filings.json"
+        filings = FIL.collect(http, [{k: b["meta"].get(k) for k in ("id", "market", "is_etf", "cik", "hk_code")} for b in bundles],
+                              old=json.loads(prev.read_text()) if prev.exists() else None)
+        days = filings.pop("results", {})
+        for b in stocks_only:
+            b["events"] = FIL.merge_results(b.get("events"), days.get(b["meta"]["id"], []), b["meta"]["market"])
+        log.info("official company news read for %s stocks, %d with news in the last %d days; not read: %s (%.0fs)",
+                 filings["read"], len(filings["securities"]), filings["window_days"],
+                 {k: len(v) for k, v in filings["missed"].items()}, time.time() - t0)
+    except Exception as exc:
+        log.warning("official company news not read: %s", exc)
 
     # FX: reporting currency -> trading currency
     fx_hist, fx_now = {}, {}
@@ -527,6 +554,13 @@ def main(argv=None):
         alloc[m + "_growth"] = allocate.build([dict(r, scorecard=r.get("scorecard_growth") or r["scorecard"]) for r in ok], adj, m)
         log.info("%s portfolios built", m)
     export(ok, models, rf, http, markets, a.phase, t0, alloc)
+    # the official news list for the website (the last good copy when tonight's could not be read)
+    if filings:
+        jdump(filings, Path(config.BUILD) / "data" / "filings.json")
+    else:
+        prev = Path(config.STORE) / "site_data" / "filings.json"
+        if prev.exists():
+            shutil.copy(prev, Path(config.BUILD) / "data" / "filings.json")
     # chart data: daily bars from tonight's prices, then the last five days of 5-minute bars while time allows
     try:
         idx_px = {name: price_history(http, sym) for name, sym, m in (("_GSPC", "^GSPC", "US"), ("_HSI", "^HSI", "HK")) if m in markets}

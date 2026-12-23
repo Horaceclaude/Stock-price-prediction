@@ -131,6 +131,14 @@ def _chart_frame(res: dict) -> pd.DataFrame | None:
     df = df[~df.index.duplicated(keep="last")].sort_index()
     df = df[df["close"].notna() & (df["close"] > 0)]
     df.attrs["currency"] = res.get("meta", {}).get("currency")
+    # a dividend whose day has no price yet: kept aside for repair_from_exchange, which can add the missing day
+    lost: dict[str, float] = {}
+    for ev in (res.get("events", {}).get("dividends") or {}).values():
+        d = pd.Timestamp(ev["date"] + offset, unit="s").normalize()
+        if len(df) and d > df.index[-1] - pd.Timedelta(days=30) and d not in df.index:
+            lost[d.date().isoformat()] = lost.get(d.date().isoformat(), 0.0) + float(ev["amount"])
+    if lost:
+        df.attrs["dividends_without_price"] = lost
     return df
 
 
@@ -228,10 +236,88 @@ def price_history(http: Http, symbol: str, max_age_hours: float | None = None) -
             return old
         return None
     currency = df.attrs.get("currency")
+    if path.exists() and symbol_market(symbol) == "HK":
+        try:
+            df, kept = keep_known_days(df, pd.read_parquet(path))
+            if kept:
+                log.info("%s: %d day(s) the price source has lost are kept from the previous download", symbol, kept)
+        except Exception as exc:  # noqa: BLE001  (the new download as it is)
+            log.warning("%s: previous download not compared: %s", symbol, exc)
     df.to_parquet(path)
     df.attrs["currency"] = currency
     df.attrs["stale_days"] = 0
     return df
+
+
+def keep_known_days(new: pd.DataFrame, old: pd.DataFrame | None, days: int = 45) -> tuple[pd.DataFrame, int]:
+    """Days the price source had and lost again. Yahoo's daily history of Hong Kong funds runs days behind: the last
+    day comes from the closing quote (fill_closed_day), and a day later that day is missing (21 Dec 2026: all 60 funds)
+    or replaced by a made-up bar without volume (18 Dec: 21 funds). Every day of the last `days` days that the previous
+    copy has with volume, and the new one lacks or has without volume, is taken from the previous copy. Nothing is kept
+    when the two copies differ by more than 2% on a day both have (a share split). Returns (prices, days kept)."""
+    if old is None or not len(old) or not {"close", "high", "low", "open", "volume"} <= set(old.columns):
+        return new, 0
+    last = old[(old.index > new.index[-1] - pd.Timedelta(days=days)) & (old["volume"] > 0) & (old["close"] > 0)]
+    rows = {d: {"c": r["close"], "h": r["high"], "l": r["low"], "v": r["volume"], "o": r["open"]} for d, r in last.iterrows()}
+    out, info = repair_from_exchange(new, rows, gaps_only=True)
+    return out, info["added"] + info["corrected"]
+
+
+def repair_from_exchange(df: pd.DataFrame, rows: dict, tol: float = 2e-4, gaps_only: bool = False) -> tuple[pd.DataFrame, dict]:
+    """Check the last days of a Hong Kong price history against the exchange's own daily quotations and repair it.
+
+    rows: {date: {"c" close, "h" high, "l" low, "v" shares traded, "o" first trade} or None} (hkex.daily_quotations).
+    Seen on 22 Dec 2026: 21 of 60 funds had a made-up bar for 18 Dec (no volume, a price between two price steps, some
+    15% too low) and none had 21 Dec. A day the exchange traded is added when it is missing and corrected when its close
+    differs; days without a trade are left alone. When a day with volume differs by more than 2%, the two sources don't
+    show the same thing (a share split, another counter): then nothing is changed. gaps_only: `rows` is no better than
+    the history itself (keep_known_days), so only missing days and days without volume are filled from it."""
+    info = {"equal": 0, "corrected": 0, "added": 0, "unclear": 0}
+    if df is None or not len(df) or "close" not in df:
+        return df, info
+    known = {pd.Timestamp(d): o for d, o in rows.items() if o and o.get("c") and o.get("v")}
+    both = [d for d in known if d in df.index and df.loc[d, "volume"] > 0]
+    if any(abs(df.loc[d, "close"] / known[d]["c"] - 1) > 0.02 for d in both):
+        info["unclear"] = 1
+        return df, info
+    lost = df.attrs.get("dividends_without_price") or {}
+    first, fixes = df.index[0], {}
+    for d, o in sorted(known.items()):
+        if d < first:
+            continue
+        hi, lo = max(o.get("h") or o["c"], o["c"]), min(o.get("l") or o["c"], o["c"])
+        if d in df.index:
+            r = df.loc[d]
+            same = abs(r["close"] / o["c"] - 1) <= tol
+            if gaps_only and r["volume"] > 0:
+                info["equal"] += 1
+                continue
+            if same and r["volume"] > 0 and abs(r["high"] / hi - 1) <= tol and abs(r["low"] / lo - 1) <= tol:
+                info["equal"] += 1
+                continue
+            info["equal" if same else "corrected"] += 1
+            f, div = r["adjclose"] / r["close"], r.get("dividend", 0.0)
+            start = r["open"] if same and r["open"] > 0 else (o.get("o") or o["c"])
+            vol = r["volume"] if same and r["volume"] > 0 else o["v"]
+        else:
+            info["added"] += 1
+            later = df.index[df.index > d]
+            f = 1.0
+            if len(later):                               # the dividend adjustment of the day after, one step back
+                n = df.loc[later[0]]
+                f = n["adjclose"] / n["close"] * (1 - (n.get("dividend", 0.0) or 0.0) / o["c"])
+            div, start, vol = lost.get(d.date().isoformat(), 0.0), o.get("o") or o["c"], o["v"]
+        fixes[d] = {"open": min(max(start, lo), hi), "high": hi, "low": lo, "close": o["c"], "volume": vol, "adjclose": o["c"] * f, "dividend": div}
+    if not fixes:
+        return df, info
+    out = df.copy()
+    for d, row in fixes.items():
+        for k, v in row.items():
+            if k in out.columns:
+                out.loc[d, k] = float(v)
+    out = out.sort_index()
+    out.attrs.update(df.attrs)
+    return out, info
 
 
 def adjusted_ohlc(df: pd.DataFrame) -> pd.DataFrame:
