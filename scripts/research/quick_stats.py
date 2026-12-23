@@ -518,16 +518,16 @@ def sign_effects(D, J, F, per):
     return out
 
 
-def loser_effect(D, X, J, F, y0, y1):
-    """US stocks down 20%+ over 12 months, bought in the last 5 trading days of the year: one number per December, in typical days
-    (the same in percent is only for the page: year, extra, stock-days). The rebound of a loser that has not run up; it is taken to
+def loser_effect(D, J, F, y0, y1):
+    """US stocks down 20%+ over 12 months, bought in the last 5 trading days of the year: one number per December against equally jumpy
+    stocks on the same day, as every other effect, in typical days (the same in percent is only for the page: year, extra, stock-days). The rebound of a loser that has not run up; it is taken to
     fade in a straight line to nothing as the price runs up (least squares: result = effect x share)."""
     v, n = [], D["n"]
     for y in range(max(2013, y0), min(2025, y1) + 1):
         q = (F["loser"] > 0) & ~D["soon"] & (D["yr"] == y)[:, None] & np.isfinite(J)
         if q.sum() >= 5:
             w = F["loser"][q].astype(float)
-            v.append((y, *(float(np.median([(w * k[q] / z).sum() / (w * w).sum() for k in (J, X)])) for z in (1, n[q])), int(q.sum())))
+            v.append((y, *(float((w * J[q] / z).sum() / (w * w).sum()) for z in (1, n[q])), int(q.sum())))
     a, w = np.array([x[2] for x in v]), np.array([min(x[3], 50) for x in v], float)
     mu = (a * w).sum() / w.sum()
     se = np.sqrt((w ** 2 * (a - mu) ** 2).sum()) / w.sum() * np.sqrt(len(a) / (len(a) - 1))
@@ -682,7 +682,7 @@ def prepare(folder: Path, m: str) -> SimpleNamespace:
         per = full & (D["yr"] <= y1)
         base, eff, tab, years = market_average(D, y1), sign_effects(D, J, F, per), tables(D, o, per, plans), None
         if m == "US":
-            eff["loser"], years = loser_effect(D, X, J, F, 2013, y1)
+            eff["loser"], years = loser_effect(D, J, F, 2013, y1)
         return SimpleNamespace(base=base, eff=eff, tab=tab, gap=trade_gap(D, R, y1), years=years)
 
     def scored(M, z):                                           # the finished score on the days z, with the averages M

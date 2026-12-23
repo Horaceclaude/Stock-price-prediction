@@ -77,6 +77,8 @@ jobs:
           mkdir -p build && cp -r site/* build/
           cp -r store/site_data build/data
           [ -f build/data/quick.json ] || python scripts/quick_from_site_data.py build/data
+          # analysts' actions and bad news, kept by the live job (engine/headlines.py)
+          git fetch -q --depth 1 origin live && git show FETCH_HEAD:headlines.json > headlines.tmp && mv headlines.tmp build/data/headlines.json || echo "no newer news list (analysts' actions, bad news): the pages show its age"
           node scripts/quick_grades.js build/data || echo "quick-trade grades failed (the site works without them)"
 
       - uses: actions/configure-pages@v5

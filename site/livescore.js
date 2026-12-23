@@ -111,7 +111,7 @@
     const none = o.kind === "close" && o.day < o.date;
     if ((o.kind === "wait" || none) && o.ses === "regular") return j(pair(`<b>${n}: open, first prices awaited.</b> Shown: scores at the close of ${last}${none ? "" : ", with the official company news up to now"}.`, `<b>${n}: just opened, we are waiting for the first prices.</b> You see the scores from the closing prices of ${last}${none ? "" : ", with the official company news up to now"}.`), m === "HK" ? pair(" Hong Kong prices are delayed by 15 minutes, so the first ones arrive about 09:50.", " Hong Kong prices come 15 minutes late, so the first ones arrive at about 09:50.") : pair(""), pair(at ? ` Last updated ${esc(at)}.` : ""), nxt);
     const when = open(), first = m === "HK" ? ["; the first prices arrive about 09:50", ", and the first prices reach us at about 09:50"] : ["", ""];
-    const live = when ? pair(` Live scores start again with the opening ${esc(when)}${first[0]}.`, ` Live scores start again when the market opens ${esc(when)}${first[1]}.`) : pair("");
+    const live = when ? pair(` Live scores start with the opening ${esc(when)}${first[0]}.`, ` Live scores start when the market opens ${esc(when)}${first[1]}.`) : pair("");
     if (o.kind === "wait" || o.kind === "done") return j(pair(`<b>${n}: scores at the close of ${last}</b>, with the official company news up to now.`, `<b>${n}: scores from the closing prices of ${last}</b>, with the official company news up to now.`), pair(` Last updated ${esc(at)}.`), live);
     return j(pair(`<b>${n}: scores at the close of ${last}</b> (official closing prices).`, `<b>${n}: scores from the closing prices of ${last}</b> (the official ones).`), live);
   }

@@ -468,3 +468,52 @@ def test_regime_model_gives_the_same_answer_every_time():
     state = np.random.get_state()[1][:5].tolist()
     TS.hamilton_regimes(r)
     assert np.random.get_state()[1][:5].tolist() == state   # the global generator is left as it was
+
+
+# ------------------------------------------------- the fast versions give exactly the numbers of the plain ones
+def _ic_day_by_day(panel, feature, target, min_n=20):
+    out = {}
+    with np.errstate(invalid="ignore", divide="ignore"):
+        for d, g in panel[["date", feature, target]].dropna().groupby("date"):
+            if len(g) >= min_n and g[feature].nunique() > 1:
+                out[d] = g[feature].rank().corr(g[target].rank())
+    return pd.Series(out, dtype=float).sort_index()
+
+
+def test_ic_series_of_all_dates_at_once_equals_one_date_after_the_other():
+    rng = np.random.default_rng(1)
+    for k in range(21):
+        days, names = int(rng.integers(1, 40)), int(rng.integers(5, 90))
+        d = pd.to_datetime("2020-01-01") + pd.to_timedelta(rng.integers(0, days, days * names), "D")
+        x = rng.normal(size=days * names)
+        y = rng.normal(size=days * names) + .1 * x
+        if k % 3 == 0:                                            # many equal values
+            x, y = np.round(x, 1), np.round(y, 1)
+        if k % 7 == 0:                                            # the same target for all: no correlation
+            y[:] = 1.0
+        x[rng.random(len(x)) < .1] = np.nan
+        y[rng.random(len(y)) < .1] = np.nan
+        p = pd.DataFrame({"date": d.strftime("%Y-%m-%d") if k % 4 == 1 else d, "f": x, "t": y})
+        a, b = _ic_day_by_day(p, "f", "t"), combine.ic_series(p, "f", "t")
+        assert list(a.index) == list(b.index) and np.array_equal(a.to_numpy(), b.to_numpy(), equal_nan=True), k
+
+
+def test_kalman_filter_equals_the_textbook_steps_in_numpy():
+    rng = np.random.default_rng(2)
+    x = rng.normal(0, .01, 400)
+    y = 1.3 * x + rng.normal(0, .01, 400)
+    qa, qb, r = 1e-8, 1e-4, 1e-4
+    a, b, p00, p01, p11, ll = 0.0, 1.0, 1.0, 0.0, 1.0, 0.0
+    A, B = [], []
+    for t in range(400):
+        p00, p11 = p00 + qa, p11 + qb
+        h0, h1 = p00 + p01 * x[t], p01 + p11 * x[t]
+        S = h0 + h1 * x[t] + r
+        k0, k1, v = h0 / S, h1 / S, y[t] - (a + b * x[t])
+        a, b = a + k0 * v, b + k1 * v
+        p00, p01, p11 = p00 - k0 * h0, p01 - k0 * h1, p11 - k1 * h1
+        ll += -0.5 * (np.log(2 * np.pi * S) + v * v / S)
+        A.append(a)
+        B.append(b)
+    al, be, lik = timeseries._kalman_run(y, x, qa, qb, r)
+    assert np.array_equal(al, np.array(A)) and np.array_equal(be, np.array(B)) and lik == ll

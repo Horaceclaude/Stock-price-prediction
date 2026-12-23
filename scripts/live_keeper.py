@@ -13,6 +13,8 @@ watchdog: one that finds a live run already working ends at once.
 What it does, every few minutes on weekdays:
   * Hong Kong 09:35-12:25 and 13:10-16:35 HKT (prices delayed 15 minutes): every 2 minutes;
   * US pre-market 04:00-09:30 and after hours 16:00-20:15 New York time: every 4 minutes; regular session every 2;
+  * every 10 minutes: the two public news feeds with analysts' actions and bad news (engine/headlines.py), judged by fixed rules
+    (scripts/news_rules.js); no AI is asked anywhere;
   * the scores move with the prices of the regular session only; the refreshes at the Hong Kong lunch break (the last one
     before 13:00) and at noon in New York are kept as marked updates of the day;
   * pushes the files to the branch "live" (one commit, replaced each time), which the website reads;
@@ -44,6 +46,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from engine.data.http import Http  # noqa: E402
 import live_news as LN  # noqa: E402
+from engine import headlines as HL  # noqa: E402
 import live_prices as LP  # noqa: E402
 
 API = "https://api.github.com"
@@ -54,7 +57,12 @@ STEP_GAP_S = 120                                     # the second full update of
 SUCCESSOR_WITHIN_H = 12                              # keep the chain going if a market trades within this time
 ALIGN_S = 20                                         # fetch 20 s after each 2- or 4-minute mark
 NEWS_S = 240                                         # the official company news is asked for at most this often
+FEED_S = 600                                         # the two news feeds with analysts' actions and bad news: at most this often
+FEED_ALARM_H = 96                                    # the owner is told when a feed has been silent for this long (longer than a weekend)
+FEED_GAP_S, FEED_PAGES, FEED_FIRST = 1.5, HL.PAGES, 130     # seconds between two pages; pages at one visit; pages when the list starts anew
 OVERLAP_S = 150                                      # the next run is started this long before the end, so it is ready to take over
+NAMES = {"HK": "Hong Kong", "US": "United States"}
+ALARM, ALARM_MIN, ALARM_CHECK_S = "The website gets no fresh data", 60, 1800      # the title of the alarm; after how many minutes; how often it is checked
 CALLS = "abcd"                                       # an open page may ask this often for one update (see Branch.publish)
 SIGNS = 40                                           # how many of the latest updates keep their signpost
 
@@ -79,6 +87,67 @@ def patiently(what: str, f, tries: int = 4, wait_s: float = 15):
                 raise
             print(f"{what}: {type(exc).__name__} {exc}; trying again", flush=True)
             time.sleep(wait_s * i)
+
+
+def keep_timers(repo: str, token: str) -> int:
+    """GitHub switches a public repository's timers off after 60 days without a change to the code. Switching each one on again,
+    as this does once per run, starts the 60 days anew. How many were done; a refusal changes nothing else."""
+    n = 0
+    try:
+        for w in (gh("GET", f"/repos/{repo}/actions/workflows?per_page=50", token) or {}).get("workflows") or []:
+            if w.get("state") in ("active", "disabled_inactivity") and str(w.get("path")).startswith(".github/"):
+                gh("PUT", f"/repos/{repo}/actions/workflows/{w['id']}/enable", token)
+                n += 1
+    except (RuntimeError, OSError) as exc:
+        print("keeping the timers on:", exc, flush=True)
+    return n
+
+
+def trouble(now: datetime, markets: dict, closing: dict, feeds_read: str | None = None) -> list[str]:
+    """What the owner should know, in simple words: no new prices for an hour while a market trades, or closing prices that are a
+    trading day behind. closing: {market: day of the closing prices the scores are built on}, looked at while that market trades.
+    feeds_read: when the news feed with analysts' actions was last read."""
+    out = []
+    if feeds_read and (now - datetime.fromisoformat(feeds_read.replace("Z", "+00:00"))).total_seconds() > FEED_ALARM_H * 3600:
+        out.append(f"Analysts' actions and news articles: the feed ({HL.FEED}) could not be read since {feeds_read}. They count as neutral until it works again.")
+    for m, name in NAMES.items():
+        x, lt = markets.get(m) or {}, LP.local(m, now)
+        if LP.phase(m, now)[0] != "regular" or x.get("no_trading_today") or lt.hour * 60 + lt.minute < LP.regular(m, lt.date().isoformat())[0] + 60:
+            continue
+        try:
+            quiet = (now - datetime.fromisoformat(x["good"].replace("Z", "+00:00"))).total_seconds() / 60
+        except (KeyError, AttributeError, ValueError):
+            quiet = 999
+        if quiet >= ALARM_MIN:
+            out.append(f"{name}: no new prices for {'more than ' + str(ALARM_MIN) if quiet > 900 else round(quiet)} minutes, although the market is open. "
+                       "The price source (Yahoo Finance) is down or has changed.")
+        day = lt.date() - timedelta(days=1)
+        while not trades_on(m, day):
+            day -= timedelta(days=1)
+        if closing.get(m) and closing[m] < day.isoformat():
+            out.append(f"{name}: the update after the close has not come through. The newest closing prices are of {closing[m]}, they should be "
+                       f"of {day.isoformat()}.")
+    return out
+
+
+def alarm(repo: str, token: str, bad: list[str]) -> str:
+    """One open issue in the repository while something is wrong (GitHub e-mails its owner), closed when all is well again."""
+    try:
+        have = [x for x in gh("GET", f"/repos/{repo}/issues?state=open&per_page=50", token) or [] if isinstance(x, dict) and x.get("title") == ALARM and "pull_request" not in x]
+        if bad and not have:
+            gh("POST", f"/repos/{repo}/issues", token, {"title": ALARM, "body": "The website's own check found:\n\n" + "\n".join(f"- {b}" for b in bad)
+               + "\n\nThe website shows the age of its prices and never shows old ones as new. The jobs keep trying by themselves, and this message is "
+                 "closed by itself when all is well again. If it stays open for more than two trading days, the program needs a repair."})
+            return "opened"
+        if not bad and have:
+            for x in have:
+                gh("POST", f"/repos/{repo}/issues/{x['number']}/comments", token, {"body": "All is well again: new prices and closing data have arrived."})
+                gh("PATCH", f"/repos/{repo}/issues/{x['number']}", token, {"state": "closed"})
+            return "closed"
+    except (RuntimeError, OSError) as exc:
+        print("the alarm could not be written:", exc, flush=True)
+        return "failed"
+    return "open" if bad else "none"
 
 
 def active_runs(repo: str, token: str) -> list[dict]:
@@ -255,7 +324,7 @@ class Branch:
         which holds the status and the version (commit) of the files. A name asked for too early stays "not found" for a minute,
         hence several calls: a page asks for the first a few seconds after the promised time, then for the next one."""
         signs = self.folder / "next"
-        self.git("add", "-A", "--", ".", ":(exclude)next")
+        self.git("add", "-A", "--", ".", ":(exclude)next", ":(exclude)*.tmp")
         tree = self.git("write-tree").stdout.strip()
         v = self.git("commit-tree", tree, "-m", msg).stdout.strip()
         status = {}
@@ -270,7 +339,7 @@ class Branch:
         old = sorted(signs.glob("*.json"), key=lambda p: p.name.split("-")[1])[:-SIGNS * len(CALLS)]
         for p in old:
             p.unlink()
-        self.git("add", "-A")
+        self.git("add", "-A", "--", ".", ":(exclude)*.tmp")
         top = self.git("commit-tree", self.git("write-tree").stdout.strip(), "-p", v, "-m", msg).stdout.strip()
         self.git("update-ref", "refs/heads/live", top)
         for i in range(3):
@@ -336,6 +405,26 @@ def read_news(out: Path, market: str, index_rows: list[dict], http: Http, site: 
     return data
 
 
+def read_feeds(out: Path, index_rows: list[dict], http: Http, now: datetime) -> dict:
+    """The two public news feeds (engine/headlines.py), kept in <out>/headlines.json. Runs beside everything else: what it finds
+    counts from the next update of the scores. A feed that can't be read leaves the list as it is, with the time of the last reading."""
+    http.open_circuit.clear()
+    http.failures.clear()
+    path = out / "headlines.json"
+    try:
+        state = json.loads(path.read_text())
+    except (OSError, ValueError):
+        state = None
+    known, t0 = len((state or {}).get("names") or {}), time.time()
+    state = HL.refresh(state, http, index_rows, now, pages=FEED_PAGES if state else FEED_FIRST)
+    temp = path.with_suffix(".tmp")                      # never published: a half-written file must not go out
+    temp.write_text(json.dumps(state, ensure_ascii=False, separators=(",", ":")))
+    os.replace(temp, path)
+    res = {"feeds": state["read"], "failed": state["failed"], "names": len(state["names"]), "before": known, "gap": state.get("gap"), "seconds": round(time.time() - t0)}
+    print(json.dumps(res), flush=True)
+    return res
+
+
 def score(out: Path, market: str, reading: Future, now: datetime) -> dict:
     """The quick-trade scores of one market from the prices just fetched and the news just read. A failure leaves the last
     scores as they are (the website shows their age) and is written to status.json."""
@@ -349,7 +438,7 @@ def score(out: Path, market: str, reading: Future, now: datetime) -> dict:
         res = json.loads(r.stdout.strip().splitlines()[-1])
         print(json.dumps(res), flush=True)
         return {"ok": not res["off"], "updated": stamp, "why": res["off"], "live": res["live"], "waiting": res["waiting"], "done": res["done"],
-                "not_updated": res["not_updated"], "counts": res["counts"], "news_ok": res["news_ok"], "seconds": round(time.time() - t0)}
+                "not_updated": res["not_updated"], "counts": res["counts"], "from": res.get("from"), "news_ok": res["news_ok"], "seconds": round(time.time() - t0)}
     except Exception as exc:  # noqa: BLE001  (whatever went wrong with the scores, the prices go out)
         print(f"scores of {market} not updated: {type(exc).__name__} {exc}", flush=True)
         return {"ok": False, "updated": stamp, "why": "failed"}
@@ -409,17 +498,19 @@ def main(argv=None):
     temp = Path(os.environ.get("RUNNER_TEMP", "/tmp"))
     http, news_http = Http(cache_dir=temp / "live_cache", gaps={LP.HOST: LP.GAP_S}), Http(cache_dir=temp / "live_cache")
     site = SiteData(temp / "live_site_data", repo, token)
-    pool = ThreadPoolExecutor(1)                         # reads the news while the prices are downloaded
+    feed_http = Http(cache_dir=temp / "live_cache", gaps={"www.defenseworld.net": FEED_GAP_S})
+    pool, feed_pool = ThreadPoolExecutor(1), ThreadPoolExecutor(1)      # read the official news and the news feeds while the prices are downloaded
+    feeds: tuple[float, Future | None] = (0, None)
     due: dict[str, float] = {}
     slow: dict[str, int] = {}
     tried: dict[str, tuple[int, float]] = {}
     news: dict[str, tuple[float, Future]] = {}           # when the news of a market was last asked for, and the answer
-    handed = False
+    handed, closing, checked = False, {}, 0.0
     now = datetime.now(timezone.utc)
     if first_work(now, done) - now > timedelta(hours=SUCCESSOR_WITHIN_H):
         print(f"nothing to do before {first_work(now, done):%a %H:%M} UTC; the watchdog timer starts a run later", flush=True)
         return
-    print(f"keeping live prices until {datetime.fromtimestamp(deadline, timezone.utc):%H:%M} UTC", flush=True)
+    print(f"keeping live prices until {datetime.fromtimestamp(deadline, timezone.utc):%H:%M} UTC; timers switched on: {keep_timers(repo, token)}", flush=True)
 
     while time.time() < deadline - 20:
         now = datetime.now(timezone.utc)
@@ -450,6 +541,10 @@ def main(argv=None):
             if not reading or now.timestamp() - asked >= NEWS_S - 10 or (reading.done() and reading.exception()):
                 reading = pool.submit(read_news, Path(a.out), m, index_rows, news_http, site, now)
                 news[m] = (now.timestamp(), reading)
+            if now.timestamp() - feeds[0] >= FEED_S - 10 and (feeds[1] is None or feeds[1].done()):
+                if feeds[1] is not None and feeds[1].exception():
+                    print("reading the news feeds:", type(feeds[1].exception()).__name__, feeds[1].exception(), flush=True)
+                feeds = (now.timestamp(), feed_pool.submit(read_feeds, Path(a.out), index_rows, feed_http, now))
             try:
                 res = LP.run(Path(a.out), m, index_rows, http, budget_s=240, now=now, sess=sess)
             except Exception as exc:  # noqa: BLE001  (the website shows the age of the last prices; the next round tries again)
@@ -462,10 +557,19 @@ def main(argv=None):
             promised += signpost(m, markets.get(m))
             markets[m] = {"session": sess, "updated": stamp(now), "day": res["day"],
                           "ok": res["ok"], "failed": res["kept"] + res["failed"], "every_s": every, "next": stamp(due[m]),
-                          "no_trading_today": no_trading}
+                          "no_trading_today": no_trading, "good": stamp(now) if res["ok"] > res["kept"] + res["failed"] else (markets.get(m) or {}).get("good")}
             print(json.dumps(res), flush=True)
             markets[m]["scores"] = score(Path(a.out), m, reading, now)
             changed.append(m)
+            if markets[m]["scores"].get("from"):
+                closing[m] = markets[m]["scores"]["from"]
+        if time.time() - checked >= ALARM_CHECK_S and any(LP.phase(m, now)[0] == "regular" for m in NAMES):
+            try:
+                feeds_read = json.loads((Path(a.out) / "headlines.json").read_text())["read"].get("us")
+            except (OSError, ValueError, KeyError):
+                feeds_read = None
+            checked, bad = time.time(), trouble(now, markets, closing, feeds_read)
+            print("check of the website's data:", bad or "all well", "| alarm:", alarm(repo, token, bad), flush=True)
         for key, inputs in due_updates(now, held(done, tried, now), phase_name):
             try:
                 dispatch(repo, token, "nightly.yml", inputs)

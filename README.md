@@ -280,6 +280,6 @@ site/               the static website (reads build/data/*.json); chart.js, indi
                     costs, break-even) are shared by every card; vendor/ holds Lightweight Charts
 scripts/            quick_grades.js scores every security at each deploy, live_grades.js every 2 minutes during the day;
                     quick_stats.json and quick_midday.json hold the history tests, made by
-                    scripts/research/; news_checks.json is the news checked by a person
+                    scripts/research/; news_rules.js judges the news by fixed rules (no AI)
 .github/workflows/  full update (after each close), live prices (every 2 minutes, keeps itself running), news, tests
 ```

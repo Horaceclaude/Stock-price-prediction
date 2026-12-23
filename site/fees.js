@@ -9,11 +9,11 @@
   const M = (typeof module !== "undefined" && module.exports) ? require("./metrics.js") : root.METRICS;
 
   // per side, as a share of the trade value. Hong Kong: stamp duty 0.10% (not on ETFs and REITs), SFC levy
-  // 0.0027%, AFRC levy 0.00015%, HKEX trading fee 0.00565%, CCASS settlement about 0.002%; brokerage 0.03%.
-  // US: no commission at most online brokers; SEC fee on sales, about 0.0014% per side on average.
-  const HK_STAMP = 0.001, HK_LEVIES = 0.000027 + 0.0000015 + 0.0000565 + 0.00002;
+  // 0.0027%, AFRC levy 0.00015%, HKEX trading fee 0.00565%, CCASS settlement 0.0042% (since June 2025); brokerage 0.03%.
+  // US: no commission at most online brokers; SEC fee on sales, $20.60 per million since 4 April 2026: 0.00103% per side on average.
+  const HK_STAMP = 0.001, HK_LEVIES = 0.000027 + 0.0000015 + 0.0000565 + 0.000042;
   const BASE = { HK: { position: 10000, minComm: 0, brokerage: 0.0003 }, US: { position: 1000, minComm: 0, brokerage: 0 } };
-  const exchangeDefault = (r) => (r.market === "HK" ? (stamped(r) ? HK_STAMP : 0) + HK_LEVIES : 0.000014);
+  const exchangeDefault = (r) => (r.market === "HK" ? (stamped(r) ? HK_STAMP : 0) + HK_LEVIES : 0.0000103);
   const stamped = (r) => r.market === "HK" && ((r.short_term || {}).stamp_duty !== false) && !r.is_etf;
   const kindKey = (r) => (r.market === "HK" ? (stamped(r) ? "exchange_stamp" : "exchange_nostamp") : "exchange");
   const KEY = (m) => "fees:" + m;

@@ -3,12 +3,13 @@
 //
 // It adds what one security alone can't know: the market's own last 5 days and the time of year, how much a fund moves with
 // its index, how strong each security was over 12 months against all stocks of its market, the official company news and the
-// ex-dividend dates ahead (filings.json) and the history tables (scripts/quick_stats.json, made by scripts/research/quick_stats.py;
+// ex-dividend dates ahead (filings.json), analysts' actions and bad news judged by fixed rules (headlines.json, scripts/news_rules.js) and the history tables (scripts/quick_stats.json, made by scripts/research/quick_stats.py;
 // scripts/quick_midday.json, made by scripts/research/midday.py: the same score worked out during the day). Uses the site's default trading costs, so
 // every reader sees the same ranking; a stock page prices it again with the reader's own costs.
 const fs = require("fs");
 const path = require("path");
 const QG = require(path.join(__dirname, "../site/quickgrade.js"));
+const NR = require(path.join(__dirname, "news_rules.js"));
 const isNum = (x) => typeof x === "number" && isFinite(x);
 const INDEX = { US: "US_SPY", HK: "HK_2800" };               // the fund that stands for each market
 const MIN_PEERS = 50;                                        // strength is a place among at least this many stocks
@@ -32,6 +33,7 @@ function load(dir, statsFile, opts) {
   const items = [];
   items.stats = stats;
   items.filings = read("filings.json");
+  items.headlines = read("headlines.json");                      // made by engine/headlines.py; null: never read
   items.ix = {};
   items.market = {};
   for (const m of Object.keys(stats.markets)) { if (!o.market || o.market === m) items.ix[m] = read(`prices/${INDEX[m]}.json`); }
@@ -50,7 +52,7 @@ function compare(items) {
   for (const [m, P] of Object.entries(items.ix)) items.market[m] = P ? QG.marketNow(P, m) : null;
   // strength: the share of the market's stocks with a lower 12-month return (the last month left out, ties count half). Only
   // stocks that can be traded are counted; funds get their place among the stocks
-  const X = items.map(({ r, P }) => (r && P && P.d ? QG.facts(P) : null));
+  const X = items.map((q) => (q.F = q.r && q.P && q.P.d ? QG.facts(q.P) : null));             // F: also used by news_rules.js
   const usual = (r, x) => { const usd = r.currency === "HKD" ? x.turnover / QG.PEG : x.turnover; return !((r.stale_days || 0) > 1) && usd >= QG.MIN_TURNOVER_USD && x.atrPct >= 0.001 && x.atrPct <= 0.10; };
   const peers = {};
   items.forEach(({ r }, i) => { const x = X[i]; if (x && isNum(x.mom) && !r.is_etf && usual(r, x)) (peers[r.market] = peers[r.market] || []).push(x.mom); });
@@ -64,7 +66,7 @@ function compare(items) {
   return items;
 }
 
-// opts.web: { id: news checked by a person }; opts.left: { US: n } trading days left in the year (to look ahead)
+// opts.web: { id: news judged by fixed rules } (scripts/news_rules.js); opts.left: { US: n } trading days left in the year (to look ahead)
 function build(items, opts) {
   const o = opts || {}, F = items.filings || {}, checked = new Set(F.checked || []);
   // flat: trading days ahead on which the price is taken to stay as it is
@@ -115,7 +117,7 @@ function row(x) {
          rsi: r1(f.rsi), rsi2: r1(f.rsi2), rs: r4(c.rs), mom: r5(f.mom), a200: f.above200 ? 1 : 0, o200: f.trend50 ? 1 : 0, vr: r2(f.brk.vr), sup: s ? [r6(s.p), r2(s.gap), s.w, QG.iso(s.t)] : null, hi: r6(f.high), dd: r5(f.dd), to: Math.round(f.turnover || 0), usd: Math.round(c.usd || 0), dv: f.div20 > 0 ? r6(f.div20) : null },
     od: { sit: c.sit, n: d.n, days: d.days, p1: r4(d.p1), pt: r4(d.pt), ps: r4(d.ps), pn: r4(d.pn), rt: r5(d.rt), rs: r5(d.rs), rn: r5(d.rn), up: r4(d.up), dn: r4(d.down), gain: d.gain.map(r4) },
     ev: { g: r5(c.ev.gross), se: r5(c.ev.se), u: c.ev.usual ? c.ev.usual.map(r5) : undefined, st: c.ev.steps.map(([k, v]) => [k, r6(v)]) },
-    nw: { pts: nw.pts, cause: nw.cause, why: nw.why, note: nw.note.length ? nw.note : undefined, items: nw.items, ch: nw.checked, person: nw.person ? 1 : 0 },
+    nw: { pts: nw.pts, cause: nw.cause, why: nw.why, note: nw.note.length ? nw.note : undefined, items: nw.items, ch: nw.checked },
     due: c.due, nodate: c.known ? undefined : 1, state: c.state, isLow: c.isLow ? 1 : 0, beta: c.fund ? r2(c.beta) : undefined,
     cost: { b: r6(g.cost.buy), s: r6(g.cost.sell), rt: r6(g.cost.roundTrip) },
     gates: c.gates, danger: c.danger.length ? c.danger : undefined, hard: c.hard, lev: c.lev ? 1 : 0, d: c.asOf,
@@ -135,27 +137,11 @@ function places(rows) {
   for (const xs of Object.values(by)) xs.sort((a, b) => best(b) - best(a)).forEach((g, i) => { g.rk = [i + 1, xs.length]; });
 }
 
-// news checked by a person (scripts/news_checks.json): applied for 7 days after the check, then dropped.
-// "groups" hold news that touches several securities; what is written for one security comes first
-function handChecked(items, file) {
-  const web = {};
-  try {
-    const nc = JSON.parse(fs.readFileSync(file || path.join(__dirname, "news_checks.json"), "utf8"));
-    const last = Math.max(...Object.values(items.market).filter(Boolean).map((m) => QG.dayOf(m.day))), on = QG.dayOf(nc.checked_on);
-    if (on === null || last - on > 7 || last - on < -2) return web;
-    for (const [id, x] of Object.entries(nc.securities || {})) web[id] = Object.assign({}, x, { items: (x.items || []).slice() });
-    for (const g of nc.groups || []) for (const id of g.ids) {
-      const w = (web[id] = web[id] || { items: [] });
-      w.items.push(...(g.items || []));
-      if (g.cause && !w.cause) w.cause = g.cause;
-      for (const k of ["why", "note"]) if (g[k]) w[k] = (w[k] || []).concat(g[k]);
-    }
-  } catch (e) { /* none */ }
-  return web;
-}
+// when the two news feeds with analysts' actions were last read, for the pages: { us, world, names }; null: never
+const headlinesRead = (H) => (H && H.read ? { us: H.read.us || null, world: H.read.world || null, names: Object.keys(H.names || {}).length } : null);
 
 if (require.main === module) {
-  const dir = process.argv[2] || "build/data", t0 = Date.now(), items = load(dir), web = handChecked(items);
+  const dir = process.argv[2] || "build/data", t0 = Date.now(), items = load(dir), web = NR.judge(items, items.headlines);
   const B = build(items, { web });
   const rows = {}, counts = { Buy: 0, Watch: 0, Avoid: 0, none: 0 };
   B.rows.forEach((x, i) => { if (!x) { counts.none++; return; } const q = row(x); rows[items[i].it.id] = q; counts[q.v]++; });
@@ -169,10 +155,10 @@ if (require.main === module) {
     caps: { gate: QG.CAP_GATE, news: QG.CAP_NEWS, hard: QG.CAP_HARD }, sure: QG.P_SURE, market: items.market,
     history: { made: items.stats.made, markets: map(items.stats.markets, ({ situations, ...m }) => m), midday: (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, "quick_midday.json"), "utf8")).markets; } catch (e) { return undefined; } })() },
     filings: { read_utc: F.generated_utc || null, read: F.read || {}, checked: (F.checked || []).length, dividends_read: F.dividends_read || null },
-    costs: "the site's default trading costs (spread estimate, fees and stamp duty)", news_checked: Object.keys(web).length, counts, rows,
+    costs: "the site's default trading costs (spread estimate, fees and stamp duty)", headlines: headlinesRead(items.headlines), counts, rows,
   };
   fs.writeFileSync(path.join(dir, "quick_grades.json"), JSON.stringify(out));
   console.log(`quick-trade scores: ${Object.keys(rows).length} securities in ${((Date.now() - t0) / 1000).toFixed(1)}s`, JSON.stringify(counts), JSON.stringify(items.market), "official news read:", JSON.stringify(F.read || {}));
 }
 
-module.exports = { load, compare, build, row, places, handChecked, INDEX };
+module.exports = { load, compare, build, row, places, headlinesRead, INDEX };

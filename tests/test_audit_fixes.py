@@ -255,11 +255,11 @@ def _stock(**kw):
     sim_h = {"1": 1.1741e-4, "3": 3.8216e-4, "5": 6.9258e-4, "10": 1.41303e-3, "21": 3.08104e-3}
     hz = {}
     for k, v in sim_h.items():
-        hz[k] = {"label": k, "days": int(k), "sigma": math.sqrt(v), "expected_gross": 0.00026 * int(k), "expected_net": 0.00026 * int(k) - 0.005078,
+        hz[k] = {"label": k, "days": int(k), "sigma": math.sqrt(v), "expected_gross": 0.00026 * int(k), "expected_net": 0.00026 * int(k) - 0.0051216,
                  "prob_net_gain": 0.3, "price_quantiles": {"0.1": 2.17, "0.9": 2.24}, "net_return_quantiles": {"0.1": -0.02, "0.9": 0.01},
                  "var_95": 0.02, "cash_return": 0.0001, "lev": {"end": [-0.05, -0.02, -0.005, 0.0, 0.005, 0.02, 0.05]}}
     r = {"id": "HK:3877", "symbol": "3877", "market": "HK", "currency": "HKD", "price": 2.2049999237060547, "board_lot": 2000, "is_etf": False,
-         "short_term": {"round_trip_cost": 0.0050776, "spread": 0.0022676, "fees_per_side": 0.001405, "stamp_duty": True,
+         "short_term": {"round_trip_cost": 0.0051216, "spread": 0.0022676, "fees_per_side": 0.001427, "stamp_duty": True,
                         "sim": {"h": {k: {"var": v, "mu": 0.0} for k, v in sim_h.items()}, "year": {"var": 0.0929065, "mu": 0.03, "q": 0.07}},
                         "horizons": hz, "lev_grid": [0.01, 0.1, 0.3, 0.5, 0.7, 0.9, 0.99]},
          "forecast": {"volatility": {"sigma_1y": 0.3048057}, "expected_total_return": 0.0797, "expected_price_return": 0.0066, "round_trip_cost": 0.0050776,
@@ -352,14 +352,14 @@ def test_costs_minimum_commission_board_lots_and_break_even(tmp_path):
     out = js("audit", {"fees": cases}, tmp_path)["fees"]
     d = out[0]
     # defaults are the site's published assumptions: the engine's own round trip
-    assert d["isDefault"] and d["roundTrip"]["pct"] == pytest.approx(0.0050776, abs=2e-7)
+    assert d["isDefault"] and d["roundTrip"]["pct"] == pytest.approx(0.0051216, abs=2e-7)
     for h in ("1", "5"):
         assert d["after"][h]["net"] == pytest.approx(r["short_term"]["horizons"][h]["expected_net"], abs=1e-6)
         assert d["after"][h]["pGain"] == pytest.approx(0.3)                              # unchanged costs: the engine's chance
     # break-even by hand: 2 lots of 2,000 at the offer, all fees both ways, rounded up to the HK$0.005 step
     ask = 2.205 * (1 + 0.0022676 / 2)
     shares, buy = 4000, 4000 * ask
-    ex, br = 0.001 + 0.000027 + 0.0000015 + 0.0000565 + 0.00002, 0.0003
+    ex, br = 0.001 + 0.000027 + 0.0000015 + 0.0000565 + 0.000042, 0.0003
     outlay = buy * (1 + ex + br)
     X = outlay / (shares * (1 - ex - br))
     assert d["breakeven"]["shares"] == shares and d["breakeven"]["exact"] == pytest.approx(X)
@@ -380,10 +380,10 @@ def test_costs_minimum_commission_board_lots_and_break_even(tmp_path):
     u = out[3]
     sh = math.floor(1000 / (10 * 1.0005))
     b = sh * 10 * 1.0005
-    o = b + max(1, 0.001 * b) + 0.000014 * b
-    Xu = o / (sh * (1 - 0.000014 - 0.001))
+    o = b + max(1, 0.001 * b) + 0.0000103 * b
+    Xu = o / (sh * (1 - 0.0000103 - 0.001))
     if 0.001 * sh * Xu < 1:
-        Xu = (o + 1) / (sh * (1 - 0.000014))
+        Xu = (o + 1) / (sh * (1 - 0.0000103))
     assert u["breakeven"]["shares"] == sh and u["breakeven"]["exact"] == pytest.approx(Xu)
     assert u["breakeven"]["price"] == pytest.approx(math.ceil(Xu / 0.01 - 1e-9) * 0.01)
 

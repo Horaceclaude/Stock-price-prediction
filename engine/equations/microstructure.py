@@ -12,11 +12,11 @@ import pandas as pd
 
 # Per-side fees as a fraction of trade value (approximate published schedules; shown on the site).
 # HK: stamp duty 0.10%, SFC levy 0.0027%, AFRC levy 0.00015%, HKEX trading fee 0.00565%,
-#     CCASS settlement ~0.002%, typical online brokerage 0.03%. ETFs and REITs pay no stamp duty
+#     CCASS settlement 0.0042% (since June 2025, HKEX news of 21 Feb 2025), typical online brokerage 0.03%. ETFs and REITs pay no stamp duty
 #     (HKEX's securities list says, per security, whether stamp duty applies).
-# US: most online brokers charge no commission; SEC fee ~0.0028% on sales only (~0.0014% per side).
+# US: most online brokers charge no commission; SEC fee $20.60 per million of sales since 4 April 2026 (0.00103% per side).
 HK_STAMP_DUTY = 0.0010
-FEES_PER_SIDE = {"HK": HK_STAMP_DUTY + 0.000027 + 0.0000015 + 0.0000565 + 0.00002 + 0.0003, "US": 0.000014}
+FEES_PER_SIDE = {"HK": HK_STAMP_DUTY + 0.000027 + 0.0000015 + 0.0000565 + 0.000042 + 0.0003, "US": 0.0000103}
 
 
 def cost_flags(meta: dict) -> tuple[bool, bool]:

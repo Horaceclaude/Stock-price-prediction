@@ -135,7 +135,7 @@ def test_prices_older_than_the_limit_get_a_warning(world):
 
 def test_the_closing_score_is_never_called_live(world):
     a, b, c, e = (view(world, "US", t)["markets"]["US"] for t in ("08:00", "09:45", "09:55", "17:00"))
-    assert not a["live"] and strip(a["text"][0]).startswith("US: scores at the close of Tue, 22 Dec 2026 (official closing prices). Live scores start again with the opening today at 09:30 New York time")
+    assert not a["live"] and strip(a["text"][0]).startswith("US: scores at the close of Tue, 22 Dec 2026 (official closing prices). Live scores start with the opening today at 09:30 New York time")
     assert b["age"] == 15 and not b["missing"]                    # the first update may still come
     assert c["missing"] and c["old"] and f"US: {NOT}." in strip(c["text"][0]) and "close of Tue, 22 Dec 2026" in c["text"][0] and c["html"].count("⚠") == 1
     assert e["missing"]                                           # the day is over and nothing ever came

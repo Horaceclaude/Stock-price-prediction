@@ -5,7 +5,7 @@ name: Update website design
 on:
   push:
     branches: [main]
-    paths: ["site/**", "scripts/quick_grades.js", "scripts/quick_stats.json", "scripts/quick_midday.json", "scripts/news_checks.json"]
+    paths: ["site/**", "scripts/quick_grades.js", "scripts/quick_stats.json", "scripts/quick_midday.json", "scripts/news_rules.js"]
   workflow_dispatch:
 
 permissions:
@@ -33,10 +33,12 @@ jobs:
             echo "Using the data saved by the last nightly run."
             # data saved before the Quick trades page existed: build its ranking from the stored stock pages
             [ -f build/data/quick.json ] || python scripts/quick_from_site_data.py build/data
+            # analysts' actions and bad news, kept by the live job (engine/headlines.py)
+            git fetch -q --depth 1 origin live && git show FETCH_HEAD:headlines.json > headlines.tmp && mv headlines.tmp build/data/headlines.json || echo "no newer news list (analysts' actions, bad news): the pages show its age"
             # quick-trade scores with this design's code (site/quickgrade.js)
             node scripts/quick_grades.js build/data || echo "quick-trade scores failed (the site works without them)"
           else
-            pip install -q requests
+            pip install -q requests==2.34.2
             python scripts/fetch_live_data.py build/data
           fi
       - uses: actions/configure-pages@v5

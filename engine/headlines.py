@@ -90,6 +90,103 @@ def day_of(month: str, day: str, published: date) -> date | None:
     return None
 
 
+# The banks and brokers the news names, one key for all ways of writing each (to see that two reports tell of the same action)
+FIRMS = {"Goldman": r"(?:The )?Goldman Sachs(?: Group)?|Goldman", "JPMorgan": r"J\.?\s?P\.? ?Morgan(?: Chase)?(?: & Co\.?)?", "Morgan Stanley": "Morgan Stanley", "Citi": r"Citigroup|Citi(?:bank)?(?!zens)",
+         "BofA": r"Bank of America|BofA(?: Securities)?", "Wells Fargo": r"Wells Fargo(?: & Company| & Co\.?)?", "RBC": r"Royal Bank [Oo]f Canada|RBC(?: Capital(?: Markets)?| Dominion Securities)?",
+         "KeyBanc": r"KeyBanc(?: Capital Markets)?|KeyCorp", "UBS": r"UBS(?: Group| AG)?", "Barclays": "Barclays", "Deutsche Bank": r"Deutsche Bank", "Jefferies": r"Jefferies(?: Financial(?: Group)?)?",
+         "BMO": r"BMO(?: Capital(?: Markets)?)?|Bank of Montreal", "TD Cowen": r"TD Cowen|Cowen", "TD": r"TD Securities", "Truist": r"Truist(?: Financial| Securities)?", "Mizuho": r"Mizuho(?: Securities)?",
+         "Piper": r"Piper Sandler(?: Companies)?|Piper", "Stifel": r"Stifel(?: Nicolaus)?", "Bernstein": r"(?:Sanford C\. )?Bernstein(?: SocGen)?", "Raymond James": r"Raymond James(?: Financial)?",
+         "Baird": r"(?:Robert W\. )?Baird", "BTIG": r"BTIG(?: Research)?", "KBW": r"Keefe,? Bruyette (?:&|and) Woods|KBW", "Evercore": r"Evercore(?: ISI)?", "HSBC": "HSBC", "BNP": r"BNP Paribas(?: Exane)?|Exane BNP Paribas",
+         "Oppenheimer": "Oppenheimer", "Needham": r"Needham(?: & Company(?: LLC)?)?", "Wolfe": r"Wolfe(?: Research)?", "Redburn": r"Rothschild & Co Redburn|Redburn(?: Atlantic)?", "Scotiabank": r"Scotiabank|Scotia",
+         "Susquehanna": "Susquehanna", "Cantor": r"Cantor(?: Fitzgerald)?", "Wedbush": "Wedbush", "Loop": r"Loop Capital", "Guggenheim": "Guggenheim", "DA Davidson": r"D\.?A\.? Davidson", "Canaccord": r"Canaccord(?: Genuity)?(?: Group)?",
+         "Argus": r"Argus(?: Research)?", "Benchmark": "Benchmark", "Rosenblatt": r"Rosenblatt(?: Securities)?", "Roth": r"Roth(?: Capital| MKM)?", "HC Wainwright": r"H\.?C\.? Wainwright", "Leerink": r"Leerink(?: Partners)?",
+         "William Blair": "William Blair", "Stephens": "Stephens", "Northland": r"Northland(?: Securities)?", "MoffettNathanson": "MoffettNathanson", "Melius": r"Melius(?: Research)?", "Macquarie": "Macquarie", "CLSA": "CLSA",
+         "Nomura": "Nomura", "Daiwa": r"Daiwa(?: Securities(?: Group)?| Capital Markets)?", "CICC": r"CICC(?: Research)?|China Intl Cap", "Huatai": r"Huatai(?: Financial| Securities)?", "DZ Bank": r"D[Zz] Bank", "Berenberg": r"Berenberg(?: Bank)?",
+         "Societe Generale": r"Soci[eé]t[eé] G[eé]n[eé]rale", "Santander": "Santander", "Williams Trading": "Williams Trading", "Telsey": r"Telsey(?: Advisory(?: Group)?)?", "Ladenburg": r"Ladenburg(?: Thalmann)?", "StoneX": r"Stone[Xx](?: Financial)?",
+         "Seaport": r"Seaport(?: Research(?: Partners)?| Global)?", "Citizens": r"Citizens(?: J[Mm][Pp])?", "Compass Point": "Compass Point", "Monness": r"Monness,? Crespi,? Hardt", "Craig-Hallum": r"Craig[- ]Hallum", "Arete": r"Arete(?: Research)?",
+         "Erste": r"Erste(?: Group(?: Bank)?)?", "Phillip": r"Phillip Securities", "DBS": r"D[Bb][Ss](?: Bank)?", "CIBC": r"CIBC|Canadian Imperial Bank of Commerce", "National Bank": r"National Bank Financial", "Tigress": r"Tigress(?: Financial)?",
+         "Zelman": r"Zelman(?: & Associates)?", "Freedom": r"Freedom (?:Broker|Capital)", "Capital One": r"Capital One(?: Financial)?", "New Street": r"New Street(?: Research)?", "Gordon Haskett": "Gordon Haskett", "KGI": r"KGI(?: Securities)?"}
+FIRM = "|".join(f"(?P<f{i}>{p})" for i, p in enumerate(FIRMS.values()))
+KEYS = list(FIRMS)
+
+
+def firm_key(name: str) -> str:
+    if name.strip() in FIRMS:
+        return name.strip()
+    for k, p in FIRMS.items():
+        if re.fullmatch(p, name.strip()):
+            return k
+    return re.sub(r"\W|&|company|group|corporation|corp|inc|securities|capital|markets|research|financial|partners", "", name.lower())[:8]
+
+
+RATING = r"[“\"']?(?:Strong[- ]?|Moderate |Speculative |Sector |Market |Peer |Equal[- ]?|Conviction )?(?:Buy|Sell|Hold|Neutral|Overweight|Underweight|Outperform(?:er)?|Underperform(?:er)?|Perform(?:er)?|Weight|In[- ]Line|Reduce|Add|Accumulate|Positive|Negative)[”\"']?"
+SAID = re.compile(rf"\b(?:{FIRM})(?:['’]s)?(?: analysts?)?(?: [A-Z][\w.]+ [A-Z][\w.]+)?(?:,)?(?: (?:also|recently|separately|has|have|now|since|even|then|both|each))*(?: (?:downgraded|upgraded|cut|cuts|lowered|lowers|reduced|reduces|trimmed|trims|slashed|dropped|decreased|raised|raises|lifted|lifts|boosted|boosts|increased|increases|moved|hiked|upped|reiterated|reiterates|maintained|maintains|kept|keeps|retained|reaffirmed))\b")
+PARTNER = re.compile(rf"\b(?:{FIRM}) and $")
+KEPT = re.compile(r"^(?:reiterat|maintain|kept|keeps|retain|reaffirm)")
+THEN = re.compile(rf"\b({UP}|{DOWN}|raising|lifting|boosting|increasing|lowering|cutting|trimming|reducing|slashing) (?:its|their|the)(?: price)? (?:target|objective)", re.I)
+PASSIVE = re.compile(rf"\b(?:target|objective)s? (?:was |were )?({UP}|{DOWN}) (?:by|at) (?:analysts at |equities research analysts at |research analysts at )?(?:{FIRM})")
+R_BOTH = re.compile(rf"(?:from (?:an? )?({RATING})(?: rating)? to (?:an? )?({RATING}))|(?:to (?:an? )?({RATING})(?: rating)? from (?:an? )?({RATING}))", re.I)
+R_ONE = re.compile(rf"\b(downgraded|upgraded|cut|lowered|raised|moved)\b(?! (?:its|their|the) (?:price )?target)[^.$]{{0,60}}? to (?:an? )?({RATING})", re.I)
+T_BOTH = re.compile(rf"(?:target|objective)[^.$€£¥]{{0,60}}?(?: from {NUM} to {NUM}| to {NUM} from {NUM})", re.I)
+T_ONE = re.compile(rf"(?:target|objective)[^.$€£¥]{{0,50}}? to {NUM}", re.I)
+T_NOW = re.compile(rf"\b(?:has|have)(?: an?)? {NUM} {TARGET}[^$€£¥]{{0,60}}?(?:down|up) from (?:their|its|the) (?:previous|prior) {TARGET} of {NUM}", re.I)
+
+
+def said(text: str, d: date) -> list[dict]:
+    """Analysts' actions in free wording: "Citi lowered its price target to $650 from $680 but kept a Buy rating", "Cantor Fitzgerald
+    downgraded the stock from an overweight rating to a neutral rating". Only the banks and brokers of FIRMS are looked for."""
+    out, ms = [], list(SAID.finditer(text))
+    for n, m in enumerate(ms):
+        firm = next(k for k, v in zip(KEYS, m.groups()) if v)
+        part = text[m.start():ms[n + 1].start() if n + 1 < len(ms) else m.end() + 260]
+        verb = part[:m.end() - m.start()].split()[-1].lower()
+        if KEPT.match(verb):                                      # "maintained its Buy rating but cut its target to ..."
+            then = THEN.search(part[:200])
+            if not then:
+                continue
+            verb = re.sub(r"ing$", "ed", then[1].lower()).replace("cutted", "cut").replace("cutt", "cut")
+            part = part[then.start():]
+        down = bool(re.fullmatch(rf"{DOWN}|downgraded", verb))
+        after = part.find(" ", part.lower().find(verb)) if verb in part.lower() else 0
+        if re.search(r"credit rating|\b(?:stake|position|holdings?|profit|earnings|EPS|estimates?|forecasts?|revenue|dividend|guidance|outlook)\b", part[after:after + 45], re.I) and not re.match(r"\s*(?:its|their|the)?\s*(?:price )?(?:target|rating)", part[after:], re.I):
+            continue                                              # it cut its stake or a forecast, not the rating or the target
+        e = {"d": d.isoformat(), "firm": firm}
+        t = T_BOTH.search(part)
+        if t:
+            g = t.groups()
+            e["from"], e["to"] = (_num(g[0]), _num(g[1])) if g[0] else (_num(g[3]), _num(g[2]))
+        elif T_NOW.search(part):
+            g = T_NOW.search(part)
+            e["from"], e["to"] = _num(g[2]), _num(g[1])
+        elif T_ONE.search(part):
+            e["to"] = _num(T_ONE.search(part)[1])
+        r, k = R_BOTH.search(part[:200]), None
+        if r:
+            was, now = (r[1], r[2]) if r[1] else (r[4], r[3])
+            a, b = rank(was), rank(now)
+            if a is not None and b is not None and a != b:
+                e["was"], e["now"], k = was.strip("“”\"'").lower(), now.strip("“”\"'").lower(), "down" if b < a else "up"
+        elif verb in ("downgraded", "upgraded") or (R_ONE.search(part[:120]) and "target" not in part[:R_ONE.search(part[:120]).end()]):
+            q = R_ONE.search(part[:120])
+            if q and rank(q[2]) is not None:
+                e["now"] = q[2].strip("“”\"'").lower()
+            k = "down" if down else "up"
+        if not k and re.search(r"\b(?:target|objective)\b", part[:90], re.I) and e.get("to") != e.get("from", -1):
+            k = ("cut" if e["to"] < e["from"] else "raise") if "from" in e else "cut" if down else "raise"
+        if k:
+            out.append({**e, "k": k})
+            other = PARTNER.search(text[:m.start()])              # "TD Cowen and TD Securities both cut ..."
+            if other:
+                out.append({**e, "k": k, "firm": next(a for a, v in zip(KEYS, other.groups()) if v)})
+    for m in PASSIVE.finditer(text):
+        firm, part = next(k for k, v in zip(KEYS, m.groups()[1:]) if v), text[m.start():m.end() + 60]
+        e, b = {"d": d.isoformat(), "firm": firm}, re.search(rf"from {NUM} to {NUM}", part)
+        if b:
+            e["from"], e["to"] = _num(b[1]), _num(b[2])
+        out.append({**e, "k": ("cut" if e["to"] < e["from"] else "raise") if b else "cut" if re.fullmatch(DOWN, m[1].lower()) else "raise"})
+    return out
+
+
 def _num(x: str) -> float:
     return float(x.replace(",", ""))
 
@@ -142,12 +239,13 @@ WHO = (r"\b(?:SEC|DOJ|FTC|FCC|FAA|FDA|NHTSA|CFPB|EPA|EU|European Commission|Just
 DANGERS = [
     ("probe", WHO, r"\b(?:investigat(?:es?|ed|ing|ion into)|prob(?:es?|ed|ing)|charg(?:es against|ed with|ed)|su(?:es|ed|ing)|fin(?:es|ed)|fine of|penalt(?:y|ies)|subpoena\w*|raid(?:s|ed)?|indict\w*|blocks?|blocked|"
               r"order(?:s|ed) (?:it|the company|\w+) to (?:pay|stop|halt|recall|suspend)|found (?:liable|guilty)|pleads? guilty|must pay|statement of objections)\b"),
-    ("recall", r"\brecall(?:s|ed|ing)?\b(?! (?:that|how|when|the (?:days|time)))", None),
-    ("breach", r"\b(?:data breach|cyber[- ]?attack|cyber[- ]?incident|ransomware|hackers?|hacked|security breach)\b", r"\b(?:its|the company|company['’]s|disclosed|confirmed|suffered|hit|stolen|exposed|affected|victim)\b"),
+    ("recall", r"\brecall(?:s|ed|ing)?\b(?! (?:that|how|when|the (?:days|time)))(?!.*\bsold (?:at|by|in|through)\b)", None),
+    ("credit", r"\b(?:S&P|Moody['’]?s|Fitch)\b[^.]{0,40}\b(?:cut|cuts|lower(?:s|ed)|downgrad(?:es|ed)|reduc(?:es|ed))\b[^.]{0,60}\b(?:credit|debt|issuer|bond|to junk)\b", None),
+    ("breach", r"\b(?:data breach|unauthori[sz]ed (?:activity|access)|cyber[- ]?attack|cyber[- ]?incident|ransomware|hackers?|hacked|security breach)\b", r"\b(?:its|the company|company['’]s|disclosed|confirmed|suffered|hit|stolen|exposed|affected|victim|accessed)\b"),
     ("refused", r"\b(?:FDA|EMA|regulators?)\b", r"\b(?:reject(?:s|ed)|declin(?:es|ed) to approve|refus(?:es|ed)|complete response letter|clinical hold|extend(?:s|ed) (?:the|its) review|delay(?:s|ed)|pushed back)\b"),
     ("trial", r"\b(?:trial|study|drug|phase (?:[123]|I{1,3}))\b", r"\b(?:failed|fails|did not meet|didn['’]t meet|missed (?:its|the) (?:primary|main)|halt(?:s|ed)|stopp(?:ed|ing) (?:the|its)|discontinu\w+|patient deaths?|died)\b"),
-    ("outlook", r"\b(?:guidance|outlook|forecasts?|targets? for (?:20\d\d|the year)|profit warning)\b",
-                r"(?:\b(?:cut|cuts|lower(?:s|ed)|slash(?:es|ed)|trim(?:s|med)|reduc(?:es|ed)|withdr(?:aws|ew)|suspend(?:s|ed)|warn(?:s|ed)|disappoint\w*|weak|soft)\b|\bprofit warning\b)"),
+    ("outlook", r"\b(?:cut|cuts|lower(?:s|ed)|slash(?:es|ed)|trim(?:s|med)|reduc(?:es|ed)|withdr(?:aws|ew)|suspend(?:s|ed)) (?:its|the company['’]s|full[- ]year) (?:[\w'’,/\-]+ ){0,6}?(?:guidance|outlook|forecasts?|(?:revenue|sales|profit|earnings|margin|production|delivery|growth) targets?)\b|\bprofit warning\b|"
+                r"\b(?:guidance|outlook|forecasts?) (?:\w+ ){0,3}(?:disappointed|disappoints|fell short|missed|(?:was|were|came in) below)\b", None),
     ("books", r"\b(?:restat(?:es?|ed|ement of)|accounting (?:irregularit\w+|errors?|probe|issues)|auditor (?:resign\w*|quits?)|material weakness|should no longer be relied)\b", None),
     ("insolvent", r"\b(?:bankruptcy|chapter 11|going concern|insolven\w+|default(?:s|ed) on|delist(?:s|ed|ing) (?:notice|warning|risk))\b", None),
     ("boss", r"\b(?:CEO|CFO|chief executive|chief financial officer)\b", r"\b(?:resign(?:s|ed|ation)|steps? down|stepping down|ousted|fired|abrupt\w*|unexpected(?:ly)? (?:depart\w*|leav\w*))\b"),
@@ -156,19 +254,38 @@ DANGERS = [
 DANGERS = [(k, re.compile(a, re.I if k != "probe" else 0), re.compile(b, re.I) if b else None) for k, a, b in DANGERS]
 # Not a danger: law firms looking for clients, analysts' own forecasts, news on other companies or whole industries, and things that ended well
 ADVERT = re.compile(r"\b(?:law firms?|class[- ]action|lead[- ]plaintiff|shareholder (?:alert|rights|investigation)|investors? (?:alert|who (?:lost|purchased|bought))|on behalf of (?:investors|shareholders)|securities (?:class|fraud) (?:action|lawsuit|class)|"
-                    r"Pomerantz|Rosen|Levi & Korsinsky|Bronstein|Hagens Berman|Robbins|Kessler Topaz|Johnson Fistel|Glancy|Faruqi|Schall|Bragar|Kirby McInerney|Portnoy|Kahn Swick|Halper Sadeh|Berger Montague|DJS Law|Gross Law|LLP)\b", re.I)
-ANALYST = re.compile(r"\b(?:analysts?|price targets?|price objectives?|target prices?|EPS (?:estimates?|forecasts?)|consensus|Zacks|Weiss|brokerages?|Research (?:cut|lowered|reduced|raised)|Trefis|valuation)\b", re.I)
+                    r"shareholders? (?:lawsuit|suit)|Pomerantz|Rosen|Levi & Korsinsky|Bronstein|Hagens Berman|Robbins|Kessler Topaz|Johnson Fistel|Glancy|Faruqi|Schall|Bragar|Kirby McInerney|Portnoy|Kahn Swick|Halper Sadeh|Berger Montague|DJS Law|Gross Law|LLP)\b", re.I)
+ANALYST = re.compile(rf"\b(?:Securities|Bloomberg|Intelligence|Agency|S&P|Moody['’]?s|Fitch|Trading|analysts?|price targets?|price objectives?|target prices?|EPS (?:estimates?|forecasts?)|consensus|Zacks|Weiss|brokerages?|Research (?:cut|lowered|reduced|raised)|Trefis|valuation)\b", re.I)
 OTHERS = re.compile(r"\b(?:sector[- ]wide|industry[- ]wide|broad(?:er|ly)?|peers?|rivals?|competitors?|tech stocks|(?:chip|bank|energy|retail) stocks|stocks? (?:fell|slid|dropped) (?:alongside|along with|with))\b", re.I)
-FINE = re.compile(r"\b(?:dismiss(?:es|ed)|drop(?:s|ped) (?:the|its) (?:case|probe|investigation|lawsuit)|clear(?:s|ed) (?:of|the)|ends? (?:the|its) (?:probe|investigation)|closed (?:the|its) (?:probe|investigation)|won (?:the|its|a) (?:case|appeal|lawsuit)|"
+BANK_SAYS = re.compile(rf"\b(?:{'|'.join(FIRMS.values())})\b[^.]{{0,90}}\b(?:lowered|cuts?|trimmed|reduced)\b[^.]{{0,60}}\b(?:forecasts?|outlook|estimates?)\b")     # an analyst's forecast
+FINE = re.compile(r"\b(?:whether (?:a|an|it was a|there was a) (?:cyber\S*|data breach|hack)|(?:was |were )?not (?:caused|the result|due|related|affected)|no evidence|denie[sd]|dismiss(?:es|ed)|drop(?:s|ped) (?:the|its) (?:case|probe|investigation|lawsuit)|clear(?:s|ed) (?:of|the)|ends? (?:the|its) (?:probe|investigation)|closed (?:the|its) (?:probe|investigation)|won (?:the|its|a) (?:case|appeal|lawsuit)|"
                   r"approv(?:es|ed|al)|lift(?:s|ed) (?:the|its) (?:hold|ban)|rais(?:es|ed) (?:its|the|full[- ]year)|settle(?:s|d|ment))\b", re.I)
 
 
-def danger(text: str) -> str | None:
-    """The kind of danger one or two sentences of news tell of, or None."""
+# the page's own text that follows the last item: "About NetApp ( Get Free Report )", "Wall Street Analysts Weigh In", "Atlassian Price Performance"
+PAGE = re.compile(r"\s+(?:(?:Article|About|Get)\b[^.]{0,60}?(?:Company Profile|\( ?Get )|(?:[A-Z][\w&.’'-]*,? ){1,5}(?:Price Performance|Stock Performance|Trading (?:Up|Down)|Stock (?:Up|Down) )"
+                  r"|(?:Wall Street )?Analysts? (?:Weigh In|Ratings Changes|Forecast Growth)|Insider (?:Activity|Buying and Selling)|Institutional (?:Investors Weigh|Trading of))")
+TOLD_AGAIN = re.compile(rf"[^.,;]*\b(?:in|since|last|during) (?:early |mid-|late )?({'|'.join(MONTHS)}|20\d\d)\b(?! \d{{1,2}}\b)", re.I)
+BEFORE = re.compile(r"\b(?:previously|earlier|already) (?:fined|sued|recalled|investigated|charged|lowered|cut)\b", re.I)
+
+
+def new_part(text: str, d: date) -> str:
+    """The text without what it only tells again: "previously fined ...", or a part of a sentence about an earlier month or year."""
+    def old(m):
+        w = m[1].capitalize()
+        ago = (d.month - MONTHS[w]) % 12 if w in MONTHS else (12 if int(w) < d.year else 0)
+        return "" if ago == 12 or (2 <= ago <= 8) or (ago == 1 and d.day > 10) else m[0]        # up to three months ahead is the future
+    return BEFORE.sub("", TOLD_AGAIN.sub(old, text))
+
+
+def danger(text: str, d: date | None = None) -> str | None:
+    """The kind of danger one or two sentences of news tell of, or None. d: the day they were published."""
+    text = new_part(text, d) if d else text
     if ADVERT.search(text) or FINE.search(text):
         return None
     for k, a, b in DANGERS:
-        if a.search(text) and (b is None or b.search(text)) and not (k in ("outlook", "short", "boss") and ANALYST.search(text)) and not (k in ("outlook", "probe") and OTHERS.search(text)):
+        if a.search(text) and (b is None or b.search(text)) and not (k in ("outlook", "short", "boss") and ANALYST.search(text)) and not (k in ("outlook", "probe") and OTHERS.search(text)) \
+                and not (k == "outlook" and BANK_SAYS.search(text)):
             return k
     return None
 
@@ -210,11 +327,17 @@ def article(x: dict, ours: dict[str, str]) -> tuple[str | None, list[dict], list
         a = action(s.strip(), d) if d else None
         if a:
             out.append({**a, "u": x["url"]})
+    lead = x["text"][:700]                                         # an article on a new rating starts with it, without the date
+    lead = SENTENCE.split(lead[:WHEN.search(lead).start()] if WHEN.search(lead) else lead)
+    for n, p in enumerate(lead[:3]):
+        out += [{**e, "u": x["url"]} for e in said(" ".join(lead[n:n + 2]) if "now has" in " ".join(lead[n + 1:n + 2]) else p, pub)]
     news = []
     for p in NEWS_ITEM.split(x["text"])[1:]:
+        p = PAGE.split(p)[0]
         p = " ".join(re.split(r"(?<=[a-z0-9)”\"%])\. (?=[A-Z])", p)[:2]).strip()[:400]
         news.append(p)
-        k = danger(p)
+        out += [{**e, "u": x["url"]} for e in said(p, pub)]
+        k = danger(p, pub)
         if k:
             out.append({"d": pub.isoformat(), "k": k, "t": p if len(p) <= 220 else p[:220].rsplit(" ", 1)[0] + " …", "u": x["url"]})
     return sid, out, news, results_day(x["text"], pub)
@@ -222,11 +345,11 @@ def article(x: dict, ours: dict[str, str]) -> tuple[str | None, list[dict], list
 
 def same(a: dict, b: dict) -> bool:
     """Two reports of one action: same firm, same kind and same new target within a week (articles differ by a day now and then)."""
-    f = lambda e: re.sub(r"\W|&|company|group|corporation|corp|inc|securities|capital markets", "", e["firm"].lower())[:8]      # noqa: E731
     near = abs((date.fromisoformat(a["d"]) - date.fromisoformat(b["d"])).days) <= 7
     if "firm" not in a or "firm" not in b:
         return a["k"] == b["k"]                                    # the same danger is told for days: the first day counts
-    return near and f(a) == f(b) and a["k"] == b["k"] and a.get("to") == b.get("to")
+    return near and firm_key(a["firm"]) == firm_key(b["firm"]) and (a["k"] == b["k"] or {a["k"], b["k"]} in ({"cut", "down"}, {"raise", "up"})) \
+        and (a.get("to") is None or b.get("to") is None or a["to"] == b["to"])
 
 
 def merge(known: dict[str, list[dict]], sid: str, new: list[dict], today: date) -> int:
@@ -239,8 +362,13 @@ def merge(known: dict[str, list[dict]], sid: str, new: list[dict], today: date) 
         if old is None:
             rows.append(e)
             n += 1
-        elif "firm" not in e and e["d"] < old["d"]:
-            old.update(e)
+        elif e["d"] < old["d"] or (e["k"] in ("down", "up") and old["k"] not in ("down", "up")) or ("from" in e and "from" not in old):
+            keep = {**old, **{k: v for k, v in e.items() if k not in ("d", "u", "firm")}} if "firm" in e else {**old, **e}        # one report completes the other
+            if old["k"] in ("down", "up") and e["k"] not in ("down", "up"):                       # a changed rating stays one, whatever is said later
+                keep.update({k: old[k] for k in ("k", "was", "now") if k in old})
+            keep["d"] = min(e["d"], old["d"])
+            old.clear()
+            old.update(keep)
     rows[:] = sorted((e for e in rows if e["d"] >= first), key=lambda e: e["d"], reverse=True)
     if not rows:
         known.pop(sid, None)

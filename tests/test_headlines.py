@@ -42,6 +42,47 @@ def test_dangers_are_found_by_words_and_adverts_of_law_firms_are_not():
         assert H.danger(t) is None, t
 
 
+def test_an_old_event_told_again_is_no_news():
+    d = date(2026, 12, 18)
+    assert H.danger("The company lowered its full-year earnings outlook in October, adding to concerns about demand", d) is None
+    assert H.danger("The company lowered its full-year earnings outlook on Friday, adding to concerns about demand", d) == "outlook"
+    assert H.danger("The FTC sued the company in 2024 over its fees", d) is None and H.danger("The FTC sued the company over its fees", d) == "probe"
+    assert "previously" not in H.new_part("the platform was previously fined 550 million euros", d)
+    assert H.new_part("a hearing in January", d) == "a hearing in January" and H.new_part("a case from December", d) == "a case from December"      # ahead, and this month
+    assert H.new_part("cut in December", date(2027, 1, 5)) == "cut in December"                       # a few days ago
+
+
+def test_what_an_analyst_or_the_page_says_is_no_danger():
+    assert H.danger("UBS cited higher component costs and lowered its gross-margin forecasts, which could constrain profitability") is None
+    assert H.danger("NetApp lowered its gross-margin forecasts, which could constrain profitability") == "outlook"
+    assert H.danger("Reports say the company shut down systems but did not explain whether a cyberattack occurred, leaving its owners seeking answers") is None
+    for x in ("About NetApp ( Get Free Report ) NetApp, Inc. develops data storage", "Atlassian Price Performance The company has a market capitalization of $30 billion", "Wall Street Analyst Weigh In A number of analysts have issued reports",
+              "Article DTE Energy Company Profile ( Get Free Report ) DTE Energy is"):
+        assert H.PAGE.split("The penalty remains a risk " + x)[0] == "The penalty remains a risk", x
+
+
+def test_analysts_in_free_words():
+    read = lambda t: [{k: v for k, v in e.items() if k != "d"} for e in H.said(t, date(2026, 12, 18))]      # noqa: E731
+    one = read("Citi lowered its price target to $650 from $680 but kept a Buy rating")
+    assert len(one) == 1 and one[0]["firm"] == "Citi" and (one[0]["k"], one[0]["from"], one[0]["to"]) == ("cut", 680.0, 650.0)
+    two = read("Mizuho downgraded the stock from Outperform to Neutral and cut its price target from $40 to $31")
+    assert len(two) == 1 and (two[0]["k"], two[0]["was"].lower(), two[0]["now"].lower(), two[0]["to"]) == ("down", "outperform", "neutral", 31.0)
+    three = read("KKR had its price target trimmed by RBC from $134 to $122")
+    assert len(three) == 1 and three[0]["firm"] == "RBC" and (three[0]["k"], three[0]["from"], three[0]["to"]) == ("cut", 134.0, 122.0)
+    both = read("TD Cowen and TD Securities both cut the stock from Buy to Hold and lowered their price targets from $136 to $123")
+    assert {e["k"] for e in both} == {"down"} and all(e["to"] == 123.0 for e in both)
+    assert read("The bank lowered its price target to $650 from $680") == []                          # nobody named: nothing counted
+
+
+def test_the_same_action_told_twice_counts_once():
+    known = {}
+    a = {"d": "2026-12-17", "firm": "KeyBanc", "k": "down", "was": "sector weight", "now": "underweight", "u": "x"}
+    b = {"d": "2026-12-18", "firm": "KeyBanc", "k": "cut", "from": 250.0, "to": 200.0, "u": "y"}
+    H.merge(known, "US:CRM", [a], date(2026, 12, 18))
+    H.merge(known, "US:CRM", [b], date(2026, 12, 18))
+    assert len(known["US:CRM"]) == 1 and known["US:CRM"][0]["k"] == "down" and known["US:CRM"][0]["to"] == 200.0
+
+
 def test_results_dates_and_years():
     assert H.results_day("WM will report fourth-quarter and full-year 2026 results after market close on February 3, 2027", DAY) == date(2027, 2, 3)
     assert H.results_day("The company is expected to be issuing its quarterly earnings data before the market opens on Thursday, January 21st", DAY) == date(2027, 1, 21)

@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 from concurrent.futures import Future
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -345,7 +345,7 @@ def test_half_days_and_holidays():
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js not installed")
 def test_the_page_and_the_job_use_the_same_trading_days():
-    js = "const C = require('./site/calendar.js'), D = []; for (let t = Date.UTC(2026, 11, 1); t < Date.UTC(2028, 0, 1); t += 864e5) D.push(new Date(t).toISOString().slice(0, 10));" \
+    js = "const C = require('./site/calendar.js'), D = []; for (let t = Date.UTC(2026, 11, 1); t < Date.UTC(2046, 0, 1); t += 864e5) D.push(new Date(t).toISOString().slice(0, 10));" \
          "console.log(JSON.stringify(Object.fromEntries(['HK', 'US'].map((m) => [m, { h: D.filter((d) => C.holiday(d, m)), x: D.filter((d) => C.half(d, m)) }]))))"
     out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True, cwd=ROOT).stdout)
     for m in ("HK", "US"):
@@ -529,6 +529,7 @@ def test_the_days_scores_are_not_replaced_by_nothing_when_github_does_not_answer
 
 def test_a_round_that_fails_does_not_end_the_run(tmp_path, monkeypatch):
     clock, rounds, sent, published, names = [datetime(2026, 12, 23, 15, 0, tzinfo=timezone.utc).timestamp()], [], [], [], []
+    feeds = []
 
     class Now(datetime):
         @classmethod
@@ -552,19 +553,20 @@ def test_a_round_that_fails_does_not_end_the_run(tmp_path, monkeypatch):
         rounds.append((m, sess, now.strftime("%H:%M:%S")))
         if len(rounds) == 1:
             raise KeyError("an answer nobody expected")
-        return {"ok": 580, "kept": 0, "failed": 5, "day": "2026-12-23"}
+        return {"ok": 580, "kept": 0 if len(rounds) < 4 else 575, "failed": 5, "day": "2026-12-23"}
 
     def github(method, path, token, body=None, timeout=30):
         if method == "POST":
             sent.append((path.split("/")[-2], body["inputs"]))
         elif len(sent) + len(rounds) == 0 and clock[0] % 60 == 0:          # the very first question gets no answer
             raise requests.ConnectionError("no route")
-        return {"workflow_runs": []}
+        return [] if "/issues" in path else {"workflow_runs": []}
     monkeypatch.setattr(LK, "time", SimpleNamespace(time=lambda: clock[0], sleep=lambda x: clock.__setitem__(0, clock[0] + x)))
     monkeypatch.setattr(LK, "datetime", Now)
     monkeypatch.setattr(LK, "Branch", Folder)
     monkeypatch.setattr(LK, "gh", github)
     monkeypatch.setattr(LK, "read_news", lambda *a: None)
+    monkeypatch.setattr(LK, "read_feeds", lambda *a: feeds.append(1))
     monkeypatch.setattr(LK, "score", lambda *a: {"ok": True})
     monkeypatch.setattr(LK.LP, "load_index", lambda src: [])
     monkeypatch.setattr(LK.LP, "run", prices)
@@ -577,7 +579,72 @@ def test_a_round_that_fails_does_not_end_the_run(tmp_path, monkeypatch):
     # each update is left under the name that the update before promised: an open page can work it out
     at = lambda t: int(datetime.fromisoformat(t).timestamp())                                       # noqa: E731
     assert names[-2:] == [[f"US-{at('2026-12-23T15:04:20+00:00')}"], [f"US-{at('2026-12-23T15:06:20+00:00')}"]] and us[-1]["next"] == "2026-12-23T15:08:20Z"
+    assert [x["good"] for x in us] == ["2026-12-23T15:02:20Z", "2026-12-23T15:04:20Z", "2026-12-23T15:04:20Z"]     # the last time new prices came in
     assert sent == [("live.yml", {"after": "77"})]                      # and at its end it starts its successor
+    assert len(feeds) == 1                                             # the news feeds are read every 10 minutes at most
+
+
+def test_the_news_feeds_are_kept_with_the_time_of_their_last_reading(tmp_path, monkeypatch):
+    rows = [{"id": "US:KKR", "s": "KKR", "m": "US", "n": "KKR & Co. Inc.", "t": "S"}]
+    say = "UBS Group cut their target price on KKR & Co. Inc. from $130.00 to $110.00 and set a “buy” rating on the stock in a report on Tuesday, December 22nd."
+    feed = f"<rss><item><title>KKR &amp; Co. Inc. (NYSE:KKR) news</title><link>https://x/1</link><pubDate>Wed, 23 Dec 2026 14:00:00 +0000</pubDate><content:encoded><![CDATA[<p>News. {say} More.</p>]]></content:encoded></item></rss>"
+    http = SimpleNamespace(open_circuit=set(), failures={}, up=True)
+    http.get = lambda url, **k: feed.encode() if http.up and "paged" not in url and "defenseworld" in url else None
+    now = datetime(2026, 12, 23, 15, 0, tzinfo=timezone.utc)
+    LK.read_feeds(tmp_path, rows, http, now)
+    H = json.loads((tmp_path / "headlines.json").read_text())
+    assert H["names"]["US:KKR"][0]["to"] == 110.0 and H["read"] == {"us": "2026-12-23T15:00:00Z"} and "world" in H["failed"] and not (tmp_path / "headlines.tmp").exists()
+    http.up = False                                                    # no answer: the list stays, and so does the time of the last reading
+    LK.read_feeds(tmp_path, rows, http, now + timedelta(hours=1))
+    K = json.loads((tmp_path / "headlines.json").read_text())
+    assert K["names"] == H["names"] and K["read"] == H["read"] and K["failed"]["us"] == "2026-12-23T16:00:00Z"
+    # after four days without an answer the owner is told
+    calm = {"US": {"good": "2026-12-28T16:59:00Z"}}
+    assert LK.trouble(datetime(2026, 12, 28, 17, tzinfo=timezone.utc), calm, {}, "2026-12-26T15:00:00Z") == []
+    assert "count as neutral" in LK.trouble(datetime(2026, 12, 28, 17, tzinfo=timezone.utc), calm, {}, "2026-12-23T15:00:00Z")[0]
+
+
+def test_the_timers_are_switched_on_again_so_that_github_never_stops_them(monkeypatch):
+    done = []
+
+    def github(method, path, token, body=None, timeout=30):
+        if method == "PUT":
+            done.append(path)
+            return None
+        return {"workflows": [{"id": 1, "state": "active", "path": ".github/workflows/live.yml"}, {"id": 2, "state": "disabled_inactivity", "path": ".github/workflows/news.yml"},
+                              {"id": 3, "state": "disabled_manually", "path": ".github/workflows/x.yml"}, {"id": 4, "state": "active", "path": "dynamic/pages/pages-build-deployment"}]}
+    monkeypatch.setattr(LK, "gh", github)
+    assert LK.keep_timers("o/r", "x") == 2                             # one the owner switched off stays off
+    assert done == ["/repos/o/r/actions/workflows/1/enable", "/repos/o/r/actions/workflows/2/enable"]
+    monkeypatch.setattr(LK, "gh", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("HTTP 403")))
+    assert LK.keep_timers("o/r", "x") == 0                             # a refusal doesn't stop the prices
+
+
+def test_the_owner_hears_once_when_no_fresh_data_comes_in_and_again_when_it_does(monkeypatch):
+    now = datetime(2026, 12, 23, 17, 0, tzinfo=timezone.utc)                                      # noon in New York; Hong Kong is closed
+    fine = {"US": {"good": "2026-12-23T16:58:00Z"}, "HK": {"good": "2026-12-23T08:10:00Z"}}
+    assert LK.trouble(now, fine, {"US": "2026-12-22", "HK": "2026-12-23"}) == []
+    old = LK.trouble(now, {"US": {"good": "2026-12-23T15:30:00Z"}}, {"US": "2026-12-21"})
+    assert len(old) == 2 and "no new prices for 90 minutes" in old[0] and "2026-12-21" in old[1] and "2026-12-22" in old[1]
+    assert "more than 60 minutes" in LK.trouble(now, {}, {})[0]
+    assert LK.trouble(now, {"US": {"good": None, "no_trading_today": True}}, {}) == []
+    assert LK.trouble(datetime(2026, 12, 23, 15, 0, tzinfo=timezone.utc), {}, {}) == []               # half an hour after the opening it is too early to say
+    assert LK.trouble(datetime(2026, 12, 28, 17, 0, tzinfo=timezone.utc), {"US": {"good": "2026-12-28T16:59:00Z"}}, {"US": "2026-12-24"}) == []   # Christmas and a weekend between
+    issues, sent = [], []
+
+    def github(method, path, token, body=None, timeout=30):
+        sent.append((method, path.split("?")[0]))
+        if method == "POST" and path.endswith("/issues"):
+            issues.append({"number": 5, "title": body["title"], "body": body["body"]})
+        elif method == "PATCH":
+            issues.clear()
+        return issues if method == "GET" else {}
+    monkeypatch.setattr(LK, "gh", github)
+    assert LK.alarm("o/r", "x", []) == "none" and LK.alarm("o/r", "x", old) == "opened" and LK.alarm("o/r", "x", old) == "open"
+    assert len(issues) == 1 and "no new prices for 90 minutes" in issues[0]["body"]
+    assert LK.alarm("o/r", "x", []) == "closed" and issues == [] and sent[-2:] == [("POST", "/repos/o/r/issues/5/comments"), ("PATCH", "/repos/o/r/issues/5")]
+    text = (ROOT / ".github" / "workflows" / "live.yml").read_text()
+    assert "issues: write" in text and f't="{LK.ALARM}"' in text        # the last job of the workflow writes the same alarm
 
 
 def test_a_crashed_run_starts_the_next_one():
@@ -590,9 +657,11 @@ def test_a_crashed_run_starts_the_next_one():
 def test_the_live_job_starts_with_only_what_it_installs():
     """On 23 December 2026 the job stopped at its first line: it installs requests only, and a new part asked for numpy."""
     root = Path(__file__).resolve().parents[1]
-    line = re.search(r"run: pip install (.+)", (root / ".github/workflows/live.yml").read_text())[1].split()
+    line = [re.split(r"[><=]", x)[0] for x in re.search(r"run: pip install (.+)", (root / ".github/workflows/live.yml").read_text())[1].split()]
     names = {"scikit-learn": "sklearn"}
-    all_ = [re.split(r"[><=]", x)[0].strip() for x in (root / "requirements.txt").read_text().split("\n") if x.strip()]
+    pins = [x.strip() for x in (root / "requirements.txt").read_text().split("\n") if x.strip()]
+    assert all(re.fullmatch(r"[\w\-]+==[\d.]+", x) for x in pins)       # exact versions: an outside upgrade can't stop the site one day
+    all_ = [re.split(r"[><=]", x)[0].strip() for x in pins]
     missing = [names.get(x, x) for x in all_ if x not in line]
     assert "numpy" in missing and "requests" not in missing
     code = f"""

@@ -5,7 +5,7 @@
 //     node scripts/live_grades.js <site data folder> <live folder> <US|HK> [now, UTC seconds]
 //
 // Reads <live>/<market>/quotes.json (scripts/live_prices.py) and news.json (scripts/live_news.py), and the site's closing data
-// (index.json, stocks/, prices/, filings.json). Writes <live>/<market>/grades.json: the rows of quick_grades.json, each with "lv":
+// (index.json, stocks/, prices/, filings.json), and <live>/headlines.json (engine/headlines.py: analysts' actions and bad news). Writes <live>/<market>/grades.json: the rows of quick_grades.json, each with "lv":
 //   s    "live": worked out from today's trading; "wait": not traded yet today, so the last closing score still stands (today's news
 //        counts); "done": the full update after the close is in, so this is today's closing score; "off": not updated, because fresh
 //        data wasn't available: the row is the last good one, and "why" says why
@@ -26,6 +26,7 @@ const QG = require(path.join(__dirname, "../site/quickgrade.js"));
 const M = require(path.join(__dirname, "../site/metrics.js"));
 const CAL = require(path.join(__dirname, "../site/calendar.js"));
 const A = require(path.join(__dirname, "quick_grades.js"));
+const NR = require(path.join(__dirname, "news_rules.js"));
 const isNum = (x) => typeof x === "number" && isFinite(x);
 const ZONE = { US: "America/New_York", HK: "Asia/Hong_Kong" };
 const FUND = { US: "US:SPY", HK: "HK:2800" };                 // stands for its market, as in quick_grades.js
@@ -107,7 +108,7 @@ function newerThanPrice(items, date, lastTrade) {
   }
 }
 
-const rowsOf = (items) => { const out = {}, web = A.handChecked(items); A.build(items, { web }).rows.forEach((x, i) => { if (x) out[items[i].it.id] = A.row(x); }); return out; };
+const rowsOf = (items) => { const out = {}, web = NR.judge(items, items.headlines); A.build(items, { web }).rows.forEach((x, i) => { if (x) out[items[i].it.id] = A.row(x); }); return out; };
 const isLow = (g) => !!(g && (g.isLow || g.kind === "dip"));
 const partsOf = (g) => [g.pts.moment, g.pts.strength, g.pts.odds, g.pts.news, g.pts.safety];
 
@@ -231,7 +232,7 @@ function live(items, market, quotes, news, old, now) {
   if (n.live && partial && market === "US" && at.min >= NOON && !snaps.noon) snaps.noon = snap();
   // the last update with fresh prices: [minute, newest trade, when it was made]
   doc.last = n.live ? [at.min, doc.asof, doc.generated] : (same && old.last) || null;
-  return Object.assign(doc, { index: items.market[market], news: { read_utc: (news && news.read_utc) || null, ok: newsOk, missed: (news && news.missed) || [], filed: Object.values(filed).reduce((s, x) => s + x.length, 0) },
+  return Object.assign(doc, { index: items.market[market], headlines: A.headlinesRead(items.headlines), news: { read_utc: (news && news.read_utc) || null, ok: newsOk, missed: (news && news.missed) || [], filed: Object.values(filed).reduce((s, x) => s + x.length, 0) },
     n, counts, then, updates: upd, moves, snaps, rows: out });
 }
 
@@ -240,12 +241,13 @@ if (require.main === module) {
   const read = (f) => { try { return JSON.parse(fs.readFileSync(path.join(folder, market, f), "utf8")); } catch (e) { return null; } };
   const items = A.load(dir, null, { market });
   if (!items.length || !items.ix[market]) { console.error("no closing data for " + market); process.exit(1); }
+  try { items.headlines = JSON.parse(fs.readFileSync(path.join(folder, "headlines.json"), "utf8")); } catch (e) { /* never read: the pages say so */ }
   const doc = live(items, market, read("quotes.json"), read("news.json"), read("grades.json"), now);
   const bad = QG.monotonic(Object.values(doc.rows).map((x) => ({ score: x.g, label: x.v })));
   if (bad.length || !Object.keys(doc.rows).length) { console.error("label order check failed or no rows", bad.slice(0, 3)); process.exit(1); }
   const file = path.join(folder, market, "grades.json");
   fs.writeFileSync(file + ".tmp", JSON.stringify(doc)); fs.renameSync(file + ".tmp", file);
-  console.log(JSON.stringify({ market, day: doc.day, base: doc.base, off: doc.off, over: doc.over, live: doc.n.live, waiting: doc.n.wait, done: doc.n.done, not_updated: doc.n.off, counts: doc.counts, news_ok: doc.news.ok, seconds: +((Date.now() - t0) / 1000).toFixed(1) }));
+  console.log(JSON.stringify({ market, day: doc.day, base: doc.base, from: doc.from, off: doc.off, over: doc.over, live: doc.n.live, waiting: doc.n.wait, done: doc.n.done, not_updated: doc.n.off, counts: doc.counts, news_ok: doc.news.ok, seconds: +((Date.now() - t0) / 1000).toFixed(1) }));
 }
 
 module.exports = { live, clock, volumeShare, previousClose, addToday, mergeNews, sinceClose, newLow, filingKey, VOLUME };

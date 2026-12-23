@@ -79,8 +79,8 @@ def exchange_days() -> dict[str, dict[str, set[str]]]:
         return out
     for name, by in out.items():
         block = re.search(rf"const {name} = \{{(.*?)\}};", text, re.S)
-        for m, days in re.findall(r'(HK|US): days\("([^"]*)"\)', block[1] if block else ""):
-            by[m] = set(days.split())
+        for m, days in re.findall(r"(HK|US): days\((.*?)\)", block[1] if block else "", re.S):
+            by[m] = set(re.findall(r"\d{4}-\d\d-\d\d", days))
     return out
 
 

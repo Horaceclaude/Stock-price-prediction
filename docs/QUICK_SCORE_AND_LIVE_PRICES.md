@@ -82,7 +82,7 @@ for years beats most short-term traders, professional or not.
   every file for up to 5 minutes, but a name nobody has asked for yet is read afresh. So each update also leaves a signpost,
   `next/<market>-<time the update was promised for>-<a to d>.json`, with the status and the exact version (commit) of the files, which
   is never out of date. An open page knows the promised time from the update before, asks for the signpost 18, 28, 45 and 75 seconds
-  after it, and loads that version: in a simulation a new price was on the page 17 to 27 seconds after the update had started. Without a
+  after it, and loads that version: in a simulation a new price was on the page 17 to 47 seconds after the update had started. Without a
   signpost the page asks GitHub's counted interface (60 questions an hour) once or twice, and it still reads the plain files every 90 seconds.
 - **What is worked out with it.** After every refresh `scripts/live_news.py` reads the newest official filings (SEC, HKEXnews) and
   `scripts/live_grades.js` works out the quick-trade score of every security again. A test run on GitHub on 23 December 2026 took about
@@ -101,9 +101,16 @@ for years beats most short-term traders, professional or not.
 - **Delays and limits.** Hong Kong prices are at least 15 minutes old (exchange rule for free data), US prices a few
   minutes. Live bars are built from 1-minute (or, in extended hours, 5-minute) prices, so their high and low can be
   slightly narrower than the true trading range, and they have no volume until the full update replaces them.
-  Holidays and half days until the end of 2027 are in `site/calendar.js` (both exchanges' own calendars; on a half day the volume is
+  Holidays and half days until 2045 are in `site/calendar.js` (until 2027 both exchanges' own calendars, after that
+  worked out from their fixed rules by `scripts/make_calendar.js`, which gives every official day of 2022-2027 too; on a half day the volume is
   compared with a normal day up to the same time, and a company paper published after the early close counts as news after the close).
   "Today's first price" is the price at the end of the first minute with a trade in the regular session, never a pre-market price.
+- **News feeds.** Every 10 minutes the same job reads two public news feeds, about analysts' actions and bad company news, on the side, so prices never wait
+  for them. The result is `headlines.json` on the branch `live`; the rules are in `docs/QUICK_TRADE_GRADE.md` ("News points").
+- **It keeps itself running.** One run lasts almost 6 hours and starts the next. If one crashes, its last step starts a new one (three times an hour at
+  most), and a timer every 2 hours is a second safety net. GitHub switches timers off after 60 days without a change to the project, so
+  the job switches them on again itself. When no fresh prices, closing data or news feeds come in for too long, the job opens an issue in
+  the GitHub project ("The website gets no fresh data"), which GitHub sends to the owner by e-mail if their settings allow it, and closes it when data is back.
 - **Everything else after each close.** The other ratings and forecasts are not recalculated from live prices (their models are
   tested on closing prices). For them the live job starts the full update right after each market closes: 16:40 HKT
   for Hong Kong and 16:25 New York time for the US, in two steps. First prices, scores, tables and charts, from the

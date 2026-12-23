@@ -27,7 +27,8 @@ on:
 
 permissions:
   contents: write   # push the branch "live"
-  actions: write    # start the next live run and the full update after each close
+  actions: write    # start the next live run and the full update after each close; keep the timers switched on
+  issues: write     # one alarm when no fresh data comes in (GitHub e-mails the owner), closed by itself
 
 jobs:
   gate:
@@ -68,7 +69,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install
-        run: pip install requests
+        run: pip install requests==2.34.2
       - name: Keep the live prices and scores fresh
         run: python scripts/live_keeper.py --out live --minutes "${{ inputs.minutes || '345' }}" --after "${{ inputs.after }}"
 
@@ -84,6 +85,13 @@ jobs:
         run: |
           n=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/live.yml/runs?status=failure&per_page=20" \
               -q '[.workflow_runs[] | select((.updated_at | fromdate) > (now - 3600))] | length')
-          if [ "${n:-0}" -ge 3 ]; then echo "$n live runs failed within an hour; the timer tries again later."; exit 0; fi
+          if [ "${n:-0}" -ge 3 ]; then
+            echo "$n live runs failed within an hour; the timer tries again later."
+            t="The website gets no fresh data"
+            have=$(gh api "repos/${GITHUB_REPOSITORY}/issues?state=open&per_page=50" -q "[.[] | select(.title == \"$t\")] | length")
+            [ "${have:-0}" != "0" ] || gh api "repos/${GITHUB_REPOSITORY}/issues" -f title="$t" \
+              -f body="The job that keeps the live prices stopped with an error three times within an hour. A timer tries again every two hours, and this message is closed by itself when prices arrive again. If it stays open for more than two trading days, the program needs a repair." > /dev/null
+            exit 0
+          fi
           sleep 60
           gh workflow run live.yml -R "$GITHUB_REPOSITORY" --ref main -f after="$GITHUB_RUN_ID"

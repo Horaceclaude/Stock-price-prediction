@@ -50,16 +50,14 @@ def arima_forecast(returns, horizon: int = 12,
 
 # ---------------------------------------------------------------- Eq 23 Kalman beta
 def _kalman_run(y, x, q_alpha, q_beta, r_obs):
-    """Scalar implementation of the 2-state filter (a, b) with F = I (plain floats: ~10x faster than numpy)."""
-    n = len(y)
+    """Scalar implementation of the 2-state filter (a, b) with F = I, on plain Python floats (numpy's own scalars are several times
+    slower); the likelihood is added up at the end, in the same order."""
+    y, x = np.asarray(y, float).tolist(), np.asarray(x, float).tolist()
+    q_alpha, q_beta, r_obs = float(q_alpha), float(q_beta), float(r_obs)
     a, b = 0.0, 1.0
     p00, p01, p11 = 1.0, 0.0, 1.0
-    alphas = np.empty(n)
-    betas = np.empty(n)
-    loglik = 0.0
-    two_pi = 2 * np.pi
-    for t in range(n):
-        xt = float(x[t])
+    alphas, betas, inn, var = [], [], [], []
+    for yt, xt in zip(y, x):
         p00 += q_alpha
         p11 += q_beta
         # H = [1, x_t];  S = H P H' + R
@@ -67,14 +65,18 @@ def _kalman_run(y, x, q_alpha, q_beta, r_obs):
         ph1 = p01 + p11 * xt
         S = ph0 + ph1 * xt + r_obs
         k0, k1 = ph0 / S, ph1 / S
-        innov = float(y[t]) - (a + b * xt)
+        innov = yt - (a + b * xt)
         a += k0 * innov
         b += k1 * innov
         # P = (I - K H) P
         p00, p01, p11 = p00 - k0 * ph0, p01 - k0 * ph1, p11 - k1 * ph1
-        loglik += -0.5 * (np.log(two_pi * S) + innov * innov / S)
-        alphas[t], betas[t] = a, b
-    return alphas, betas, loglik
+        alphas.append(a)
+        betas.append(b)
+        inn.append(innov)
+        var.append(S)
+    v, S = np.array(inn), np.array(var)
+    loglik = np.cumsum(-0.5 * (np.log(2 * np.pi * S) + v * v / S))[-1] if len(S) else 0.0
+    return np.array(alphas), np.array(betas), loglik
 
 
 def kalman_beta(stock_returns, market_returns) -> dict:

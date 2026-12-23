@@ -18,13 +18,39 @@ from .evaluation import nw_tstat
 
 # ---------------------------------------------------------------- Eq 53
 def ic_series(panel: pd.DataFrame, feature: str, target: str, date_col: str = "date", min_n: int = 20) -> pd.Series:
-    """IC_t = Spearman rank correlation(signal_t, forward return), one value per date."""
-    out = {}
+    """IC_t = Spearman rank correlation(signal_t, forward return), one value per date.
+
+    All dates at once. Average ranks are whole or half numbers, and so are their distances from the mean rank (n + 1) / 2: their sums
+    of products are exact in floating point whatever the order, and the last steps are those of numpy.corrcoef. So the result is the
+    same to the last bit as ranking and correlating one date after the other (tests/test_equations.py)."""
+    x, y = panel[feature].to_numpy(float), panel[target].to_numpy(float)
+    keep = ~(np.isnan(x) | np.isnan(y) | pd.isna(panel[date_col]).to_numpy())
+    if not keep.any():
+        return pd.Series({}, dtype=float)
+    x, y = x[keep], y[keep]
+    code, days = pd.factorize(panel[date_col].to_numpy()[keep] if not isinstance(panel[date_col].dtype, pd.CategoricalDtype) else panel[date_col][keep].astype(object), sort=True)
+    n = np.bincount(code)
+
+    def centred(v):
+        """The average rank within each date, minus the mean rank."""
+        o = np.lexsort((v, code))
+        c, w = code[o], v[o]
+        new = np.r_[True, (c[1:] != c[:-1]) | (w[1:] != w[:-1])]                 # a new value or a new date
+        run = np.cumsum(new) - 1
+        first = np.flatnonzero(new)
+        last = np.r_[first[1:], len(o)] - 1
+        start = np.r_[0, np.cumsum(n)][c]                                       # where the date starts
+        r = np.empty(len(o))
+        r[o] = (first[run] + last[run]) / 2 - start + 1 - (n[c] + 1) / 2
+        return r
+
+    a, b = centred(x), centred(y)
+    aa, bb, ab = (np.bincount(code, q) for q in (a * a, b * b, a * b))
+    ok = (n >= min_n) & (aa > 0)                                                # enough stocks, and not all the same value
     with np.errstate(invalid="ignore", divide="ignore"):
-        for d, g in panel[[date_col, feature, target]].dropna().groupby(date_col):
-            if len(g) >= min_n and g[feature].nunique() > 1:
-                out[d] = g[feature].rank().corr(g[target].rank())
-    return pd.Series(out, dtype=float).sort_index()
+        k = np.true_divide(1, n[ok] - 1)
+        r = ab[ok] * k / np.sqrt(aa[ok] * k) / np.sqrt(bb[ok] * k)
+    return pd.Series(np.clip(r, -1, 1), index=pd.Index(days)[ok] if ok.any() else None, dtype=float)
 
 
 def ic_summary(ic: pd.Series, nw_lags: int = 11, breadth: int | None = None) -> dict:

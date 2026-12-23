@@ -216,9 +216,10 @@ if (mode === "indicators") {
       return { markets: m, ids, day: LS.dayHTML((id) => `<a>${id}</a>`) };
     } finally { Date.now = real; }
   });
-} else if (mode === "handchecked") {
-  // news checked by a person (scripts/news_checks.json): { market, file }
-  out = require(path.join(__dirname, "../../scripts/quick_grades.js")).handChecked({ market: d.market }, d.file);
+} else if (mode === "newsrules") {
+  // the fixed news rules (scripts/news_rules.js): { items: [{ it, r, P }], ix: { US: prices }, H: headlines.json }, or { told: [events], market }
+  const NR = require(path.join(__dirname, "../../scripts/news_rules.js"));
+  out = d.told ? d.told.map((e) => NR.told(e, d.market)) : NR.judge(Object.assign(d.items, { ix: d.ix }), d.H);
 } else if (mode === "rng") {
   const R = SIM.makeRng(d.seed), u = [], z = [], t = [], p = [];
   for (let i = 0; i < d.n; i++) { u.push(R()); z.push(R.normal()); t.push(R.t(d.nu)); p.push(R.poisson(d.lam)); }

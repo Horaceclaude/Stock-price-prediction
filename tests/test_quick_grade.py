@@ -3,7 +3,7 @@ for a trade of up to one week?"
 - five parts that only add points: moment 30, strength 20, odds 25, news 10, safety 15, together exactly 100;
 - every measure is worked out again here from the price bars, with dividends added back;
 - the label comes only from the score (Buy 70-100, Watch 60-69, Avoid 0-59), so a higher score never has a worse label;
-- the three limits: 69 when a Buy condition fails, 59 for a lasting cause or an open danger in the checked news, 49 when it can't be traded sensibly;
+- the three limits: 69 when a Buy condition fails, 59 for bad news confirmed by the price, 49 when it can't be traded sensibly;
 - the average result is a plain sum of measured steps, and the chances of every ending add up to that average;
 - the targets and the stop sit on prices the exchange accepts, and the position size risks no more than the set share;
 - official news: only the last 5 trading days count, a filing after 16:00 belongs to the next trading day;
@@ -14,6 +14,7 @@ import datetime as dt
 import importlib.util
 import json
 import math
+import subprocess
 from pathlib import Path
 from statistics import NormalDist
 
@@ -147,6 +148,14 @@ def test_low_flag(tmp_path):
 
 
 # ------------------------------------------------------------------ the calendar
+def test_the_calendar_rules_give_every_official_day():
+    """The days after 2027 are worked out: the same rules must give every official holiday and half day of 2022 to 2027."""
+    js = """const C = require('./scripts/make_calendar.js'), S = require('./site/calendar.js'), bad = C.check();
+    for (const m of ['HK', 'US']) for (let y = 2028; y <= 2045; y++) { const [a, b] = C.both(m, y); a.forEach((d) => S.holiday(d, m) || bad.push(m + d)); b.forEach((d) => S.half(d, m) || bad.push(m + d)); }
+    console.log(JSON.stringify(bad))"""
+    assert json.loads(subprocess.run(["node", "-e", js], cwd=ROOT, capture_output=True, text=True, check=True).stdout) == []
+
+
 def test_trading_days_left_in_the_year(tmp_path):
     q = [("2026-12-21", "US", 7), ("2026-12-22", "US", 6), ("2026-12-24", "US", 4), ("2026-12-31", "US", 0), ("2026-12-22", "HK", 6), ("2026-12-24", "HK", 4),
          ("2027-12-22", "US", 6), ("2022-12-23", "US", 4), ("2022-12-23", "HK", 3)]             # Christmas on a Saturday (2027) and on a Sunday (2022)
@@ -360,7 +369,7 @@ def test_the_most_points_add_up_to_exactly_100(tmp_path):
     P, M, S, O, N, F = call(tmp_path, *[(k, []) for k in ("PARTS", "MOMENT", "STRENGTH", "ODDS", "NEWS", "SAFETY")])
     assert P == {"moment": 30, "strength": 20, "odds": 25, "news": 10, "safety": 15} and sum(P.values()) == 100
     assert M["usual"] + M["dip"] == P["moment"] == M["loser"] and sum(S.values()) == P["strength"] and sum(q[0] for q in O.values()) == P["odds"]
-    assert N["neutral"] + N["hand"] == P["news"] and F["down"][0] + F["support"] + F["due"] + F["turnover"] == P["safety"]
+    assert N["neutral"] + N["rules"] == P["news"] and F["down"][0] + F["support"] + F["due"] + F["turnover"] == P["safety"]
 
 
 GRID = [0, 0.0005, 0.001, 0.002, 0.003, 0.004, 0.006, 0.01, 0.015, 0.02, 0.03]
@@ -406,7 +415,7 @@ def test_a_buy_and_everything_that_stops_one(tmp_path):
         "buy": (r, P, ctx), "market falls": (r, P, {**ctx, "market": market(54, -.035, "2026-10-14")}), "filings unread": (r, P, {**ctx, "checked": False}),
         "results due": ({**r, "short_term": {**st, "next_results_date": "2026-10-19", "results_in_trading_days": 3}}, P, ctx), "results date unknown": ({**r, "short_term": {**st, "next_results_date": None, "results_in_trading_days": None}}, P, ctx), "fell on results": ({**r}, {"d": {**d, "c": d["c"][:-1] + [d["c"][-4] * .93], "l": d["l"][:-1] + [d["c"][-4] * .92]}}, f("results")),
         "results after the close": (r, P, f("results", "2026-10-14", t="17:00")), "investigation": (r, P, f("legal")), "new shares": (r, P, f("dilute")), "takeover": (r, P, f("takeover", "2026-09-30")),
-        "blocked by hand": (r, P, {**ctx, "web": {"block": ["pro", "plain"]}}), "open danger": (r, P, {**ctx, "web": {"danger": ["pro", "plain"]}}), "lasting cause": (r, P, {**ctx, "web": {"cause": ["lasting", "pro", "plain", None]}}), "Hong Kong": (hk[1], {"d": hk[0]}, hk[2]),
+        "bad news": (r, P, {**ctx, "web": {"danger": f"pro{SEP}plain"}}), "Hong Kong": (hk[1], {"d": hk[0]}, hk[2]),
         "old price": ({**r, "stale_days": 3}, P, ctx), "leveraged": ({**r, "is_etf": True, "etf": {"leveraged_inverse": True}}, P, {**ctx, "beta": 1}),
         "thin": (r, {"d": {**d, "v": [500] * len(d["v"])}}, ctx), "no trading": (r, {"d": {**d, "v": [0] * len(d["v"])}}, ctx),
         "rare trades": (r, {"d": {**d, "v": [0] * (len(d["v"]) - 7) + [900] * 7}}, ctx),
@@ -416,18 +425,17 @@ def test_a_buy_and_everything_that_stops_one(tmp_path):
     b = G["buy"]
     assert b["label"] == "Buy" and b["score"] >= 70 and not b["gates"] and not b["hard"] and b["core"]["kind"] == "dip" and b["core"]["sit"] == "dip"
     assert b["conf"] >= .95 and b["net"] > 0 and b["points"]["moment"] > 25 and b["points"]["strength"] == pytest.approx(14 * .95 + 6)
-    for k in ("market falls", "filings unread", "results due", "results date unknown", "fell on results", "results after the close", "investigation", "new shares", "takeover", "blocked by hand", "Hong Kong"):
+    for k in ("market falls", "filings unread", "results due", "results date unknown", "fell on results", "results after the close", "investigation", "new shares", "takeover", "Hong Kong"):
         assert G[k]["score"] <= 69 and G[k]["label"] != "Buy" and G[k]["gates"], k
-    for k in ("open danger", "lasting cause"):                                                       # real bad news found by a person: not even a Watch
-        assert G[k]["score"] == 59 == G[k]["cap"] and G[k]["raw"] >= 70 and G[k]["label"] == "Avoid" and G[k]["gates"][0] == G[k]["core"]["danger"][0], k
-    assert G["blocked by hand"]["score"] == 69
+    k = G["bad news"]                                                                                # found by key words and confirmed by the price: not even a Watch
+    assert k["score"] == 59 == k["cap"] and k["raw"] >= 70 and k["label"] == "Avoid" and k["gates"][0] == k["core"]["danger"][0] == f"pro{SEP}plain"
     for k in ("old price", "leveraged", "thin", "no trading", "rare trades", "pinned"):
         assert G[k]["score"] <= 49 and G[k]["label"] == "Avoid" and G[k]["hard"], k
-    # an unknown results date earns nothing for safety, like one that is due; a date a person has looked up makes it known
+    # an unknown results date earns nothing for safety, like one that is due; a date in a news article makes it known
     assert G["results date unknown"]["core"]["safety"]["parts"]["due"] == 0 == G["results due"]["core"]["safety"]["parts"]["due"] and b["core"]["safety"]["parts"]["due"] == 3
     r0 = cases["results date unknown"][0]
-    known = [x["g"] for x in grade(tmp_path, (r0, P, {**ctx, "web": {"results": "2026-11-12"}}), (r0, P, {**ctx, "web": {"results": "2026-10-16"}}))]
-    assert known[0]["label"] == "Buy" and known[0]["core"]["known"] and known[1]["label"] == "Watch" and known[1]["core"]["due"]["sure"]
+    known = [x["g"] for x in grade(tmp_path, (r0, P, {**ctx, "web": {"results": {"date": "2026-11-12", "url": "u"}}}), (r0, P, {**ctx, "web": {"results": {"date": "2026-10-16", "url": "u"}}}))]
+    assert known[0]["label"] == "Buy" and known[0]["core"]["known"] and known[1]["label"] == "Watch" and known[1]["core"]["due"] == {"date": "2026-10-16", "sure": False, "said": True}
     assert G["Hong Kong"]["raw"] >= 70 and any("no Buy label for this kind of moment" in t for t in G["Hong Kong"]["gates"])      # its own history test: not distinguishable from luck
     assert "takeover offer" in G["pinned"]["hard"][0] and not any("takeover" in t for t in G["pinned"]["gates"])
     # "nobody traded it" is said only when that is true of all 20 days
@@ -456,28 +464,31 @@ def test_news_points(tmp_path):
     r, ctx = stock(d), {"market": market(54, .01, "2026-10-14"), "checked": True, "filings": [], "rs": .3}
     P, F = {"d": d}, lambda *k: [{"d": "2026-10-12", "t": "10:00", "k": q, "u": "x"} for q in k]
     flat = path(end="2026-10-14", year=.1, week=0, seed=3)
-    web = {"items": [{"date": "2026-10-12", "source": "X", "url": "u", "title": "t", "effect": 9, "why": "w"}, {"date": "2026-10-12", "source": "Y", "url": "u", "title": "t", "effect": -2, "why": "w"}],
-           "cause": ["lasting", "pro cause", "plain cause", "https://x"], "why": [["pro why", "plain why", None]], "note": [["pro note", "plain note", "https://y"]]}
+    web = {"items": [{"date": "2026-10-12", "source": "X", "url": "https://y", "title": f"pro up{SEP}plain up", "effect": 0, "why": "w"}, {"date": "2026-10-12", "source": "Y", "url": "u", "title": "t", "effect": -2}],
+           "cause": ["mixed", f"pro cause{SEP}plain cause", "https://x"]}
+    industry = {"industry": {"name": "Energy", "mid": -.05, "n": 12}}
     cases = [("clean", r, P, ctx, 0), ("other news", r, P, {**ctx, "filings": F("people")}, 0), ("results", r, P, {**ctx, "filings": F("results")}, -2), ("bad", r, P, {**ctx, "filings": F("legal")}, -4), ("both", r, P, {**ctx, "filings": F("legal", "results")}, -5),
-             ("market", r, P, {**ctx, "market": market(54, -.04, "2026-10-14")}, 1), ("not low", stock(flat), {"d": flat}, {**ctx, "filings": F("legal", "results")}, 0), ("by hand", r, P, {**ctx, "web": web}, 5 - 2)]
+             ("market", r, P, {**ctx, "market": market(54, -.04, "2026-10-14")}, 1), ("not low", stock(flat), {"d": flat}, {**ctx, "filings": F("legal", "results")}, 0), ("feeds", r, P, {**ctx, "web": web}, -2),
+             ("feeds, but results", r, P, {**ctx, "web": web, "filings": F("results")}, -4), ("feeds, not low", stock(flat), {"d": flat}, {**ctx, "web": web}, -2), ("industry", r, P, {**ctx, "web": industry}, 0)]
     got = grade(tmp_path, *[c[1:4] for c in cases])
     for (name, *_, want), x in zip(cases, got):
         n = x["g"]["core"]["news"]
         assert n["score"] == pytest.approx(5 + want), name
         assert name == "both" or sum(q[1] for q in n["pts"]) == pytest.approx(want), name             # (two bad signs together: never below 0 points)
     causes = [x["g"]["core"]["news"]["cause"] for x in got]
-    assert [c and c[0] for c in causes] == ["temporary", "unclear", "lasting", "lasting", "lasting", "temporary", None, "lasting"] and causes[-1][1] == f"pro cause{SEP}plain cause"
-    hand = got[-1]["g"]["core"]["news"]                                                              # a fact to know isn't listed among the reasons to rise
-    assert [f"pro why{SEP}plain why", None] in hand["why"] and hand["note"] == [[f"pro note{SEP}plain note", "https://y"]] and not any("note" in q[0] for q in hand["why"]) and got[0]["g"]["core"]["news"]["note"] == []
+    assert [c and c[0] for c in causes] == ["temporary", "unclear", "lasting", "lasting", "lasting", "temporary", None, "mixed", "lasting", None, "mixed"] and causes[7][1] == f"pro cause{SEP}plain cause"
+    assert "2026-10-12" in causes[8][1] and "industry" in causes[10][1] and all("5.0%" in t and "12" in t for t in causes[10][1].split(SEP))        # results explain a fall better than the feeds do
+    feeds = got[7]["g"]["core"]["news"]                                                              # a better opinion is a fact to know, not a reason to rise
+    assert feeds["note"] == [[f"2026-10-12: pro up (w){SEP}2026-10-12: plain up (w)", "https://y"]] and not any("plain up" in q[0] for q in feeds["why"] + feeds["pts"]) and got[0]["g"]["core"]["news"]["note"] == []
 
 
-def test_checked_news_counts_five_points_at_most(tmp_path):
+def test_the_news_feeds_take_away_five_points_at_most(tmp_path):
     d, r, ctx = buyable()
-    one = lambda e: {"date": "2026-10-12", "source": "X", "url": "u", "title": "t", "effect": e, "why": f"w{e}"}
-    for effects, want in (([-3, -2, -2], [-3, -2]), ([-4, -4], [-4, -1]), ([3, 3], [3, 2]), ([-2, 0], [-2])):
+    one = lambda e: {"date": "2026-10-12", "source": "X", "url": "u", "title": f"t{e}", "effect": e}
+    for effects, want in (([-3, -2, -2], [-3, -2]), ([-4, -4], [-4, -1]), ([-2, 0], [-2])):
         (x,) = grade(tmp_path, (r, {"d": d}, {**ctx, "web": {"items": [one(e) for e in effects]}}))
         n = x["g"]["core"]["news"]
-        assert [q[1] for q in n["pts"]] == want and n["score"] == 5 + sum(want) and len(n["items"]) == len(effects)
+        assert [q[1] for q in n["pts"]] == want and n["score"] == 5 + sum(want) and len(n["note"]) == effects.count(0)
 
 
 def test_a_hong_kong_fall_without_news_is_not_called_temporary(tmp_path):
@@ -486,32 +497,6 @@ def test_a_hong_kong_fall_without_news_is_not_called_temporary(tmp_path):
     (x,) = grade(tmp_path, (stock(d, market="HK"), {"d": d}, {"market": market(4, .01, "2026-12-24"), "checked": True}))
     c = x["g"]["core"]["news"]["cause"]
     assert c[0] == "unclear" and all("bounce" in t or "rebound" in t for t in c[1].split(SEP))
-
-
-def test_checked_news_file(tmp_path):
-    """scripts/news_checks.json: fixed points for each kind of news, one entry per security and per group, dropped after 7 days"""
-    f = ROOT / "scripts" / "news_checks.json"
-    D = json.loads(f.read_text())
-    on = dt.date.fromisoformat(D["checked_on"])
-    entries = list(D["securities"].items()) + [(g["name"], g) for g in D["groups"]]
-    assert all(g["ids"] and len(set(g["ids"])) == len(g["ids"]) for g in D["groups"])
-    for name, x in entries:
-        for q in x.get("items", []):
-            assert q["effect"] in (-4, -3, -2, 0, 3) and q["title"] and q["why"] and q["source"], name
-            assert dt.timedelta(0) <= on - dt.date.fromisoformat(q["date"]) <= dt.timedelta(21), name
-            assert q["url"].startswith("https://") or q["effect"] == 0, name                        # points only with a source
-        if x.get("cause"):
-            assert x["cause"][0] in ("temporary", "mixed", "lasting", "unclear") and all(x["cause"][1:3]), name
-        assert all(len(x[k]) in (2, 3) and all(x[k]) and x[k][-1].startswith("https://") == (len(x[k]) == 3) for k in ("danger", "block") if k in x), name     # Pro, Plain, a link
-        for q in x.get("why", []) + x.get("note", []):
-            assert len(q) == 3 and q[0] and q[1] and (q[2] is None or q[2].startswith("https://")), name
-    day = lambda k: {"US": {"day": (on + dt.timedelta(k)).isoformat()}, "HK": {"day": on.isoformat()}}
-    got = js("handchecked", {"market": day(0)}, tmp_path)
-    group = next(g for g in D["groups"] if "HK:1128" in g["ids"])
-    assert got["HK:1128"]["items"] == D["securities"]["HK:1128"]["items"] + group["items"] and got["HK:1128"]["cause"] == group["cause"]     # its own news first, then the sector's
-    assert got["HK:0981"]["cause"][0] == "lasting" and set(got) == set(D["securities"]) | {i for g in D["groups"] for i in g["ids"]}
-    assert "danger" in got["US:SN"]                                                                  # an open safety investigation of its product
-    assert js("handchecked", {"market": day(7)}, tmp_path) and js("handchecked", {"market": day(8)}, tmp_path) == {}
 
 
 def test_safety_points(tmp_path):
