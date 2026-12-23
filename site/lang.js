@@ -26,6 +26,25 @@
   L.pick = (pro, plain) => (mode === "pro" ? pro : plain);
   L.mode = () => mode;
 
+  // light, dark or automatic (the phone's or computer's own setting), and the colours of rising and falling prices: set here,
+  // before the page is drawn; style.css does the rest. The price chart, drawn on a canvas, listens to "theme:change"
+  const read = (k) => { try { return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; } catch (e) { return null; } };
+  const keep = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* private browsing: this visit only */ } };
+  const mq = doc && typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
+  let theme = ["light", "dark"].includes(read("theme")) ? read("theme") : "auto", redUp = read("redUp") === "1";
+  L.theme = () => theme;
+  L.redUp = () => redUp;
+  function colours(tell) {
+    if (!doc || !doc.documentElement) return;
+    doc.documentElement.setAttribute("data-theme", theme === "auto" ? (mq && mq.matches ? "dark" : "light") : theme);
+    doc.documentElement.setAttribute("data-updown", redUp ? "red" : "green");
+    if (tell) doc.dispatchEvent(new CustomEvent("theme:change"));
+  }
+  L.setTheme = (t) => { theme = t === "light" || t === "dark" ? t : "auto"; keep("theme", theme === "auto" ? null : theme); colours(true); };
+  L.setRedUp = (on) => { redUp = !!on; keep("redUp", redUp ? "1" : null); colours(true); };
+  colours(false);
+  if (mq && mq.addEventListener) mq.addEventListener("change", () => colours(true));
+
   // attributes and option texts can't hold both versions side by side, so both are kept as data and swapped on a switch
   const ATTRS = ["title", "aria-label", "placeholder"];
   L.attr = (name, pro, plain) => ` ${name}="${esc(L.pick(pro, plain))}" data-lp-${name}="${esc(pro)}" data-ln-${name}="${esc(plain)}"`;

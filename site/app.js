@@ -65,7 +65,12 @@
       const y = window.scrollY; route().then(() => window.scrollTo(0, y));
     });
   }
-  window.SITE = { esc, isNum, pct, num, money, cls, badge, vmode, growthOn, viewStock, valueSwitch, bindValueSwitch,
+  // how long ago something happened, never in long minutes ("576 min ago")
+  function ago(d) {
+    const m = Math.max(0, Math.round((Date.now() - new Date(d).getTime()) / 60000)), h = Math.round(m / 60), days = Math.round(h / 24);
+    return m < 1 ? "just now" : m < 60 ? m + " min ago" : h < 36 ? h + (h === 1 ? " hour ago" : " hours ago") : days + (days === 1 ? " day ago" : " days ago");
+  }
+  window.SITE = { esc, isNum, pct, num, money, cls, badge, ago, vmode, growthOn, viewStock, valueSwitch, bindValueSwitch,
                   meta: () => state.meta || {} };   // shared with the other page scripts
   const T = (k, pro, plain) => window.PLAIN.term(k, pro, plain);
 

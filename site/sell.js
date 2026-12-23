@@ -74,14 +74,14 @@
     const lab = lines.filter((l) => isNum(l.y) && l.y > lo && l.y < hi).map((l) => ({ ...l, ty: y(l.y) })).sort((a, b) => a.ty - b.ty);
     for (let k = 1; k < lab.length; k++) if (lab[k].ty - lab[k - 1].ty < 13) lab[k].ty = lab[k - 1].ty + 13;
     return `<svg viewBox="0 0 ${W} ${Ht}" class="sim-svg" role="img"${L.attr("aria-label", "Simulated price distribution with your exit levels", "Where the price went in the simulated futures, with your sell levels")}>
-      ${tv.map((t) => `<line x1="${Lm}" x2="${W - Rr}" y1="${y(t)}" y2="${y(t)}" stroke="#EEF1F5"/><text x="${Lm - 6}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="#5C6B68">${num(t, t >= 100 ? 0 : 2)}</text>`).join("")}
-      <line x1="${nowX}" x2="${nowX}" y1="${T}" y2="${Ht - Bm}" stroke="#B0B8B6" stroke-dasharray="3,3"/>
-      <text x="${nowX - 4}" y="${Ht - 9}" text-anchor="end" font-size="11" fill="#5C6B68">${histN > 1 ? `last ${histN} days · ` : ""}now</text>
-      <text x="${x(total - 1)}" y="${Ht - 9}" text-anchor="end" font-size="11" fill="#5C6B68">+${H} trading day${H === 1 ? "" : "s"}</text>
-      ${histN > 1 ? `<path d="${path(hist, 0)}" fill="none" stroke="#1B2A2F" stroke-width="1.6"/>` : ""}
-      <path d="${area(band[0], band[4])}" fill="rgba(14,124,107,0.12)"/>
-      <path d="${area(band[1], band[3])}" fill="rgba(14,124,107,0.24)"/>
-      <path d="${path(fut(Array.from(band[2])), histN - 1)}" fill="none" stroke="#0E7C6B" stroke-width="2"/>
+      ${tv.map((t) => `<line x1="${Lm}" x2="${W - Rr}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grid)"/><text x="${Lm - 6}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="var(--text-secondary)">${num(t, t >= 100 ? 0 : 2)}</text>`).join("")}
+      <line x1="${nowX}" x2="${nowX}" y1="${T}" y2="${Ht - Bm}" stroke="var(--ref-line)" stroke-dasharray="3,3"/>
+      <text x="${nowX - 4}" y="${Ht - 9}" text-anchor="end" font-size="11" fill="var(--text-secondary)">${histN > 1 ? `last ${histN} days · ` : ""}now</text>
+      <text x="${x(total - 1)}" y="${Ht - 9}" text-anchor="end" font-size="11" fill="var(--text-secondary)">+${H} trading day${H === 1 ? "" : "s"}</text>
+      ${histN > 1 ? `<path d="${path(hist, 0)}" fill="none" stroke="var(--line)" stroke-width="1.6"/>` : ""}
+      <path d="${area(band[0], band[4])}" fill="var(--band-out)"/>
+      <path d="${area(band[1], band[3])}" fill="var(--band-in)"/>
+      <path d="${path(fut(Array.from(band[2])), histN - 1)}" fill="none" stroke="var(--mid-line)" stroke-width="2"/>
       ${lines.filter((l) => isNum(l.y) && l.y > lo && l.y < hi).map((l) => `<line x1="${Lm}" x2="${W - Rr}" y1="${y(l.y)}" y2="${y(l.y)}" stroke="${l.color}" stroke-dasharray="${l.dash || "6,4"}" stroke-width="1.4"/>`).join("")}
       ${lab.map((l) => `<text x="${W - Rr + 6}" y="${l.ty + 4}" font-size="11" fill="${l.color}">${L.svg(...(narrow && l.short ? l.short : l.label).map(esc))} ${pxn(l.y)}</text>`).join("")}
     </svg>`;
@@ -235,8 +235,8 @@
         if (lv.trail && S0 <= lv.trail) note(`The current price is ${pct(1 - S0 / c.opt.peak0, 1)} below the peak since entry (${pxn(c.opt.peak0)}), beyond your trailing stop: that strategy exits immediately.`, `Today's price is already ${pct(1 - S0 / c.opt.peak0, 1)} below the highest price since you bought (${pxn(c.opt.peak0)}). That is more than your trailing stop allows, so that plan sells now.`);
         if (isNum(st.results_in_trading_days) && st.results_in_trading_days > 0 && st.results_in_trading_days <= c.H) note(`Results are due on ${esc(st.next_results_date)}, within this horizon: event risk of a price gap (the model already uses a higher variance for that day).`, `The company reports its results on ${esc(st.next_results_date)}, inside this period. The price often jumps that day (the model already allows for a bigger move).`);
         if (r.stale_days > 1) note(`The last full update is ${r.stale_days} days old: results may lag the market.`, `The last full update is ${r.stale_days} days old, so these results may be behind the market.`);
-        const lines = [{ y: c.paid, label: ["entry price", "you paid"], short: ["entry", "paid"], color: "#5C6B68" }, { y: lv.stop, label: ["stop-loss", "stop"], short: ["stop", "stop"], color: "#D1352B" },
-                       { y: lv.take, label: ["take-profit", "take-profit"], short: ["take", "take"], color: "#0B7A55" }, { y: lv.trail, label: ["trailing stop now", "trailing stop now"], short: ["trailing", "trailing"], color: "#B26A00", dash: "2,3" }];
+        const lines = [{ y: c.paid, label: ["entry price", "you paid"], short: ["entry", "paid"], color: "var(--text-secondary)" }, { y: lv.stop, label: ["stop-loss", "stop"], short: ["stop", "stop"], color: "var(--bad-text)" },
+                       { y: lv.take, label: ["take-profit", "take-profit"], short: ["take", "take"], color: "var(--good-text)" }, { y: lv.trail, label: ["trailing stop now", "trailing stop now"], short: ["trailing", "trailing"], color: "var(--warn-text)", dash: "2,3" }];
         const hist = (P && P.d && P.d.c ? P.d.c.filter((v) => v > 0) : []).slice(-(c.H > 21 ? 250 : el.clientWidth < 560 ? 20 : 40));
         const fan = c.Bm ? svgFan(hist, c.Bm, c.H, S0, lines, ccy, el.clientWidth > 0 && el.clientWidth < 560) : "";
 

@@ -43,18 +43,18 @@
     const clip = "simclip" + Math.round(S0 * 1000) % 100000;
     return `<svg viewBox="0 0 ${W} ${H}" class="sim-svg" role="img"${L.attr("aria-label", "Simulated price paths with percentile bands", "Many possible price paths, with shaded areas for where most of them went")}>
       <defs><clipPath id="${clip}"><rect x="${Lm}" y="${T}" width="${W - Lm - Rr}" height="${H - T - B}"/></clipPath></defs>
-      ${tv.map((t) => `<line x1="${Lm}" x2="${W - Rr}" y1="${y(t)}" y2="${y(t)}" stroke="#EEF1F5"/><text x="${Lm - 6}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="#5C6B68">${pxs(t)}</text>`).join("")}
-      <line x1="${nowX}" x2="${nowX}" y1="${T}" y2="${H - B}" stroke="#B0B8B6" stroke-dasharray="3,3"/>
-      <text x="${nowX}" y="${H - 10}" text-anchor="middle" font-size="11" fill="#5C6B68">today</text>
-      <text x="${x(total - 1)}" y="${H - 10}" text-anchor="end" font-size="11" fill="#5C6B68">+${esc(days)} trading day${days === 1 ? "" : "s"}</text>
-      ${histN > 1 ? `<path d="${line(hist, 0)}" fill="none" stroke="#1B2A2F" stroke-width="1.6"/>` : ""}
+      ${tv.map((t) => `<line x1="${Lm}" x2="${W - Rr}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grid)"/><text x="${Lm - 6}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="var(--text-secondary)">${pxs(t)}</text>`).join("")}
+      <line x1="${nowX}" x2="${nowX}" y1="${T}" y2="${H - B}" stroke="var(--ref-line)" stroke-dasharray="3,3"/>
+      <text x="${nowX}" y="${H - 10}" text-anchor="middle" font-size="11" fill="var(--text-secondary)">today</text>
+      <text x="${x(total - 1)}" y="${H - 10}" text-anchor="end" font-size="11" fill="var(--text-secondary)">+${esc(days)} trading day${days === 1 ? "" : "s"}</text>
+      ${histN > 1 ? `<path d="${line(hist, 0)}" fill="none" stroke="var(--line)" stroke-width="1.6"/>` : ""}
       <g clip-path="url(#${clip})">
-      <path d="${area(v[0], v[4])}" fill="rgba(14,124,107,0.12)" stroke="none"/>
+      <path d="${area(v[0], v[4])}" fill="var(--band-out)" stroke="none"/>
       <path d="${area(v[1], v[3])}" fill="rgba(14,124,107,0.22)" stroke="none"/>
       ${paths.map((p) => `<path d="${line(fut(Array.from(p).map((m) => m * S0)), histN - 1)}" fill="none" stroke="rgba(47,102,144,0.28)" stroke-width="0.8"/>`).join("")}
-      <path d="${line(fut(Array.from(v[2])), histN - 1)}" fill="none" stroke="#0E7C6B" stroke-width="2"/></g>
-      ${up ? `<line x1="${nowX}" x2="${W - Rr}" y1="${y(up)}" y2="${y(up)}" stroke="#0E9F6E" stroke-dasharray="6,4" stroke-width="1.5"/><text x="${W - Rr - 4}" y="${y(up) - 4}" text-anchor="end" font-size="11" fill="#0B7A55">target ${pxs(up)}</text>` : ""}
-      ${down ? `<line x1="${nowX}" x2="${W - Rr}" y1="${y(down)}" y2="${y(down)}" stroke="#D1352B" stroke-dasharray="6,4" stroke-width="1.5"/><text x="${W - Rr - 4}" y="${y(down) + 13}" text-anchor="end" font-size="11" fill="#A8291F">stop ${pxs(down)}</text>` : ""}
+      <path d="${line(fut(Array.from(v[2])), histN - 1)}" fill="none" stroke="var(--mid-line)" stroke-width="2"/></g>
+      ${up ? `<line x1="${nowX}" x2="${W - Rr}" y1="${y(up)}" y2="${y(up)}" stroke="var(--up)" stroke-dasharray="6,4" stroke-width="1.5"/><text x="${W - Rr - 4}" y="${y(up) - 4}" text-anchor="end" font-size="11" fill="var(--good-text)">target ${pxs(up)}</text>` : ""}
+      ${down ? `<line x1="${nowX}" x2="${W - Rr}" y1="${y(down)}" y2="${y(down)}" stroke="var(--down)" stroke-dasharray="6,4" stroke-width="1.5"/><text x="${W - Rr - 4}" y="${y(down) + 13}" text-anchor="end" font-size="11" fill="var(--bad-text)">stop ${pxs(down)}</text>` : ""}
     </svg>`;
   }
 
@@ -69,13 +69,13 @@
     const mx = Math.max(...cnt);
     const x = (v) => Lm + ((v - lo) / (hi - lo)) * (W - Lm - Rr);
     const bw = (W - Lm - Rr) / bins;
-    const marks = [[S0, "today", "#1B2A2F"], [up, "target", "#0E9F6E"], [down, "stop", "#D1352B"]].filter(([v]) => isNum(v) && v > lo && v < hi);
+    const marks = [[S0, "today", "var(--line)"], [up, "target", "var(--good-text)"], [down, "stop", "var(--bad-text)"]].filter(([v]) => isNum(v) && v > lo && v < hi);
     return `<svg viewBox="0 0 ${W} ${H}" class="sim-svg" role="img"${L.attr("aria-label", "Histogram of simulated end prices", "How often each end price came out")}>
       ${cnt.map((c, k) => { const mid = lo + (k + 0.5) * w; const col = up && mid >= up ? "rgba(14,159,110,0.55)" : down && mid <= down ? "rgba(209,53,43,0.55)" : "rgba(47,102,144,0.45)";
         const hgt = (c / mx) * (H - T - B); return `<rect x="${(Lm + k * bw + 0.5).toFixed(1)}" y="${(H - B - hgt).toFixed(1)}" width="${(bw - 1).toFixed(1)}" height="${hgt.toFixed(1)}" fill="${col}"/>`; }).join("")}
       ${marks.map(([v, l, c]) => `<line x1="${x(v)}" x2="${x(v)}" y1="${T}" y2="${H - B}" stroke="${c}" stroke-dasharray="4,3"/><text x="${x(v)}" y="${T + 10}" text-anchor="middle" font-size="11" fill="${c}">${l}</text>`).join("")}
-      <text x="${Lm}" y="${H - 8}" font-size="11" fill="#5C6B68">${pxs(lo)}</text><text x="${W - Rr}" y="${H - 8}" text-anchor="end" font-size="11" fill="#5C6B68">${pxs(hi)}</text>
-      <text x="${(Lm + W - Rr) / 2}" y="${H - 8}" text-anchor="middle" font-size="11" fill="#5C6B68">${outside ? L.svg(`the most extreme ${(100 * outside / ends.length).toFixed(1)}% of paths are outside the axis range`, `the most extreme ${(100 * outside / ends.length).toFixed(1)}% of the futures don't fit on this picture`) : ""}</text>
+      <text x="${Lm}" y="${H - 8}" font-size="11" fill="var(--text-secondary)">${pxs(lo)}</text><text x="${W - Rr}" y="${H - 8}" text-anchor="end" font-size="11" fill="var(--text-secondary)">${pxs(hi)}</text>
+      <text x="${(Lm + W - Rr) / 2}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--text-secondary)">${outside ? L.svg(`the most extreme ${(100 * outside / ends.length).toFixed(1)}% of paths are outside the axis range`, `the most extreme ${(100 * outside / ends.length).toFixed(1)}% of the futures don't fit on this picture`) : ""}</text>
     </svg>`;
   }
 
