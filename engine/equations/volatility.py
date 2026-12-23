@@ -129,33 +129,6 @@ def fit_garch(returns, kind: str = "gjr", dist: str = "t", horizon: int = TRADIN
     return last
 
 
-# starting points of the search: how strongly yesterday's shock, a fall and yesterday's variance count, and the t shocks' degrees of freedom
-STARTS = ((.05, .0, .0, 4.), (.04, .06, .91, 7.), (.10, .10, .78, 5.), (.02, .02, .965, 5.), (.25, .05, .70, 4.))
-
-
-def _best_fit(model, r, gjr: bool, t: bool):
-    """The most likely parameters. One search can stop at a poor answer (10 of 405 fits on 21 December 2026, mostly cash funds and
-    shares that hardly trade; which ones changed with the computer), so a second search starts far away from the first. When the two
-    agree, that is the answer; otherwise more are tried, and the best counts."""
-    v, mu = float(np.var(r.values)), float(np.mean(r.values))
-
-    def search(at=None):
-        kw = {}
-        if at:
-            a, g, b, nu = at
-            kw["starting_values"] = np.array([mu, v * max(1 - a - b - (g / 2 if gjr else 0), .005), a] + ([g] if gjr else []) + [b] + ([nu] if t else []))
-        try:
-            res = model.fit(disp="off", options={"maxiter": 500}, **kw)
-            return res if np.isfinite(res.loglikelihood) and np.all(np.isfinite(res.params.values)) else None
-        except Exception:  # noqa: BLE001 - this search failed; the others may not
-            return None
-    fits = [search(), search(STARTS[0])]
-    if None in fits or abs(fits[0].loglikelihood - fits[1].loglikelihood) > .05:
-        fits += [search(at) for at in STARTS[1:]]
-    fits = [f for f in fits if f is not None]
-    return max(fits, key=lambda f: f.loglikelihood - (0 if f is fits[0] else .05)) if fits else None
-
-
 def _fit_garch_window(r, kind: str, dist: str, horizon: int) -> dict:
     from arch import arch_model
 
@@ -168,9 +141,12 @@ def _fit_garch_window(r, kind: str, dist: str, horizon: int) -> dict:
                        dist="t" if dist == "t" else "normal", rescale=False)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        res = _best_fit(model, r, kind == "gjr", dist == "t")
-    if res is None:
-        return {"ok": False, "reason": "fit failed"}
+        # One search only. Several searches, of which the most likely answer counts, forecast WORSE on days they had not seen: tried on
+        # 23 December 2026 with 1,061 securities, 34 of 2,122 fits changed, 23 got worse, 7 better, 4 became unusable.
+        try:
+            res = model.fit(disp="off", options={"maxiter": 500})
+        except Exception as exc:  # pragma: no cover - optimiser failure
+            return {"ok": False, "reason": f"fit failed: {exc}"}
     p = res.params
     omega = p.get("omega", np.nan)
     alpha = p.get("alpha[1]", 0.0)

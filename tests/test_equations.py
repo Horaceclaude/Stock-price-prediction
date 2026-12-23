@@ -517,22 +517,3 @@ def test_kalman_filter_equals_the_textbook_steps_in_numpy():
         B.append(b)
     al, be, lik = timeseries._kalman_run(y, x, qa, qb, r)
     assert np.array_equal(al, np.array(A)) and np.array_equal(be, np.array(B)) and lik == ll
-
-
-def test_the_volatility_search_keeps_the_best_of_several_and_changes_nothing_when_they_agree():
-    from arch import arch_model
-    rng = np.random.default_rng(3)
-    v, r = 1.0, []
-    for _ in range(1500):                                         # a normal share: every search ends at the same place
-        e = rng.standard_t(6) * np.sqrt(4 / 6 * v)
-        r.append(e)
-        v = .03 + .06 * e * e + .91 * v
-    thin = np.where(rng.random(1500) < .8, 0.0, rng.standard_t(2.5, 1500))      # a share that hardly trades
-    for x, agree in ((np.array(r), True), (thin, False)):
-        for o in (0, 1):
-            m = arch_model(pd.Series(x), mean="Constant", vol="GARCH", p=1, o=o, q=1, dist="t", rescale=False)
-            one = m.fit(disp="off", options={"maxiter": 500})
-            best = volatility._best_fit(m, pd.Series(x), o == 1, True)
-            assert best.loglikelihood >= one.loglikelihood
-            if agree:
-                assert np.array_equal(best.params.to_numpy(), one.params.to_numpy())
