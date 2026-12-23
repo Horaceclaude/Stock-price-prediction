@@ -141,21 +141,30 @@ def test_keeper_starts_each_full_update_once_after_the_close():
     both = lambda m: {f"update-{m}-2026-12-14": "x", f"data-{m}-2026-12-14": "x"}   # noqa: E731
     assert LK.due_updates(at(8, 39), {}, "phase1") == []
     due = LK.due_updates(at(8, 40), {}, "phase1")
-    # two steps: prices, scores and charts first (no company data), then the market's company data
-    assert [k for k, _ in due] == ["update-HK-2026-12-14", "data-HK-2026-12-14"]
+    # two steps: prices, scores and charts first (no company data), then the market's company data. Started one second apart
+    # on 23 December they swapped places, so the second one waits two minutes
+    assert [k for k, _ in due] == ["update-HK-2026-12-14"]
+    began = {"update-HK-2026-12-14": "2026-12-14T08:40:01Z"}
+    assert LK.due_updates(at(8, 41), began, "phase1") == [] and LK.next_update_time(at(8, 41), began) == at(8, 42).replace(second=1)
+    due += LK.due_updates(at(8, 43), began, "phase1")
+    assert [k for k, _ in due] == ["update-HK-2026-12-14", "data-HK-2026-12-14"] and LK.next_update_time(at(8, 43), began) == at(8, 43)
     assert due[0][1]["collect"] == "none" and due[1][1]["collect"] == "HK" and due[0][1]["phase"] == "phase1"
     assert due[0][1]["reason"] == "after the Hong Kong close: prices, scores and charts"
     assert [k for k, _ in LK.due_updates(at(9, 30), {"update-HK-2026-12-14": "x"}, "all")] == ["data-HK-2026-12-14"]
     assert LK.due_updates(at(9, 30), both("HK"), "all") == []
-    assert [k for k, _ in LK.due_updates(at(10, 0), {}, "all")] == ["update-HK-2026-12-14", "data-HK-2026-12-14"]   # catch-up
+    assert [k for k, _ in LK.due_updates(at(10, 0), {}, "all")] == ["update-HK-2026-12-14"]                        # catch-up
     assert LK.due_updates(at(11, 41), {}, "all") == []                                     # too late: the timer's job
-    assert [k for k, i in LK.due_updates(at(21, 25), both("HK"), "all")] == ["update-US-2026-12-14", "data-US-2026-12-14"]
+    assert [k for k, i in LK.due_updates(at(21, 25), both("HK"), "all")] == ["update-US-2026-12-14"]
     assert LK.due_updates(at(21, 25, 19), {}, "all") == []                                 # Saturday
     assert LK.due_updates(at(8, 40, 25), {}, "all") == [] == LK.due_updates(at(21, 25, 25), {}, "all")     # Christmas: both exchanges closed
     assert LK.next_update_time(at(22, 0, 24), {f"{k}-{m}-2026-12-24": "x" for k in ("update", "data") for m in ("HK", "US")}) == at(8, 40, 28)       # 24 December -> Monday
     assert LK.next_update_time(at(10, 0), both("HK")) == at(21, 25)
     assert LK.next_update_time(at(10, 0), {"update-HK-2026-12-14": "x"}) == at(10, 0)       # the second step is due
     assert LK.next_update_time(at(22, 0), {**both("HK"), **both("US")}) == at(8, 40, 15)
+    # the first one could not be started: the second waits for it, unless it was given up
+    assert LK.due_updates(at(8, 43), LK.held({}, {"update-HK-2026-12-14": (1, at(8, 40).timestamp())}, at(8, 43)), "all") == []
+    assert [k for k, _ in LK.due_updates(at(9, 0), {"update-HK-2026-12-14": "failed"}, "all")] == ["data-HK-2026-12-14"]
+    assert LK.next_update_time(at(8, 43), {"update-HK-2026-12-14": "retry"}) == at(8, 44)       # no hurry: looked at once a minute
     # a failed start is held back for 5 minutes, then tried again
     held = LK.held(both("HK") | {"update-HK-2026-12-14": "x"}, {"data-HK-2026-12-14": (1, at(8, 40).timestamp())}, at(8, 43))
     assert LK.due_updates(at(8, 43), {**held, "update-HK-2026-12-14": "x"}, "phase1") == []

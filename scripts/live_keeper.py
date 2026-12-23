@@ -49,6 +49,7 @@ API = "https://api.github.com"
 WORKFLOW = "live.yml"
 AFTER_CLOSE = {"HK": (16, 40), "US": (16, 25)}     # local time at which the full update starts
 CATCH_UP_HOURS = 3                                   # a keeper started later still starts a missed update
+STEP_GAP_S = 120                                     # the second full update of a day starts this long after the first
 SUCCESSOR_WITHIN_H = 12                              # keep the chain going if a market trades within this time
 ALIGN_S = 20                                         # fetch 20 s after each 5- or 10-minute mark (bars complete)
 
@@ -97,6 +98,18 @@ def trades_on(m: str, day) -> bool:
     return day.weekday() < 5 and day.isoformat() not in LP.DAYS["HOLIDAYS"][m]
 
 
+def second_step_at(done: dict, m: str, day: str) -> datetime | None:
+    """When the day's second full update may start: STEP_GAP_S after the first, so that it really queues behind it (started one
+    second apart on 23 December 2026, they swapped places and the closing scores came two hours late). None: not before the first."""
+    v = done.get(f"update-{m}-{day}")
+    if v in (None, "retry"):
+        return None
+    try:
+        return datetime.fromisoformat(v.replace("Z", "+00:00")) + timedelta(seconds=STEP_GAP_S)
+    except ValueError:                                   # "failed": it won't come, so nothing to wait for
+        return datetime.min.replace(tzinfo=timezone.utc)
+
+
 def due_updates(now: datetime, done: dict, phase_name: str) -> list[tuple[str, dict]]:
     """Full updates to start now, per market and trading day, from its AFTER_CLOSE time for CATCH_UP_HOURS, in two
     steps: first prices, scores and charts from the company data already saved (about an hour), then the market's
@@ -113,7 +126,8 @@ def due_updates(now: datetime, done: dict, phase_name: str) -> list[tuple[str, d
         if f"update-{m}-{day}" not in done:
             out.append((f"update-{m}-{day}", {"phase": phase_name, "reason": f"after the {name} close: prices, scores and charts",
                                               "collect": "none"}))
-        if f"data-{m}-{day}" not in done:
+        second = second_step_at(done, m, day)
+        if f"data-{m}-{day}" not in done and second and now >= second:
             out.append((f"data-{m}-{day}", {"phase": phase_name, "reason": f"after the {name} close: company data", "collect": m}))
     return out
 
@@ -130,7 +144,10 @@ def next_update_time(now: datetime, done: dict) -> datetime:
             day = at.date().isoformat()
             if (f"update-{m}-{day}" in done and f"data-{m}-{day}" in done) or at + timedelta(hours=CATCH_UP_HOURS) <= lt:
                 continue
-            best = min(best, max(at, lt).astimezone(timezone.utc))
+            t = max(at, lt).astimezone(timezone.utc)
+            if f"update-{m}-{day}" in done:              # only the second step is left, or the first one's next try
+                t = max(t, second_step_at(done, m, day) or now + timedelta(minutes=1))
+            best = min(best, t)
             break
     return best
 
