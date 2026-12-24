@@ -502,3 +502,4 @@ input, select, textarea { font-size: 16px !important; }
   .sell-table td:first-child, .sell-table td:nth-child(2) { white-space: normal; }
   .sell .controls.sell-in { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 12px; } .sell .controls.sell-in input, .sell .controls.sell-in select { width: 100%; box-sizing: border-box; min-width: 0; }
 }
+@media (max-width: 720px) { .pro-table tr:has(td:first-child .pill) td:first-child { width: auto; } }

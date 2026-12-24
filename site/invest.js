@@ -103,9 +103,11 @@
           ${TH("P(gain), net", "Chance of a gain after costs")}${TH("80% prediction interval (price)", "80% likely price range")}${TH("95% VaR", "Bad case: 1-in-20 loss")}</tr></thead>
         <tbody>${rows.map((x) => `<tr><td>${esc(x.label)}</td><td class="num">${x.h === "252" ? `<span>${yr(pct(x.sigma, 0))}</span>` : `${pct(x.sigma, 1)} <span class="muted">(${yr(pct(x.vol, 0))})</span>`}</td><td class="num ${cls(x.net)}">${pct(x.net, 2, true)}</td>
           <td class="num ${cls(x.net)}">${money(A * x.net, c)}</td><td class="num">${pct(x.pg, 0)}</td>
-          <td class="num">${pxs(r, x.lo)} – ${pxs(r, x.hi)}</td><td class="num">${pct(x.loss, 1)}</td></tr>`).join("")}</tbody>
+          <td class="num">${pxs(r, x.lo)} – ${pxs(r, x.hi)}</td><td class="num">${x.loss > 0 ? pct(x.loss, 1) : L("no loss", "no loss")}</td></tr>`).join("")}</tbody>
       </table></div>
-      ${be ? `<p class="small">${FE().summary(r)}</p>` : ""}`;
+      ${L.p("<b>Not the same as the Quick-trade check:</b> this table assumes you simply hold, with an average result from the required return and the weekly model. The Quick-trade check averages past trades since 2015 after similar moments, sold at a target, at a stop or after 5 trading days. The two can therefore differ, even in sign.",
+        "<b>Why the quick-trade check shows another average:</b> this table asks what you earn if you simply hold. It starts from the return investors normally ask for and adds the weekly model. The quick-trade check looks at past trades since 2015 after similar moments, sold at a target price, at a stop price or after 5 trading days. So one can show a gain and the other a loss.", "small")}
+      ${be ? `<p class="small">${FE().summary(r, window.SIMPLE ? window.SIMPLE.lastClose(r) : null)}</p>` : ""}`;
     const sum = box.querySelector(".fee-sum");
     if (sum) sum.innerHTML = FE() && !FE().isDefault(r, s) ? `<span class="pill pill-warn">${L("Custom costs", "Your costs")}</span> ${L("The figures below use your settings instead of the site's defaults.", "The numbers below use your settings, not the site's usual ones.")}` : "";
     drawBudget(r);
@@ -128,6 +130,79 @@
       <tbody>${row(d, L("1 day", "Next day"))}${row(w, "1 week")}</tbody></table></div>
       ${L.p("One year of one stock is a small sample (the 1-week test has only about 50 periods), so deviations of a few points are normal. The pooled market-wide result is on the Track record page.", "One stock's year is a small sample (a 1-week test has only about 50 periods), so a few points higher or lower is normal. The result for the whole market together is on the Track record page.", "small muted")}`;
   }
+
+  // ------------------------------------------------------------------ stock page: position size (mirrors engine/equations/sizing.py)
+  function size(si, sc, profileName, portfolio) {
+    const p = sc.sizing.profiles[profileName];
+    const den = si.sigma2 + Math.max(si.param_var, 0);
+    const full = den > 0 ? si.mu_excess / den : 0;
+    const rf = sc.sizing.rating_factor !== undefined ? sc.sizing.rating_factor : (sc.sizing.allowed ? 1 : 0);
+    const lim = { kelly: full * p.kelly_fraction * Math.min(Math.max(sc.confidence_multiplier, 0), 1) * rf, concentration_cap: p.max_weight };
+    if (si.es99 > 0) lim.expected_shortfall_cap = p.es_budget / si.es99;
+    if (si.adv_value > 0 && portfolio > 0) lim.liquidity_cap = sc.sizing.liquidity_share_of_adv * si.adv_value / portfolio;
+    let binding = Object.keys(lim).reduce((a, b) => lim[a] <= lim[b] ? a : b);
+    let w = Math.max(0, lim[binding]);
+    if (!sc.sizing.allowed) { w = 0; binding = "rating_not_buy"; } else if (full <= 0) binding = "expected_return_below_cash";
+    const lot = Math.max(si.lot_size || 1, 1), lots = Math.floor(w * portfolio / (si.price * lot));
+    const shares = lots * lot;
+    return { full, w, binding, lim, shares, lots, rf, amount: shares * si.price, actual: portfolio > 0 ? shares * si.price / portfolio : 0 };
+  }
+  // the smallest portfolio (rounded up to 3 figures) in which one share or one board lot fits; total null: no amount is enough
+  function needed(si, sc, profileName) {
+    const one = si.price * Math.max(si.lot_size || 1, 1), z = size(Object.assign({}, si, { adv_value: 0 }), sc, profileName, 1e6);      // the limits that don't depend on the amount
+    if (!(z.w > 0)) return { one, total: null, why: z.binding };
+    if (si.adv_value > 0 && sc.sizing.liquidity_share_of_adv * si.adv_value < one) return { one, total: null, why: "liquidity_cap" };
+    const mag = Math.pow(10, Math.floor(Math.log10(one / z.w)) - 2);
+    let total = Math.ceil(one / z.w / mag - 1e-9) * mag;
+    if (size(si, sc, profileName, total).lots < 1) total += mag;
+    return { one, total, why: null };
+  }
+  const SIZE_LIMIT = {      // [Pro, Plain]
+    kelly: ["the Kelly fraction (expected excess return relative to risk, Eq 61)", "the Kelly formula (expected gain compared with risk, Eq 61)"],
+    concentration_cap: ["the concentration cap of this risk profile", "the most this risk profile allows in one stock"],
+    expected_shortfall_cap: ["the expected-shortfall budget (Eq 62): a 1-in-100 bad year must not cost more than the profile's risk budget", "the very-bad-year limit (Eq 62): a 1-in-100 bad year must not cost more than this risk profile allows"],
+    liquidity_cap: ["liquidity: at most 2% of the stock's average daily turnover", "trading size: at most 2% of what is traded in it on an average day, so your order doesn't move the price"],
+    rating_not_buy: ["a rating of Reduce or Avoid", "the rating is Reduce or Avoid"],
+    expected_return_below_cash: ["an expected return that does not exceed cash after transaction costs", "the expected return does not beat cash after trading costs"],
+  };
+  // the text of the card "How much to buy?". o: { pv, prof, hz, quick: QTUI.now() or null, from: SIMPLE.priceNow() or lastClose() }
+  function sizeHTML(r, o) {
+    const sc = r.scorecard, fc = r.forecast, ccy = r.currency || "", { pv, prof, hz, quick, from } = o, inputs = (h) => Object.assign({}, r.sizing_inputs, (r.sizing_by_horizon || {})[h] || {}, from ? { price: from.price } : {});
+    const si = inputs(hz), s = size(si, sc, prof, pv), stH = hz === "252" ? null : ((r.short_term || {}).horizons || {})[hz];
+    // after the reader's trading costs, on this position's size (site/fees.js; defaults = the nightly run's)
+    const fx = FE() ? FE().afterCosts(r, hz, Object.assign({}, FE().get(r), { position: Math.max(1, s.amount) })) : null;
+    const expRet = fx && isNum(fx.net) ? fx.net : stH ? stH.expected_net : fc.expected_total_return - (fc.round_trip_cost || 0), badLoss = stH ? stH.es_99 : fc.es_99;
+    const BT = SIZE_LIMIT[s.binding] || ["the target is zero", "the target is zero"], hzn = hz === "1" ? "the next trading day" : esc(HORIZON_NAME[hz].toLowerCase()), lot = r.board_lot > 1, unit = lot ? "board lot" : "share";
+    // up to a week it is the quick-trade score that says whether now is a good moment
+    const brief = +hz <= 5, anyway = brief && !(quick && quick.label === "Buy"), sco = quick ? `<b>${esc(quick.label)}</b> (${num0(quick.score)} of 100)` : "";
+    const check = !brief ? "" : !quick ? L.p("No quick-trade score is available for this security at the moment.", "There is no quick-trade score for it right now, so nothing here says that now is a good moment to buy.", "small flag")
+      : anyway ? L.p(`Quick-trade check for up to 5 trading days: ${sco}.${s.shares > 0 ? " The size below applies only <b>if you buy anyway</b>." : ""}`, `For a trade of up to 5 trading days, the quick-trade check now says ${sco}.${s.shares > 0 ? " Below is the size <b>if you buy anyway</b>." : ""}`, "small flag")
+      : L.p(`Quick-trade check for up to 5 trading days: ${sco}.`, `For a trade of up to 5 trading days, the quick-trade check now says ${sco}.`, "small");
+    const at = from ? L.p(`Priced at ${pxs(r, from.price)} (${esc(from.when[0])}).`, `Counted with a price of ${pxs(r, from.price)} (${esc(from.when[1])}).`, "small muted") : "";
+    if (s.shares > 0) {
+      // a Hold halves the Kelly part only: say so where it decides, and name the limit that decides where it doesn't
+      const rate = esc(sc.rating), half = !(s.rf < 1) ? ["", ""] : s.binding === "kelly" ? [` Rated ${rate}: the Kelly weight is halved, and that sets this size.`, ` It is rated ${rate}, so the Kelly amount is halved, and that decides the size here.`]
+        : [` Rated ${rate}: the Kelly weight is halved, but the limit named here is lower still and sets the size.`, ` It is rated ${rate}, which halves the Kelly amount, but the limit named here is even smaller and decides the size.`];
+      const loss = badLoss > 0 ? [`average of the worst 1 in 100 cases: a loss of about ${money(s.amount * badLoss, ccy, 0)}`, `In the worst 1 in 100 cases it would lose about ${money(s.amount * badLoss, ccy, 0)} on average.`] : ["no loss is expected even in the worst 1 in 100 cases", "Even in the worst 1 in 100 cases no loss is expected."];
+      return `${check}<div class="grid g4" style="grid-template-columns:repeat(3,1fr)">
+          <div class="stat"><div class="label">${anyway ? L("Quantity, if you buy anyway", "If you buy anyway") : L("Quantity", "Buy")}</div><div class="value">${s.shares.toLocaleString()} share${s.shares === 1 ? "" : "s"}</div>${lot ? `<div class="muted small">${s.lots.toLocaleString()} ${L(s.lots === 1 ? "board lot" : "board lots", s.lots === 1 ? "lot" : "lots")} × ${r.board_lot}</div>` : ""}</div>
+          <div class="stat"><div class="label">${L("Notional", "Amount")}</div><div class="value">${money(s.amount, ccy, 0)}</div></div>
+          <div class="stat"><div class="label">${L("Portfolio weight", "Share of your money")}</div><div class="value">${pct(s.actual, 1)}</div></div></div>
+        ${L.p(`Binding constraint: ${BT[0]}. Full Kelly weight: ${pct(s.full, 0)}; target weight after caps: ${pct(s.w, 1)}.${half[0]}${sc.rating === "Hold" ? " Hold it only within a diversified portfolio." : ""}`,
+          `Limited by ${BT[1]}. The full Kelly formula would say ${pct(s.full, 0)}; after the limits, the target is ${pct(s.w, 1)}.${half[1]}${sc.rating === "Hold" ? " Buy it only as part of a spread-out portfolio." : ""}`, "small")}
+        ${L.p(`Expected P&L on this position over ${hzn}, net of transaction costs: <b class="${cls(expRet)}">${money(s.amount * expRet, ccy, 0)}</b>; ${loss[0]}.`,
+          `Average expected ${expRet < 0 ? "loss" : "gain"} on this position over ${hzn}, after trading costs: <b class="${cls(expRet)}">${money(s.amount * expRet, ccy, 0)}</b>. ${loss[1]}`, "small")}${at}`;
+    }
+    const nd = needed(si, sc, prof), one = money(nd.one, ccy, 0), amt = money(s.w * pv, ccy, 0), w = pct(s.w, 1), neg = !sc.sizing.allowed && (sc.rating === "Reduce" || sc.rating === "Avoid");
+    const others = HORIZON_ORDER.filter((h) => h !== hz && (r.sizing_by_horizon || {})[h] && size(inputs(h), sc, prof, pv).w > 0).map((h) => esc(HORIZON_NAME[h].toLowerCase())).join(", ");
+    const text = s.w > 0
+      ? [`The target allocation of ${amt} (${w} of the portfolio, constrained by ${BT[0]}) is below one ${unit} (${one}), so no purchase. ${nd.total ? `At this weight one ${unit} requires a portfolio of about <b>${money(nd.total, ccy, 0)}</b>.` : `One ${unit} exceeds ${pct(sc.sizing.liquidity_share_of_adv, 0)} of its average daily turnover, so no portfolio size is enough.`}`,
+          `The suggested amount, ${amt} (${w} of your money, limited by ${BT[1]}), is less than one ${unit} (${one}), so buy nothing. ${nd.total ? `At this share of your money, one ${unit} fits from about <b>${money(nd.total, ccy, 0)}</b> in total.` : `One ${unit} is more than ${pct(sc.sizing.liquidity_share_of_adv, 0)} of what is traded in it on an average day, so no amount of money is enough.`}`]
+      : [`No purchase indicated: ${BT[0]}. ${neg ? "For an existing holding, the model's view is negative. This does not depend on the portfolio value; it changes only with the rating." : `This does not depend on the portfolio value.${others ? ` A position is indicated for: ${others}.` : ""}`}`,
+          `No purchase suggested: ${BT[1]}. ${neg ? "If you already own it, the model's view is negative. More money does not change this, only a better rating does." : `More money does not change this.${others ? ` For another holding time it does suggest a size: ${others}.` : ""}`}`];
+    return `${check}<div class="stat"><div class="value">0 shares</div></div>${L.p(text[0], text[1], "small")}${at}`;
+  }
+  const num0 = (x) => (isNum(x) ? x.toFixed(0) : "–");
 
   // ------------------------------------------------------------------ stock page: leverage check
   const LEVELS = [1, 1.5, 2, 2.5, 3, 4, 5];
@@ -226,13 +301,13 @@
     const out = document.getElementById("st-budget-out");
     if (!out) return;
     const c = r.currency, b = FE() ? FE().get(r).position : (r.market === "HK" ? 100000 : 10000), x = budgetRows(r, b);
-    const bl = r.board_lot > 1, sh = `<b>${x.shares.toLocaleString()} shares</b>${bl ? ` (${x.lots} board lots)` : ""}`, lft = b - x.invested > 0.5 ? money(b - x.invested, c, 0) : null;
+    const bl = r.board_lot > 1, sh = `<b>${x.shares.toLocaleString()} share${x.shares === 1 ? "" : "s"}</b>${bl ? ` (${x.lots} board lot${x.lots === 1 ? "" : "s"})` : ""}`, lft = b - x.invested > 0.5 ? money(b - x.invested, c, 0) : null;
     out.innerHTML = x.shares === 0 ? L.p(`${money(b, c, 0)} is below the cost of one ${bl ? "board lot (" + r.board_lot + " shares)" : "share"}, ${money(x.lotValue, c, 0)}.`, `${money(b, c, 0)} is not enough for one ${bl ? "board lot (" + r.board_lot + " shares)" : "share"}, which costs ${money(x.lotValue, c, 0)}.`, "small flag") : `
       ${L.p(`A position size of ${money(b, c, 0)} buys ${sh} for <b>${money(x.invested, c, 0)}</b>${lft ? `; ${lft} remains in cash (earning the cash rate)` : ""}${isNum(x.cost) ? `; round-trip cost ${pct(x.cost, 2)}` : ""}.`,
         `With ${money(b, c, 0)} you would buy ${sh} for <b>${money(x.invested, c, 0)}</b>${lft ? `; ${lft} is left over (earning interest as cash)` : ""}${isNum(x.cost) ? `; buying and later selling once costs ${pct(x.cost, 2)}` : ""}.`, "small")}
       <div style="overflow:auto"><table class="small"><thead><tr>${TH("Exit after", "If you sell after", false)}${TH("Expected P&amp;L", "Average gain or loss")}${TH("80% interval", "8 in 10 chance between")}${TH("P(gain)", "Chance of a gain")}${TH("95% VaR", "Bad case (1 in 20)")}</tr></thead>
       <tbody>${x.rows.map((y) => `<tr><td>${esc(y.label)}${y.results ? " 📅" : ""}</td><td class="num ${cls(y.exp)}"><b>${money(y.exp, c, 0)}</b></td>
-        <td class="num">${money(y.lo, c, 0)} to ${money(y.hi, c, 0)}</td><td class="num">${pct(y.pg, 0)}</td><td class="num neg">-${money(y.bad, c, 0).replace("-", "")}</td></tr>`).join("")}</tbody></table></div>
+        <td class="num">${money(y.lo, c, 0)} to ${money(y.hi, c, 0)}</td><td class="num">${pct(y.pg, 0)}</td><td class="num ${cls(-y.bad)}">${money(-y.bad, c, 0)}</td></tr>`).join("")}</tbody></table></div>
       ${L.p("All amounts are net of your transaction costs (buy now, sell at the end of the period). 📅 = results expected within the period.", "All amounts are after your trading costs (buying now and selling at the end). 📅 = the company is expected to report results within that period.", "small muted")}`;
   }
   function wireBudget(r) {
@@ -514,5 +589,5 @@
       ${L.p("Securities are correlated on large market days, so the pooled periods are not fully independent; the percentages remain unbiased averages.", "Many shares move together on big market days, so these tests are not all separate; the percentages are still the honest average.", "small muted")}`;
   }
 
-  window.INVEST = { shortTermCard, investPage, shortTrack, rangeTrack, leverageCard, wireLeverage, HORIZON_NAME, wireBudget, rowsAfterCosts, budgetRows };
+  window.INVEST = { size, needed, sizeHTML, shortTermCard, investPage, shortTrack, rangeTrack, leverageCard, wireLeverage, HORIZON_NAME, wireBudget, rowsAfterCosts, budgetRows };
 })();

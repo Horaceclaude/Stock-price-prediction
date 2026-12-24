@@ -88,3 +88,102 @@ def test_the_two_names_under_the_simulators_chart_never_touch(tmp_path):
             right = float(x) + (0 if anchor == "end" else len(start) * 3.1)
             end = float(re.search(r'<text x="([\d.]+)"[^>]*text-anchor="end"[^>]*>\+5 trading days', svg).group(1))
             assert right <= end - len("+5 trading days") * 5.6
+
+
+# ------------------------------------------------------------------ how much to buy
+def stock(**k):
+    """A Hong Kong share rated Hold, with the fields the size card reads."""
+    prof = {n: {"kelly_fraction": f, "max_weight": m, "es_budget": e} for n, f, m, e in (("conservative", .25, .05, .02), ("balanced", .5, .10, .04), ("aggressive", .75, .15, .06))}
+    h = {"expected_net": 0.004, "expected_gross": 0.007, "es_99": 0.13, "prob_net_gain": 0.5}
+    si = {"mu_excess": 0.0677, "sigma2": 0.1135, "param_var": 0.04, "es99": 0.627, "price": 360.6, "lot_size": 100, "adv_value": 8e9}
+    r = {"id": "HK:0700", "symbol": "0700", "market": "HK", "currency": "HKD", "price": 360.6, "price_date": "2026-12-23", "board_lot": 100, "price_step": 0.2,
+         "scorecard": {"rating": "Hold", "score": 53, "confidence_multiplier": 0.8, "sizing": {"allowed": True, "rating_factor": 0.5, "liquidity_share_of_adv": 0.02, "profiles": prof}},
+         "sizing_inputs": si, "sizing_by_horizon": {"5": {"mu_excess": 0.02, "sigma2": 0.02, "param_var": 0, "es99": 0.13}, "252": {}},
+         "short_term": {"round_trip_cost": 0.0034, "spread": 0.0008, "horizons": {"5": h}}, "forecast": {"expected_total_return": 0.102, "es_99": 0.627, "round_trip_cost": 0.0034}}
+    r.update(k)
+    return r
+
+
+def card(tmp_path, r, **o):
+    o = {"pv": 100000, "prof": "balanced", "hz": "252", "quick": None, "from": {"price": 357.6, "live": True, "when": ["latest delayed quote, 10:40 HKT", "latest price, 10:40 HKT"]}, **o}
+    return two(call(tmp_path, ["INVEST", "sizeHTML", [r, o]])[0])
+
+
+def test_no_shares_comes_with_the_amount_that_would_buy_one_lot(tmp_path):
+    r = stock()
+    si = {**r["sizing_inputs"], "price": 357.6}
+    n = call(tmp_path, ["INVEST", "needed", [si, r["scorecard"], "balanced"]])[0]
+    at, below = call(tmp_path, ["INVEST", "size", [si, r["scorecard"], "balanced", n["total"]]], ["INVEST", "size", [si, r["scorecard"], "balanced", n["total"] * 0.985]])
+    assert n["one"] == 35760 and at["lots"] == 1 and below["lots"] == 0      # the smallest amount, not just any
+    for text in card(tmp_path, r):
+        assert "0 shares" in text and "HKD 35,760" in text and f"HKD {n['total']:,.0f}" in text and "10:40 HKT" in text
+    thin = stock(sizing_inputs={**r["sizing_inputs"], "adv_value": 1e6})      # one lot is more than 2% of a day's trading: no amount helps
+    assert call(tmp_path, ["INVEST", "needed", [thin["sizing_inputs"], thin["scorecard"], "balanced"]])[0]["why"] == "liquidity_cap"
+    sc = {**r["scorecard"], "rating": "Reduce", "sizing": {**r["scorecard"]["sizing"], "allowed": False, "rating_factor": 0}}
+    for text in card(tmp_path, stock(scorecard=sc)):
+        assert "0 shares" in text and "about HKD" not in text and "rating" in text
+
+
+def test_the_rating_is_named_only_as_what_it_does(tmp_path):
+    r = stock()
+    pro, plain = card(tmp_path, r, pv=5e6)
+    assert "lower still and sets the size" in pro and "even smaller and decides the size" in plain      # the very-bad-year limit decides, not the Hold
+    low = stock(sizing_inputs={**r["sizing_inputs"], "mu_excess": 0.02})
+    pro, plain = card(tmp_path, low, pv=5e6)
+    assert "that sets this size" in pro and "that decides the size here" in plain
+    sc = {**r["scorecard"], "rating": "Buy", "sizing": {**r["scorecard"]["sizing"], "rating_factor": 1}}
+    assert "halve" not in " ".join(card(tmp_path, stock(scorecard=sc), pv=5e6))
+
+
+def test_a_size_for_up_to_a_week_stands_beside_the_quick_trade_label(tmp_path):
+    r = stock()
+    for text in card(tmp_path, r, pv=5e6, hz="5", quick={"label": "Avoid", "score": 50}):
+        assert "Avoid (50 of 100)" in text and text.lower().count("if you buy anyway") == 2 and "1 lots" not in text
+    for text in card(tmp_path, r, pv=5e6, hz="5", quick={"label": "Buy", "score": 75}):
+        assert "Buy (75 of 100)" in text and "anyway" not in text
+    assert "no quick-trade score" in card(tmp_path, r, hz="5")[1].lower()
+    assert "quick-trade" not in card(tmp_path, r, pv=5e6)[1]      # a year is not a quick trade
+    one = card(tmp_path, r, pv=700000)[1]
+    assert re.search(r"100 shares ?1 lot ×", one)
+
+
+# ------------------------------------------------------------------ from the opinions to the number at the top
+def test_the_steps_end_on_the_expected_return_at_the_top(tmp_path):
+    s, prior, post = 0.6312778998507067, 0.1255851572935909, -0.0575646989478324
+    total = math.exp(post + s * s / 2) - 1
+    f = {"volatility": {"sigma_1y": s}, "prior_expected_return": prior, "posterior_log_mean": post, "expected_total_return": total, "alpha_cross_sectional": 0.02,
+         "view_weights": {"prior": 0.775, "cross-sectional model": 0.184, "ARIMA time series": 0.041}}
+    r = {"symbol": "NVDA", "market": "US", "forecast": f, "equations": {"31": {"status": "used", "value": post, "detail": {"prior": -0.081, "w_prior": 0.775, "w_cross-sectional model": 0.184, "w_ARIMA time series": 0.041}}}}
+    m, text = call(tmp_path, ["SIMPLE", "mix", [r]], ["SIMPLE", "explain", [31, r["equations"]["31"], r]])
+    assert math.isclose(math.exp(m["post"] + m["half"]) - 1, m["total"]) and math.isclose(m["prior"], math.log(1 + prior) - s * s / 2)
+    assert m["merged"] is None and len(m["weights"]) == 3
+    for t in two(text):
+        assert "-5.6%" in t and "+15.2%" in t
+    fund = {**r, "is_etf": True, "forecast": {**f, "alpha_cross_sectional": 0}}
+    m, res = call(tmp_path, ["SIMPLE", "mix", [fund]], ["SIMPLE", "results", [fund]])
+    w = dict(m["weights"])
+    assert math.isclose(m["merged"], 0.184) and math.isclose(w["prior"], 0.959) and "cross-sectional model" not in w      # a model that isn't used never "counts 18.4%"
+    assert "w_cross-sectional model" not in res["31"]["detail"] and math.isclose(res["31"]["detail"]["w_prior"], 0.959)
+
+
+def test_the_count_of_methods_adds_up_to_all_of_them(tmp_path):
+    r = stock(equations={str(n): {"status": "used", "value": 1} for n in range(1, 91) if n not in (61, 62)})
+    r["scorecard"]["sizing"]["profiles"]["balanced"]["es_budget"] = 0.04
+    res, line = call(tmp_path, ["SIMPLE", "results", [r]], ["SIMPLE", "coverageLine", [r]])
+    assert len(res) == 90 and math.isclose(res["61"]["value"], 0.0677 / 0.1535) and math.isclose(res["62"]["value"], 0.04 / 0.627)
+    for t in two(line):
+        assert sum(int(x) for x in re.findall(r"\b\d+\b", t)) == 90
+
+
+def test_the_checklist_and_the_trade_tab_give_the_same_results_day_move():
+    from pathlib import Path
+    site = Path(__file__).resolve().parents[1] / "site"
+    for f in ("pro.js", "invest.js"):
+        for x in re.findall(r"[^;\n]*st\.results_day_variance_ratio\)[^;\n]*", (site / f).read_text()):
+            assert "Math.sqrt(st.results_day_variance_ratio)" in x, x
+
+
+def test_the_plain_score_table_has_no_equation_numbers():
+    from pathlib import Path
+    app = (Path(__file__).resolve().parents[1] / "site/app.js").read_text()
+    assert r"esc(d[1].replace(/\s*\(Eq [^)]*\)/g" in app

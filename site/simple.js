@@ -183,11 +183,26 @@
   // every method's result: the nightly file's, and the two this site works out itself on the "1 year" tab (Eq 61 and 62, position size)
   function results(r) {
     const out = Object.assign({}, r.equations), si = r.sizing_inputs || {}, p = (((r.scorecard || {}).sizing || {}).profiles || {}).balanced || {}, den = si.sigma2 + Math.max(si.param_var || 0, 0);
+    if (out["31"] && out["31"].detail && r.is_etf) {
+      const x = mix(r), d = Object.assign({}, out["31"].detail);
+      if (isNum(x.merged)) { delete d["w_cross-sectional model"]; d.w_prior = x.weights.find(([k]) => k === "prior")[1]; out["31"] = Object.assign({}, out["31"], { detail: d }); }
+    }
     if (!out["61"]) out["61"] = den > 0 && isNum(si.mu_excess) ? { status: "used", value: si.mu_excess / den } : { status: "not available" };
     if (!out["62"]) out["62"] = si.es99 > 0 && p.es_budget > 0 ? { status: "used", value: p.es_budget / si.es99, detail: { es_budget: p.es_budget, es_99: si.es99 } } : { status: "not available" };
     return out;
   }
+  // the steps from the opinions to the expected return on the 1-year tab: the models mix middle results (log returns); the average is
+  // higher by half of the swings squared. For funds the ranking model has no opinion: the nightly run gives its weight to the required
+  // return itself, so the two are one here. { prior, half, post, total, weights: [[key, weight]], merged }
+  function mix(r) {
+    const f = r.forecast || {}, s = (f.volatility || {}).sigma_1y, w = Object.assign({}, f.view_weights), X = "cross-sectional model";
+    let merged = null;
+    if (r.is_etf && isNum(w[X]) && !f.alpha_cross_sectional) { merged = w[X]; w.prior = (w.prior || 0) + w[X]; delete w[X]; }
+    const half = isNum(s) ? s * s / 2 : null;
+    return { required: f.prior_expected_return, prior: isNum(half) && isNum(f.prior_expected_return) ? Math.log(1 + f.prior_expected_return) - half : null, half, sigma: s, post: f.posterior_log_mean, total: f.expected_total_return, weights: Object.entries(w), merged };
+  }
   function explain(n, e, r) {
+    const off = r.scorecard && r.scorecard.sizing && r.scorecard.sizing.allowed === false ? esc(r.scorecard.rating) : "";      // a rating that allows no purchase
     const W = window.WORDS, v = e.value, d = e.detail || {}, c = r.currency, P = (x, k = 0, s = false) => pct(x, k, s);
     if (e.status === "not applicable" || e.status === "not available") return e.note ? W.show(e.note) : L("No data for this security.", "No data for this stock.");
     if (e.status === "market level") return L("Measured at the market level, not per security: see the Track record page.", "Measured for the whole market, not for one stock: see the Track record page.");
@@ -263,7 +278,7 @@
         : L(`Days to cover: about ${N(v)} days of average volume to buy back all short positions.`, `It would take about ${N(v)} days of normal trading to buy back all the shares sold short.`);
       case 55: return Math.abs(v) < 1e-9 ? L("No signal passed the out-of-sample tests in this market, so the cross-sectional model has no view (the forecast rests on the required return).", "No signal passed the honest tests in this market, so the stock-ranking model has no view (the forecast rests on the required return).")
         : L(`Cross-sectional model alpha: ${P(v, 1, true)} relative to a typical stock over a year (partial weight, in line with its tested accuracy).`, `The stock-ranking model's view: ${P(v, 1, true)} versus a typical stock over a year (only partly trusted, as tested).`);
-      case 61: return v > 0 ? L(`Full Kelly weight: ${P(v)} of the portfolio (expected return above cash ÷ variance). The 1-year tab uses only a fraction of it.`, `The Kelly formula would put ${P(v)} of your money into it (expected gain above a deposit, divided by the risk). The 1-year tab uses only a part of that.`)
+      case 61: return v > 0 ? L(`Full Kelly weight: ${P(v)} of the portfolio (expected return above cash ÷ variance). ${off ? `Not used while the rating is ${off}: the size is then zero.` : "The 1-year tab uses only a fraction of it."}`, `The Kelly formula would put ${P(v)} of your money into it (expected gain above a deposit, divided by the risk). ${off ? `It is not used while the rating is ${off}: then the suggested size is zero.` : "The 1-year tab uses only a part of that."}`)
         : L("Full Kelly weight: zero, because the expected return does not exceed cash after transaction costs.", "The Kelly formula says to put nothing into it, because the expected gain does not beat a safe deposit after trading costs.");
       case 62: return L(`Expected-shortfall budget: at most ${P(v)} of the portfolio in the balanced profile, so that a 1-in-100 year in this security costs the portfolio at most ${P((e.detail || {}).es_budget)}.`, `The very-bad-year limit: at most ${P(v)} of your money for the balanced profile, so that a 1-in-100 bad year in this ${it} costs you at most ${P((e.detail || {}).es_budget)} of all your money.`);
       case 63: return L(`Round-trip transaction cost: about ${P(v, 2)} of the position (spread plus fees${r.market === "HK" && !r.is_etf ? " and stamp duty" : ""}).`, `Buying and later selling once costs about ${P(v, 2)} of the amount (price gap between buyers and sellers, plus fees${r.market === "HK" && !r.is_etf ? " and stamp duty" : ""}).`);
@@ -399,5 +414,5 @@
     return L(esc(`${x.rating} rating, ${risk ? risk[0] : ""}, ${kind[0]}`), esc(`${x.rating} rating, ${risk ? risk[1] : ""}, ${kind[1]}`));
   }
 
-  window.SIMPLE = { check, note, field, onWidth, priceNow, fromHeader, lastClose, longDay, results, verdictCard, reportCard, stars, grade, explain, coverageLine, STATUS_ICON, STATUS_TITLE, proGuide, howToBuy, holdingReason };
+  window.SIMPLE = { mix, check, note, field, onWidth, priceNow, fromHeader, lastClose, longDay, results, verdictCard, reportCard, stars, grade, explain, coverageLine, STATUS_ICON, STATUS_TITLE, proGuide, howToBuy, holdingReason };
 })();
