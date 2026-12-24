@@ -628,6 +628,8 @@ def test_the_owner_hears_once_when_no_fresh_data_comes_in_and_again_when_it_does
     assert len(old) == 2 and "no new prices for 90 minutes" in old[0] and "2026-12-21" in old[1] and "2026-12-22" in old[1]
     assert "more than 60 minutes" in LK.trouble(now, {}, {})[0]
     assert LK.trouble(now, {"US": {"good": None, "no_trading_today": True}}, {}) == []
+    lost = LK.trouble(now, {"US": {"good": "2026-12-23T16:59:00Z"}}, {}, gaps={"US": {"2026-12-22": 583}})
+    assert len(lost) == 1 and "left out 2026-12-22 for 583 names" in lost[0]
     assert LK.trouble(datetime(2026, 12, 23, 15, 0, tzinfo=timezone.utc), {}, {}) == []               # half an hour after the opening it is too early to say
     assert LK.trouble(datetime(2026, 12, 28, 17, 0, tzinfo=timezone.utc), {"US": {"good": "2026-12-28T16:59:00Z"}}, {"US": "2026-12-24"}) == []   # Christmas and a weekend between
     issues, sent = [], []

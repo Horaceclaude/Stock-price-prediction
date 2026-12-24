@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -53,11 +55,53 @@ def expected_last_day(symbol: str, now: float | None = None):
     return datetime.fromtimestamp(last_final_close(m, now), ZoneInfo(FINAL_CLOSE[m][0])).date()
 
 
+CALENDAR_FROM = date(2026, 12, 1)       # from here on the site's list of holidays (site/calendar.js) is complete
+
+
+@lru_cache(maxsize=1)
+def holidays() -> dict[str, frozenset[str]]:
+    """The days without trading of both exchanges, from the site's own list. Empty when it can't be read: then no day is
+    ever called missing."""
+    try:
+        text = (config.SITE_SRC / "calendar.js").read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    block = re.search(r"const HOLIDAYS = \{(.*?)\};", text, re.S)
+    return {m: frozenset(re.findall(r"\d{4}-\d\d-\d\d", days)) for m, days in re.findall(r"(HK|US): days\((.*?)\)", block[1] if block else "", re.S)}
+
+
+def lost_days(index, market: str | None, back: int = 10) -> list[date]:
+    """The trading days that a price history lacks, among the `back` trading days before its last day, oldest first."""
+    shut = holidays().get(market or "")
+    if not shut or not len(index):
+        return []
+    last = index[-1].date()
+    have, out, seen, d = {x.date() for x in index[-3 * back:]}, [], 0, last - timedelta(days=1)
+    first = max(index[0].date(), CALENDAR_FROM)
+    while seen < back and d >= first:
+        if d.weekday() < 5 and d.isoformat() not in shut:
+            seen += 1
+            if d not in have:
+                out.append(d)
+        d -= timedelta(days=1)
+    return out[::-1]
+
+
+def complete_to(index, symbol: str):
+    """The last day up to which a price history is complete: its last day, or the day before a gap in the 4 trading days
+    before that. Yahoo sometimes loses the day before the last one for some hours after a close (23 Dec 2026, 21:30 UTC:
+    22 Dec was missing in 583 of 584 US histories and back by 03:00 UTC), so such a copy is asked for again next run."""
+    if not len(index):
+        return None
+    gap = lost_days(index, symbol_market(symbol), 4)
+    return gap[0] - timedelta(days=1) if gap else index[-1].date()
+
+
 def is_current(fetched_at: float | None, symbol: str, now: float | None = None, last_day=None) -> bool:
     """True when a download made at `fetched_at` already includes the latest final close of the symbol's market (for
     a currency: of both markets). The website is rebuilt after each market's close, so a cache that is merely a few
     hours old can miss a whole trading day: freshness is measured from the close, not by age. With `last_day` (the
-    copy's last date), a copy that still lacks the latest trading day is not current either, unless it was fetched
+    copy's last date, or the day before a gap: complete_to), a copy that still lacks the latest trading day is not current either, unless it was fetched
     in the last hour (Yahoo can be late with a day; an exchange holiday has none): it is asked for again next run."""
     if not fetched_at:
         return False
@@ -215,7 +259,7 @@ def price_history(http: Http, symbol: str, max_age_hours: float | None = None) -
         cached = pd.read_parquet(path)
         t = path.stat().st_mtime
         ok = (time.time() - t < max_age_hours * 3600) if max_age_hours is not None else \
-            is_current(t, symbol, last_day=cached.index[-1].date() if len(cached) else None)
+            is_current(t, symbol, last_day=complete_to(cached.index, symbol))
         if ok:
             cached.attrs["stale_days"] = 0
             return cached
@@ -236,7 +280,7 @@ def price_history(http: Http, symbol: str, max_age_hours: float | None = None) -
             return old
         return None
     currency = df.attrs.get("currency")
-    if path.exists() and symbol_market(symbol) == "HK":
+    if path.exists() and symbol_market(symbol):
         try:
             df, kept = keep_known_days(df, pd.read_parquet(path))
             if kept:
@@ -252,7 +296,8 @@ def price_history(http: Http, symbol: str, max_age_hours: float | None = None) -
 def keep_known_days(new: pd.DataFrame, old: pd.DataFrame | None, days: int = 45) -> tuple[pd.DataFrame, int]:
     """Days the price source had and lost again. Yahoo's daily history of Hong Kong funds runs days behind: the last
     day comes from the closing quote (fill_closed_day), and a day later that day is missing (21 Dec 2026: all 60 funds)
-    or replaced by a made-up bar without volume (18 Dec: 21 funds). Every day of the last `days` days that the previous
+    or replaced by a made-up bar without volume (18 Dec: 21 funds). In US histories the day before the last one can be
+    missing for some hours (22 Dec, in 583 of 584). Every day of the last `days` days that the previous
     copy has with volume, and the new one lacks or has without volume, is taken from the previous copy. Nothing is kept
     when the two copies differ by more than 2% on a day both have (a share split). Returns (prices, days kept)."""
     if old is None or not len(old) or not {"close", "high", "low", "open", "volume"} <= set(old.columns):

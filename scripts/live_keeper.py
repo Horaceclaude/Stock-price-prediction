@@ -107,11 +107,15 @@ def keep_timers(repo: str, token: str) -> int:
     return n
 
 
-def trouble(now: datetime, markets: dict, closing: dict, feeds_read: str | None = None, news_read: str | None = None) -> list[str]:
+def trouble(now: datetime, markets: dict, closing: dict, feeds_read: str | None = None, news_read: str | None = None, gaps: dict | None = None) -> list[str]:
     """What the owner should know, in simple words: no new prices for an hour while a market trades, or closing prices that are a
     trading day behind. closing: {market: day of the closing prices the scores are built on}, looked at while that market trades.
-    feeds_read: when the news feed with analysts' actions was last read; news_read: when the open list of news articles was."""
+    feeds_read: when the news feed with analysts' actions was last read; news_read: when the open list of news articles was.
+    gaps: {market: {day: names without a closing price that day}} (engine/pipeline/collect.py, price_gaps)."""
     out = []
+    for m, days in (gaps or {}).items():
+        out += [f"{NAMES[m]}: the price source left out {d} for {n} names. Their day's change and scores are a little off until the next full update brings the day back."
+                for d, n in days.items()]
     if news_read and (now - datetime.fromisoformat(news_read.replace("Z", "+00:00"))).total_seconds() > FEED_ALARM_H * 3600:
         out.append(f"News articles: the open list of GDELT (https://www.gdeltproject.org) could not be read since {news_read}. The lists of news stay as they were.")
     if feeds_read and (now - datetime.fromisoformat(feeds_read.replace("Z", "+00:00"))).total_seconds() > FEED_ALARM_H * 3600:
@@ -366,10 +370,10 @@ class Branch:
 class SiteData:
     """The closing data the scores are built on: the parts of the branch "data" that scripts/live_grades.js reads, fetched
     again when that branch has changed (after each full update)."""
-    PARTS = ("/site_data/index.json", "/site_data/filings.json", "/site_data/experts.json", "/site_data/stocks/", "/site_data/prices/")
+    PARTS = ("/site_data/index.json", "/site_data/filings.json", "/site_data/experts.json", "/site_data/meta.json", "/site_data/stocks/", "/site_data/prices/")
 
     def __init__(self, folder: Path, repo: str, token: str):
-        self.folder, self.url, self.sha, self.read_utc = folder, f"https://x-access-token:{token}@github.com/{repo}.git", "", None
+        self.folder, self.url, self.sha, self.read_utc, self.gaps = folder, f"https://x-access-token:{token}@github.com/{repo}.git", "", None, {}
 
     def git(self, *args, timeout=300):
         r = subprocess.run(["git", "-C", str(self.folder), *args], capture_output=True, text=True, timeout=timeout,
@@ -399,6 +403,10 @@ class SiteData:
                     self.read_utc = json.loads((site / "filings.json").read_text()).get("generated_utc")
                 except (OSError, ValueError):
                     self.read_utc = None
+                try:
+                    self.gaps = json.loads((site / "meta.json").read_text()).get("price_gaps") or {}
+                except (OSError, ValueError):
+                    self.gaps = {}
                 print(f"closing data of the site: {head[:9]}, official news read until {self.read_utc}", flush=True)
         except (RuntimeError, subprocess.SubprocessError) as exc:
             if not self.sha:
@@ -635,7 +643,7 @@ def main(argv=None):
                 news_read = json.loads((Path(a.out) / "news" / "state.json").read_text())["gdelt"].get("read")
             except (OSError, ValueError, KeyError):
                 news_read = None
-            checked, bad = time.time(), trouble(now, markets, closing, feeds_read, news_read)
+            checked, bad = time.time(), trouble(now, markets, closing, feeds_read, news_read, site.gaps)
             print("check of the website's data:", bad or "all well", "| alarm:", alarm(repo, token, bad), flush=True)
         for key, inputs in due_updates(now, held(done, tried, now), phase_name):
             try:
