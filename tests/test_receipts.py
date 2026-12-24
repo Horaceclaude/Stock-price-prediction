@@ -52,11 +52,29 @@ def test_counts_per_receipt():
 
 def test_a_count_filed_in_thousands_is_put_right():
     # the profit per share says about 443 million shares; the second report has no profit per share: compared with the first
-    f = R.fix_thousands(frame(shares_outstanding=[443e9, 445e9], net_income=[1.15e9, np.nan], eps_diluted=[2.6, np.nan]))
+    f = R.fix_counts(frame(shares_outstanding=[443e9, 445e9], net_income=[1.15e9, np.nan], eps_diluted=[2.6, np.nan]))
     assert list(f["shares_outstanding"]) == [443e6, 445e6]
     # a split of 25 to 1 between two reports is real and stays; so does a normal count
-    f = R.fix_thousands(frame(shares_outstanding=[32e6, 744e6], net_income=[5e9, 5e9], eps_diluted=[156.0, 6.7]))
+    f = R.fix_counts(frame(shares_outstanding=[32e6, 744e6], net_income=[5e9, 5e9], eps_diluted=[156.0, 6.7]))
     assert list(f["shares_outstanding"]) == [32e6, 744e6]
+
+
+def test_a_count_ten_times_too_low_is_put_right_only_with_two_witnesses():
+    ok = dict(net_income=[80e9, 104e9], eps_diluted=[4.3, 5.42])                      # both reports say about 19 billion shares
+    f = R.fix_counts(frame(shares_outstanding=[18.5e9, 1.858e9], **ok))
+    assert list(f["shares_outstanding"]) == [18.5e9, pytest.approx(18.58e9)]
+    f = R.fix_counts(frame(shares_outstanding=[1.85e9, 1.858e9], **ok))               # the report before says the same: left alone
+    assert list(f["shares_outstanding"]) == [1.85e9, 1.858e9]
+
+
+def test_ratio_from_the_reports_text():
+    cover = COVER + "American Depositary Shares SHEL New York Stock Exchange. "
+    say = "Each ADS represents two ordinary shares. "
+    assert R.ratio(cover + say * 0) is None and R.ratio_in_text(cover + "x " * 9000 + say * 3) == 2
+    assert R.ratio_in_text(cover + say) is None                                       # said once: not enough
+    assert R.ratio_in_text(cover + say * 2 + "Each ADS represents four ordinary shares. " * 2) is None      # two answers
+    assert R.ratio_in_text(cover + "Each ADS represents 0.5 of one share of common stock. " * 2) == 0.5
+    assert R.ratio_in_text(cover + "Each ADS represents one unit. " * 5) is None
 
 
 def test_each_report_is_read_once(tmp_path, monkeypatch):

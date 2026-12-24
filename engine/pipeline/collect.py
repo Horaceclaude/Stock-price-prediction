@@ -220,7 +220,7 @@ def collect_stock(http: Http, row: dict, max_new_pdfs: int = 4) -> dict | None:
                     old = ((load_bundle(meta["id"]) or {}).get("meta") or {}).get("shares_per_receipt", "never read")
                     log.warning("shares per receipt of %s: %s; known before: %s", meta["id"], exc, old)
                     meta["shares_per_receipt"] = None if old == "never read" else old
-            fund = receipts.per_receipt(receipts.fix_thousands(fund), meta.get("shares_per_receipt", 1.0))
+            fund = receipts.per_receipt(receipts.fix_counts(fund), meta.get("shares_per_receipt", 1.0))
         if fund.empty:
             fund = F.yahoo_fundamentals(http, meta["yahoo"], "US")
         bundle["report_info"] = {}

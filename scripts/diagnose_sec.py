@@ -46,8 +46,12 @@ for t in sorted(tickers):
     new = next(((f, a, d) for f, a, d in zip(fl.get("form", []), fl.get("accessionNumber", []), fl.get("primaryDocument", [])) if f in ("10-K", "20-F", "40-F") and d), None)
     if new:
         raw = http.get(f"https://www.sec.gov/Archives/edgar/data/{cik[t]}/{new[1].replace('-', '')}/{new[2]}", cache=False, timeout=120)
-        text = R.plain((raw or b"").decode("utf-8", errors="replace"))
+        html = (raw or b"").decode("utf-8", errors="replace")
+        text = R.plain(html)
+        value = R.ratio(text) or R.ratio_in_text(R.plain(html, None))
         at = text.lower().find("american depositary")
-        print(f"   RECEIPT {t} {new[0]} ratio={R.ratio(text) if raw else 'NOT READ'} cover: {text[max(0, at - 40):at + 330] if 0 <= at < 12000 else '(no receipts named)'}")
-        fx = R.per_receipt(R.fix_thousands(df), R.ratio(text) if raw else None)
+        print(f"   RECEIPT {t} {new[0]} ratio={value if raw else 'NOT READ'} cover: {text[max(0, at - 40):at + 330] if 0 <= at < 12000 else '(no receipts named)'}")
+        if not len(df):
+            continue
+        fx = R.per_receipt(R.fix_counts(df), value if raw else None)
         print("   COUNT", t, "filed", df["shares_outstanding"].tail(3).tolist(), "used", fx["shares_outstanding"].tail(3).tolist())
