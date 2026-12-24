@@ -121,6 +121,9 @@
     return `<span class="term" tabindex="0" data-lp-tip="${esc(g[1])}" data-ln-tip="${esc(g[3])}">${lab}</span>`;
   }
 
+  // the meaning alone, for places that show it without a bubble
+  const meaning = (key) => { const g = GLOSSARY[key]; return g ? L(esc(g[1]), esc(g[3])) : ""; };
+
   // scorecard section: [Pro question, Plain question]
   const SECTION_PLAIN = {
     "A. Valuation": ["Is the stock cheap or expensive relative to its earnings and assets?", "Is the share cheap or expensive compared with what the business earns and owns?"],
@@ -389,5 +392,5 @@
         `From ${esc(F.source || "company reports")}${F.last_results ? `; latest results ${esc(F.last_results)}` : ""}. Amounts in the reporting currency (${esc(c)}).`, "small muted")}</div>`;
   }
 
-  window.PLAIN = { term, summary, guide, financialCard, etfIntro, strengthsWeaknesses, both, SECTION_PLAIN, CRITERIA, RATING_PLAIN, CONFIDENCE_PLAIN, GLOSSARY };
+  window.PLAIN = { meaning, term, summary, guide, financialCard, etfIntro, strengthsWeaknesses, both, SECTION_PLAIN, CRITERIA, RATING_PLAIN, CONFIDENCE_PLAIN, GLOSSARY };
 })();

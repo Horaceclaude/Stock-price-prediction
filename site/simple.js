@@ -117,10 +117,16 @@
       rows.push(["bad", ["Suitable for holding periods of months?", "Can I hold it for months?"], ["No: designed for holding periods of about one day", "No: it is built for trades of about a day"],
         dec ? [`Daily resets cost about ${dec} a year even if the index ends unchanged.`, `Resetting every day costs about ${dec} a year even if the index ends where it started.`] : ["Daily resets erode its value in volatile markets.", "Resetting every day makes it lose value in choppy markets."]]);
     }
-    const s = stars(r), two = (x, f = (y) => y) => L(f(x[0]), f(x[1]));
+    const two = (x, f = (y) => y) => L(f(x[0]), f(x[1]));
+    // the answers can be read at a glance; the reasons open with a tap
     return `<div class="card verdict"><h2>${L("Key conclusions", "The short answer")}</h2>
-      <table class="small verdict-table"><tbody>${rows.map(([l, q, a, why, id]) => `<tr${id ? ` id="${id}"` : ""}><td class="light">${LIGHT[l]}</td><td><b>${two(q, esc)}</b><div class="answer">${two(a, esc)}</div><div class="muted">${two(why)}</div></td></tr>`).join("")}</tbody></table>
-      <h3 style="margin-top:14px">${L("Section grades", "Report card")}</h3>${reportCard(sc)}
+      <div class="va-all">${rows.map(([l, q, a, why, id]) => `<details class="va"${id ? ` id="${id}"` : ""}><summary><span class="light" aria-hidden="true">${LIGHT[l]}</span><span class="va-t"><span class="va-q">${two(q, esc)}</span> <span class="answer">${two(a, esc)}</span></span></summary><div class="muted small">${two(why)}</div></details>`).join("")}</div>
+      <p class="small muted va-tip">${L("Select a row for its reasons.", "Tap an answer to see why.")}</p></div>`;
+  }
+  // the grades of the 1-year score's parts and the price against the value estimate
+  function gradesCard(r) {
+    const sc = r.scorecard, s = stars(r);
+    return `<div class="card"><h2>${L("Section grades", "Report card")}</h2>${reportCard(sc)}
       ${s ? L.p(`<b>Price to fair value:</b> <span class="stars">${s.text}</span> ${s.gap >= 0 ? `about ${pct(s.gap)} below` : `about ${pct(-s.gap)} above`} the fair-value estimate, relative to this market's typical gap. Its ${T("uncertainty", "uncertainty")} is <b>${esc(s.unc)}</b>, so 5 stars requires a discount of ${pct(s.D)}: the ${T("margin_of_safety", "margin of safety")} against estimation error.${s.unc === "Extreme" && s.gap > 0.5 ? ` <b>Caution:</b> a price this far below the estimate often means the market anticipates problems not yet visible in the accounts (such as bad loans or debts), so treat these stars with great caution.` : ""}`,
         `<b>Price vs our value estimate:</b> <span class="stars">${s.text}</span> ${s.gap >= 0 ? `about ${pct(s.gap)} below` : `about ${pct(-s.gap)} above`} our estimate of what a share is worth (compared with the typical gap in this market). Because its ${T("uncertainty", "uncertainty")} is <b>${esc(s.unc)}</b>, 5 stars needs a ${pct(s.D)} discount: a ${T("margin_of_safety", "margin of safety")} in case the estimate is wrong.${s.unc === "Extreme" && s.gap > 0.5 ? ` <b>Careful:</b> a price this far below our estimate often means the market expects problems the accounts don't show yet (such as bad loans or debts), so treat these stars with great caution.` : ""}`, "small") : ""}
       ${L.p("Derived only from the models and public data described on this page, without knowledge of the reader's circumstances; not personal advice.", "Based only on the models and public data described on this page. It doesn't know your situation, so it isn't personal advice.", "small muted")}</div>`;
@@ -335,5 +341,5 @@
     return L(esc(`${x.rating} rating, ${risk ? risk[0] : ""}, ${kind[0]}`), esc(`${x.rating} rating, ${risk ? risk[1] : ""}, ${kind[1]}`));
   }
 
-  window.SIMPLE = { verdictCard, reportCard, stars, grade, explain, coverageLine, STATUS_ICON, STATUS_TITLE, proGuide, howToBuy, holdingReason };
+  window.SIMPLE = { verdictCard, gradesCard, reportCard, stars, grade, explain, coverageLine, STATUS_ICON, STATUS_TITLE, proGuide, howToBuy, holdingReason };
 })();

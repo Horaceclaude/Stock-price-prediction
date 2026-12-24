@@ -7,9 +7,9 @@
     const p = u.parts || {}, pc = (x) => (x == null ? "n/a" : "±" + Math.round(Math.expm1(x) * 100) + "%");
     const pv = p.price == null ? "n/a" : Math.round(p.price * 100) + "%", mk = p.market == null ? "n/a" : Math.round(Math.expm1(2 * p.market) * 100) + "%";
     if (etf) return ["Uncertainty of this fund's outcome (Eq 89). An ETF has no value estimate, so this is its annualised price volatility (" + pv + "). Higher uncertainty lowers the confidence and the suggested position size.",
-      "How uncertain this fund's outcome is (Eq 89). An ETF has no value estimate, so this is its typical yearly price swing (volatility " + pv + "). Higher uncertainty lowers the confidence and the suggested position size."];
+      "How uncertain this fund's outcome is. An ETF has no value estimate, so this is its typical yearly price swing (volatility " + pv + "). Higher uncertainty lowers the confidence and the suggested position size."];
     return ["Width of the range of plausible values (Eq 89). Dispersion between valuation models: " + pc(p.models) + "; gap between price and fair value: " + mk + (p.market == null ? "" : " (larger over smaller)") + "; price volatility adds " + pc(p.price) + ". Higher uncertainty lowers the confidence and the suggested position size.",
-      "How wide the range of sensible values is (Eq 89). Value models disagree by " + pc(p.models) + "; the price and the fair value differ by " + mk + (p.market == null ? "" : " (the larger above the smaller)") + "; yearly price swings add " + pc(p.price) + ". Higher uncertainty lowers the confidence and the suggested position size."];
+      "How wide the range of sensible values is. Value models disagree by " + pc(p.models) + "; the price and the fair value differ by " + mk + (p.market == null ? "" : " (the larger above the smaller)") + "; yearly price swings add " + pc(p.price) + ". Higher uncertainty lowers the confidence and the suggested position size."];
   }
   const app = document.getElementById("app");
   const C = window.PAGECORE;
@@ -466,10 +466,11 @@
           <span class="muted small">${L("1-year horizon", "To keep for about a year")}</span> ${badge(sc.rating)}</a>
         <div id="qt-ring" class="quick-ring hd-score"><span class="score-ring skel round"></span><span class="muted small">${L("Quick trade (up to 5 trading days)", "Quick trade: a good moment to buy it for a week?")}</span></div>
       </div>
-      <div class="hd-facts"><span class="badge"><span>${T("confidence", "Confidence")}: ${esc(sc.confidence)}</span></span>${u ? `<span class="badge"${L.attr("title", u[0], u[1])}><span>Uncertainty: ${esc(sc.uncertainty.level)}</span></span>` : ""}<span class="badge"><span>${T("coverage", "Data coverage")} ${pct(sc.coverage, 0)}</span></span></div>
+      <details class="hd-more small"><summary><span>${L("Confidence", "Confidence")} <b>${esc(sc.confidence)}</b></span>${u ? ` <span>Uncertainty <b>${esc(sc.uncertainty.level)}</b></span>` : ""} <span>Data coverage <b>${pct(sc.coverage, 0)}</b></span></summary>
+        <p><b>Confidence:</b> ${window.PLAIN.meaning("confidence")}</p>${u ? `<p><b>Uncertainty:</b> ${L(esc(u[0]), esc(u[1]))}</p>` : ""}<p><b>Data coverage:</b> ${window.PLAIN.meaning("coverage")}</p>
+        ${r.is_etf || !o ? "" : `<p>${L(`<b>Valuation method:</b> ${VM(growthOn())}. Under ${VM(!growthOn())}: <b>${esc(o.rating)}</b> (${num(o.score, 0)}/100)${o.rating === sc.rating ? ", the same rating" : ""}.`, `<b>Value method:</b> ${VM(growthOn())}. With ${VM(!growthOn())} it would get <b>${esc(o.rating)}</b> (${num(o.score, 0)}/100)${o.rating === sc.rating ? ", the same rating" : ""}.`)} <a href="#vm-card">${L("Change", "Change")}</a></p>`}</details>
       ${sc.red_flags.map((f) => `<p class="flag">⚠ ${window.WORDS ? window.WORDS.show(f) : esc(f)}</p>`).join("")}
       <div id="liq-badge" class="small"></div>
-      ${r.is_etf || !o ? "" : `<p class="small muted hd-vm">${L(`Valuation method: ${VM(growthOn())}. Under ${VM(!growthOn())}: <b>${esc(o.rating)}</b> (${num(o.score, 0)}/100)${o.rating === sc.rating ? ", the same rating" : ""}.`, `Value method: ${VM(growthOn())}. With ${VM(!growthOn())} it would get <b>${esc(o.rating)}</b> (${num(o.score, 0)}/100)${o.rating === sc.rating ? ", the same rating" : ""}.`)} <a href="#vm-card">${L("Change", "Change")}</a></p>`}
     </div>`;
   }
 
@@ -696,10 +697,11 @@
   const DRAW = {
     overview(el, me) {
       const { r } = me;
-      el.innerHTML = `<div id="price-chart"></div>
+      el.innerHTML = `<div id="short-answer">${window.SIMPLE.verdictCard(r)}</div>
+        <div id="price-chart"></div>
         <div id="signals-card"></div>
         ${me.file ? keyNumbers(r, me.file, null) : `<div id="key-slot" class="card skel" style="height:230px"></div>`}
-        <div id="short-answer">${window.SIMPLE.verdictCard(r)}</div>
+        <div id="grades-card">${window.SIMPLE.gradesCard(r)}</div>
         <div class="card plain" id="in-plain-words"><h2>${L("Summary", "In plain words")}</h2>${window.PLAIN.summary(r)}</div>`;
       window.BRIEF.render(el.querySelector("#signals-card"), r);      // before the chart, which announces the prices it has read
       window.PCHART.render(el.querySelector("#price-chart"), r);
@@ -1132,7 +1134,8 @@
       if (stop()) return;
       const go2 = cur.goTo, top = Math.round(document.getElementById("tabs-top").getBoundingClientRect().top + window.scrollY - barHeight());
       cur.goTo = null;
-      if (back !== null) hold(back); else { if (window.scrollY > top) window.scrollTo(0, top); if (go2) openPart(go2); moving = false; }
+      if (back !== null) hold(back); else { if (window.scrollY > top || top - window.scrollY > window.innerHeight * 0.45) window.scrollTo(0, top);      // the new tab's first card is in view
+        if (go2) openPart(go2); moving = false; }
       return;
     }
     cur = null;
