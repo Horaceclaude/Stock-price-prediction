@@ -73,7 +73,11 @@ def test_ratio_from_the_reports_text():
     cover = COVER + "American Depositary Shares SHEL New York Stock Exchange. "
     say = "Each ADS represents two ordinary shares. "
     assert R.ratio(cover + say * 0) is None and R.ratio_in_text(cover + "x " * 9000 + say * 3) == 2
-    assert R.ratio_in_text(cover + say) is None                                       # said once: not enough
+    assert R.ratio_in_text(cover + "Nokia's ADSs, each representing one share, are traded there.") == 1
+    assert R.ratio_in_text(cover + "Each ADS represents one share of our common stock effective October 15, 2012, prior to which each ADS represented two common shares.") == 1
+    assert R.ratio_in_text(cover + "Diageo ADSs, representing four Diageo ordinary shares each, are listed. " + "registration of American Depositary Shares representing such ordinary shares") == 4
+    assert R.ratio_in_text(cover + "ADSs, representing an equal number of Ordinary Shares, are traded on the New York Stock Exchange") == 1
+    assert R.ratio_in_text(cover + "He holds 500 ADSs representing 1,000 ordinary shares. No ratio here.") is None
     assert R.ratio_in_text(cover + say * 2 + "Each ADS represents four ordinary shares. " * 2) is None      # two answers
     assert R.ratio_in_text(cover + "Each ADS represents 0.5 of one share of common stock. " * 2) == 0.5
     assert R.ratio_in_text(cover + "Each ADS represents one unit. " * 5) is None
