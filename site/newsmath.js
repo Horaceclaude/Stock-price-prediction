@@ -47,7 +47,8 @@
       return list(L.neutral, 0).concat(list(L.positive, 1).concat(list(L.negative, -1)).sort((a, b) => b.n - a.n || b.side - a.side || (a.p < b.p ? -1 : a.p > b.p ? 1 : 0)));
     };
     const off = [...w.en.turned_off_by].sort((a, b) => b.length - a.length).map(literal).join("|");
-    return { bad, en: one(w.en, english), zh: one(w.zh, (p) => new RegExp(fold(p), "g")),
+    const some = (xs, make) => (xs || []).map((p) => { try { return new RegExp(make(p).source, "i"); } catch (e) { bad.push(p); return null; } }).filter((r) => r && !r.test(""));
+    return { bad, noEn: some(w.en.cancels_headline, english), noZh: some(w.zh.cancels_headline, (p) => new RegExp(fold(p))), en: one(w.en, english), zh: one(w.zh, (p) => new RegExp(fold(p), "g")),
              notEn: new RegExp(`(?<!\\w)(?:${off || "(?!)"})(?:\\W+[\\w'’-]+){0,2}\\W*$`, "i"), notZh: new RegExp(`(?:${w.zh.turned_off_by.map((x) => literal(fold(x))).join("|") || "(?!)"}).{0,1}$`), version: w.version };
   }
 
@@ -65,7 +66,9 @@
   // { p, n, hits: [[words found, +1 or −1 or 0 (a neutral phrase, turned off or said again)]] }
   function count(title, names, C) {
     const zh = chinese(title), nm = (names || []).map((n) => (zh ? fold(n) : n)), hits = [];
-    let t = about((zh ? fold(title) : title).replace(/’/g, "'"), nm), p = 0, n = 0;
+    const full = (zh ? fold(title) : title).replace(/’/g, "'");
+    if ((zh ? C.noZh : C.noEn).some((r) => r.test(full))) return { p: 0, n: 0, hits };                          // a denial: it did not happen
+    let t = about(full, nm), p = 0, n = 0;
     for (const x of nm.filter(Boolean).sort((a, b) => b.length - a.length)) t = t.replace(new RegExp(literal(x), "gi"), (m) => "\u0002".repeat(m.length));      // the company's own name says nothing (Best Buy, 理想)
     for (const q of zh ? C.zh : C.en) {
       let once = false;
@@ -128,7 +131,7 @@
     API.words = () => {
       let w = null;
       try { w = read("news_words.json"); } catch (e) { console.error(`site/news_words.json can't be read, so no word counts: ${e.message}`); }
-      const none = { positive: [], negative: [], neutral: [], turned_off_by: [] }, C = compile({ en: Object.assign({}, none, (w || {}).en), zh: Object.assign({}, none, (w || {}).zh), version: (w || {}).version });
+      const none = { positive: [], negative: [], neutral: [], turned_off_by: [], cancels_headline: [] }, C = compile({ en: Object.assign({}, none, (w || {}).en), zh: Object.assign({}, none, (w || {}).zh), version: (w || {}).version });
       if (C.bad.length) console.error(`site/news_words.json: left out, not readable: ${C.bad.join(" / ")}`);
       return C;
     };

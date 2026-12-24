@@ -136,7 +136,7 @@ What goes in:
 
 - **Headlines** (P, N): at most the 100 newest stories of the last 5 trading days whose headline is about the company, from newsrooms, the company itself and official bodies.
   Videos, stories that only mention it, and automatic or law-firm notices don't count. Bad news that `engine/headlines.py` finds in its two feeds is added. Only the part of a headline that
-  names the company counts: "Nvidia falls as AMD jumps" is bad for one and good for the other. The lists are in `site/news_words.json`, one phrase per line; anyone can read and the owner can edit them.
+  names the company counts: "Nvidia falls as AMD jumps" is bad for one and good for the other. A headline that denies something ("denies layoffs", 謠言) doesn't count at all. The lists are in `site/news_words.json`, one phrase per line; anyone can read and the owner can edit them.
   How the headlines are collected: `docs/NEWS_AND_VIDEOS.md`.
 - **V** counts only when at least 90% of the last 30 days have been read.
 - **A results date** comes from the company, an article, or past dates. When none of them gives one, the law's last day is used: in the US 40 days after a quarter and 60 after a

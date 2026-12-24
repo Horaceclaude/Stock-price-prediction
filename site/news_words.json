@@ -6,7 +6,7 @@
     "A | means one or the other: rose|rises. Inside ( ) it means the same for a part of the phrase: (cut*|lower*) .. guidance.",
     ".. means up to 3 other words in between. In Chinese, .{0,6} means up to 6 characters in between.",
     "Capital letters make no difference. The longest phrase is looked for first, each piece of a headline counts once, and a phrase counts once per headline.",
-    "neutral: these are taken out first and count for nothing (\"best buy\", \"rate cut\", \"this fall\"). turned_off_by: right after one of these words a phrase counts for nothing (\"not strong\").",
+    "neutral: these are taken out first and count for nothing (\"best buy\", \"rate cut\", \"this fall\"). turned_off_by: right after one of these words a phrase counts for nothing (\"not strong\"). cancels_headline: a headline with one of these counts for nothing at all, because it says that something did not happen (\"denies layoffs\", 謠言).",
     "To change a list: add or take out a line, keep the quotes and commas as they are, and save. The site checks the file, then works all scores out again with it."
   ],
   "en": {
@@ -245,6 +245,17 @@
       "shrug off",
       "unlikely to",
       "no longer"
+    ],
+    "cancels_headline": [
+      "denies",
+      "denied",
+      "denying",
+      "denial of",
+      "debunk*",
+      "hoax",
+      "false (rumor*|rumour*|claim*|report*)",
+      "not true",
+      "untrue"
     ]
   },
   "zh": {
@@ -382,6 +393,15 @@
       "毋須",
       "無懼",
       "免"
+    ],
+    "cancels_headline": [
+      "謠言",
+      "謠傳",
+      "不實",
+      "否認",
+      "闢謠",
+      "子虛烏有",
+      "與事實不符"
     ]
   }
 }

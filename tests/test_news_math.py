@@ -18,9 +18,9 @@ HEADLINES = [  # (headline, words that name the company, good phrases, bad phras
     ("Acme falls as Beta jumps", ["Acme"], 0, 1), ("Acme falls as Beta jumps", ["Beta"], 1, 0), ("Best Buy beats estimates", ["Best Buy"], 1, 0), ("Acme raises full-year guidance; shares climb", ["Acme"], 2, 0),
     ("Acme cuts its full-year outlook", ["Acme"], 0, 1), ("Citi cuts Acme price target to $30", ["Acme"], 0, 1), ("Citi raises Acme price target to $30", ["Acme"], 1, 0), ("Acme is not strong", ["Acme"], 0, 0),
     ("Fed rate cut lifts Acme", ["Acme"], 0, 0), ("Acme sued over data breach", ["Acme"], 0, 2), ("Acme voluntarily dismisses lawsuit against Beta", ["Acme"], 0, 0), ("Acme faces sluggish growth", ["Acme"], 0, 1),
-    ("Acme reports quarterly results", ["Acme"], 0, 0), ("Surge in demand: Acme surges, surges again", ["Acme"], 1, 0), ("Acme wins, Beta loses", ["Beta"], 0, 1), ("Acme’s profit jumps", ["Acme"], 1, 0),
+    ("Acme reports quarterly results", ["Acme"], 0, 0), ("Surge in demand: Acme surges, surges again", ["Acme"], 1, 0), ("Acme wins, Beta loses", ["Beta"], 0, 1), ("Acme plunges on layoff report; Acme denies it", ["Acme"], 0, 0), ("Acme layoffs hoax debunked", ["Acme"], 0, 0), ("Acme’s profit jumps", ["Acme"], 1, 0),
     ("小鵬汽車盈喜 股價急升", ["小鹏汽车"], 2, 0), ("小鹏汽车盈喜 股价急升", ["小鹏汽车"], 2, 0), ("甲公司遭調查，股價重挫", ["甲公司"], 0, 2), ("理想汽車發布新車", ["理想汽车"], 0, 0), ("大行下調甲公司目標價至30元", ["甲公司"], 0, 1),
-    ("甲公司收入不斷增長", ["甲公司"], 1, 0), ("甲公司否認裁員", ["甲公司"], 0, 0), ("甲公司看跌期權成交", ["甲公司"], 0, 0), ("美聯儲減息 甲公司造好", ["甲公司"], 1, 0),
+    ("甲公司收入不斷增長", ["甲公司"], 1, 0), ("甲公司否認裁員", ["甲公司"], 0, 0), ("甲公司裁員40%？知情人士：網傳消息為謠言", ["甲公司"], 0, 0), ("甲公司裁員40%", ["甲公司"], 0, 1), ("甲公司看跌期權成交", ["甲公司"], 0, 0), ("美聯儲減息 甲公司造好", ["甲公司"], 1, 0),
 ]
 
 
@@ -52,6 +52,9 @@ def length(p):
 def count(title, names, w=WORDS):
     zh = len(re.findall("[\u4e00-\u9fff]", title)) >= 4
     lang, make = (w["zh"], lambda p: re.compile(p.translate(SIMPLE))) if zh else (w["en"], english)
+    t = title.translate(SIMPLE) if zh else title
+    if any(make(p).search(t.replace("’", "'")) for p in lang.get("cancels_headline", [])):
+        return 0, 0
     t, names = (title.translate(SIMPLE), [n.translate(SIMPLE) for n in names]) if zh else (title, names)
     t = t.replace("’", "'")
     parts = re.split("[;；|｜，　 ]+", t) if zh else re.split(r"\s*(?:[;|:,]|\s[-–—]\s|\b(?:as|amid|despite|after|while|but|though)\b)\s*", t, flags=re.I)
@@ -87,10 +90,10 @@ def test_the_words_are_counted_as_described(tmp_path):
 def test_every_phrase_of_the_lists_works_and_stands_once():
     for lang, make in (("en", english), ("zh", lambda p: re.compile(p.translate(SIMPLE)))):
         q = WORDS[lang]
-        assert set(q) == {"positive", "negative", "neutral", "turned_off_by"}
+        assert set(q) == {"positive", "negative", "neutral", "turned_off_by", "cancels_headline"}
         both = [p for k in ("positive", "negative", "neutral") for p in q[k]]
         assert len(both) == len(set(both)) and all(isinstance(p, str) and p.strip() == p and p for p in both + q["turned_off_by"]), lang
-        for p in both:
+        for p in both + q["cancels_headline"]:
             assert not make(p).search(""), p                                       # a phrase that fits everywhere would count in every headline
 
 
