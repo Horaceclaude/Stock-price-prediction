@@ -487,7 +487,7 @@
 
   // the header's price: the newest one, the change of its trading day, when it is from and where it comes from. [Pro, Plain]
   const KIND = {
-    live: ["Live, delayed", "Right now, a little late"], lunch: ["Lunch break: last trade", "Lunch break: the last price of the morning"], prov: ["Close, provisional", "Closing price, not final yet"],
+    live: ["Live, delayed", "Newest price, a little late"], lunch: ["Lunch break: last trade", "Lunch break: the last price of the morning"], prov: ["Close, provisional", "Closing price, not final yet"],
     close: ["Official close", "Closing price"], last: ["Last good price · not current", "Last good price · not the price now"], pre: ["Pre-market", "Before the opening"], post: ["After hours", "After the closing"],
   };
   const P = (r, x) => pxf(r, window.METRICS.snap(x, window.METRICS.step(r)));

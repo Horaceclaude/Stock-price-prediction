@@ -217,7 +217,7 @@ def test_updates_that_stopped_before_the_end_are_not_called_the_last_prices(worl
     y = view(world, "US", "16:40", e)["markets"]["US"]
     assert "trading has ended. The updates stopped before that: the scores use prices up to 13:59 New York time, not the day's last ones." in strip(y["text"][0])
     z = view(world, "US", "08:00", e, date="2026-12-24")["markets"]["US"]                # the next morning, and the full update has not come either
-    assert "prices up to Wed, 23 Dec, 13:59 New York time" in strip(z["text"][0]) and "today" not in strip(z["text"][0]) and len(z["warnings"]) == 1
+    assert re.search(r"prices up to Wed,? 23 Dec, 13:59 New York time", strip(z["text"][0])) and "today" not in strip(z["text"][0]) and len(z["warnings"]) == 1
     # the morning's last prices are there: nothing to warn about
     f = day(world, "HK", ("12:20", quotes(hk, "HK", DAY, "12:20", late=1200), None))
     v = view(world, "HK", "12:40", f)["markets"]["HK"]

@@ -278,13 +278,13 @@
     return by[0] > by[1] ? [`Backup source (${SOURCES[1]}) for ${by[1]} of ${n} prices: ${SOURCES[0]} did not answer for them.`, `${by[1]} of ${n} prices come from our second source (${SOURCES[1]}), because the first one (${SOURCES[0]}) did not answer for them.`]
       : [`Prices come from the backup source (${SOURCES[1]}): ${SOURCES[0]} is not answering${rest ? `; next try after ${rest}` : ""}.`, `Prices now come from our second source (${SOURCES[1]}), because the first one (${SOURCES[0]}) does not answer${rest ? `. We ask it again after ${rest}` : ""}.`];
   }
-  // one market's prices as a whole: missing = the live files can't be read; stale = isOld(), also after the close; readAt and date = the last
-  // reading; open = it trades now; note = sourceNote()
+  // one market's prices as a whole: missing = the live files can't be read; stale = isOld(), also after the close; readAt = the last
+  // reading; ended = the last day of which a part has ended; open = it trades now; note = sourceNote()
   async function health(market, d, fresh) {
     const doc = await get(market + "/quotes.json", age(fresh)), st = await get("status.json", age(fresh));
     const open = session(market, d).name === "regular" && !noTrading(market, ((st && st.markets) || {})[market], d);
     const newest = doc && doc.q ? Object.values(doc.q).reduce((m, q) => Math.max(m, q[9] || 0), 0) : 0;
-    return { open, missing: !doc, readAt: newest ? when(newest, market, d) : "", date: newest ? day(newest, market) : "", stale: doc ? (open || newest > 0) && isOld(market, newest, d) : open, note: sourceNote(market, st, d) };
+    return { open, missing: !doc, readAt: newest ? when(newest, market, d) : "", ended: day(lastEnd(market, d), market), stale: doc ? (open || newest > 0) && isOld(market, newest, d) : open, note: sourceNote(market, st, d) };
   }
   // high, low, volume: the day's numbers of the regular session, null when the source didn't give them. volume is the number of shares
   // traded since the opening (Hong Kong and the US alike), without the trading before the opening and after the closing

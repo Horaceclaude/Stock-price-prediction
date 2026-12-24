@@ -69,11 +69,11 @@
     return `${m < 100 ? m + " minutes" : Math.round(m / 60) + " hours"} old` + (at.includes("(") ? `, from ${at}` : ` (${at})`);
   }
   // one market's prices on a list: [Pro, Plain], or null when all is well. h: LIVE.health(market), or a stand-in; day: the last official
-  // close. After the close (or in the lunch break) it warns too when the readings stopped before the end and no official close has come since
+  // close. After the close (or in the lunch break) it warns too when the readings stopped before the end and that day's official close is not there
   function marketWarning(h, day) {
-    if (!h || (!h.open && !(h.stale && h.readAt && h.date > day))) return null;
+    if (!h || (!h.open && !(h.stale && h.readAt && h.ended > day))) return null;
     if (h.missing || (h.stale && !h.readAt)) return [`Last good prices: official closes of ${day}. Live prices are not available now.`, `Last good prices: the official closing prices of ${day}. Live prices are not available now.`];
-    return h.stale ? [`Last good prices: ${h.readAt}. No newer ones have been delivered.`, `Last good prices: from ${h.readAt}. No newer ones have come in since then.`] : null;
+    return h.stale ? [`Last good prices, read ${h.readAt}. No newer ones have been delivered.`, `Last good prices, read ${h.readAt}. No newer ones have come in since then.`] : null;
   }
 
   // ------------------------------------------------------------------ which price the header shows

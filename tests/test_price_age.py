@@ -84,7 +84,7 @@ def test_the_old_price_warning_names_the_day_once():
 
 
 def test_the_front_page_warns_after_the_close_too_until_the_official_close_is_there():
-    got = js("""const h = { open: false, stale: true, readAt: "Wed 23 Dec, 11:00 New York time", date: "2026-12-23" };
+    got = js("""const h = { open: false, stale: true, readAt: "Wed 23 Dec, 11:00 New York time", ended: "2026-12-23" };
         return [C.marketWarning(h, "2026-12-22"), C.marketWarning(h, "2026-12-23"), C.marketWarning({ ...h, stale: false }, "2026-12-22"), C.marketWarning({ open: false, missing: true, stale: false }, "2026-12-22")]""")
     assert all("Wed 23 Dec, 11:00 New York time" in t for t in got[0]) and got[1:] == [None, None, None]
 
@@ -128,6 +128,6 @@ def test_health_after_the_close_and_on_a_day_without_trading():
       out.push(await W.health("US", at("2026-12-23T17:10:00Z"), "kept"));
       return out;""")
     a, b, c, d = got
-    assert a["open"] and not a["stale"] and a["readAt"].startswith("10:00 New York time") and a["date"] == "2026-12-23"
-    assert not b["open"] and b["stale"] and c["stale"] and c["readAt"].startswith("Wed 23 Dec, 10:00 New York time")
+    assert a["open"] and not a["stale"] and a["readAt"].startswith("10:00 New York time") and a["ended"] == "2026-12-22"
+    assert not b["open"] and b["stale"] and b["ended"] == "2026-12-23" and c["stale"] and c["ended"] == "2026-12-24" and c["readAt"].startswith("Wed 23 Dec, 10:00 New York time")
     assert not d["open"] and not d["stale"]                                         # nobody trades: no price is missing, so there is no warning
