@@ -24,11 +24,13 @@
     } catch (e) { return []; }
   }
 
-  function svgPaths(hist, res, band, paths, S0, up, down, ccy, days, pxs) {
+  // width: the room on the page, so that the letters keep their size on a phone. start: the name of the starting price
+  const room = (width) => Math.round(Math.max(280, Math.min(720, width || 720)));
+  function svgPaths(hist, res, band, paths, S0, up, down, ccy, days, pxs, width, start) {
     pxs = pxs || ((x) => num(x));
-    const W = 720, H = 300, Lm = 54, Rr = 12, T = 12, B = 30;
+    const W = room(width), H = W < 560 ? 250 : 300, Lm = 54, Rr = 12, T = 12, B = 30;
     const histN = Math.max(hist.length, 1), total = histN + days;
-    const v = band.values.map((arr) => Array.from(arr, (m) => m * S0));     // bands are multiples of today's price
+    const v = band.values.map((arr) => Array.from(arr, (m) => m * S0));     // bands are multiples of the starting price
     if (!hist.length) hist = [S0];
     const allVals = [...hist, ...v[0], ...v[v.length - 1], up || S0, down || S0].filter(isNum);
     let lo = Math.min(...allVals), hi = Math.max(...allVals);
@@ -41,12 +43,14 @@
     const area = (a, b) => `${line(fut(a), histN - 1)}L${[...fut(b)].reverse().map((v, i) => `${x(histN - 1 + fut(b).length - 1 - i).toFixed(1)},${y(v).toFixed(1)}`).join("L")}Z`;
     const ticks = 5, tv = Array.from({ length: ticks }, (_, k) => lo + (hi - lo) * (k + 0.5) / ticks);
     const clip = "simclip" + Math.round(S0 * 1000) % 100000;
+    // the two names under the chart never print over each other: the left one moves aside when only a few days follow
+    const end = `+${days} trading day${days === 1 ? "" : "s"}`, name = start || "last close", free = W - Rr - end.length * 6.2 - 10, aside = nowX + name.length * 3.1 > free;
     return `<svg viewBox="0 0 ${W} ${H}" class="sim-svg" role="img"${L.attr("aria-label", "Simulated price paths with percentile bands", "Many possible price paths, with shaded areas for where most of them went")}>
       <defs><clipPath id="${clip}"><rect x="${Lm}" y="${T}" width="${W - Lm - Rr}" height="${H - T - B}"/></clipPath></defs>
       ${tv.map((t) => `<line x1="${Lm}" x2="${W - Rr}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grid)"/><text x="${Lm - 6}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="var(--text-secondary)">${pxs(t)}</text>`).join("")}
       <line x1="${nowX}" x2="${nowX}" y1="${T}" y2="${H - B}" stroke="var(--ref-line)" stroke-dasharray="3,3"/>
-      <text x="${nowX}" y="${H - 10}" text-anchor="middle" font-size="11" fill="var(--text-secondary)">today</text>
-      <text x="${x(total - 1)}" y="${H - 10}" text-anchor="end" font-size="11" fill="var(--text-secondary)">+${esc(days)} trading day${days === 1 ? "" : "s"}</text>
+      <text x="${aside ? free : nowX}" y="${H - 10}" text-anchor="${aside ? "end" : "middle"}" font-size="11" fill="var(--text-secondary)">${name}</text>
+      <text x="${x(total - 1)}" y="${H - 10}" text-anchor="end" font-size="11" fill="var(--text-secondary)">${end}</text>
       ${histN > 1 ? `<path d="${line(hist, 0)}" fill="none" stroke="var(--line)" stroke-width="1.6"/>` : ""}
       <g clip-path="url(#${clip})">
       <path d="${area(v[0], v[4])}" fill="var(--band-out)" stroke="none"/>
@@ -58,9 +62,9 @@
     </svg>`;
   }
 
-  function svgHist(ends, S0, up, down, pxs) {
+  function svgHist(ends, S0, up, down, pxs, width, start) {
     pxs = pxs || ((x) => num(x));
-    const W = 720, H = 170, Lm = 54, Rr = 12, T = 10, B = 26, bins = 40;
+    const W = room(width), H = 186, Lm = W < 560 ? 6 : 54, Rr = 12, T = 28, B = 26, bins = 40;
     const s = Float64Array.from(ends).sort();
     const lo = s[Math.floor(s.length * 0.005)], hi = s[Math.ceil(s.length * 0.995) - 1];
     const w = (hi - lo) / bins || 1, cnt = new Array(bins).fill(0);
@@ -69,14 +73,13 @@
     const mx = Math.max(...cnt);
     const x = (v) => Lm + ((v - lo) / (hi - lo)) * (W - Lm - Rr);
     const bw = (W - Lm - Rr) / bins;
-    const marks = [[S0, "today", "var(--line)"], [up, "target", "var(--good-text)"], [down, "stop", "var(--bad-text)"]].filter(([v]) => isNum(v) && v > lo && v < hi);
+    const marks = [[S0, start || "last close", "var(--line)"], [up, "target", "var(--good-text)"], [down, "stop", "var(--bad-text)"]].filter(([v]) => isNum(v) && v > lo && v < hi);
     return `<svg viewBox="0 0 ${W} ${H}" class="sim-svg" role="img"${L.attr("aria-label", "Histogram of simulated end prices", "How often each end price came out")}>
       ${cnt.map((c, k) => { const mid = lo + (k + 0.5) * w; const col = up && mid >= up ? "rgba(14,159,110,0.55)" : down && mid <= down ? "rgba(209,53,43,0.55)" : "rgba(47,102,144,0.45)";
         const hgt = (c / mx) * (H - T - B); return `<rect x="${(Lm + k * bw + 0.5).toFixed(1)}" y="${(H - B - hgt).toFixed(1)}" width="${(bw - 1).toFixed(1)}" height="${hgt.toFixed(1)}" fill="${col}"/>`; }).join("")}
-      ${marks.map(([v, l, c]) => `<line x1="${x(v)}" x2="${x(v)}" y1="${T}" y2="${H - B}" stroke="${c}" stroke-dasharray="4,3"/><text x="${x(v)}" y="${T + 10}" text-anchor="middle" font-size="11" fill="${c}">${l}</text>`).join("")}
+      ${marks.map(([v, l, c]) => { const hw = l.length * 3.1; return `<line x1="${x(v)}" x2="${x(v)}" y1="${T}" y2="${H - B}" stroke="${c}" stroke-dasharray="4,3"/><text x="${Math.min(W - hw - 2, Math.max(hw + 2, x(v)))}" y="${v === S0 ? 11 : 24}" text-anchor="middle" font-size="11" fill="${c}">${l}</text>`; }).join("")}
       <text x="${Lm}" y="${H - 8}" font-size="11" fill="var(--text-secondary)">${pxs(lo)}</text><text x="${W - Rr}" y="${H - 8}" text-anchor="end" font-size="11" fill="var(--text-secondary)">${pxs(hi)}</text>
-      <text x="${(Lm + W - Rr) / 2}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--text-secondary)">${outside ? L.svg(`the most extreme ${(100 * outside / ends.length).toFixed(1)}% of paths are outside the axis range`, `the most extreme ${(100 * outside / ends.length).toFixed(1)}% of the futures don't fit on this picture`) : ""}</text>
-    </svg>`;
+    </svg>${outside ? L.p(`The most extreme ${(100 * outside / ends.length).toFixed(1)}% of paths are outside the axis range.`, `The most extreme ${(100 * outside / ends.length).toFixed(1)}% of the futures don't fit on this picture.`, "small muted") : ""}`;
   }
 
   // the simulator's starting volatility (total, as a yearly rate): this period's forecast, the 1-year forecast the
@@ -92,7 +95,8 @@
     if (!el) return;
     const sim = (r.short_term || {}).sim;
     if (!sim || !window.SIMCORE || !sim.h) { el.innerHTML = ""; return; }
-    const S0 = r.price, ccy = r.currency || "", M = window.METRICS, FE = window.FEES;
+    const ccy = r.currency || "", M = window.METRICS, FE = window.FEES, SI = window.SIMPLE;
+    let from = SI.lastClose(r), S0 = from.price;      // the price in the page's header, or the last official close
     // costs from the reader's settings (shared with the Short-term outlook): whole board lots, minimum commission
     const fees = () => (FE ? FE.get(r) : null);
     const tradeVal = () => (FE ? FE.tradeValue(r, fees()) : 10000);
@@ -100,7 +104,7 @@
     const P = (x) => M.price(r, x);
     const avail = HZ.filter(([k]) => (k === "year" ? sim.year && isNum(sim.year.var) : sim.h[k]));
     if (!avail.length) { el.innerHTML = ""; return; }
-    const state = { hz: avail.find(([k]) => k === "5") ? "5" : avail[0][0], n: 5000, up: null, down: null, vol: null, basis: "period" };
+    const state = { hz: avail.find(([k]) => k === "5") ? "5" : avail[0][0], n: 5000, up: null, down: null, vol: null, basis: "period", typed: {} };      // typed: which boxes hold the reader's own number
     const daysOf = (key) => HZ.find((x) => x[0] === key)[2];
     // total volatility (all price moves) for the period, as a yearly rate: the same figure as the Short-term outlook's
     // typical move for that period, and for a year the same as the summary's (one source: site/metrics.js)
@@ -124,12 +128,30 @@
           ${L.opt("year", "1-year forecast (as in Key conclusions)", "the 1-year forecast (as in the short answer at the top)")}
           ${isNum(M.volOwn(r)) ? L.opt("own", "idiosyncratic volatility only, excluding the market (for comparison)", "only its own swings, without the market's (for comparison)") : ""}</select></label>
         <button data-run class="primary">${L("Re-run", "Run again")}</button>
+        <button data-suggest class="linkish" hidden>${L("Use the suggested target and stop", "Use the suggested prices")}</button>
       </div>
       <p class="small muted sim-volnote"></p>
       <details class="small"><summary>${L("Transaction costs (shared with the Short-term outlook)", "Trading costs (the same ones as in the Short-term outlook)")}</summary>${FE ? FE.controls(r) : ""}</details>
       <div class="sim-out"><p class="small muted">${L("Simulating…", "Working it out…")}</p></div></div>`;
-    const out = el.querySelector(".sim-out"), volNote = el.querySelector(".sim-volnote");
+    const out = el.querySelector(".sim-out"), volNote = el.querySelector(".sim-volnote"), box = { up: el.querySelector("[data-up]"), down: el.querySelector("[data-down]"), vol: el.querySelector("[data-vol]") };
     const hist = await recentCloses(r);
+    // the suggested target and stop follow the price and the period; a number the reader typed is left alone
+    function suggest() {
+      const d = defaults(state.hz);
+      ["up", "down"].forEach((k) => { if (!state.typed[k]) { state[k] = d[k]; box[k].value = d[k]; SI.note(box[k], null); } });
+      hints();
+    }
+    // accepted, but worth a word: a target the price has passed already, a stop above the price
+    function hints() {
+      const nw = from.live ? ["current price", "price now"] : ["last close", "last closing price"];
+      const say = (k) => (k === "up" ? state.up && state.up <= S0 ? [`Not above the ${nw[0]} (${P(S0)}): it counts as reached at once.`, `This is not higher than the ${nw[1]} (${P(S0)}), so it counts as reached at once.`] : null
+        : state.down && state.down >= S0 ? [`Not below the ${nw[0]} (${P(S0)}): it counts as reached at once.`, `This is not lower than the ${nw[1]} (${P(S0)}), so it counts as reached at once.`] : null);
+      ["up", "down"].forEach((k) => { if (!box[k].hasAttribute("aria-invalid")) SI.note(box[k], say(k)); });
+      const own = state.typed.up || state.typed.down, link = el.querySelector("[data-suggest]");
+      link.hidden = !own;
+    }
+    async function latest(fresh) { from = await SI.priceNow(r, fresh); S0 = from.price; }
+    await latest(false);
     // what the stock actually did over the last month, as a yearly rate, to put the forecasts in context
     const lastMonth = (() => {
       const c = hist.slice(-22), x = [];
@@ -181,12 +203,13 @@
         const band = window.SIMCORE.bands(res);
         const paths = window.SIMCORE.samplePaths(res, 40);
         const ends = window.SIMCORE.tamed(res.levels.subarray((res.h - 1) * res.n)).map((v) => S0 * Math.exp(v));
-        const histTail = hist.slice(-(key === "year" ? 250 : key === "21" ? 120 : 60));
+        const histTail = hist.slice(-(key === "year" ? 250 : out.clientWidth < 560 ? { 1: 8, 3: 15, 5: 20, 21: 60 }[key] : key === "21" ? 120 : 60)), nw = from.live ? ["current price", "price now"] : ["last close", "last closing price"], start = from.live ? "now" : "last close";
+        if (from.live) histTail.push(S0);
         // average result: the model's own expected return (as in the short-term table and the 1-year forecast)
         const yv = (sim.year || {}).var;
         const expGross = key === "year" ? Math.exp(res.mu - res.q + 0.5 * res.variance) - 1 : Math.exp(res.mu + 0.5 * (isNum(yv) ? yv * days / 252 : res.variance)) - 1;
         const q = o.quantiles;
-        // the "expected move" options platforms show: one standard deviation of the period's return, either side of today
+        // the "expected move" options platforms show: one standard deviation of the period's return, either side of the starting price
         const sdH = Math.sqrt(res.variance), endRaw = res.levels.subarray((res.h - 1) * res.n);
         let inside = 0;
         for (let i = 0; i < endRaw.length; i++) if (Math.abs(endRaw[i]) <= sdH) inside++;
@@ -196,13 +219,14 @@
         const vSet = (100 * state.vol).toFixed(0), vF = (100 * modelVol(key)).toFixed(0), ms = Math.round(performance.now() - t0);
         const deal = A > 0 ? `${esc(ccy)} ${num(A, 0)}` : "", tr = window.WORDS ? window.WORDS.tr(sim.method || "simulation") : [sim.method || "simulation", sim.method || "simulation"];
         out.innerHTML = `
-          <div class="sim-chart">${svgPaths(histTail, res, band, paths, S0, state.up, state.down, ccy, days, P)}</div>
+          <div class="sim-chart">${svgPaths(histTail, res, band, paths, S0, state.up, state.down, ccy, days, P, out.clientWidth, start)}</div>
+          ${L.p(`Starting price: <b>${P(S0)} ${esc(ccy)}</b> (${esc(from.when[0])}).`, `The futures start from <b>${P(S0)} ${esc(ccy)}</b> (${esc(from.when[1])}).`, "small")}
           ${L.p(`Shaded bands: central 50% (dark) and 90% (light) of paths per day; green line: the median path; thin lines: 40 of the ${n.toLocaleString()} paths.`, `The shaded areas show where the price was in the middle 50% (dark) and 90% (light) of the futures each day; the green line is the one in the middle; the thin lines are 40 of the ${n.toLocaleString()} futures.`, "small muted")}
           ${L.p(`<b>Expected move</b> over ${per} (one standard deviation, as displayed on options platforms): ${mv}; ${ins} of the paths ended inside it${isNum(state.vol) ? `, using your volatility setting (${vSet}% annualised; this horizon's forecast is ${vF}%)` : ""}.`,
             `<b>Typical move</b> over ${per} (also called "one standard deviation", or the "expected move" on options platforms): from ${mv}; ${ins} of the futures ended inside it${isNum(state.vol) ? `, with the swings you chose (${vSet}% a year; the forecast for this period is ${vF}%)` : ""}.`, "small")}
           <div class="grid g2">
             <div><h3>${L("Event probabilities", "Chances")}</h3><div style="overflow:auto"><table class="small"><thead><tr><th>${L("Event", "What happens")}</th><th>${L("Probability", "Chance")}</th><th>${L("95% sampling error", "Margin (19 times in 20)")}</th><th></th></tr></thead><tbody>
-              ${row(L("End price above the current price", "Price ends higher than today"), o.p_up)}
+              ${row(L(`End price above the ${nw[0]}`, `Ends higher than the ${nw[1]}`), o.p_up)}
               ${row(L("Positive return after costs", "You end with a gain after costs"), o.p_gain_after_costs, L(`round-trip cost ${pct(cost, 2)}${deal ? ` for ${deal}` : ""}`, `costs ${pct(cost, 2)} to buy and sell ${deal}`))}
               ${upM ? row(L(`End price at or above the target (${P(state.up)})`, `Ends at or above the target (${P(state.up)})`), o.p_end_above) : ""}
               ${upM ? row(L("Target touched at any time", "Touches the target at any moment"), o.p_touch_up, L("including intraday", "including during the day")) : ""}
@@ -213,25 +237,26 @@
               ${upM && dnM ? row(L("Stop reached before the target", "Reaches the stop before the target"), o.p_down_first) : ""}
             </tbody></table></div>
             ${L.p("Sampling error (percentage points): the range that contains 95% of re-runs; it narrows as the number of paths increases.", "Margin: how far the chance could move (in % points), 19 times out of 20, if you ran it again; trying more futures makes it smaller.", "small muted")}</div>
-            <div><h3>${L("End-price distribution", "Prices")} <span class="pill pill-price">${L("Price return only", "Price only")}</span></h3><div style="overflow:auto"><table class="small"><thead><tr><th>${L("Percentile", "Case")}</th><th>${L("End price", "Price")}</th><th>${L("vs current", "vs today")}</th><th>${L(`P&amp;L on ${num(A, 0)} ${esc(ccy)}, net of costs`, `Gain or loss on ${num(A, 0)} ${esc(ccy)}, after costs`)}</th></tr></thead><tbody>
+            <div><h3>${L("End-price distribution", "Prices")} <span class="pill pill-price">${L("Price return only", "Price only")}</span></h3><div style="overflow:auto"><table class="small"><thead><tr><th>${L("Percentile", "Case")}</th><th>${L("End price", "Price")}</th><th>${L(from.live ? "vs current" : "vs last close", from.live ? "vs now" : "vs last close")}</th><th>${L(`P&amp;L on ${num(A, 0)} ${esc(ccy)}, net of costs`, `Gain or loss on ${num(A, 0)} ${esc(ccy)}, after costs`)}</th></tr></thead><tbody>
               ${[["5th", "1 in 20 worst", q[0.05]], ["25th", "1 in 4 worst", q[0.25]], ["50th (median)", "Middle", q[0.5]], ["75th", "1 in 4 best", q[0.75]], ["95th", "1 in 20 best", q[0.95]]].map(([a, b, m]) =>
                 `<tr><td>${L(a, b)}</td><td class="num">${P(S0 * m)}</td><td class="num ${m >= 1 ? "pos" : "neg"}">${pct(m - 1, 1, true)}</td><td class="num">${num(A * (m - 1 - cost), 0)}</td></tr>`).join("")}
               <tr><td>${L("Mean (model's expected return)", "Average (the model's)")}</td><td class="num">${P(S0 * (1 + expGross))}</td><td class="num">${pct(expGross, 2, true)}</td><td class="num">${num(A * (expGross - cost), 0)}</td></tr>
             </tbody></table></div>
-            ${L.p(`Median maximum decline below the current price along the path: <b>${pct(o.median_worst_drop, 1)}</b> (worst 1 in 20 paths: ${pct(o.worst_drop_1_in_20, 1)}), on a closing basis.`, `Typical deepest fall below today's price on the way: <b>${pct(o.median_worst_drop, 1)}</b> (in a bad case, 1 future in 20: ${pct(o.worst_drop_1_in_20, 1)}), looking at each day's closing price.`, "small")}</div>
+            ${L.p(`Median maximum decline below the ${nw[0]} along the path: <b>${pct(o.median_worst_drop, 1)}</b> (worst 1 in 20 paths: ${pct(o.worst_drop_1_in_20, 1)}), on a closing basis.`, `Typical deepest fall below the ${nw[1]} on the way: <b>${pct(o.median_worst_drop, 1)}</b> (in a bad case, 1 future in 20: ${pct(o.worst_drop_1_in_20, 1)}), looking at each day's closing price.`, "small")}</div>
           </div>
-          <h3>${L("Histogram of end prices", "Where the price ended")}</h3>${svgHist(ends, S0, state.up, state.down, P)}
+          <h3>${L("Histogram of end prices", "Where the price ended")}</h3>${svgHist(ends, S0, state.up, state.down, P, out.clientWidth, start)}
           ${L.p(`Computed in your browser in ${ms} ms with the nightly model parameters for ${sy} (${esc(tr[0])}${key === "year" ? "; the 1-year forecast's own method" : ""}). Paths are random draws: “Re-run” shows the sampling variation. A simulation is not a promise: it assumes that future returns resemble the recent past, and it cannot anticipate news.`,
             `Worked out in your browser in ${ms} ms (thousandths of a second) with the nightly model's settings for ${sy} (method: ${esc(tr[1])}${key === "year" ? "; the 1-year forecast's own method" : ""}). The paths are drawn at random: "Run again" shows how much the numbers move by chance. A simulation is not a promise: it assumes the future moves like the recent past, and it cannot see news coming.`, "small muted")}`;
       }, 20);
     }
     el.querySelectorAll("[data-hz]").forEach((b) => b.onclick = () => {
       state.hz = b.dataset.hz; el.querySelectorAll("[data-hz]").forEach((x) => x.classList.toggle("on", x === b));
-      Object.assign(state, defaults(state.hz)); el.querySelector("[data-up]").value = state.up; el.querySelector("[data-down]").value = state.down;
-      setBasis(state.basis); run(false);
+      suggest();
+      if (state.typed.vol) state.vol = Math.abs(state.typed.vol - modelVol(state.hz)) > 0.005 ? state.typed.vol : null; else setBasis(state.basis);
+      run(false);
     });
     function setBasis(b) {
-      state.basis = b;
+      state.basis = b; state.typed.vol = null; SI.note(box.vol, null);
       const v = basisVol(b, state.hz), m = modelVol(state.hz);
       state.vol = b === "period" || !isNum(v) ? null : (Math.abs(v - m) > 0.0005 ? v : null);
       el.querySelector("[data-vol]").value = (100 * (isNum(state.vol) ? state.vol : m)).toFixed(0);
@@ -239,15 +264,23 @@
     el.querySelector("[data-basis]").onchange = (e) => { setBasis(e.target.value); run(false); };
     el.querySelector("[data-n]").onchange = (e) => { state.n = +e.target.value; run(false); };
     if (FE) FE.bind(el, r, () => run(false));
-    el.querySelector("[data-up]").onchange = (e) => { state.up = +e.target.value || null; run(false); };
-    el.querySelector("[data-down]").onchange = (e) => { state.down = +e.target.value || null; run(false); };
-    el.querySelector("[data-vol]").onchange = (e) => {
-      const v = +e.target.value / 100, m = modelVol(state.hz);
-      state.vol = isNum(v) && v > 0 && Math.abs(v - m) > 0.005 ? v : null; run(false);
+    // a price or a volatility outside sensible limits stays in its box with a message, and the picture stays as it was
+    ["up", "down"].forEach((k) => { box[k].onchange = () => {
+      const q = SI.field(box[k], { above: 0, max: 1e7, empty: null, keep: state[k] ? P(state[k]) : ["none", "none"] });
+      if (!q.ok) return;
+      state[k] = q.v; state.typed[k] = true; hints(); run(false);
+    }; });
+    box.vol.onchange = () => {
+      const m = modelVol(state.hz), q = SI.field(box.vol, { min: 1, max: 400, empty: null, unit: "%", keep: `${(100 * (isNum(state.vol) ? state.vol : m)).toFixed(0)}%` });
+      if (!q.ok) return;
+      if (q.v === null) { setBasis(state.basis); run(false); return; }      // an empty box: back to the forecast
+      const v = q.v / 100; state.typed.vol = v; state.vol = Math.abs(v - m) > 0.005 ? v : null; run(false);
     };
-    el.querySelector("[data-run]").onclick = () => run(true);
-    run(false);
+    el.querySelector("[data-suggest]").onclick = () => { state.typed.up = state.typed.down = false; suggest(); run(false); };
+    el.querySelector("[data-run]").onclick = async () => { await latest(true); suggest(); run(true); };
+    SI.onWidth(el, () => run(false));
+    suggest(); run(false);
   }
 
-  window.SIMUI = { render, defaultVol };
+  window.SIMUI = { render, defaultVol, svgPaths };
 })();
