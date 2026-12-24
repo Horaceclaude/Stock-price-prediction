@@ -1,0 +1,37 @@
+name: Live prices (called by "Live prices and scores")
+# The contact address for the SEC comes in as a SECRET of this called workflow, so GitHub hides it in the public job logs also when
+# the owner has stored it as a plain variable.
+on:
+  workflow_call:
+    inputs:
+      after: { type: string, required: false }
+      minutes: { type: string, required: false }
+    secrets:
+      contact: { required: false }
+permissions:
+  contents: write   # push the branch "live"
+  actions: write    # start the next live run and the full update after each close; keep the timers switched on
+  issues: write     # one alarm when no fresh data comes in (GitHub e-mails the owner), closed by itself
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      SPP_PHASE: ${{ vars.UNIVERSE_PHASE || 'phase1' }}
+      SEC_CONTACT_EMAIL: ${{ secrets.contact }}   # the SEC asks automated readers for a contact address
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            engine
+            scripts
+            site
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install requests==2.34.2
+      - name: Keep the live prices and scores fresh
+        run: python scripts/live_keeper.py --out live --minutes "${{ inputs.minutes || '345' }}" --after "${{ inputs.after }}"

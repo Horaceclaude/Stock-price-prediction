@@ -20,17 +20,11 @@ permissions:
 jobs:
   sec:
     if: contains(github.event.inputs.what || 'sec news', 'sec')
-    runs-on: ubuntu-latest
-    env:
-      SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL || vars.SEC_CONTACT_EMAIL }}
-      TICKERS: ${{ github.event.inputs.tickers }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install -r requirements.txt
-      - run: python scripts/diagnose_sec.py $TICKERS
+    uses: ./.github/workflows/diagnose_sec.yml
+    with:
+      tickers: ${{ github.event.inputs.tickers }}
+    secrets:
+      contact: ${{ secrets.SEC_CONTACT_EMAIL || vars.SEC_CONTACT_EMAIL }}
   news:
     if: contains(github.event.inputs.what || 'sec news', 'news')
     runs-on: ubuntu-latest

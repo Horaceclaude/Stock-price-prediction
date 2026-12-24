@@ -649,6 +649,15 @@ def test_the_owner_hears_once_when_no_fresh_data_comes_in_and_again_when_it_does
     assert "issues: write" in text and f't="{LK.ALARM}"' in text        # the last job of the workflow writes the same alarm
 
 
+def test_the_contact_address_is_always_passed_as_a_secret():
+    """Job logs of this repository are public, and a plain variable is printed in them; a secret of a called workflow is not."""
+    for f in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        for line in f.read_text().split("\n"):
+            if "SEC_CONTACT_EMAIL" in line and not line.strip().startswith("#"):
+                name, value = [x.strip() for x in line.split(":", 1)]
+                assert (name == "contact") if "vars." in value else ("secrets.contact" in value), f"{f.name}: {line.strip()}"
+
+
 def test_a_crashed_run_starts_the_next_one():
     text = (ROOT / ".github" / "workflows" / "live.yml").read_text().split("\n  again:\n")[1]       # the last job of the workflow
     assert "    needs: live\n    if: failure() || " in text and "secrets.GITHUB_TOKEN" in text
@@ -659,7 +668,7 @@ def test_a_crashed_run_starts_the_next_one():
 def test_the_live_job_starts_with_only_what_it_installs():
     """On 23 December 2026 the job stopped at its first line: it installs requests only, and a new part asked for numpy."""
     root = Path(__file__).resolve().parents[1]
-    line = [re.split(r"[><=]", x)[0] for x in re.search(r"run: pip install (.+)", (root / ".github/workflows/live.yml").read_text())[1].split()]
+    line = [re.split(r"[><=]", x)[0] for x in re.search(r"run: pip install (.+)", (root / ".github/workflows/live_run.yml").read_text())[1].split()]
     names = {"scikit-learn": "sklearn"}
     pins = [x.strip() for x in (root / "requirements.txt").read_text().split("\n") if x.strip()]
     assert all(re.fullmatch(r"[\w\-]+==[\d.]+", x) for x in pins)       # exact versions: an outside upgrade can't stop the site one day

@@ -1,0 +1,103 @@
+name: Full update (called by "Full update")
+# The contact address for the SEC comes in as a SECRET of this called workflow, so GitHub hides it in the public job logs also when
+# the owner has stored it as a plain variable.
+on:
+  workflow_call:
+    inputs:
+      collect: { type: string, required: false }
+      phase: { type: string, required: false }
+    secrets:
+      contact: { required: false }
+permissions:
+  contents: write   # push the data archive branch
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    env:
+      SEC_CONTACT_EMAIL: ${{ secrets.contact }}
+      SPP_PHASE: ${{ inputs.phase || vars.UNIVERSE_PHASE || 'phase1' }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Restore the data archive (branch "data")
+        run: |
+          if git ls-remote --exit-code --heads origin data >/dev/null 2>&1; then
+            git clone --depth 1 --branch data "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" store
+          else
+            mkdir -p store
+          fi
+
+      - name: Restore download cache
+        uses: actions/cache/restore@v4
+        with:
+          path: cache
+          key: spp-cache-${{ github.run_id }}
+          restore-keys: spp-cache-
+
+      - name: Run the model (download, panel, models, forecasts, website data)
+        env:
+          COLLECT: ${{ inputs.collect }}
+        run: python -m engine.run --phase "$SPP_PHASE" --budget-minutes 290 --collect-markets "$COLLECT"
+
+      - name: Take the newest page code (a change may have been published while this run worked)
+        if: always()
+        run: |
+          [ -f build/data/index.json ] || exit 0
+          parts="site scripts/quick_grades.js scripts/quick_stats.json scripts/quick_midday.json scripts/news_rules.js scripts/score_and_news.sh"
+          if git fetch -q --depth 1 origin main && ! git diff --quiet HEAD FETCH_HEAD -- $parts; then
+            git checkout -q FETCH_HEAD -- $parts && cp -r site/* build/ && echo "page code of $(git rev-parse --short FETCH_HEAD)"
+          fi
+
+      - name: Quick-trade grades for every security (site/quickgrade.js)
+        if: always()
+        run: |
+          [ -f build/data/index.json ] || exit 0
+          sh scripts/score_and_news.sh build/data                      # the news of the live job, then the quick-trade scores
+
+      - name: Save download cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: cache
+          key: spp-cache-${{ github.run_id }}
+
+      - name: Save the data archive (forecast log, HKEX option IV and short-selling history)
+        if: always()
+        run: |
+          [ -d store ] || exit 0
+          python scripts/news_log.py build/data store || echo "today's news numbers were not recorded"
+          # keep a copy of tonight's website data so design-only updates can reuse it
+          if [ -d build/data ]; then rm -rf store/site_data && cp -r build/data store/site_data; fi
+          # a YouTube & news refresh may have added mentions after this run copied the archive: keep them too
+          if git clone -q --depth 1 --branch data "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" latest_data 2>/dev/null \
+             && [ -f latest_data/experts/mentions.csv.gz ]; then
+            python scripts/merge_mentions.py store/experts/mentions.csv.gz latest_data/experts/mentions.csv.gz || true
+          fi
+          rm -rf latest_data
+          cd store
+          rm -rf .git
+          git init -q -b data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Data archive $(date -u +%F)" || exit 0
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build
