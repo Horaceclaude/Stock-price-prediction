@@ -247,3 +247,10 @@ def test_the_example_company_is_found_by_name_and_a_miss_is_told(tmp_path):
     assert a["go"]["id"] == b["go"]["id"] == "HK:0700"
     assert c["go"] is None and c["found"] and len(c["list"]) == 2
     assert d["go"] is None and not d["found"]
+
+
+def test_the_period_buttons_of_the_trade_tab_are_never_cut_off():
+    assert re.search(r"\.sim-bar \.seg \{ flex-wrap: wrap; \}", (SITE / "style.css").read_text())
+    for f in ("sell.js", "sim.js"):
+        src = (SITE / f).read_text()
+        assert all('class="sim-bar' in src[max(0, m.start() - 1500):m.start()] for m in re.finditer('class="seg"', src))
