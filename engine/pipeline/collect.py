@@ -287,8 +287,20 @@ def market_value(b: dict) -> float:
 
 def rank_value(b: dict) -> float:
     """The value that decides which companies are analyzed tonight. A foreign company in the US whose number of shares per receipt isn't
-    known has no company value on the site, but it doesn't drop off the site for that: it is ranked with the share count on file."""
-    return market_value(b) or float(b["prices"]["close"].iloc[-1] * (b["meta"].get("shares_on_file") or 0))
+    known has no company value on the site, but it doesn't drop off the site for that: it is ranked with the share count on file. The same for
+    a company whose reports give no share count (Honda, Tencent Music): profit / profit per share is about its number of shares."""
+    return market_value(b) or float(b["prices"]["close"].iloc[-1] * (b["meta"].get("shares_on_file") or shares_from_profit(b.get("fund"))))
+
+
+def shares_from_profit(fund) -> float:
+    """The newest net income / earnings per share: about the average number of shares of that year. 0 when it can't be told."""
+    if fund is None or not len(fund) or "net_income" not in fund:
+        return 0.0
+    for c in ("eps_diluted", "eps_basic"):
+        n = (fund["net_income"] / fund[c].where(fund[c] != 0)).dropna() if c in fund else []
+        if len(n) and 0 < n.iloc[-1] < np.inf:
+            return float(n.iloc[-1])
+    return 0.0
 
 
 def out_of_reach(bundles: list[dict], places: dict[str, int], margin: float = 1.5) -> set[str]:

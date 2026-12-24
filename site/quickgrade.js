@@ -11,7 +11,7 @@
      news     0-10  5 is neutral; one formula from counted words, analysts' actions, official papers and dates (site/newsmath.js)
      safety   0-15  chance of a fall of 8% or more, support below the price, results due, turnover
    The label comes only from the score: Buy 70-100, Watch 60-69, Avoid 0-59. But a market's scores must have earned the word Buy or
-   Watch in years the score had not seen (earned); until then the label is "No tested gain after costs" (so far all of Hong Kong)
+   Watch in years kept out of the score's averages (earned); until then the label is "No tested gain after costs" (so far all of Hong Kong)
    and the points stay as they are. Three limits are part of the score:
    - at most 49 when it can't be traded sensibly (old price, thin trading, very jumpy, hardly moves, leveraged or inverse fund,
      price pinned to a takeover offer);
@@ -67,7 +67,7 @@
   // no: the words this market's scores have not earned (a list; none: all are earned)
   const label = (s, no) => { const w = !isNum(s) ? null : s >= BUY ? "Buy" : s >= WATCH ? "Watch" : "Avoid"; return w && no && no.includes(w) ? UNPROVEN : w; };
   const RANK = { Buy: 2, Watch: 1, [UNPROVEN]: 1, Avoid: 0 };
-  // the words a market's scores have not earned in the unseen years (test_oos of quick_stats.json). Watch: at least 300 past trades
+  // the words a market's scores have not earned in the held-out years (test_oos of quick_stats.json). Watch: at least 300 past trades
   // that scored 60-69 made money on average after costs. Buy: those of 70 or more did, and beat the average stock of the same days
   // clearly (t of 2 or more); each kind of Buy also needs a record of its own (kinds, see core)
   const MIN_CASES = 300, SURE_T = 2;
@@ -600,8 +600,8 @@
     const rec = (S.kinds || {})[(o.set || {}).loser ? "yearend" : "other"];                      // the record of this kind of Buy
     if (rec && !rec.ok) {
       const q = rec.all || {}, z = rec.oos || {}, a = pct(q.net, 2, true), b = pct(z.net, 2, true), y = String(S.last || "").slice(0, 4);
-      gates.push(q.n && z.n ? J(`no Buy label for this kind of moment in this market: its scores of 70 or more returned ${a} on average after costs over all years since 2015 and ${b} in the unseen years 2020–${y}, not reliably above zero`,
-        `no Buy for this kind of moment in this market for now: its scores of 70 or more made ${a} on average after costs over all years since 2015, and ${b} in 2020–${y}, years the score had not seen. That is not reliably above zero`)
+      gates.push(q.n && z.n ? J(`no Buy label for this kind of moment in this market: its scores of 70 or more returned ${a} on average after costs over all years since 2015 and ${b} in the held-out years 2020–${y}, not reliably above zero`,
+        `no Buy for this kind of moment in this market for now: its scores of 70 or more made ${a} on average after costs over all years since 2015, and ${b} in 2020–${y}, years kept out of the score's averages. That is not reliably above zero`)
         : J("no Buy label for this kind of moment in this market: too few past cases with a score of 70 or more", "no Buy for this kind of moment in this market for now: too few past cases scored 70 or more"));
     }
     return { id: r.id, x, fund, lev, stale, hard, danger, gates, usd, ex, plan: pl, ev, odds: od, low: lo, isLow: low, sit: o.sit, kind: setupKind(x, o, mo.parts.dip), state, left, due, known, news: newsPart(S, o), set: o.set, moment: mo, strength: strengthPart(x, rs), no: unearned(S),

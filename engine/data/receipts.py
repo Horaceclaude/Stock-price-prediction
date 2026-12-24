@@ -20,6 +20,7 @@ from pathlib import Path
 
 from .. import config
 
+RULES = 2                      # the version of the reading rules below
 ONES = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
         "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "eighteen": 18, "twenty": 20, "twenty-five": 25,
         "thirty": 30, "forty": 40, "fifty": 50, "one hundred": 100, "two hundred": 200, "four hundred": 400, "two thousand": 2000}
@@ -53,9 +54,21 @@ def plain(html: str, limit: int | None = 60000) -> str:
     return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", html[: limit * 12] if limit else html)).replace("\xa0", " "))[:limit]
 
 
+def no_receipt_listed(cover: str) -> bool:
+    """The cover's list of the securities that trade in the US, "registered pursuant to Section 12(b)" up to "Section 12(g)", names shares and
+    no receipt. Robinhood's report explains American depositary receipts on its first pages, because it sells them, and AngloGold's names the
+    ones it used to have: neither says anything about the paper that trades."""
+    m = re.search(r"12\s*\(b\)(?P<list>.{20,4000}?)12\s*\(g\)", cover, re.I)
+    return bool(m and re.search(r"\b(?:ordinary|common|class [a-c])\b.{0,40}\b(?:shares?|stock)\b", m["list"], re.I)
+                and not re.search(r"deposit[ao]ry|\bad[rs]s?\b|receipt", m["list"], re.I)
+                and not re.search(r"not for trading|only in connection with", cover, re.I))
+
+
 def ratio(text: str, limit: int = 12000) -> float | None:
     """Ordinary shares per receipt, from the cover page's text. 1 when the cover names no receipts, None when it can't be read."""
     cover = text[:limit]
+    if no_receipt_listed(cover):
+        return 1.0
     at = [m.start() for m in re.finditer(r"american deposit[ao]ry (?:shares?|receipts?)", cover, re.I)
           if not re.search(r"\bD[.)]?\s*$", cover[max(0, m.start() - 6): m.start()])]           # "12.D. American Depositary Shares": a line of the contents
     if not at:
@@ -103,7 +116,9 @@ def of_company(http, cik: int, filings: dict, words=None) -> float | None:
             continue
         path = Path(config.CACHE) / "sec_receipts" / f"{acc}.json"
         if path.exists():
-            return json.loads(path.read_text())["shares_per_receipt"]
+            kept = json.loads(path.read_text())
+            if kept["shares_per_receipt"] is not None or kept.get("rules") == RULES:       # an unknown one is read again by newer rules
+                return kept["shares_per_receipt"]
         if words is not None and words.get("depositary", 0) + words.get("depository", 0) < 3:
             return 1.0
         raw = http.get(f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc.replace('-', '')}/{doc}", cache=False, timeout=120)
@@ -112,7 +127,7 @@ def of_company(http, cik: int, filings: dict, words=None) -> float | None:
         html = raw.decode("utf-8", errors="replace")
         value = ratio(plain(html)) or ratio_in_text(plain(html, None))
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"shares_per_receipt": value}))
+        path.write_text(json.dumps({"shares_per_receipt": value, "rules": RULES}))
         return value
     return 1.0
 

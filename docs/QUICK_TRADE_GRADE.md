@@ -33,7 +33,7 @@ Every part only adds points. The most possible is 30 + 20 + 25 + 10 + 15 = **100
 `score = moment + strength + odds + news + safety`, each part with two decimals, then rounded to a whole number (a half goes up: 46.50 becomes 47).
 
 **The label comes only from the score:** Buy 70-100, Watch 60-69, Avoid 0-59. **Each market must earn the words first** (since December
-24, 2026): *Watch* is used only where trades of 60 to 69 points made money after costs in the unseen years, on at least 300 trades;
+24, 2026): *Watch* is used only where trades of 60 to 69 points made money after costs in the held-out years, on at least 300 trades;
 *Buy* only where trades of 70 or more did, and also beat the average stock of the same days clearly (t of 2 or more). Otherwise the label reads
 **"No tested gain after costs"**; the points don't change. Hong Kong has earned neither word; the US has earned "Watch", and "Buy" only for the year's losers in the last 5 trading days of the year. The rule reads the tables
 below by itself (`unearned` in `site/quickgrade.js`), so a word comes back or goes when the test is repeated. A higher score can never carry a worse label
@@ -209,25 +209,25 @@ Finished score, on every past stock-day, after costs, up to 5 trading days. "Ext
 the same days; "alike" above equally jumpy stocks on the same days. t-values (in brackets) treat the stock-days of one day as one
 observation and allow for overlapping weeks; from about 2 on, luck is an unlikely explanation.
 
-- **Unseen years, 2020-2026:** each year is scored only with averages and chances measured on the years before it.
+- **Held-out years, 2020-2026:** each year is scored only with averages and chances measured on the years before it.
 - **All years, 2015-2026:** measured on the same years. That describes the past; it is not a real test.
 
 **Which kinds of moment have earned the Buy label?** (trades of 70 points or more)
 
 | kind | years | trades | after costs | extra | alike | ended with a gain | label on |
 |---|---|---|---|---|---|---|---|
-| United States: the year's losers, last 5 trading days of the year | 2020-2026, unseen | 1,579 on 30 days | +1.63% (4.7) | +0.98% (4.3) | +0.77% (3.4) | 64% | yes |
+| United States: the year's losers, last 5 trading days of the year | 2020-2026, held-out | 1,579 on 30 days | +1.63% (4.7) | +0.98% (4.3) | +0.77% (3.4) | 64% | yes |
 | United States: the year's losers, last 5 trading days of the year | all years | 2,002 on 54 days | +1.75% (4.0) | +1.04% (4.8) | +0.84% (4.4) | 64% | yes |
-| United States: all other moments (nearly all of them short dips in strong stocks) | 2020-2026, unseen | 2,176 on 519 days | +0.53% (1.8) | +0.37% (1.8) | +0.20% (1.4) | 50% | no |
+| United States: all other moments (nearly all of them short dips in strong stocks) | 2020-2026, held-out | 2,176 on 519 days | +0.53% (1.8) | +0.37% (1.8) | +0.20% (1.4) | 50% | no |
 | United States: all other moments (nearly all of them short dips in strong stocks) | all years | 6,355 on 1,582 days | +0.46% (2.8) | +0.34% (3.1) | +0.26% (3.1) | 50% | no |
-| Hong Kong: all other moments (nearly all of them short dips in strong stocks) | 2020-2026, unseen | 185 on 98 days | -0.65% (-0.5) | -0.11% (-0.1) | +0.09% (0.1) | 44% | no |
+| Hong Kong: all other moments (nearly all of them short dips in strong stocks) | 2020-2026, held-out | 185 on 98 days | -0.65% (-0.5) | -0.11% (-0.1) | +0.09% (0.1) | 44% | no |
 | Hong Kong: all other moments (nearly all of them short dips in strong stocks) | all years | 500 on 211 days | -0.33% (-0.5) | -0.02% (-0.0) | -0.02% (-0.0) | 46% | no |
 
 **United States** (last column: how often +8% / -8% was touched)
 
 | | trades | days | average after costs | extra | ended with a gain | touched +8% / -8% |
 |---|---|---|---|---|---|---|
-| *Unseen years, 2020-2026* | | | | | | |
+| *Held-out years, 2020-2026* | | | | | | |
 | Buy (70-100) | 1,579 | 30 | +1.63% (4.7) | +0.98% (4.3) | 64% | 15% / 2% |
 | Watch (60-69) | 76,144 | 1,750 | +0.23% (2.0) | +0.06% (1.1) | 49% | 13% / 11% |
 | Avoid (0-59) | 1,346,375 | 1,751 | +0.15% (2.1) | -0.01% (-3.5) | 49% | 10% / 9% |
@@ -244,7 +244,7 @@ observation and allow for overlapping weeks; from about 2 on, luck is an unlikel
 
 | | trades | days | average after costs | extra | ended with a gain | touched +8% / -8% |
 |---|---|---|---|---|---|---|
-| *Unseen years, 2020-2026* | | | | | | |
+| *Held-out years, 2020-2026* | | | | | | |
 | Buy (70-100) | 0 | | | | | |
 | Watch (60-69) | 28,077 | 1,683 | -0.20% (-1.3) | +0.19% (2.6) | 45% | 25% / 20% |
 | Avoid (0-59) | 900,766 | 1,712 | -0.54% (-5.5) | 0.00% (-0.9) | 41% | 18% / 16% |
@@ -277,26 +277,26 @@ observation and allow for overlapping weeks; from about 2 on, luck is an unlikel
 | 30-39 | 585,910 | -0.57% (-6.9) | -0.01% (-0.4) |
 | 0-29 | 87,705 | -0.73% (-5.1) | -0.24% (-4.1) |
 
-**US trades of 70 points or more by year**, unseen years (average after costs, number of trades). The year's losers: 2020 +2.55% (201), 2021
+**US trades of 70 points or more by year**, held-out years (average after costs, number of trades). The year's losers: 2020 +2.55% (201), 2021
 +1.02% (54), 2022 +2.04% (814), 2023 +1.50% (116), 2024 +0.41% (168), 2025 +0.43% (226). All other moments: 2021 +1.56% (373), 2022 -0.24% (166),
 2025 +0.31% (728), 2026 +0.41% (909); none in 2020, 2023 and 2024.
 
 **What the lower confidence changed (December 24, 2026).** Around New Year the whole market usually rises, but there are only a few dozen year ends to
 learn from. Until then a trade counted as "95% sure" when it was so with *either* the year-end average *or* an ordinary week's. Now both must say so.
-That takes 145 US and 110 Hong Kong trades of the unseen years out of the 70s. The US trades that leave had done well (thanks to the time of year), so
+That takes 145 US and 110 Hong Kong trades of the held-out years out of the 70s. The US trades that leave had done well (thanks to the time of year), so
 the rest of "all other moments" falls from +0.60% (t 2.1) to **+0.53% (t 1.8)**: still positive, but below the bar of t 2 that this page set
 before. The rule was not bent for it: these trades are held at 69 until the record is reliable again.
 
 **How to read it**
 
-- **A US Buy is now one thing only:** the year's losers in its last 5 trading days. 64% ended with a gain in the unseen years, but on only 30 days in
+- **A US Buy is now one thing only:** the year's losers in its last 5 trading days. 64% ended with a gain in the held-out years, but on only 30 days in
   six year ends, and 2024 and 2025 were much weaker. In the hourly test of those two year ends they did worse than equally jumpy stocks.
-- **Short dips in very strong stocks**, the other US kind, made +0.53% a trade in the unseen years (t 1.8) and beat equally jumpy stocks by +0.20%
+- **Short dips in very strong stocks**, the other US kind, made +0.53% a trade in the held-out years (t 1.8) and beat equally jumpy stocks by +0.20%
   (t 1.4). Both can be luck. They lost money in 2022, and in 2020, 2023 and 2024 no trade of this kind reached 70 points with 95% confidence.
 - **Below 70 the US score hardly sorts.** Watch did only slightly better than the average stock (+0.06% on the same days, t 1.1).
 - **In Hong Kong the higher the score the better the result, but from a low level:** a week's trade lost about 0.5% on average after
-  costs, mostly because of stamp duty, fees and spreads. Trades of 70 or more points lost 0.65% on average in the unseen years (185 trades).
-- **Stress test of the US Buys, unseen years** (worked out with the rules before December 23, 2026, for both kinds together; not repeated since): held 5 days without stop and target +1.36%; bought one day later +1.35%; costs of 0.30% a round
+  costs, mostly because of stamp duty, fees and spreads. Trades of 70 or more points lost 0.65% on average in the held-out years (185 trades).
+- **Stress test of the US Buys, held-out years** (worked out with the rules before December 23, 2026, for both kinds together; not repeated since): held 5 days without stop and target +1.36%; bought one day later +1.35%; costs of 0.30% a round
   trip instead of 0.05% +0.77%; without the best 1% of the trades +0.87%, without the best 5% +0.48%; only the 3 highest Buys of each day
   +0.41% (t 1.9). The worst 5% of the trades lost 6.1% or more. Without the year's losers: costs of 0.30% +0.35% (t 1.2), bought one day later +0.45% (t 1.2).
 
@@ -405,15 +405,15 @@ one by 13 (its price series has a missing day, which the two programs treat diff
 
 | First version | trades, ours | trades, second program | average after costs, ours | second program | extra, ours | second program |
 |---|---|---|---|---|---|---|
-| United States, 2020-2026, unseen: Buy (70-100) | 6,081 | 6,070 | +1.09% | +1.09% | +0.77% | +0.77% |
-| United States, 2020-2026, unseen: Watch (60-69) | 92,510 | 92,107 | +0.21% | +0.20% | +0.02% | +0.02% |
-| United States, 2020-2026, unseen: 10 highest of each day | 17,510 | 17,245 | +0.31% | +0.32% | +0.14% | +0.15% |
+| United States, 2020-2026, held-out: Buy (70-100) | 6,081 | 6,070 | +1.09% | +1.09% | +0.77% | +0.77% |
+| United States, 2020-2026, held-out: Watch (60-69) | 92,510 | 92,107 | +0.21% | +0.20% | +0.02% | +0.02% |
+| United States, 2020-2026, held-out: 10 highest of each day | 17,510 | 17,245 | +0.31% | +0.32% | +0.14% | +0.15% |
 | United States, all years: Buy (70-100) | 18,396 | 18,360 | +0.59% | +0.59% | +0.40% | +0.40% |
 | United States, all years: Watch (60-69) | 136,663 | 136,071 | +0.22% | +0.22% | +0.03% | +0.03% |
 | United States, all years: 10 highest of each day | 30,090 | 29,644 | +0.23% | +0.24% | +0.07% | +0.09% |
-| Hong Kong, 2020-2026, unseen: Buy (70-100) | 43 | 48 | +0.10% | +0.46% | -1.02% | -0.77% |
-| Hong Kong, 2020-2026, unseen: Watch (60-69) | 26,675 | 26,856 | -0.28% | -0.27% | +0.19% | +0.19% |
-| Hong Kong, 2020-2026, unseen: 10 highest of each day | 17,072 | 16,911 | -0.43% | -0.44% | +0.09% | +0.08% |
+| Hong Kong, 2020-2026, held-out: Buy (70-100) | 43 | 48 | +0.10% | +0.46% | -1.02% | -0.77% |
+| Hong Kong, 2020-2026, held-out: Watch (60-69) | 26,675 | 26,856 | -0.28% | -0.27% | +0.19% | +0.19% |
+| Hong Kong, 2020-2026, held-out: 10 highest of each day | 17,072 | 16,911 | -0.43% | -0.44% | +0.09% | +0.08% |
 | Hong Kong, all years: Buy (70-100) | 496 | 496 | +0.50% | +0.55% | +0.20% | +0.23% |
 | Hong Kong, all years: Watch (60-69) | 45,999 | 46,163 | -0.10% | -0.09% | +0.22% | +0.23% |
 | Hong Kong, all years: 10 highest of each day | 29,372 | 29,120 | -0.38% | -0.38% | +0.12% | +0.12% |
@@ -427,17 +427,17 @@ So the program did what the rules said. But the helper also found **weaknesses i
 | Unknown counted as good | no results date, or filings not read, counted as "none" | an unknown results date earns no safety points and blocks a Buy; filings not read block a Buy |
 | Hong Kong's Buy label | 42 Buys, worse than the average stock | no Buy label in Hong Kong |
 | One label for two different things | the year's losers carried the average, ordinary dips had to prove nothing | every kind of moment needs its own record |
-| The year's losers that had already jumped kept the full 30 points | a check of the finished answer found names on the list that were up 15% in 5 days | the bonus and its part of the average fade as the price runs up; 51 fewer US Buys in the unseen years, same average |
+| The year's losers that had already jumped kept the full 30 points | a check of the finished answer found names on the list that were up 15% in 5 days | the bonus and its part of the average fade as the price runs up; 51 fewer US Buys in the held-out years, same average |
 | Checked news missed analysts' downgrades | a quick search said "nothing found" for names such as Netflix, Cheniere and CSX | the names near the top were searched again, more thoroughly; 16 scores changed by 2 to 5 points |
 
-Our own stress test then showed one more: with the full standard errors, the ordinary dips of the first corrected version **lost money in the unseen years** (986 trades,
+Our own stress test then showed one more: with the full standard errors, the ordinary dips of the first corrected version **lost money in the held-out years** (986 trades,
 -0.12% after costs), because every sign counted the same percentage for calm and for jumpy stocks. Measured in typical days' moves, the
 promised results fit calm, middle and jumpy stocks better in both markets (misfit US 33.9 instead of 44.2, Hong Kong 55.4 instead of 70.0; the test
 and its rule were fixed before looking). With that change the dips pass, narrowly. It is the second form of the model that was tried; a third attempt would be luck hunting.
 
 ## Limits you should know
 
-1. 24 kinds of moments and two forms of the model were tried, and the points were set after looking at all years. The unseen years use only averages, effects
+1. 24 kinds of moments and two forms of the model were tried, and the points were set after looking at all years. The held-out years use only averages, effects
    and chances of the years before, but the rules themselves were chosen with everything in view, so expect less than the tables show.
 2. Only securities listed today are in the data. Companies that failed or were taken over are missing, which makes the results look a
    little better than they were (about 0.07% a week for US stocks).

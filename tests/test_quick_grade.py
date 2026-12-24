@@ -407,7 +407,7 @@ NO_GAIN = "No tested gain after costs"
 
 
 def test_each_market_must_earn_the_words(tmp_path):
-    """Buy and Watch are used only where such scores made money after costs in years the score had not seen; the points stay."""
+    """Buy and Watch are used only where such scores made money after costs in years kept out of its averages; the points stay."""
     t = lambda label, n, net, extra=.004, sure=3.0: {"label": label, "n": n, "net": net, "extra": extra, "extra_t": sure}      # noqa: E731
     all_ok = [t("Buy", 3900, .0101), t("Watch", 70_000, .0022, .0005, 1.0)]
     got = call(tmp_path, *[("unearned", [s]) for s in (

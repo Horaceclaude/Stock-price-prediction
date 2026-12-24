@@ -7,6 +7,7 @@ import pytest
 
 from engine import config
 from engine.data import receipts as R
+from engine.pipeline import collect as COL
 
 COVER = "Securities registered pursuant to Section 12(b) of the Act: Title of each class Trading Symbol Name of each exchange "
 
@@ -96,7 +97,7 @@ def test_each_report_is_read_once(tmp_path, monkeypatch):
     fl = {"form": ["6-K", "20-F"], "accessionNumber": ["1", "0001-26-000002"], "primaryDocument": ["a.htm", "b.htm"]}
     assert R.of_company(Web(), 7, fl) == 4 and R.of_company(Web(), 7, fl) == 4
     assert asked == ["https://www.sec.gov/Archives/edgar/data/7/000126000002/b.htm"]
-    assert json.loads((tmp_path / "sec_receipts" / "0001-26-000002.json").read_text()) == {"shares_per_receipt": 4.0}
+    assert json.loads((tmp_path / "sec_receipts" / "0001-26-000002.json").read_text()) == {"shares_per_receipt": 4.0, "rules": R.RULES}
     # a report that hardly names receipts isn't downloaded; one that can't be read is an error, not "1 share"
     other = {"form": ["10-K"], "accessionNumber": ["9"], "primaryDocument": ["c.htm"]}
     assert R.of_company(Web(), 8, other, {"depositary": 1}) == 1 and len(asked) == 1
@@ -151,3 +152,41 @@ def test_a_profit_per_receipt_is_not_multiplied_again():
     f = pd.DataFrame([{"shares_outstanding": 1000.0, "net_income": 500.0, "eps_diluted": 0.5, "eps_basic": 5.0}])      # basic: already for 10 shares
     out = R.per_receipt(f, 10.0).iloc[0]
     assert out["shares_outstanding"] == 100 and out["eps_diluted"] == 5 and out["eps_basic"] == 5
+
+
+GOES_ON = " Securities registered or to be registered pursuant to Section 12(g) of the Act: None. "
+
+
+@pytest.mark.parametrize("listed, later, want", [
+    ("Class A common stock - $0.0001 par value per share HOOD The Nasdaq Stock Market LLC", "We also offer trading in American Depositary Receipts.", 1),        # Robinhood
+    ("Ordinary Shares AU New York Stock Exchange 3.375% Notes due 2028 AU/28", "12C. Other securities 244 12D. American Depositary Shares 244", 1),           # AngloGold
+    ("Common Stock * American Depositary Shares ** HMC New York Stock Exchange", "* Not for trading. ** American Depositary Shares, each representing three shares of Common Stock", 3),
+    ("Ordinary Shares* XYZ New York Stock Exchange", "* Not for trading, but only in connection with the listing of the American Depositary Shares", None),     # the receipts trade, their ratio is unknown
+    ("American Depositary Shares XYZ New York Stock Exchange Ordinary Shares", "", None),
+])
+def test_only_the_paper_that_trades_counts(listed, later, want):
+    assert R.ratio(COVER + listed + GOES_ON + later) == want
+
+
+def test_an_unknown_ratio_is_read_again_by_newer_rules(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "CACHE", str(tmp_path))
+    (tmp_path / "sec_receipts").mkdir()
+    page = "<p>" + COVER + "Class A common stock HOOD Nasdaq" + GOES_ON + "American Depositary Receipts</p>"
+    asked = []
+    http = type("H", (), {"get": lambda self, url, **k: asked.append(url) or page.encode()})()
+    rep = {"form": ["10-K"], "accessionNumber": ["0-1"], "primaryDocument": ["a.htm"]}
+    f = tmp_path / "sec_receipts" / "0-1.json"
+    f.write_text('{"shares_per_receipt": null}')                                    # the answer of the old rules
+    assert R.of_company(http, 1, rep) == 1.0 and len(asked) == 1 and R.of_company(http, 1, rep) == 1.0 and len(asked) == 1
+    f.write_text(json.dumps({"shares_per_receipt": None, "rules": R.RULES}))        # these rules can't read it either: not asked every night
+    assert R.of_company(http, 1, rep) is None and len(asked) == 1
+    f.write_text('{"shares_per_receipt": 8.0}')
+    assert R.of_company(http, 1, rep) == 8.0 and len(asked) == 1
+
+
+def test_a_company_without_a_share_count_stays_among_the_largest():
+    """Dec 24, 2026: Honda fell off the site; the SEC data holds no share count of it after 2020."""
+    b = lambda **f: {"meta": {}, "prices": pd.DataFrame({"close": [35.0]}), "fund": pd.DataFrame({"shares_outstanding": [np.nan, np.nan], **f})}  # noqa: E731
+    assert COL.rank_value(b(net_income=[9e11, 8e11], eps_diluted=[np.nan, 500.0])) == pytest.approx(35 * 1.6e9)
+    assert COL.rank_value(b(net_income=[9e11, -8e11], eps_diluted=[np.nan, np.nan], eps_basic=[600.0, -400.0])) == pytest.approx(35 * 2e9)
+    assert COL.rank_value(b(net_income=[9e11, 8e11], eps_diluted=[0.0, 0.0])) == 0 and COL.rank_value(b()) == 0 and COL.market_value(b(net_income=[9e11, 8e11], eps_diluted=[1.0, 500.0])) == 0
