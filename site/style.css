@@ -495,3 +495,6 @@ input, select, textarea { font-size: 16px !important; }
 /* news card: a part that could not be loaded, and a button that says what it has just done */
 .nw-lost { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--border); border-left: 4px solid #B7791F; border-radius: 10px; background: var(--surface-0); font-size: 14px; } .nw-lost p { margin: 0 0 6px; }
 .nw-do button.nw-done, .nw-do button.nw-done:hover { background: var(--text-primary); border-color: var(--text-primary); color: var(--surface-1); }
+/* quick trades: the table fits its card on a computer; on phones the row says which price the score uses, and the small line of today's scores stays in its column */
+@media (min-width: 641px) { .slist td, .slist th { padding-left: 4px; padding-right: 4px; } .slist .sn { min-width: 128px; overflow-wrap: anywhere; } .sl-score .s-px { min-width: 126px; } .sl-score .slow { min-width: 204px; } .sl-score .s-px .nw, .sl-score .slow .nw { white-space: normal; } }
+@media (max-width: 640px) { .slist .sg .ls-spark { width: 68px; height: 18px; } .slist tr:not(.open) .s-px > .small.muted.nw { display: block; font-size: 12px; } }
