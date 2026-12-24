@@ -99,6 +99,14 @@
   const HALF_BARS = { HK: 30, US: 42 };                 // and on a half day (Hong Kong 09:30-12:00, New York 09:30-13:00)
   const LOW_TURNOVER = { HK: 5e6, US: 1e6 };            // median daily value traded (local currency)
   // d: daily bars {c, v}; I: intraday bars {t, v, x}; returns the measures and whether trading is thin
+  // the first bar of the past year (365 days up to `end`, a day number; the last bar's day without one), or -1 when the prices don't
+  // reach back that far.
+  // One window for the key numbers and the signals card, so both name the same 52-week high and low
+  function yearFrom(t, end) {
+    const last = end || t[t.length - 1]; let i = t.length;
+    while (i > 0 && t[i - 1] > last - 365) i--;
+    return i < t.length && t[i] <= last - 355 ? i : -1;
+  }
   function liquidity(r, d, I) {
     const out = { turnover: null, empty: null, spread: (((r || {}).short_term) || {}).spread, low: false, why: [] };
     if (d && d.c && d.v) {
@@ -169,7 +177,7 @@
   }
 
   const API = { tableTick, step, decimals, decimalsOf, snap, fmt, price, listPrice, roundToStep, apart, volYear, volFor, volOwn, volPeriod,
-                liquidity, median, rankText, quickGate, signalToNoise, rate, rateHTML, MIN_N, DAYS };
+                liquidity, yearFrom, median, rankText, quickGate, signalToNoise, rate, rateHTML, MIN_N, DAYS };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   if (root) root.METRICS = API;
 })(typeof window !== "undefined" ? window : null);

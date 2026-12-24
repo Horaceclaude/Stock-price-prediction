@@ -426,7 +426,7 @@
   // o: { r, x, fund, market, state, left, low, news: official(), due, web }. web: news judged by fixed rules (scripts/news_rules.js)
   function newsPart(S, o) {
     const { x, fund, market, state, left, low, news, web } = o, pts = [], why = [], us = market === "US";
-    const add = (text, p, link) => pts.push([text, p, link || null]);
+    const add = (text, p, link, key) => pts.push([text, p, link || null].concat(key ? [key] : []));
     const kind = (q) => KIND[q.k] || J(q.k, q.k), two = (s) => { const i = s.indexOf("\u2063"); return i < 0 ? [s, s] : [s.slice(0, i), s.slice(i + 1)]; };
     const src = us ? "SEC" : "HKEXnews", said = (q) => two(kind(q)), sell = state === "fall3" || state === "fall5", loser = us && !fund && x.r250 <= -0.20, set = o.set || {};
     let cause = null;                                                 // why it is low: [kind, text, link]
@@ -454,11 +454,11 @@
     const eq = NM.points({ p: q.p, n: q.n, v: q.v, up: q.up, down: q.down, raised: q.raised, cut: q.cut, k: q.k, e: due ? 1 : 0, b: paper || sure ? 1 : 0, r: low && !fund && news.results ? 1 : 0, m: low && sell ? 1 : 0 }), T = eq.terms;
     const n2 = (v) => v.toFixed(2).replace("-", "−"), some = (n, one, more) => `${n} ${n === 1 ? one : more}`;
     if (T.tone) add(J(`headline tone: P ${q.p}, N ${q.n}, T ${n2(NM.tone(q.p, q.n))}${isNum(q.v) ? `, volume V ${q.v}` : ""} (${some(q.of, "headline", "headlines")}, 5 trading days)`,
-      `words in ${some(q.of, "headline", "headlines")} of the last 5 trading days: ${some(q.p, "good one", "good ones")}, ${some(q.n, "bad one", "bad ones")}`), T.tone);
+      `words in ${some(q.of, "headline", "headlines")} of the last 5 trading days: ${some(q.p, "good one", "good ones")}, ${some(q.n, "bad one", "bad ones")}`), T.tone, null, "words");
     if (T.analysts) add(J(`analyst ratings: ${some(q.up, "upgrade", "upgrades")}, ${some(q.down, "downgrade", "downgrades")}`, `analysts: ${some(q.up, "bank thinks", "banks think")} better of it than before, ${some(q.down, "bank", "banks")} worse`), T.analysts);
     if (T.targets) add(J(`price targets (changes of 5% or more): ${q.raised} raised, ${q.cut} cut`, `target prices changed by 5% or more: ${q.raised} up, ${q.cut} down`), T.targets);
     if (T.confirm) add(J(`the price confirms the headlines: ${pct(q.x, 1, true)} against its market on ${q.day}`, `the price agrees with the headlines: on ${q.day} it did ${pct(q.x, 1, true)} compared with its market`), T.confirm);
-    if (T.event) add(due.after ? J("results just published, not in the price yet", "its results have just come out and the price doesn't include them yet") : J(`results or a legally required report due by ${due.date}`, `its results or a report required by law come out by about ${due.date}`), T.event);
+    if (T.event) add(due.after ? J("results just published, not in the price yet", "its results have just come out and the price doesn't include them yet") : J(`results or a legally required report due by ${due.date}`, `its results or a report required by law come out by about ${due.date}`), T.event, null, "due");
     if (T.bad) { const [a, b] = paper ? said(paper) : two(sure.title); add(paper ? J(`${a} (${paper.d})`, `${b} (${paper.d})`) : J(a, b), T.bad, paper ? paper.u : sure.u); }
     if (T.results) add(J(`the fall came with results (${news.results.d})`, `the fall came with its results (${news.results.d})`), T.results, news.results.u);
     if (T.market) add(J("the fall is market-wide", "the whole market fell, not just this one"), T.market);
