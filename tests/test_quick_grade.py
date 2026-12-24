@@ -640,6 +640,17 @@ def test_build_stores_rows_that_give_the_same_score(tmp_path):
     for m, n in (("US", 57), ("HK", 13)):
         q = sorted((x["row"] for i, x in rows.items() if i.startswith(m)), key=lambda w: w["rk"][0])
         assert [w["rk"] for w in q] == [[k + 1, n] for k in range(n)] and all(a["g"] >= b["g"] for a, b in zip(q, q[1:]))
+    # the program itself: the same input gives the same file twice, and the small files for a share's own page hold the same as the big one
+    def run():
+        done = subprocess.run([NODE, str(ROOT / "scripts" / "quick_grades.js"), str(root)], capture_output=True, text=True, timeout=120)
+        assert done.returncode == 0, done.stderr
+        return json.loads((root / "quick_grades.json").read_text())
+    one, two = run(), run()
+    about = json.loads((root / "score" / "about.json").read_text())
+    assert about == {**two, "rows": {}} and {**one, "generated": 0} == {**two, "generated": 0}
+    assert {f.stem for f in (root / "score").iterdir()} == {"about"} | {i.replace(":", "_") for i in two["rows"]}
+    for i, w in two["rows"].items():
+        assert json.loads((root / "score" / (i.replace(":", "_") + ".json")).read_text()) == {"generated": two["generated"], "rows": {i: w}}
 
 
 # ------------------------------------------------------------------ the history tables and the research script

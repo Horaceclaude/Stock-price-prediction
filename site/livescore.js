@@ -26,20 +26,30 @@
   let G = null, gAt = 0, ST = null;                     // the closing scores of the full update; the live job's status
   const D = { US: null, HK: null };                     // the live scores of each market
   const closeDay = (m) => (((G || {}).market || {})[m] || {}).day || "";
-  async function closing() {
+  // id: a share's own page needs only its own row, and asks for two small files with just that one (a full file already here is used)
+  const file = async (f) => { try { const x = await fetch(f, { cache: "no-cache" }); if (x.ok) { const g = await x.json(); if (g && g.rows) return g; } } catch (e) { /* the ones already here stay */ } return null; };
+  let one = null, asked = {};                           // the name when G holds one row only; the requests under way
+  async function closing(id) {
     // asked for again when a market's day has ended and its official closing scores should be in
     const due = G && ["US", "HK"].some((m) => D[m] && D[m].over && D[m].day > closeDay(m)) && Date.now() - gAt > 10 * 60000;
-    if (!G || due) {
-      gAt = Date.now();
-      try { const x = await fetch("data/quick_grades.json", { cache: "no-cache" }); if (x.ok) { const g = await x.json(); if (g && g.rows) G = g; } } catch (e) { /* the ones already here stay */ }
+    if (!G || due || (one && one !== id)) {
+      const k = id && (!G || one) ? id : "";
+      if (!asked[k]) asked[k] = (async () => {
+        gAt = Date.now();
+        const [own, about] = k ? await Promise.all([file(`data/score/${k.replace(":", "_")}.json`), file("data/score/about.json")]) : [];
+        if (own && about && own.rows[k] && own.generated === about.generated) { if (!G || one) { G = Object.assign(about, own); one = k; } return; }
+        const all = await file("data/quick_grades.json");
+        if (all) { G = all; one = null; }
+      })().finally(() => { delete asked[k]; });
+      await asked[k];
     }
     return G;
   }
-  async function load(markets, fresh) {
-    const all = await Promise.all([closing(), LV.status(fresh)].concat(markets.map((m) => LV.grades(m, fresh))));
+  async function load(markets, fresh, id) {
+    const all = await Promise.all([closing(id), LV.status(fresh)].concat(markets.map((m) => LV.grades(m, fresh))));
     ST = all[1] || ST;
     markets.forEach((m, i) => { if (all[i + 2]) D[m] = all[i + 2]; });
-    return closing();
+    return closing(id);
   }
   // the live file is the newer one: from a later day than the closing scores, or the same closing scores with later news
   function newer(d, g, m) {
@@ -182,9 +192,9 @@
   function moveCell(id, g) {
     const T = track(id), d = current(id.slice(0, 2)), lv = d ? g.lv : T && T.lv;
     if (!lv || !lv.hi || !lv.hi.length) return "";
-    const up = d && lv.s !== "off" ? change(g, lv, "update") : null, cl = d ? change(g, lv, "close") : null, a = (x) => (x.d > 0 ? `<span class="pos">▲${x.d}</span>` : x.d < 0 ? `<span class="neg">▼${-x.d}</span>` : "="), day = d ? d.day : T.day;
-    const txt = [up ? `<span${L.attr("title", `Change since the update at ${hm(up.at)}`, `Change since the update at ${hm(up.at)}`)}>${a(up)}</span>` : "", cl ? `<span class="muted"${L.attr("title", `Change since the last close (${cl.from})`, `Change since the last closing price (${cl.from})`)}>${L("day", "today")} ${cl.d ? sg(cl.d) : "0"}</span>` : ""].filter(Boolean).join(" · ");
-    return `<div class="small nw">${txt}</div>${spark(lv, id.slice(0, 2), day)}`;
+    const up = d && lv.s !== "off" ? change(g, lv, "update") : null, cl = d ? change(g, lv, "close") : null, a = (x) => (x.d > 0 ? `<span class="pos">▲${x.d}</span>` : `<span class="neg">▼${-x.d}</span>`), day = d ? d.day : T.day;
+    const txt = [up && up.d ? `<span class="nw"${L.attr("title", `Change since the update at ${hm(up.at)}`, `Change since the update at ${hm(up.at)}`)}>${a(up)}</span>` : "", cl ? `<span class="muted nw"${L.attr("title", `Change since the last close (${cl.from})`, `Change since the last closing price (${cl.from})`)}>${L("day", "today")} ${cl.d ? sg(cl.d) : "0"}</span>` : ""].filter(Boolean).join(" · ");
+    return `<div class="small">${txt}</div>${spark(lv, id.slice(0, 2), day)}`;
   }
   // under the price in the list: its change since the last close and its time
   function priceCell(id, g) {

@@ -113,6 +113,7 @@
 
   // ------------------------------------------------------------------ search
   const q = document.getElementById("q"), sug = document.getElementById("suggest");
+  if (window.matchMedia && matchMedia("(max-width: 640px)").matches) for (const k of ["placeholder", "data-lp-placeholder", "data-ln-placeholder"]) q.setAttribute(k, "Search");     // the long hint doesn't fit a phone's bar
   let active = -1, matches = [];
   const TRY = L("Try a ticker (AAPL, 0700) or part of a company name (Tencent).", "Try a code (AAPL, 0700) or part of a name (Tencent).");
   function renderSuggest() {

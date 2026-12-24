@@ -27,7 +27,7 @@
   }
   function saveAccount(a) { try { localStorage.setItem(KEY, JSON.stringify(a)); } catch (e) { /* private mode */ } }
   // the closing scores and one market's live ones (or both markets')
-  async function grades(m, fresh) { GRADES = await LS.load(m ? [m] : ["US", "HK"], fresh); return GRADES; }
+  async function grades(m, fresh, id) { GRADES = await LS.load(m ? [m] : ["US", "HK"], fresh, id); return GRADES; }
 
   // the nightly row, priced with a set of costs (the site's defaults, or the reader's)
   function priced(row, cost) {
@@ -380,7 +380,7 @@
     if (!el || !window.QUICKGRADE || !r || r.is_etf === undefined) return;
     const QG = window.QUICKGRADE, FE = window.FEES, title = `<h2>⚡ ${L("Quick-trade check", "Quick-trade check")}</h2>`;
     el.innerHTML = `<div class="card">${title}<p class="small muted">${L("Computing…", "Working it out…")}</p></div>`;
-    const G = await grades(r.market);
+    let G = await grades(r.market, false, r.id);
     const when = (row) => { const O = LS.state(r.market), t = O.d && O.upd ? LS.hm(LS.minuteOf(O.upd, r.market)) + " " + window.LIVE.CITY[r.market] : "", lv = O.d && row.lv;
       if (O.missing || O.kind === "off" || (lv && lv.s === "off")) return L("not updated: data unavailable", "not updated: data unavailable");
       return lv && lv.s === "live" ? L(`updated ${t}`, `updated ${t}`) : L(`close of ${day(row.d)}`, `closing price of ${day(row.d)}`); };
@@ -435,7 +435,7 @@
     el._qtLive = window.LIVE.watch(async (ch) => {
       if (!document.body.contains(el)) { el._qtLive(); return; }
       if (!ch[r.market]) return;
-      GRADES = (await LS.load([r.market], true)) || GRADES;
+      G = GRADES = (await LS.load([r.market], true, r.id)) || GRADES;
       if (document.body.contains(el)) again();
     });
     // the reader's trading costs (Short-term outlook) change the score: redraw

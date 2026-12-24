@@ -163,6 +163,11 @@ if (require.main === module) {
     costs: "the site's default trading costs (spread estimate, fees and stamp duty)", headlines: headlinesRead(items.headlines), counts, rows,
   };
   fs.writeFileSync(path.join(dir, "quick_grades.json"), JSON.stringify(out));
+  // for a share's own page: the same in two small files, everything but the rows (about.json) and its own row
+  fs.mkdirSync(path.join(dir, "score"), { recursive: true });
+  const small = (name, x) => fs.writeFileSync(path.join(dir, "score", name + ".json"), JSON.stringify(x));
+  small("about", Object.assign({}, out, { rows: {} }));
+  for (const id of Object.keys(rows)) small(id.replace(":", "_"), { generated: out.generated, rows: { [id]: rows[id] } });
   console.log(`quick-trade scores: ${Object.keys(rows).length} securities in ${((Date.now() - t0) / 1000).toFixed(1)}s`, JSON.stringify(counts), JSON.stringify(items.market), "official news read:", JSON.stringify(F.read || {}));
 }
 
