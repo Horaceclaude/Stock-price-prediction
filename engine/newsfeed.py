@@ -10,7 +10,8 @@ Sources: site/news_sources.json (which may be read and why: docs/NEWS_AND_VIDEOS
 Articles themselves are never opened. Which stock a headline is about: engine/newsnames.py.
 
 Files in <out>/news:
-  <US_NVDA>.json     {id, made, cut, hr, items}: newest first; hr = [[hour number, stories first seen in that hour], …] of the last 30 days
+  <US_NVDA>.json     {id, made, cut, hr, nm, items}: newest first; hr = [[hour number, stories first seen in that hour], …] of the last 30 days;
+                     nm = the words by which headlines name it, for the word counting (site/newsmath.js)
   <US_NVDA>-2.json   {id, items}: the older ones, when there are more than MAIN_MAX
   topic/<key>.json   news about what funds follow (gold, the S&P 500 …)
   state.json         when each source was last read or failed, which quarter hours of GDELT are in, what each fund follows
@@ -44,8 +45,9 @@ AGENT = {"User-Agent": "news-headline-reader/1.0", "Accept": "*/*"}          # h
 GAL = "https://data.gdeltproject.org/gdeltv3/gal/{:%Y%m%d%H%M}00.gal.json.gz"
 MINUTES = (1, 2, 3)                              # a quarter hour's files carry one of these minutes after it
 DAYS, STORY_H = 30, 72                           # how far back; articles at most this many hours apart can be one story
-MAIN_MIN, MAIN_MAX, TOPIC_MAX, OTHERS = 100, 200, 150, 12
-FEED_S, BUSY_S, QUIET_S = 540, 1500, 7000        # the least time between two readings of a feed, of a busy and of a quiet channel
+MAIN_MIN, MAIN_MAX, TOPIC_MAX, OTHERS, SAID_MAX = 150, 250, 150, 12, 40
+FEED_S, BUSY_S, QUIET_S = 540, 1500, 7000        # the least time between two readings of a feed (or of anything that failed), of a busy and of a quiet channel
+AGAIN_S = 3                                      # wait before the one repeat of a failed request
 LATE_H = 3                                       # a missing file is asked for again this long
 AT_ONCE = 4
 UTC = timezone.utc
@@ -152,6 +154,7 @@ class Book:
         self.more = self.path.with_name(self.path.stem + "-2.json")
         main, rest = self._read(self.path), {} if topic else self._read(self.more)
         self.cut = main.get("cut") or ""
+        self.said: set[str] = set(main.get("nm") or [])
         self.links: dict[str, dict] = {}
         self.items: list[dict] = []
         self.words: dict[int, frozenset] = {}
@@ -166,6 +169,12 @@ class Book:
             return json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}
+
+    def name(self, said: str | None):
+        """The words that name this company in headlines: the news formulas must not count them (Best Buy, 理想汽车)."""
+        if said and said not in self.said and len(self.said) < SAID_MAX:
+            self.said.add(said)
+            self.dirty = True
 
     def _keep(self, x: dict):
         self.items.append(x)
@@ -239,6 +248,7 @@ class Book:
                 if x.get("g") and x["k"] in "aro":
                     hours[hour(x["d"])] = hours.get(hour(x["d"]), 0) + 1
             doc["hr"] = sorted(hours.items())
+            doc["nm"] = sorted(self.said)
             doc["cut"], doc["items"] = self.cut, [x for x in keep if x["d"] > self.cut]
             older = [x for x in keep if x["d"] <= self.cut]
             doc["older"] = len(older)
@@ -296,7 +306,8 @@ class Collector:
         verdict = judge(title, link, tier, lang == "zh") if kind != "v" else ""
         if verdict is None:
             return self.note("not news")
-        found = self.names.find(title, desc)
+        said: dict[str, str] = {}
+        found = self.names.find(title, desc, said)
         x = {"t": title[:300], "s": source, "d": stamp(at), "u": clean_link(link), "k": verdict or kind, "l": lang}
         for sid, about in found.items():
             if sid in own:
@@ -306,7 +317,10 @@ class Collector:
                 y["g"] = 1
             if video:
                 y["x"] = video
-            self.note("new" if self.book(sid).add(y) else "known")
+            book = self.book(sid)
+            self.note("new" if book.add(y) else "known")
+            if about and kind != "v":
+                book.name(said.get(sid))
         if topics and tier == 2 and x["k"] != "m":
             one = len({min([i, *NN.TWIN.get(i, [])]) for i, about in found.items() if about and i not in self.follows}) == 1
             for k in NN.topics(title):
@@ -418,10 +432,17 @@ class Collector:
             h["If-None-Match"] = was["etag"]
         if was.get("mod"):
             h["If-Modified-Since"] = was["mod"]
-        try:
-            r = self.session.get(url, headers=h, timeout=25)
-        except requests.RequestException as exc:
-            return url, type(exc).__name__
+        for again in (True, False):                                           # one more try after a short wait
+            try:
+                r = self.session.get(url, headers=h, timeout=25)
+                why = None if r.status_code < 500 else f"HTTP {r.status_code}"
+            except requests.RequestException as exc:
+                why = type(exc).__name__
+            if not why:
+                break
+            if not again:
+                return url, why
+            time.sleep(AGAIN_S)
         if r.status_code == 304:
             return url, None
         if r.status_code != 200:
@@ -443,7 +464,7 @@ class Collector:
                 todo[f["url"]] = ("feed", f)
         for c in self.channels():
             url = "https://www.youtube.com/feeds/videos.xml?channel_id=" + c["id"]
-            if t - st.get(url, {}).get("tried", 0) >= (BUSY_S if st.get(url, {}).get("busy", True) else QUIET_S):
+            if t - st.get(url, {}).get("tried", 0) >= (FEED_S if st.get(url, {}).get("why") else BUSY_S if st.get(url, {}).get("busy", True) else QUIET_S):
                 todo[url] = ("video", c)
         for url in [u for u in st if u not in {f["url"] for f in self.src.feeds} and "youtube.com" not in u]:
             del st[url]

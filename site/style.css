@@ -371,3 +371,23 @@ html[data-wording="pro"] .ln, html[data-wording="plain"] .lp { display: none !im
 .tb-more dl { margin: 6px 0; } .tb-more dt { font-weight: 650; margin-top: 6px; } .tb-more dd { margin: 0; } .tb-more ul { margin: 4px 0; padding-left: 18px; }
 @media (max-width: 640px) { .tb-pill { min-height: 34px; padding: 5px 13px; } .tb-more summary { padding: 8px 0; } .card, #qt-card, #price-chart, #signals-card, #experts-card { scroll-margin-top: 12px; } }
 @media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .tb-tag { background: #26302E; color: #C3CDCA; border-color: #3A4644; } :root:where(:not([data-theme="light"])) .tb-Bullish { color: #34D399; } :root:where(:not([data-theme="light"])) .tb-Bearish { color: #F87171; } :root:where(:not([data-theme="light"])) .tb-Neutral, :root:where(:not([data-theme="light"])) .tb-none { color: #94A3B8; } }
+/* the news card (news.js) and the news formula (newsbox.js) */
+.nw-line { margin: 0 0 6px; color: var(--text-secondary); font-size: 13px; }
+.nw-do { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+.nw-do button, .nw-second, .nb button { min-height: 40px; padding: 8px 16px; border-radius: 10px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; border: 1px solid var(--border); background: var(--surface-0); color: var(--text-primary); }
+.nw-do .nw-copy, .nb button[data-own="save"] { background: #0E7C6B; border-color: #0E7C6B; color: #fff; }
+.nw-do .nw-copy:hover { background: #0B6457; } .nw-second:hover, .nw-second:focus-visible { border-color: #0E7C6B; }
+.nw-tabs { display: flex; gap: 6px; margin: 12px 0 2px; overflow-x: auto; }
+.nw-tabs button { min-height: 36px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--text-secondary); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.nw-tabs button[aria-pressed="true"] { background: var(--text-primary); border-color: var(--text-primary); color: var(--surface-1); }
+.nw-list { list-style: none; margin: 0; padding: 0; } .nw-item { padding: 10px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; } .nw-list .nw-item:first-child { border-top: 0; }
+.nw-title { color: var(--text-primary); font-weight: 600; font-size: 14.5px; line-height: 1.45; text-decoration: none; } .nw-title:hover { text-decoration: underline; }
+.nw-by { margin-top: 2px; color: var(--text-secondary); font-size: 12.5px; } .nw-play { color: #C4302B; font-size: 11px; }
+.nw-tag { display: inline-block; margin-left: 4px; padding: 0 7px; border: 1px solid var(--border); border-radius: 999px; font-size: 11.5px; line-height: 1.6; }
+.nw-more { margin-top: 2px; font-size: 12.5px; color: var(--text-secondary); } .nw-more summary, .nw-box summary { cursor: pointer; } .nw-more summary { padding: 3px 0; } .nw-more p { margin: 4px 0; white-space: pre-line; overflow-wrap: anywhere; }
+.nw-box { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 13.5px; } .nw-box > summary { font-weight: 600; padding: 5px 0; } .nw-box > ul:not(.nw-list) { padding-left: 18px; } .nw-box li { margin-bottom: 6px; }
+.nw-none { padding: 12px 0; color: var(--text-secondary); } .nw-find { margin-top: 10px; }
+.nb { margin: 6px 0 10px; } .nb > summary { cursor: pointer; font-weight: 600; padding: 6px 0; } .nb-t td { vertical-align: top; } .nb-f { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.nb-l { list-style: none; padding: 0; } .nb-l li { padding: 5px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; } .nb-w { display: inline-block; padding: 0 7px; border: 1px solid; border-radius: 999px; font-size: 11.5px; font-weight: 600; } .nb-g { color: var(--good-text); } .nb-b { color: var(--bad-text); }
+.nb-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .nb label { display: block; font-weight: 600; } .nb textarea, .nb-try input { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-0); color: var(--text-primary); font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+@media (max-width: 640px) { #news-card { scroll-margin-top: 12px; } .nw-do button { flex: 1 1 100%; } .nw-tabs button { min-height: 40px; } .nb-f { white-space: normal; } .nb textarea, .nb-try input { font-size: 16px; } .nw-more summary { padding: 6px 0; } }

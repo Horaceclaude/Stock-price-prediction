@@ -71,6 +71,7 @@ AUTOMATIC = re.compile(r"\b(?:shares? (?:sold|acquired|bought|purchased) by|(?:s
                        r"(?:short interest|critical (?:survey|contrast|analysis)|head[- ]to[- ]head) |invests? \$[\d.,]+ (?:million |thousand )?in |sells? [\d,]+ shares of|insider selling|"
                        r"(?:investors?|shareholders?|lawsuit|class action|stockholder|deadline|fraud) (?:alert|notice|reminder|deadline|investigation)|investigation alert|investigates (?:the )?(?:merger|proposed)|equity action|investors? (?:with|who) (?:substantial |suffered )?loss|"
                        r"class action (?:lawsuit|filed|has been filed)|securities (?:fraud|class action)|law (?:firm|offices)|rosen|pomerantz|levi & korsinsky|bronstein|faruqi|hagens berman|kessler topaz|glancy|schall law|"
+                       r"每日[\d.]*倍做[多空]|\d倍做[多空].{0,14}ETF|"
                        r"market (?:size|report|outlook|forecast|to (?:reach|surpass|hit)) .{0,60}(?:cagr|by 20\d\d)|\bcagr\b)", re.I)
 
 # a word that says "business" or "the share", for general newspapers and for names that need it
@@ -236,10 +237,18 @@ class Names:
                     hits.append((m.start(), m.end(), self.us[m.group(1)], 50, True))
         return hits
 
-    def find(self, title: str, desc: str = "") -> dict[str, int]:
-        """id → 1 (the headline is about it) or 0 (only mentioned: a list of many companies, or named in the summary only)."""
-        t = fold(plain(title))
-        out = {sid: 1 for sid in self._ok(t)}
+    def find(self, title: str, desc: str = "", said: dict[str, str] | None = None) -> dict[str, int]:
+        """id → 1 (the headline is about it) or 0 (only mentioned: a list of many companies, or named in the summary only).
+        said: filled with the words of the headline that name each one, as they stand there (輝達, Nvidia)."""
+        p = plain(title)
+        t = fold(p)
+        named = self._ok(t)
+        out = dict.fromkeys(named, 1)
+        if said is not None:
+            for sid, (a, b) in named.items():
+                said[sid] = p[a:b]
+                for q in TWIN.get(sid, []):
+                    said.setdefault(q, p[a:b])
         firms = {min([sid, *TWIN.get(sid, [])]) for sid in out}
         if len(firms) > 4:
             out = dict.fromkeys(out, 0)
@@ -254,13 +263,14 @@ class Names:
                     out.setdefault(b, out[sid])
         return out
 
-    def _ok(self, t: str, summary: bool = False) -> list[str]:
+    def _ok(self, t: str, summary: bool = False) -> dict[str, tuple[int, int]]:
+        """id → where its name stands in t"""
         hits = sorted(self._raw(t), key=lambda h: (-h[3], h[0] - h[1]))
         kept: list[tuple] = []
         for h in hits:                                                              # the longest name wins; the same words may name two listings
             if all(h[1] <= k[0] or h[0] >= k[1] or (h[0], h[1]) == (k[0], k[1]) for k in kept):
                 kept.append(h)
-        spans, found = [(k[0], k[1]) for k in kept], []
+        spans, found = [(k[0], k[1]) for k in kept], {}
         for a, b, sid, size, sure in sorted(kept):
             if sid in found:
                 continue
@@ -281,7 +291,7 @@ class Names:
                     continue
                 if not OWN_NEWS.match(after) and (BANK_SAYS.match(after) or BANK_BEFORE.search(before)):
                     continue
-            found.append(sid)
+            found[sid] = (a, b)
         return found
 
 

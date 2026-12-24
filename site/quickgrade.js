@@ -8,7 +8,7 @@
                     that has just run away earns less
      strength 0-20  its 12-month return against all stocks of its market, and its trend
      odds     0-25  chance of a gain after costs, average result after costs, chance of a rise of 8% or more
-     news     0-10  5 is neutral
+     news     0-10  5 is neutral; one formula from counted words, analysts' actions, official papers and dates (site/newsmath.js)
      safety   0-15  chance of a fall of 8% or more, support below the price, results due, turnover
    The label comes only from the score: Buy 70-100, Watch 60-69, Avoid 0-59. Three limits are part of the score:
    - at most 49 when it can't be traded sensibly (old price, thin trading, very jumpy, hardly moves, leveraged or inverse fund,
@@ -33,6 +33,7 @@
   const M = node ? require("./metrics.js") : root.METRICS;
   const IND = node ? require("./indicators.js") : root.IND;
   const CAL = node ? require("./calendar.js") : root.CALENDAR;
+  const NM = node ? require("./newsmath.js") : root.NEWSMATH;
   // every reason is written in both wordings, Pro and Plain, joined in one string (site/lang.js: L.join; L.dual shows it)
   const J = (node ? require("./lang.js") : root.L).join;
   const isNum = (x) => typeof x === "number" && isFinite(x);
@@ -53,7 +54,7 @@
   const MOMENT = { usual: 10, dip: 20, depth: [20, 5], strong: [0.5, 0.9], rebound: 5, breakout: [15, 5, 1.5, 3], good: { HK: 28 }, run: [10, 0.05, 0.15, 70, 85], loser: 30 };
   const STRENGTH = { rank: 14, above200: 3, trend50: 3 };
   const ODDS = { win: [10, 0.44, 0.56], avg: [10, -0.003, 0.004], big: [5, 0.03, 0.25] };             // points, the value that earns none, the value that earns all
-  const NEWS = { neutral: 5, market: 1, results: -2, bad: -4, rules: 5 };
+  const NEWS = NM.W;                   // the formula and its weights: site/newsmath.js
   const SAFETY = { down: [7, 0.30, 0.02], support: 2, due: 3, turnover: 3 };
   const BUY = 70, WATCH = 60, CAP_GATE = 69, CAP_NEWS = 59, CAP_HARD = 49;
   const P_SURE = 0.95;                 // a Buy needs this confidence that the average result after costs is above zero
@@ -448,17 +449,19 @@
       const q = web.industry, mid = pct(q.mid, 1, true), me = pct(x.r5, 1, true), off = us && news.checked ? ["; no official company news within 5 trading days", "; no official company news in the last 5 trading days"] : ["", ""];
       cause = ["mixed", J(`industry-wide: the median ${us ? "US" : "Hong Kong"} ${q.name} stock here (${q.n} of them) returned ${mid} over 5 trading days, this one ${me}${off[0]}`, `partly lasting: its whole industry fell. The middle one of ${q.n} ${us ? "US" : "Hong Kong"} shares in “${q.name}” made ${mid} in 5 trading days, this one ${me}${off[1]}`), null];
     }
-    // points, each one a measured effect on the next 5 days (a fall without company news did not matter enough to earn any)
-    if (low && sell) add(J("the fall is market-wide", "the whole market fell, not just this one"), NEWS.market);
-    if (low && !fund && news.results) add(J(`the fall came with results (${news.results.d})`, `the fall came with its results (${news.results.d})`), NEWS.results, news.results.u);
-    if (low && !fund && (news.bad || news.shares)) { const q = news.bad || news.shares, [a, b] = said(q); add(J(`${a} (${q.d})`, `${b} (${q.d})`), NEWS.bad, q.u); }
-    let sum = 0;                                                      // the two news feeds: −5 at most for all items together
-    for (const it of (web && web.items) || []) if (isNum(it.effect) && it.effect !== 0) {
-      const next = clamp(sum + it.effect, -NEWS.rules, NEWS.rules), t = two(it.title);
-      const cut = next - sum === it.effect ? ["", ""] : [` (rated ${it.effect}; news from the feeds counts −${NEWS.rules} at most)`, ` (it would be ${it.effect}, but news from the feeds can take away ${NEWS.rules} points at most)`].map((t) => t.replace(/-(?=\d)/g, "−"));
-      if (next !== sum) add(J(`${it.date}: ${t[0]}${cut[0]}`, `${it.date}: ${t[1]}${cut[1]}`), next - sum, it.url || null);
-      sum = next;
-    }
+    // the points: one formula (site/newsmath.js). B, R and M were measured on the years since 2015, the other weights are judgement
+    const q = (web && web.eq) || {}, paper = low && !fund && (news.bad || news.shares) ? news.bad || news.shares : null, sure = web && web.sure, due = o.due;
+    const eq = NM.points({ p: q.p, n: q.n, v: q.v, up: q.up, down: q.down, raised: q.raised, cut: q.cut, k: q.k, e: due ? 1 : 0, b: paper || sure ? 1 : 0, r: low && !fund && news.results ? 1 : 0, m: low && sell ? 1 : 0 }), T = eq.terms;
+    const n2 = (v) => v.toFixed(2).replace("-", "−"), some = (n, one, more) => `${n} ${n === 1 ? one : more}`;
+    if (T.tone) add(J(`headline tone: P ${q.p}, N ${q.n}, T ${n2(NM.tone(q.p, q.n))}${isNum(q.v) ? `, volume V ${q.v}` : ""} (${some(q.of, "headline", "headlines")}, 5 trading days)`,
+      `words in ${some(q.of, "headline", "headlines")} of the last 5 trading days: ${some(q.p, "good one", "good ones")}, ${some(q.n, "bad one", "bad ones")}`), T.tone);
+    if (T.analysts) add(J(`analyst ratings: ${some(q.up, "upgrade", "upgrades")}, ${some(q.down, "downgrade", "downgrades")}`, `analysts: ${some(q.up, "bank thinks", "banks think")} better of it than before, ${some(q.down, "bank", "banks")} worse`), T.analysts);
+    if (T.targets) add(J(`price targets (changes of 5% or more): ${q.raised} raised, ${q.cut} cut`, `target prices changed by 5% or more: ${q.raised} up, ${q.cut} down`), T.targets);
+    if (T.confirm) add(J(`the price confirms the headlines: ${pct(q.x, 1, true)} against its market on ${q.day}`, `the price agrees with the headlines: on ${q.day} it did ${pct(q.x, 1, true)} compared with its market`), T.confirm);
+    if (T.event) add(due.after ? J("results just published, not in the price yet", "its results have just come out and the price doesn't include them yet") : J(`results or a legally required report due by ${due.date}`, `its results or a report required by law come out by about ${due.date}`), T.event);
+    if (T.bad) { const [a, b] = paper ? said(paper) : two(sure.title); add(paper ? J(`${a} (${paper.d})`, `${b} (${paper.d})`) : J(a, b), T.bad, paper ? paper.u : sure.u); }
+    if (T.results) add(J(`the fall came with results (${news.results.d})`, `the fall came with its results (${news.results.d})`), T.results, news.results.u);
+    if (T.market) add(J("the fall is market-wide", "the whole market fell, not just this one"), T.market);
     // what could make it rise: first the kind of moment, with its own record
     const rec = (k) => ((S.tested || {})[k] || {}).all, seen = (k, pro, plain) => {
       const q = rec(k);
@@ -479,9 +482,9 @@
     if (news.good) why.push([J(`Positive profit alert (${news.good.d})`, `It said its profit will be higher (${news.good.d})`), news.good.u]);
     if (news.buyback) why.push([J(`The company is buying back its own shares (${news.buyback.d})`, `The company is buying back its own shares (${news.buyback.d})`), news.buyback.u]);
     if (!why.length) why.push([J("No specific catalyst found; a rise would have to come from an ordinary rebound", "No special reason found: a rise would have to be an ordinary bounce"), null]);
-    // facts to know that earn or cost no points: analysts who raised their opinion or target, or whose cut another one cancels
-    const note = ((web && web.items) || []).filter((it) => !it.effect).map((it) => { const t = two(it.title), w = two(it.why || ""); return [J(`${it.date}: ${t[0]}${w[0] ? ` (${w[0]})` : ""}`, `${it.date}: ${t[1]}${w[1] ? ` (${w[1]})` : ""}`), it.url || null]; });
-    return { score: clamp(NEWS.neutral + pts.reduce((s, q) => s + q[1], 0), 0, PARTS.news), pts, cause, why, note, checked: fund ? "fund" : news.checked ? "official" : "no" };
+    // each analyst's action and each find by key words, with its link: they are counted together above
+    const note = ((web && web.items) || []).map((it) => { const t = two(it.title), w = two(it.why || ""); return [J(`${it.date}: ${t[0]}${w[0] ? ` (${w[0]})` : ""}`, `${it.date}: ${t[1]}${w[1] ? ` (${w[1]})` : ""}`), it.url || null]; });
+    return { score: eq.score, sum: eq.sum, eq: Object.assign({}, q, { e: due ? 1 : 0, b: paper || sure ? 1 : 0, r: low && !fund && news.results ? 1 : 0, m: low && sell ? 1 : 0 }), pts, cause, why, note, checked: fund ? "fund" : news.checked ? "official" : "no" };
   }
 
   // results due within the next 5 trading days: the site's estimate, or a date named in a news article when that is in these days
@@ -491,7 +494,26 @@
     const n = st.results_in_trading_days, said = web && web.results ? dayOf(web.results.date) : null;
     if (r.is_etf || news.results) return null;
     if (said !== null && said > x.day && said <= x.day + 7) return { date: web.results.date, sure: false, said: true };
-    return st.next_results_date && isNum(n) && n >= 1 && n <= H ? { date: st.next_results_date, sure: false } : null;
+    if (st.next_results_date && isNum(n) && n >= 1 && n <= H) return { date: st.next_results_date, sure: false };
+    const by = legalDate(r, x);
+    return by ? { date: iso(by), sure: false, law: true } : null;
+  }
+
+  // the last day the law allows for the next report, when it is within the next 7 days and no results have come out since that
+  // period ended: in the US 40 days after a quarter and 60 after a year (large companies, forms 10-Q and 10-K); in Hong Kong 2
+  // months after a half-year and 3 after a year (results). x.reported: the last known results day; without one nobody can say
+  const LAW = { US: (k) => [3 * k, k % 4 ? 40 : 60], HK: (k) => (k % 2 ? null : [3 * k, k % 4 ? 61 : 90]) };
+  function legalDate(r, x) {
+    const y = dayOf(r.fiscal_year_end), rule = LAW[r.market];
+    if (r.is_etf || y === null || !rule || !isNum(x.reported)) return null;
+    const at = new Date(y * DAY);
+    for (let k = 1; k <= 8; k++) {
+      const q = rule(k);
+      if (!q) continue;
+      const end = Math.round(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + q[0] + (at.getUTCDate() > 15 ? 1 : 0), 0) / DAY), by = end + q[1];
+      if (by > x.day && by <= x.day + 7) return x.reported > end ? null : by;
+    }
+    return null;
   }
 
   // is the day of its next results known? The site's estimate, a date in a news article and results that have just come out all count.
@@ -514,7 +536,7 @@
     if (!x || !mk || !S || !(r.price > 0) || !(x.atr > 0)) return null;
     const fund = !!r.is_etf, lev = !!(r.etf && r.etf.leveraged_inverse), stale = (r.stale_days || 0) > 1;
     const usd = r.currency === "HKD" ? x.turnover / PEG : x.turnover, left = isNum(ctx.left) ? ctx.left : mk.left, state = stateOf(mk.r5, left);
-    const news = official(ctx.filings, x.days, ctx.checked, (P.results || []), r.market), web = ctx.web || null, due = resultsDue(r, x, news, web), known = dateKnown(r, news, web);
+    const news = official(ctx.filings, x.days, ctx.checked, (P.results || []), r.market), web = ctx.web || null, seen = (P.results || []).filter((d) => d <= x.day), due = resultsDue(r, Object.assign({}, x, { reported: seen.length ? seen[seen.length - 1] : null }), news, web), known = dateKnown(r, news, web);
     const q = ((r.short_term || {}).quick_score || {}).score, rank = isNum(q) ? q / 100 : null, low = isLow(x, fund);
     const lo = lowPoints(x), rs = isNum(ctx.rs) ? ctx.rs : null;
     const o = { r, x, fund, market: r.market, state, left, low, lowScore: lo.score, news, due, web, mk: mk.r5, rank, rs, beta: ctx.beta };
@@ -539,6 +561,7 @@
     if (state === "fall3" || state === "fall5") gates.push(J(`market-wide decline (index ${pct(mk.r5, 1, true)} over 5 trading days, limit −3%): rebounds are positive on average but not reliable, and losses cluster in crashes`, `the whole market is falling (${pct(mk.r5, 1, true)} in 5 trading days; the limit is −3%): bounces make money on average, but not reliably, and in crashes many of them lose at once`));
     if (due) gates.push(due.after ? J(`results published after this price (${due.date}): it has not reacted yet`, `its results came out after this price (${due.date}), so the price doesn't include them yet`)
       : due.said ? J(`results expected on ${due.date} (date from a news article, unconfirmed): the price can gap through the stop`, `results may come out on ${due.date} (a news article says so, not confirmed): the price can jump past the stop`)
+        : due.law ? J(`no results found since the period ended, and the law's last day is about ${due.date}: the price can gap through the stop`, `we haven't seen its latest results yet, and the law wants them by about ${due.date}: the price can jump past the stop`)
         : J(`results expected around ${due.date} (estimated from past announcement dates, unconfirmed): the price can gap through the stop`, `results may come out around ${due.date} (our guess from past dates, not confirmed): the price can jump past the stop`));
     if (!known) gates.push(J("next results date unknown to our sources: check it first, because the price can gap through the stop on that day", "we don't know when its next results come out, so check the date first: the price can jump past the stop on that day"));
     if (!fund && low && news.results) gates.push(J(`the fall came with results (${news.results.d}): such falls rebound less than others`, `the fall came with its results (${news.results.d}): such falls bounce less than others`));
@@ -638,7 +661,7 @@
   }
 
   const API = { grade, core, finish, fromRow, modelEvidence, facts, adjust, breakout, lowPoints, isLow, stopDist, marketNow, stateOf, beta, official, setups, setupKind, SETUP, ranUp, momentPart, strengthPart, situation, expected, tilt, odds, curveAt, newsPart,
-                resultsDue, dateKnown, losersEdge, safetyPart, exDividend, plan, show, costs, size, monotonic, label, Phi, leftInYear, tradingDay, closed, iso, dayOf, hm, closeTime, part, pct, KIND, CURVE, H, K1, KT, SHARP, PEG, PARTS, NAMES, LOW, MOMENT, STRENGTH, ODDS,
+                resultsDue, legalDate, dateKnown, losersEdge, safetyPart, exDividend, plan, show, costs, size, monotonic, label, Phi, leftInYear, tradingDay, closed, iso, dayOf, hm, closeTime, part, pct, KIND, CURVE, H, K1, KT, SHARP, PEG, PARTS, NAMES, LOW, MOMENT, STRENGTH, ODDS,
                 NEWS, SAFETY, BUY, WATCH, CAP_GATE, CAP_NEWS, CAP_HARD, P_SURE, CALM, MIN_TURNOVER_USD, RANK };
   if (node) module.exports = API;
   if (root && typeof window !== "undefined") root.QUICKGRADE = API;

@@ -251,6 +251,7 @@ closer look* only when the experts sound positive **and** the site's own tested 
 | Expert videos (titles and descriptions) | YouTube public channel feeds |
 | US analysts' ratings and target prices, bad company news (headlines and summaries) | public news feeds of Defense World and Investing.com |
 | General financial news (headlines) | 9 public newsroom feeds (list in `news_feeds.json`) |
+| News and videos per stock and fund, 30 days | GDELT's open article list, public feeds of newsrooms, press-release services and official bodies, YouTube channel feeds (`docs/NEWS_AND_VIDEOS.md`) |
 
 The client identifies itself honestly, paces requests, backs off when a site refuses, and stops calling
 it for the rest of the run after repeated refusals. Stocks whose data could not be refreshed keep their last
@@ -281,10 +282,12 @@ engine/run.py       the nightly job
 site/               the static website (reads build/data/*.json); chart.js, indicators.js, sim.js and simcore.js
                     draw the price chart and run the simulator in the browser; sell.js and sellcore.js are the
                     "When to sell" tool; brief.js the Trading Signals Brief card; quickgrade.js and quicktrade.js the quick-trade score, livescore.js the scores during the day,
+                    news.js the news and video list with "Copy all", newsbox.js the news formula with its word lists,
                     calendar.js trading days and half days; metrics.js (price steps, volatility, liquidity) and fees.js (trading
                     costs, break-even) are shared by every card; vendor/ holds Lightweight Charts
 scripts/            quick_grades.js scores every security at each deploy, live_grades.js every 5 minutes during the day;
                     quick_stats.json and quick_midday.json hold the history tests, made by
-                    scripts/research/; news_rules.js judges the news by fixed rules (no AI)
+                    scripts/research/; news_rules.js counts the news by fixed rules and site/newsmath.js
+                    turns the counts into points (no AI); news_log.py records the counts every day
 .github/workflows/  full update (after each close), live prices (every 5 minutes, keeps itself running), news, tests
 ```

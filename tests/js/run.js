@@ -219,9 +219,19 @@ if (mode === "indicators") {
     } finally { Date.now = real; }
   });
 } else if (mode === "newsrules") {
-  // the fixed news rules (scripts/news_rules.js): { items: [{ it, r, P }], ix: { US: prices }, H: headlines.json }, or { told: [events], market }
+  // the fixed news rules (scripts/news_rules.js): { items: [{ it, r, P }], ix: { US: prices }, H: headlines.json, feed: { made, full,
+  // docs: { id: news/<id>.json } } }, or { told: [events], market }
   const NR = require(path.join(__dirname, "../../scripts/news_rules.js"));
-  out = d.told ? d.told.map((e) => NR.told(e, d.market)) : NR.judge(Object.assign(d.items, { ix: d.ix }), d.H);
+  out = d.told ? d.told.map((e) => NR.told(e, d.market)) : NR.judge(Object.assign(d.items, { ix: d.ix, feed: d.feed ? { made: d.feed.made, now: Date.parse(d.feed.made) / 1000, full: d.feed.full, get: (id) => d.feed.docs[id] || null, lists: require(path.join(__dirname, "../../site/newsmath.js")).words() } : null }), d.H);
+} else if (mode === "newsmath") {
+  // the news formulas (site/newsmath.js): { count: [[headline, names]], lists: own word lists or nothing, points: [inputs], volume: [[hr, now, full]], heads: [[items, names, since, now]] }
+  const NM = require(path.join(__dirname, "../../site/newsmath.js")), C = d.lists ? NM.compile(d.lists) : NM.words();
+  out = { count: (d.count || []).map(([t, n]) => NM.count(t, n, C)), points: (d.points || []).map((x) => NM.points(x)), volume: (d.volume || []).map((x) => NM.volume(...x)), W: NM.W, max: NM.MAX,
+          heads: (d.heads || []).map(([items, names, since, now]) => NM.headlines(items, names, C, since, now)), patterns: C.en.length + C.zh.length };
+} else if (mode === "newscard") {
+  // the news card (site/news.js): { text: [x for text()], volume: [[doc, now]], items: [[item, now]], papers: [[filings, day's list, id]] }
+  const NW = require(path.join(__dirname, "../../site/news.js"));
+  out = { text: (d.text || []).map((x) => NW.text(x)), volume: (d.volume || []).map((x) => NW.volume(...x)), items: (d.items || []).map((x) => NW.itemHTML(...x)), papers: (d.papers || []).map((x) => NW.papers(...x)) };
 } else if (mode === "brief") {
   // the Trading Signals Brief (site/brief.js): { cards: [x for build()], stamps: [[market, day, live time or null, now]], heads: [rows] }
   const BF = require(path.join(__dirname, "../../site/brief.js")), LV = require(path.join(__dirname, "../../site/live.js")), QG = require(path.join(__dirname, "../../site/quickgrade.js"));

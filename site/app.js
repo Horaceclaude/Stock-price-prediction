@@ -379,6 +379,7 @@
       ${window.SIMPLE.verdictCard(r)}
 
       <div class="card plain"><h2>${L("Summary", "In plain words")}</h2>${window.PLAIN.summary(r)}</div>
+      <div id="news-card"></div>
       <div id="pro-card"></div>
       <div id="experts-card"></div>
 
@@ -503,6 +504,7 @@
     fanChart(document.getElementById("fan"), fc.fan, r.price, ccy, (v) => window.METRICS.price(r, v));
     bindValueSwitch(app);
     if (window.EXPERTS) window.EXPERTS.stockCard(document.getElementById("experts-card"), r);
+    if (window.NEWS) window.NEWS.render(document.getElementById("news-card"), r);
     if (window.PRO) window.PRO.stockCard(document.getElementById("pro-card"), r, raw);
     if (window.BRIEF) window.BRIEF.render(document.getElementById("signals-card"), r);      // before the chart, which announces the prices it has read
     if (window.PCHART) window.PCHART.render(document.getElementById("price-chart"), r);

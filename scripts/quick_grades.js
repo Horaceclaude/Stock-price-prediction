@@ -102,6 +102,9 @@ const map = (o, f) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f
 
 const exd = (q) => ({ x: q.x, a: isNum(q.a) ? r6(q.a) : null, raw: q.raw || null, u: q.u || null });
 
+// what the news formula counted, without the zeros
+const some = (o) => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v || v === ""));
+
 // one row of quick_grades.json: what the pages show and what they need to price it again with a reader's costs. The score
 // is worked out from the rounded numbers in the row, so the page always gets exactly the same one.
 function row(x) {
@@ -117,7 +120,7 @@ function row(x) {
          rsi: r1(f.rsi), rsi2: r1(f.rsi2), rs: r4(c.rs), mom: r5(f.mom), a200: f.above200 ? 1 : 0, o200: f.trend50 ? 1 : 0, vr: r2(f.brk.vr), sup: s ? [r6(s.p), r2(s.gap), s.w, QG.iso(s.t)] : null, hi: r6(f.high), dd: r5(f.dd), to: Math.round(f.turnover || 0), usd: Math.round(c.usd || 0), dv: f.div20 > 0 ? r6(f.div20) : null },
     od: { sit: c.sit, n: d.n, days: d.days, p1: r4(d.p1), pt: r4(d.pt), ps: r4(d.ps), pn: r4(d.pn), rt: r5(d.rt), rs: r5(d.rs), rn: r5(d.rn), up: r4(d.up), dn: r4(d.down), gain: d.gain.map(r4) },
     ev: { g: r5(c.ev.gross), se: r5(c.ev.se), u: c.ev.usual ? c.ev.usual.map(r5) : undefined, st: c.ev.steps.map(([k, v]) => [k, r6(v)]) },
-    nw: { pts: nw.pts, cause: nw.cause, why: nw.why, note: nw.note.length ? nw.note : undefined, items: nw.items, ch: nw.checked },
+    nw: { pts: nw.pts, cause: nw.cause, why: nw.why, note: nw.note.length ? nw.note : undefined, eq: some(nw.eq), ch: nw.checked },
     due: c.due, nodate: c.known ? undefined : 1, state: c.state, isLow: c.isLow ? 1 : 0, beta: c.fund ? r2(c.beta) : undefined,
     cost: { b: r6(g.cost.buy), s: r6(g.cost.sell), rt: r6(g.cost.roundTrip) },
     gates: c.gates, danger: c.danger.length ? c.danger : undefined, hard: c.hard, lev: c.lev ? 1 : 0, d: c.asOf,
@@ -141,7 +144,9 @@ function places(rows) {
 const headlinesRead = (H) => (H && H.read ? { us: H.read.us || null, world: H.read.world || null, names: Object.keys(H.names || {}).length } : null);
 
 if (require.main === module) {
-  const dir = process.argv[2] || "build/data", t0 = Date.now(), items = load(dir), web = NR.judge(items, items.headlines);
+  const dir = process.argv[2] || "build/data", t0 = Date.now(), items = load(dir);
+  items.feed = NR.feed(process.argv[3] || dir);                  // the folder that holds news/, the lists made by engine/newsfeed.py; null: never collected
+  const web = NR.judge(items, items.headlines);
   const B = build(items, { web });
   const rows = {}, counts = { Buy: 0, Watch: 0, Avoid: 0, none: 0 };
   B.rows.forEach((x, i) => { if (!x) { counts.none++; return; } const q = row(x); rows[items[i].it.id] = q; counts[q.v]++; });

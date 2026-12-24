@@ -15,7 +15,7 @@ US:NFLX | Netflix
 US:AVGO | Broadcom
 US:AMD | AMD
 US:INTC | Intel | | c:Intel (Report|Officer|Chief|Community|Agenc|Drop|Leak)
-US:ORCL | Oracle | | oracle (of|park|bones?|cards?|red bull|night)
+US:ORCL | Oracle | | oracle (of|park|bones?|cards?|red bull|night)|\bthe oracle (?!stocks?|shares?|deals?|founder|cloud|ceo|cases?|debt|bonds?|corp)
 US:CRM | Salesforce; 赛富时
 US:ADBE | Adobe; 奥多比 |  | adobe (brick|house|home|church|ruin|wall|creek)
 US:IBM | IBM
@@ -53,7 +53,7 @@ US:BA | Boeing
 US:CAT | Caterpillar; 卡特彼勒 |  | caterpillars|caterpillar (moth|fungus|cake|tunnel)|hungry caterpillar
 US:UBER | Uber; 优步 |  | uber driver (accused|charged|arrest|killed|stab|rob)
 US:F | Ford; F-150; 福特 |  | (betty|harrison|gerald|tom|doug|rob|henry|blasey|john|glenn|whitey|faith|eileen|ernie|lita|ben|will|bryce|mike|rose|president|premier|coach|judge|police|power|fairway|kyle|cody|dee|alan|trent|clementine|willa) ford\b|ford (government|foundation|theat|admits|field|’s theat|'s theat|nation|country|park)|ontario|toronto|dealership|car spoiler
-US:GM | =General Motors; GM; Chevrolet; Cadillac; 通用汽车 |  | \bgm (food|crop|mustard|maize|soy|corn|wheat|cotton|wins|says team)|(nfl|nba|nhl|mlb|team|assistant|former|new|yankees|mets|lakers|celtics|jets|giants|bears|sox|cubs) gms?\b|葉|叶|女神
+US:GM | =General Motors; GM; Chevrolet; Cadillac; 通用汽车 |  | \bnotice of (?:an? )?(?:annual |extraordinary |special )?gm\b|\bgm and publication|\b(?:annual|extraordinary|special) gm\b|\bgm (food|crop|mustard|maize|soy|corn|wheat|cotton|wins|says team)|(nfl|nba|nhl|mlb|team|assistant|former|new|yankees|mets|lakers|celtics|jets|giants|bears|sox|cubs) gms?\b|葉|叶|女神
 US:MU | Micron | | \b\d+[- ]microns?\b
 US:QCOM | Qualcomm; Snapdragon
 US:TSM | TSMC; Taiwan Semiconductor
@@ -900,3 +900,5 @@ US:DHR | 丹纳赫
 US:ADSK | 欧特克
 US:MRNA | 莫德纳
 US:TER | 泰瑞达
+HK:0778 | =Fortune REIT; Fortune Real Estate Investment Trust; 置富產業信託; 置富产业信托
+US:VTI | VTI | | 台版

@@ -98,7 +98,7 @@ jobs:
         if: always()
         run: |
           [ -f build/data/index.json ] || exit 0
-          parts="site scripts/quick_grades.js scripts/quick_stats.json scripts/quick_midday.json scripts/news_rules.js"
+          parts="site scripts/quick_grades.js scripts/quick_stats.json scripts/quick_midday.json scripts/news_rules.js scripts/score_and_news.sh"
           if git fetch -q --depth 1 origin main && ! git diff --quiet HEAD FETCH_HEAD -- $parts; then
             git checkout -q FETCH_HEAD -- $parts && cp -r site/* build/ && echo "page code of $(git rev-parse --short FETCH_HEAD)"
           fi
@@ -107,9 +107,7 @@ jobs:
         if: always()
         run: |
           [ -f build/data/index.json ] || exit 0
-          # analysts' actions and bad news, kept by the live job (engine/headlines.py)
-          git fetch -q --depth 1 origin live && git show FETCH_HEAD:headlines.json > headlines.tmp && mv headlines.tmp build/data/headlines.json || echo "no newer news list (analysts' actions, bad news): the pages show its age"
-          node scripts/quick_grades.js build/data || echo "quick-trade grades failed (the site works without them)"
+          sh scripts/score_and_news.sh build/data                      # the news of the live job, then the quick-trade scores
 
       - name: Save download cache
         if: always()
@@ -122,6 +120,7 @@ jobs:
         if: always()
         run: |
           [ -d store ] || exit 0
+          python scripts/news_log.py build/data store || echo "today's news numbers were not recorded"
           # keep a copy of tonight's website data so design-only updates can reuse it
           if [ -d build/data ]; then rm -rf store/site_data && cp -r build/data store/site_data; fi
           # a YouTube & news refresh may have added mentions after this run copied the archive: keep them too

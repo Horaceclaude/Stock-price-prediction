@@ -369,7 +369,7 @@ def test_the_most_points_add_up_to_exactly_100(tmp_path):
     P, M, S, O, N, F = call(tmp_path, *[(k, []) for k in ("PARTS", "MOMENT", "STRENGTH", "ODDS", "NEWS", "SAFETY")])
     assert P == {"moment": 30, "strength": 20, "odds": 25, "news": 10, "safety": 15} and sum(P.values()) == 100
     assert M["usual"] + M["dip"] == P["moment"] == M["loser"] and sum(S.values()) == P["strength"] and sum(q[0] for q in O.values()) == P["odds"]
-    assert N["neutral"] + N["rules"] == P["news"] and F["down"][0] + F["support"] + F["due"] + F["turnover"] == P["safety"]
+    assert N["neutral"] * 2 == N["most"] == P["news"] and F["down"][0] + F["support"] + F["due"] + F["turnover"] == P["safety"]
 
 
 GRID = [0, 0.0005, 0.001, 0.002, 0.003, 0.004, 0.006, 0.01, 0.015, 0.02, 0.03]
@@ -460,16 +460,17 @@ def test_low_alone_or_strong_alone_is_never_a_buy(tmp_path):
 
 # ------------------------------------------------------------------ news and safety points
 def test_news_points(tmp_path):
+    FEEDS = -1.33 - .5                                                                               # 2 × (0 − 2) ÷ 3 and 1 × (0 − 1) ÷ 2
     d = path(end="2026-10-14", year=-.2, week=-.08, noise=.012, spread=.02, seed=4)
     r, ctx = stock(d), {"market": market(54, .01, "2026-10-14"), "checked": True, "filings": [], "rs": .3}
     P, F = {"d": d}, lambda *k: [{"d": "2026-10-12", "t": "10:00", "k": q, "u": "x"} for q in k]
     flat = path(end="2026-10-14", year=.1, week=0, seed=3)
-    web = {"items": [{"date": "2026-10-12", "source": "X", "url": "https://y", "title": f"pro up{SEP}plain up", "effect": 0, "why": "w"}, {"date": "2026-10-12", "source": "Y", "url": "u", "title": "t", "effect": -2}],
+    web = {"items": [{"date": "2026-10-12", "source": "X", "url": "https://y", "title": f"pro up{SEP}plain up", "why": "w"}], "eq": {"up": 0, "down": 2, "raised": 0, "cut": 1, "p": 0, "n": 0, "of": 0, "v": None, "k": 0},
            "cause": ["mixed", f"pro cause{SEP}plain cause", "https://x"]}
     industry = {"industry": {"name": "Energy", "mid": -.05, "n": 12}}
     cases = [("clean", r, P, ctx, 0), ("other news", r, P, {**ctx, "filings": F("people")}, 0), ("results", r, P, {**ctx, "filings": F("results")}, -2), ("bad", r, P, {**ctx, "filings": F("legal")}, -4), ("both", r, P, {**ctx, "filings": F("legal", "results")}, -5),
-             ("market", r, P, {**ctx, "market": market(54, -.04, "2026-10-14")}, 1), ("not low", stock(flat), {"d": flat}, {**ctx, "filings": F("legal", "results")}, 0), ("feeds", r, P, {**ctx, "web": web}, -2),
-             ("feeds, but results", r, P, {**ctx, "web": web, "filings": F("results")}, -4), ("feeds, not low", stock(flat), {"d": flat}, {**ctx, "web": web}, -2), ("industry", r, P, {**ctx, "web": industry}, 0)]
+             ("market", r, P, {**ctx, "market": market(54, -.04, "2026-10-14")}, 1), ("not low", stock(flat), {"d": flat}, {**ctx, "filings": F("legal", "results")}, 0), ("feeds", r, P, {**ctx, "web": web}, FEEDS),
+             ("feeds, but results", r, P, {**ctx, "web": web, "filings": F("results")}, FEEDS - 2), ("feeds, not low", stock(flat), {"d": flat}, {**ctx, "web": web}, FEEDS), ("industry", r, P, {**ctx, "web": industry}, 0)]
     got = grade(tmp_path, *[c[1:4] for c in cases])
     for (name, *_, want), x in zip(cases, got):
         n = x["g"]["core"]["news"]
@@ -478,17 +479,33 @@ def test_news_points(tmp_path):
     causes = [x["g"]["core"]["news"]["cause"] for x in got]
     assert [c and c[0] for c in causes] == ["temporary", "unclear", "lasting", "lasting", "lasting", "temporary", None, "mixed", "lasting", None, "mixed"] and causes[7][1] == f"pro cause{SEP}plain cause"
     assert "2026-10-12" in causes[8][1] and "industry" in causes[10][1] and all("5.0%" in t and "12" in t for t in causes[10][1].split(SEP))        # results explain a fall better than the feeds do
-    feeds = got[7]["g"]["core"]["news"]                                                              # a better opinion is a fact to know, not a reason to rise
+    feeds = got[7]["g"]["core"]["news"]                                                              # each action is listed with its link; the points count them together
     assert feeds["note"] == [[f"2026-10-12: pro up (w){SEP}2026-10-12: plain up (w)", "https://y"]] and not any("plain up" in q[0] for q in feeds["why"] + feeds["pts"]) and got[0]["g"]["core"]["news"]["note"] == []
 
 
-def test_the_news_feeds_take_away_five_points_at_most(tmp_path):
+def test_news_points_come_from_one_formula(tmp_path):
+    """every term of the formula reaches the score with its own line, and the lines add up to it"""
     d, r, ctx = buyable()
-    one = lambda e: {"date": "2026-10-12", "source": "X", "url": "u", "title": f"t{e}", "effect": e}
-    for effects, want in (([-3, -2, -2], [-3, -2]), ([-4, -4], [-4, -1]), ([-2, 0], [-2])):
-        (x,) = grade(tmp_path, (r, {"d": d}, {**ctx, "web": {"items": [one(e) for e in effects]}}))
-        n = x["g"]["core"]["news"]
-        assert [q[1] for q in n["pts"]] == want and n["score"] == 5 + sum(want) and len(n["note"]) == effects.count(0)
+    q = {"p": 5, "n": 1, "of": 9, "v": 2.4, "up": 2, "down": 1, "raised": 0, "cut": 3, "k": 1, "day": "2026-10-13", "x": .041}
+    sure = {"d": "2026-10-12", "u": "https://x", "title": f"pro danger{SEP}plain danger", "cause": ["lasting", "c", None]}
+    good, danger, none = [x["g"] for x in grade(tmp_path, (r, {"d": d}, {**ctx, "web": {"items": [], "eq": q}}), (r, {"d": d}, {**ctx, "web": {"items": [], "eq": q, "danger": "bad", "sure": sure}}), (r, {"d": d}, ctx))]
+    a, b = good["core"]["news"], danger["core"]["news"]
+    assert [p[1] for p in a["pts"]] == [2, .5, -.75, 1] and a["score"] == 7.75 and a["eq"]["e"] == 0
+    assert [p[1] for p in b["pts"]] == [2, .5, -.75, 1, -4] and b["score"] == 3.75 and b["pts"][-1][0] == f"pro danger{SEP}plain danger" and danger["score"] <= 59 and danger["cap"] == 59
+    assert none["core"]["news"]["score"] == 5 and none["core"]["news"]["pts"] == [] and none["core"]["news"]["eq"] == {"e": 0, "b": 0, "r": 0, "m": 0}
+    assert good["raw"] - none["raw"] in (2, 3)
+
+
+DAYNO = lambda s: (dt.date.fromisoformat(s) - dt.date(1970, 1, 1)).days      # noqa: E731
+
+
+def test_the_laws_last_day_for_a_report(tmp_path):
+    """an estimated results date is missing: the law's last day counts, but not once results have come out, and never as a guess without any known date"""
+    X = lambda day, seen: {"day": DAYNO(day), "reported": DAYNO(seen) if seen else None}      # noqa: E731
+    us, hk = {"market": "US", "fiscal_year_end": "2025-12-31"}, {"market": "HK", "fiscal_year_end": "2025-12-31"}
+    got = call(tmp_path, *[("legalDate", [r, x]) for r, x in ((us, X("2026-11-04", "2026-07-30")), (us, X("2026-11-04", "2026-10-28")), (us, X("2026-11-01", "2026-07-30")), (us, X("2026-11-04", None)), (us, X("2027-02-24", "2026-10-28")),
+                                                              (hk, X("2026-08-25", "2026-03-20")), (hk, X("2026-08-25", "2026-08-20")), (hk, X("2026-11-04", "2026-08-20")), ({**us, "fiscal_year_end": None}, X("2026-11-04", "2026-07-30")), ({**us, "is_etf": True}, X("2026-11-04", "2026-07-30")))])
+    assert got == [DAYNO("2026-11-09"), None, None, None, DAYNO("2027-03-01"), DAYNO("2026-08-30"), None, None, None, None]
 
 
 def test_a_hong_kong_fall_without_news_is_not_called_temporary(tmp_path):
@@ -685,7 +702,7 @@ def test_browser_and_research_script_use_the_same_rules(research, tmp_path):
     assert (P["moment"], M["usual"], M["depth"], M["strong"], M["rebound"], M["breakout"], M["run"]) == (m["most"], m["usual"], list(m["depth"]), list(m["strong"]), m["rebound"], list(m["break"]), list(m["hot"]))
     assert M["dip"] == m["most"] - m["usual"] and M["good"] == {k: v for k, v in m["good"].items() if v > m["usual"]} and M["loser"] == m["most"]
     assert S == {"rank": st["rank"], "above200": st["above200"], "trend50": st["50over200"]} and O == {k: list(v) for k, v in o.items()}
-    assert {k: N[k] for k in ("neutral", "market", "results", "bad")} == {k: n[k] for k in ("neutral", "market", "results", "bad")} and P["news"] == n["most"]
+    assert {k: N[k] for k in ("neutral", "market", "results", "bad", "event")} == {k: n[k] for k in ("neutral", "market", "results", "bad", "event")} and P["news"] == n["most"]
     assert A == {**a, "down": list(a["down"])} and (calm, sure, buy, watch) == (research.CALM, research.CONF, research.BUY, research.WATCH)
 
 
