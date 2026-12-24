@@ -159,8 +159,8 @@
     if (!sup && !res) { pro.push(`The price hardly moved in ${span[0]}: no earlier low or high is far enough away to use.`); plain.push(`The price hardly moved in ${span[0]}, so there is no floor or ceiling to name.`); }
     else { pro.push(`${br ? br[0] : ""}${br ? S[0] : cap(S[0])}; ${R[0]}.`); plain.push(`${br ? br[1] : ""}${br ? S[1] : cap(S[1])}; ${R[1]}.`); }
     const lines = [];
-    if (sup) lines.push([sup.p, "Support", "Floor (support)"]);
-    if (res) lines.push([res.p, "Resistance", "Ceiling (resistance)"]);
+    if (sup) lines.push([sup.p, "Support", "Floor"]);
+    if (res) lines.push([res.p, "Resistance", "Ceiling"]);
     if (plan && isNum(plan.target) && isNum(plan.stop)) {
       const rel = (v) => pct(v / price - 1, 1, true), two = isNum(plan.t1) && plan.t1 < plan.target;
       pro.push(`{qt} (${plan.label}, ${plan.score}/100): target ${two ? `${px(plan.t1)}–${px(plan.target)} (${rel(plan.t1)} to ${rel(plan.target)})` : `${px(plan.target)} (${rel(plan.target)})`}, stop-loss ${px(plan.stop)} (${rel(plan.stop)}).`);
@@ -383,6 +383,11 @@
       P0 = e.detail.P; I0 = e.detail.I; draw();
     };
     document.addEventListener("pchart:data", onData);
+    const onNone = (e) => {                                // no price file: the card says so instead of missing without a word
+      if (!document.body.contains(el)) { document.removeEventListener("pchart:none", onNone); return; }
+      if (e.detail && e.detail.id === r0.id && !B) el.innerHTML = `<div class="card tb"><div class="tb-head"><h2>${ICON}<span>Trading Signals Brief</span></h2></div><p>${e.detail.failed ? L("Unavailable: the price history could not be loaded.", "Not available right now: the prices could not be loaded. Try again in the chart above.") : L("Unavailable: no price history for this security yet.", "Not available yet: this site has no price history for it.")}</p></div>`;
+    };
+    document.addEventListener("pchart:none", onNone);
     const onChart = (e) => {                               // the reader changed the chart by hand: no pill is "on" any more
       if (!document.body.contains(el)) { document.removeEventListener("pchart:unfocus", onChart); return; }
       if (e.detail && e.detail.id === r0.id) press("", false);

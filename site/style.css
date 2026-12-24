@@ -267,6 +267,7 @@ td .bar { display: inline-block; width: 90px; height: 8px; vertical-align: middl
 /* live prices: market status line on the chart and the home page */
 .live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--border); margin-right: 6px; vertical-align: 1px; }
 .live-dot.on { background: #0E9F6E; box-shadow: 0 0 0 3px rgba(14,159,110,0.18); }
+.pc-pane { position: absolute; left: 6px; z-index: 3; font-size: 11px; color: var(--text-secondary); background: var(--surface-1); padding: 0 4px; border-radius: 4px; opacity: 0.9; pointer-events: none; } .pc-told { margin: 6px 0 0; }
 .pc-tz { position: absolute; right: 0; bottom: 0; width: 56px; height: 28px; display: flex; align-items: center; justify-content: center;
          font-size: 11px; font-weight: 650; color: var(--text-secondary); background: var(--surface-1); z-index: 3; pointer-events: auto; cursor: help; }
 /* when to sell */
