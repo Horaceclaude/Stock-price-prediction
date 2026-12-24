@@ -15,6 +15,11 @@
   const C = window.PAGECORE;
   const state = { index: null, meta: null, stocks: {}, markets: {}, live: {}, market: "ALL", rating: "ALL", kind: "ALL", sort: "sc", shown: 50, more: false, filters: false,
     byId() { if (this._of !== this.index) { this._by = new Map((this.index || []).map((x) => [x.id, x])); this._of = this.index; } return this._by; } };
+  // how the reader set the list on the front page, kept in this tab for a reload
+  const LIST_KEYS = ["market", "rating", "kind", "sort", "shown", "more", "filters"], tabStore = (k) => { try { return JSON.parse(sessionStorage.getItem(k) || "{}") || {}; } catch (e) { return {}; } };
+  const keepTab = (k, v) => { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private browsing: this page only */ } };
+  const keepList = () => keepTab("list", Object.fromEntries(LIST_KEYS.map((k) => [k, state[k]])));
+  { const was = tabStore("list"); LIST_KEYS.forEach((k) => { if (typeof was[k] === typeof state[k]) state[k] = was[k]; }); }
   const RATING_COLOR = { "Strong Buy": "var(--good)", "Buy": "var(--good)", "Hold": "var(--warning)",
     "Reduce": "var(--serious)", "Avoid": "var(--critical)" };
   const RATING_ICON = { "Strong Buy": "▲▲", "Buy": "▲", "Hold": "■", "Reduce": "▼", "Avoid": "▼▼" };
@@ -63,6 +68,7 @@
   }
   function bindValueSwitch(root) {
     (root || document).querySelectorAll("[data-vm]").forEach((b) => b.onclick = () => {
+      if (b.dataset.vm === vmode()) return;
       try { localStorage.setItem(VM_KEY, b.dataset.vm); } catch (e) { /* private browsing: this page only */ }
       redraw();
     });
@@ -114,46 +120,74 @@
   // ------------------------------------------------------------------ search
   const q = document.getElementById("q"), sug = document.getElementById("suggest");
   if (window.matchMedia && matchMedia("(max-width: 640px)").matches) for (const k of ["placeholder", "data-lp-placeholder", "data-ln-placeholder"]) q.setAttribute(k, "Search");     // the long hint doesn't fit a phone's bar
-  let active = -1, matches = [];
+  let active = -1, matches = [], other = null, asked = 0;
   const TRY = L("Try a ticker (AAPL, 0700) or part of a company name (Tencent).", "Try a code (AAPL, 0700) or part of a name (Tencent).");
+  // other names of the companies (Google, 騰訊): 15 kB, asked for at the first key press. Without them the search knows codes and official names
+  let names = null, namesAsked = null;
+  const loadNames = () => namesAsked || (namesAsked = getJSON("names.json").then((d) => { names = d; }, (e) => { if (!e.status) namesAsked = null; }));
+  // a code that is not covered, of a company whose other listing is: other = { code, row }
+  const otherListing = (t) => (t.row.m === "US" ? L(`${esc(t.code)} (Hong Kong) is not covered. ${esc(t.row.s)} is the same company's US listing, quoted in US dollars.`, `We don't cover ${esc(t.code)} in Hong Kong. ${esc(t.row.s)} is the US listing of the same company, with its price in US dollars.`)
+    : L(`${esc(t.code)} (US) is not covered. ${esc(t.row.s)} is the same company's Hong Kong listing, quoted in Hong Kong dollars.`, `We don't cover ${esc(t.code)} in the US. ${esc(t.row.s)} is the Hong Kong listing of the same company, with its price in Hong Kong dollars.`));
   function renderSuggest() {
     const text = q.value.trim(), empty = !matches.length && text;
-    sug.innerHTML = matches.map((x, i) => `<a role="option" id="sg${i}" aria-selected="${i === active}" class="${i === active ? "active" : ""}" href="${C.stockHref(x.id)}">
+    sug.innerHTML = (other ? `<p class="small">${otherListing(other)}</p>` : "") + matches.map((x, i) => `<a role="option" id="sg${i}" aria-selected="${i === active}" class="${i === active ? "active" : ""}" href="${C.stockHref(x.id)}">
       <span class="sg-n"><b>${esc(x.s)}</b>${x.t === "ETF" ? ' <span class="tag">ETF</span>' : ""} ${esc(x.n)}</span><span class="muted small">${esc(x.m)} · ${esc(x.rt)}</span></a>`).join("")
       + (empty ? `<p class="small"><b>${L(`No match for “${esc(text)}”.`, `Nothing found for “${esc(text)}”.`)}</b> ${TRY}</p>` : "");
     const open = !!(matches.length || empty);
     sug.style.display = open ? "block" : "none";
     q.setAttribute("aria-expanded", open ? "true" : "false");
-    if (active >= 0) q.setAttribute("aria-activedescendant", "sg" + active); else q.removeAttribute("aria-activedescendant");
+    if (active >= 0) { q.setAttribute("aria-activedescendant", "sg" + active); document.getElementById("sg" + active).scrollIntoView({ block: "nearest" }); } else q.removeAttribute("aria-activedescendant");
   }
-  const closeSuggest = () => { sug.style.display = "none"; active = -1; q.setAttribute("aria-expanded", "false"); q.removeAttribute("aria-activedescendant"); };
-  async function lookup() {
-    try { await loadIndex(); } catch (e) { sug.innerHTML = `<p class="small">${L("The list of securities could not be loaded. Check the connection and try again.", "The list could not be loaded. Check your internet connection and try again.")}</p>`; sug.style.display = "block"; return false; }
-    matches = C.search(state.index, q.value); active = -1; renderSuggest(); return true;
+  const closeSuggest = () => { asked++; sug.style.display = "none"; active = -1; q.setAttribute("aria-expanded", "false"); q.removeAttribute("aria-activedescendant"); };
+  function look() {
+    other = C.twin(state.index, q.value, names); matches = C.search(state.index, q.value, 12, names);
+    if (other) matches = [other.row].concat(matches.filter((x) => x !== other.row));
+    active = -1; renderSuggest();
+  }
+  // whole: wait for the other names too (Enter needs the final answer)
+  async function lookup(whole) {
+    const me = ++asked;
+    try { await Promise.all([loadIndex(), whole === true ? loadNames() : 0]); } catch (e) { sug.innerHTML = `<p class="small">${L("The list of securities could not be loaded. Check the connection and try again.", "The list could not be loaded. Check your internet connection and try again.")}</p>`; sug.style.display = "block"; return false; }
+    if (me !== asked) return false;
+    look();
+    if (!names) loadNames().then(() => { if (names && me === asked && active < 0) look(); });
+    return true;
   }
   q.addEventListener("input", lookup);
   q.addEventListener("focus", () => { if (q.value.trim()) lookup(); });
   q.addEventListener("keydown", async (e) => {
+    if (e.isComposing) return;                              // still choosing a Chinese character
     if (e.key === "ArrowDown") { active = Math.min(active + 1, matches.length - 1); renderSuggest(); e.preventDefault(); }
     else if (e.key === "ArrowUp") { active = Math.max(active - 1, 0); renderSuggest(); e.preventDefault(); }
     else if (e.key === "Escape") closeSuggest();
     else if (e.key === "Enter" && q.value.trim()) {
-      const at = active;
-      if (!await lookup()) return;
-      const pick = matches[Math.max(0, at)];
-      if (pick) go(pick.id); else { const t = q.value.trim(); closeSuggest(); location.hash = "#/stock/" + encodeURIComponent(t); }
+      if (active >= 0 && matches[active]) { go(matches[active].id); return; }
+      if (!await lookup(true)) return;
+      const t = q.value.trim();
+      if (matches.length && !other) go(matches[0].id); else { endSearch(); location.hash = "#/stock/" + encodeURIComponent(t); }       // the page of a code that is not covered names the other listing
     }
   });
+  // a result was chosen; the page may be open already, so the address does not always change
+  function endSearch() { closeSuggest(); q.value = ""; q.blur(); }
+  sug.addEventListener("click", (e) => { const a = e.target.closest("a"); if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return; endSearch(); if (a.getAttribute("href") === location.hash) window.scrollTo(0, 0); });
   document.addEventListener("click", (e) => { if (!e.target.closest(".search")) closeSuggest(); });
-  function go(id) { location.hash = C.stockHref(id); }
+  function go(id) { endSearch(); const to = C.stockHref(id); if (location.hash === to) window.scrollTo(0, 0); else location.hash = to; }
   // an address or a search text that is no security of this site: what looks like it, and examples
-  function notFound(box, text) {
-    const xs = C.near(state.index, text, 5);
+  async function notFound(box, text, stop) {
+    await loadNames();                                      // resolves in any case
+    if (stop && stop()) return;
+    const t = C.twin(state.index, text, names), found = t ? [] : C.search(state.index, text, 5, names), xs = t ? [t.row] : found.length ? found : C.near(state.index, text, 5);
     box.innerHTML = `<div class="card"><h1>${L("Not covered", "Not on this site yet")}</h1>
-      ${L.p(`“${esc(text)}” is not in the coverage universe. ${TRY}`, `We don't cover “${esc(text)}” yet. The site adds more shares over time. ${TRY}`)}
-      ${xs.length ? `<p><b>${L("Similar names or tickers:", "Did you mean one of these?")}</b></p><div data-list></div>` : ""}
+      ${t ? `<p>${otherListing(t)}</p>` : L.p(`“${esc(text)}” is not in the coverage universe. ${TRY}`, `We don't cover “${esc(text)}” yet. The site adds more shares over time. ${TRY}`)}
+      ${t ? "<div data-list></div>" : xs.length ? `<p><b>${L("Similar names or tickers:", "Did you mean one of these?")}</b></p><div data-list></div>` : ""}
       <p><button type="button" class="btn primary" data-search>${L("Search again", "Search again")}</button> <a class="btn" href="#/">${L("All rankings", "See the whole list")}</a></p></div>`;
     if (xs.length) drawList(box.querySelector("[data-list]"), xs, { short: true });
+  }
+  // an address that is no page of this site
+  function noPage(box) {
+    box.innerHTML = `<div class="card"><h1>Page not found</h1>
+      ${L.p("There is no page at this address. The link may be outdated or mistyped.", "There is no page at this address. The link may be old, or it has a typing mistake.")}
+      <p><a class="btn primary" href="#/">${L("Go to the rankings (home)", "Go to the home page")}</a> <button type="button" class="btn" data-search>${L("Search a security", "Search a share or fund")}</button></p></div>`;
   }
   // something could not be loaded: say so without file names, and offer to try again
   function failed(box, again) {
@@ -181,10 +215,11 @@
     const LV = window.LIVE, st = await LV.status(fresh), hs = await Promise.all(["HK", "US"].map(health));
     if (!document.body.contains(el)) return;
     const ms = (st && st.markets) || {}, pd = (state.meta || {}).price_dates || {};
-    el.innerHTML = ["HK", "US"].map((m, i) => {
+    const html = ["HK", "US"].map((m, i) => {
       const h = hs[i], warn = C.marketWarning(h, pd[m] || "–"), u = ms[m] && ms[m].updated;
       return `<div><span class="live-dot ${h.open && !warn ? "on" : ""}"></span>${LV.marketLineHTML(m, ms[m])}${u && h.open && !warn ? ` ${L(`Quotes refreshed ${C.ago(u)}.`, `Prices checked ${C.ago(u)}.`)}` : ""}${warn ? warnHTML(warn) : ""}${h.note && !warn ? `<div class="muted">${two(h.note)}</div>` : ""}</div>`;
     }).join("");
+    fill(el, () => { el.innerHTML = html; el.style.minHeight = "44px"; });
   }
 
   // ------------------------------------------------------------------ lists of securities (Home, Watchlist, similar names)
@@ -196,19 +231,32 @@
     const T1 = { live: ["Live quote, delayed", "The latest price, a little late"], lunch: ["Last trade before the lunch break", "The last price before the lunch break"], prov: ["Close, provisional", "The closing price, not final yet"], close: ["Official close", "The official closing price"], last: ["Last good price", "The last good price"], pre: ["Pre-market quote", "A price from before the opening"], post: ["After-hours quote", "A price from after the closing"] }[p.kind];
     const ex = p.extra ? [`; ${p.extra.kind === "pre" ? "pre-market" : "after hours"}: ${lp(x, p.extra.price)} (${pct(p.extra.ch, 1, true)}) at ${p.extra.at}`, `; ${p.extra.kind === "pre" ? "before the opening" : "after the closing"}: ${lp(x, p.extra.price)} (${pct(p.extra.ch, 1, true)}), from ${p.extra.at}`] : ["", ""];
     const when = p.at ? [` at ${p.at}`, `, from ${p.at}`] : [x.pd ? ` of ${x.pd}` : "", x.pd ? ` of ${x.pd}` : ""];
-    return `<span${L.attr("title", T1[0] + when[0] + ex[0], T1[1] + when[1] + ex[1])}><span class="r-px">${p.kind === "last" ? "⚠ " : ""}${lp(x, p.price)}</span><span class="small r-ch">${change(p.ch) || "–"}</span></span>`;
+    // no change to show: the price is a closing price; which day's is said instead
+    const day = x.pd && isNum(x.p) ? new Date(x.pd + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) : "";
+    return `<span${L.attr("title", T1[0] + when[0] + ex[0], T1[1] + when[1] + ex[1])}><span class="r-px">${p.kind === "last" ? "⚠ " : ""}${lp(x, p.price)}</span><span class="small r-ch">${C.thin(x) ? "no trades" : change(p.ch) || (day ? `close, ${day}` : "–")}</span></span>`;
   }
+  // a price that stands still because nobody trades says nothing about the risk or the chances: a warning takes the place of those numbers
+  const THIN = ["Fewer than half of the last 60 trading days had any trade. The price stands still because nobody trades, not because the security is safe; volatility and probabilities can't be estimated from it.",
+    "On most of the last 60 trading days nobody bought or sold it. Its price stands still for that reason, not because it is safe, so its usual move and its chances are unknown."];
+  const thinTag = (x) => (C.thin(x) ? `<div><span class="tag warn"${L.attr("title", THIN[0], THIN[1])}>${L("Low liquidity", "Hardly traded")}</span></div>` : "");
+  const moreButton = () => `<button type="button" class="btn phone-only${state.more ? " on" : ""}" data-more aria-pressed="${!!state.more}">${L("More numbers", "More numbers")}</button>`;
   /* rows of securities, the same everywhere: name and market, price and today's change, score and rating, star. On a phone each
      row is two lines; "More numbers" adds the other four. short: only the numbers every row has (small lists) */
   function listHTML(rows, o) {
     const num2 = (cl, a, b, v) => `<td class="num r-x"><span class="ml">${L(a, b)}</span><span class="${cl}">${v}</span></td>`;
     return `<table class="rows${o.short ? " short" : ""}${state.more ? " more" : ""}"><thead><tr><th>${L("Security", "Name")}</th><th class="num">${o.short ? "Price" : L("Price, day change", "Price, change that day")}</th><th class="num">${o.short ? "Score" : L("Score (0–100)", "Score (out of 100)")}</th><th>Rating</th>${o.short ? "" : `
         <th class="num r-x">${L("1-day volatility (1σ)", "Typical 1-day move")}</th><th class="num r-x">${L("Expected 1-week return, net of costs", "1-week average result (after costs)")}</th><th class="num r-x">${L("Expected 1-year return", "1-year average result")}</th><th class="num r-x">${L("P(price up, 1 year)", "Chance the price is higher in 1 year")}</th>`}<th><span class="sr">Watchlist</span></th></tr></thead>
-      <tbody>${rows.map((x) => `<tr class="click" data-id="${esc(x.id)}"><td class="r-n"><a href="${C.stockHref(x.id)}"><b>${esc(x.s)}</b> ${esc(x.n)}</a>${lvTag(x)}<div class="muted small r-sub">${subLine(x)}</div></td>
+      <tbody>${rows.map((x) => `<tr class="click" data-id="${esc(x.id)}"><td class="r-n"><a href="${C.stockHref(x.id)}"><b>${esc(x.s)}</b> ${esc(x.n)}</a>${lvTag(x)}<div class="muted small r-sub">${subLine(x)}</div>${thinTag(x)}</td>
         <td class="num r-p" data-lp="${esc(x.id)}">${priceCell(x)}</td><td class="num r-s"><b>${num(x.sc, 0)}</b></td><td class="r-r">${badge(x.rt)}</td>${o.short ? "" :
-        num2("", "Volatility, 1 day", "Typical 1-day move", isNum(x.s1) ? "±" + pct(x.s1, 1) : "–") + num2(cls(x.w1), "1 week, net", "1 week, average", pct(x.w1, 2, true)) + num2(cls(x.er), "1 year", "1 year, average", pct(x.er, 1, true)) + num2("", "P(up), 1 year", "Chance: up in 1 year", pct(x.pu, 0))}
+        num2("", "Volatility, 1 day", "Typical 1-day move", C.thin(x) ? "unknown" : isNum(x.s1) ? "±" + pct(x.s1, 1) : "–") + num2(cls(x.w1), "1 week, net", "1 week, average", pct(x.w1, 2, true)) + num2(cls(x.er), "1 year", "1 year, average", pct(x.er, 1, true)) + num2("", "P(up), 1 year", "Chance: up in 1 year", C.thin(x) ? "unknown" : pct(x.pu, 0))}
         <td class="r-w">${window.WATCH.button(x.id, x.n || x.s)}</td></tr>`).join("")}</tbody></table>`;
   }
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest || !e.target.closest("[data-more]")) return;
+    state.more = !state.more; keepList();
+    document.querySelectorAll("[data-more]").forEach((b) => { b.setAttribute("aria-pressed", state.more); b.classList.toggle("on", state.more); });
+    document.querySelectorAll("table.rows:not(.short)").forEach((t) => t.classList.toggle("more", state.more));
+  });
   function drawList(el, rows, o) { el.innerHTML = listHTML(rows, o || {}); liveRows(); }
   // the live prices of every list on the page; kept up to date while a list is open
   let rowWatch = null;
@@ -239,6 +287,24 @@
     const strip = document.getElementById("live-strip");
     if (strip) marketLines(strip, fresh);
   }
+  // what the reader looks at stays where it is on the screen, although something above it changes. find(): that thing, before and after
+  function still(find, change) {
+    const a = find(), y = a ? a.getBoundingClientRect().top : 0;
+    change();
+    const b = a && find(), d = b ? b.getBoundingClientRect().top - y : 0;
+    if (Math.abs(d) < 0.5) return;
+    window.scrollBy(0, d);
+    if (held !== null) held += d;
+  }
+  // a block of the page gets its content: when it stands above what the reader sees, what they see stays in place
+  function fill(el, change) {
+    const a = el.getBoundingClientRect().top < barHeight() ? document.elementFromPoint(window.innerWidth / 2, barHeight() + 140) : null;
+    still(() => (a && a !== app && app.contains(a) ? a : null), () => { change(); el.dataset.full = "1"; });
+  }
+  // the blocks of the front page that are filled later keep the height of the last visit until then, so that Back and a reload find the same place
+  const LATER = ["live-strip", "top-quick", "experts-home"], heights = tabStore("heights");
+  const room = (id, h) => `style="min-height:${heights[id] && heights[id][0] === window.innerWidth ? heights[id][1] : h}px"`;
+  function measure() { LATER.forEach((id) => { const el = document.getElementById(id); if (el && el.dataset.full) heights[id] = [window.innerWidth, el.offsetHeight]; }); keepTab("heights", heights); }
   document.addEventListener("click", (e) => {                // the whole row opens the page; the name in it is a real link
     const tr = e.target.closest && e.target.closest("tr[data-id]");
     if (!tr || e.target.closest("a, button, summary, input, select, label") || String(window.getSelection ? window.getSelection() : "")) return;
@@ -249,7 +315,7 @@
   const SORTS = {      // [Pro, Plain], order
     sc: [["Score (high to low)", "Score (best first)"], (x) => -(x.sc || 0)],
     w1: [["1-week expected return after costs", "1-week average result after costs (best first)"], (x) => -(isNum(x.w1) ? x.w1 : -9)],
-    calm: [["Lowest 1-day volatility", "Calmest next day (smallest typical move)"], (x) => isNum(x.s1) ? x.s1 : 9],
+    calm: [["Lowest 1-day volatility", "Calmest next day (smallest typical move)"], (x) => isNum(x.s1) && !C.thin(x) ? x.s1 : 9],
     wild: [["Highest 1-day volatility", "Biggest next-day moves"], (x) => -(isNum(x.s1) ? x.s1 : 0)],
     er: [["1-year expected return", "1-year average result (best first)"], (x) => -(isNum(x.er) ? x.er : -9)],
   };
@@ -257,19 +323,20 @@
   const seen = (k) => { try { return localStorage.getItem(k) === "1"; } catch (e) { return false; } };
   async function homePage(box) {
     await loadIndex();
-    const best = state.index.filter((x) => !x.li).sort((a, b) => (b.sc || 0) - (a.sc || 0)).slice(0, 5);
+    // the best five, without funds that use borrowed money and without what nobody trades
+    const best = () => listHTML(state.index.filter((x) => !x.li && !C.thin(x)).sort((a, b) => (b.sc || 0) - (a.sc || 0)).slice(0, 5), { short: true });
     box.innerHTML = `
       <h1>${L("Stocks and ETFs, scored", "Stocks and funds, best first")}</h1>
-      <div id="live-strip" class="small muted" style="min-height:44px"></div>
-      ${seen("introClosed") ? "" : `<div class="card plain intro"><p><b>${L("New here?", "New here?")}</b> ${L("Read the <a href=\"#/learn\">Beginner's guide</a> (10 minutes), or search a ticker above.", "Start with the <a href=\"#/learn\">Beginner's guide</a> (10 minutes).")}</p><button type="button" class="close" data-close-intro aria-label="Close this message">✕</button></div>`}
+      <div id="live-strip" class="small muted" ${room("live-strip", 44)}></div>
+      ${seen("introClosed") ? "" : `<div class="card plain intro"><p><b>${L("New here?", "New here?")}</b> ${L(`Read the <a href=\"#/learn\">Beginner's guide</a> (${window.PLAIN.MINUTES.guide} minutes), or search a ticker above.`, `Start with the <a href=\"#/learn\">Beginner's guide</a> (${window.PLAIN.MINUTES.guide} minutes).`)}</p><button type="button" class="close" data-close-intro aria-label="Close this message">✕</button></div>`}
       <div class="card" id="home-watch"></div>
       <div class="grid g2">
-        <div class="card"><h2>${L("Highest scores, 1-year horizon", "Best 5 scores for the next year")}</h2><div id="top-year">${listHTML(best, { short: true })}</div></div>
-        <div class="card"><h2>${L("Highest quick-trade scores, up to 5 trading days", "Best 5 scores for a quick trade (up to a week)")}</h2><div id="top-quick" style="min-height:320px"></div></div>
+        <div class="card"><h2>${L("Highest scores, 1-year horizon", "Best 5 scores for the next year")}</h2><div id="top-year">${best()}</div></div>
+        <div class="card"><h2>${L("Highest quick-trade scores, up to 5 trading days", "Best 5 scores for a quick trade (up to a week)")}</h2><div id="top-quick" ${room("top-quick", 320)}></div></div>
       </div>
       <p><a class="btn primary big" href="#/invest">${L("Invest my money: build a portfolio for your amount", "Invest my money: get a plan for your amount")}</a></p>
       <p class="notice small">${L("Model estimates from public data: probabilities, not guarantees, and not investment advice. <a href=\"#/method\">Methodology</a>.", "These are computer estimates from public data: odds, not promises, and not advice on what to buy. <a href=\"#/method\">How it works</a>.")}</p>
-      <div id="experts-home" style="min-height:120px"></div>
+      <div id="experts-home" ${room("experts-home", 120)}></div>
       <div class="card" id="all">
         <h2>${L("Rankings", "Every share and fund, in order")}</h2>
         <div id="all-list"></div>
@@ -277,37 +344,50 @@
     const close = box.querySelector("[data-close-intro]");
     if (close) close.onclick = () => { try { localStorage.setItem("introClosed", "1"); } catch (e) { /* private browsing */ } close.parentElement.remove(); };
     drawAll(box);
-    homeWatch(box);
+    const watched = homeWatch(box);
     liveRows();
+    // another value method: only the scores are written again, and the switch stays under the finger
+    again = async () => {
+      await loadIndex();
+      if (!document.body.contains(box)) return;
+      still(() => box.querySelector("#all-list [data-vm]"), () => { box.querySelector("#top-year").innerHTML = best(); watched(true); drawAll(box); });
+      liveRows();
+      const b = box.querySelector(`#all-list [data-vm="${vmode()}"]`);
+      if (b) b.focus({ preventScroll: true });
+    };
     // the two blocks that need more files come after the rest is on the screen
     const later = (el, f) => { const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); f(el); } }, { rootMargin: "300px" }); io.observe(el); };
     later(box.querySelector("#top-quick"), topQuick);
-    later(box.querySelector("#experts-home"), async (el) => { try { await need("news"); await window.EXPERTS.homeCard(el); } catch (e) { /* only an extra */ } el.style.minHeight = ""; });
+    later(box.querySelector("#experts-home"), async (el) => { const d = document.createElement("div"); try { await need("news"); await window.EXPERTS.homeCard(d); } catch (e) { /* only an extra */ } fill(el, () => { el.replaceChildren(...d.childNodes); el.style.minHeight = ""; }); });
   }
   function homeWatch(box) {
-    const show = () => {
+    let drawn = null;                                       // the list as it was drawn. A star taken away leaves its row, so the next row does not slide under the finger
+    const show = (all) => {
       const el = box.querySelector("#home-watch");
       if (!el || !document.body.contains(el)) { document.removeEventListener("watch:change", show); return; }
-      const idx = state.byId(), xs = window.WATCH.list().map((id) => idx.get(id)).filter(Boolean);
+      const idx = state.byId(), xs = window.WATCH.list().map((id) => idx.get(id)).filter(Boolean), link = el.querySelector("[data-all]"), text = L(`All ${xs.length}`, `See all ${xs.length}`);
+      if (all !== true && drawn && drawn.length && xs.every((x) => drawn.includes(x.id))) { if (link) link.innerHTML = text; return; }
+      drawn = xs.map((x) => x.id);
       el.classList.toggle("hint", !xs.length);
-      el.innerHTML = xs.length ? `<h2>${L("Watchlist", "Your Watchlist")}</h2><div data-list></div>${xs.length > 5 ? `<p><a class="btn" href="#/watch">${L(`All ${xs.length}`, `See all ${xs.length}`)}</a></p>` : ""}`
+      el.innerHTML = xs.length ? `<h2>${L("Watchlist", "Your Watchlist")}</h2><div data-list></div>${xs.length > 5 ? `<p><a class="btn" href="#/watch" data-all>${text}</a></p>` : ""}`
         : `<p class="small"><span aria-hidden="true">☆</span> ${L("Select the star next to a security to keep it here.", "Tap the star next to any share to keep it here.")}</p>`;
       if (xs.length) drawList(el.querySelector("[data-list]"), xs.slice(0, 5), { short: true });
     };
     document.addEventListener("watch:change", show);
     show();
+    return show;
   }
   async function topQuick(el) {
     try {
       await need("lists");
       const LS = window.LIVESCORE, G = await LS.load(["US", "HK"]);
       if (!document.body.contains(el)) return;
-      const rows = G && G.rows ? state.index.filter((x) => !x.li).map((x) => [LS.row(x.id), x]).filter(([g]) => g && isNum(g.g)).sort((a, b) => (b[0].g + (b[0].raw || 0) / 1000) - (a[0].g + (a[0].raw || 0) / 1000)).slice(0, 5) : [];
+      const rows = G && G.rows ? state.index.filter((x) => !x.li).map((x) => [LS.row(x.id), x]).filter(([g, x]) => g && isNum(g.g) && !C.thin(x)).sort((a, b) => (b[0].g + (b[0].raw || 0) / 1000) - (a[0].g + (a[0].raw || 0) / 1000)).slice(0, 5) : [];
       if (!rows.length) { el.innerHTML = `<p class="muted small">${L("Quick-trade scores appear after the next update.", "The quick-trade scores appear after the next update.")}</p>`; return; }
       const PILL = { Buy: "pill-total", Watch: "pill-warn", Avoid: "pill-na" };
-      el.innerHTML = `<table class="rows short"><thead><tr><th>${L("Security", "Name")}</th><th class="num">Price</th><th class="num">Score</th><th>Label</th><th><span class="sr">Watchlist</span></th></tr></thead><tbody>${rows.map(([g, x]) => `<tr class="click" data-id="${esc(x.id)}"><td class="r-n"><a href="${C.stockHref(x.id, "trade")}"><b>${esc(x.s)}</b> ${esc(x.n)}</a><div class="muted small r-sub">${subLine(x)}</div></td><td class="num r-p" data-lp="${esc(x.id)}">${priceCell(x)}</td><td class="num r-s"><b>${g.g}</b></td><td class="r-r"><span class="pill ${PILL[g.v] || "pill-na"}">${esc(g.v)}</span></td><td class="r-w">${window.WATCH.button(x.id, x.n || x.s)}</td></tr>`).join("")}</tbody></table>
+      const html = `<table class="rows short"><thead><tr><th>${L("Security", "Name")}</th><th class="num">Price</th><th class="num">Score</th><th>Label</th><th><span class="sr">Watchlist</span></th></tr></thead><tbody>${rows.map(([g, x]) => `<tr class="click" data-id="${esc(x.id)}"><td class="r-n"><a href="${C.stockHref(x.id, "trade")}"><b>${esc(x.s)}</b> ${esc(x.n)}</a><div class="muted small r-sub">${subLine(x)}</div></td><td class="num r-p" data-lp="${esc(x.id)}">${priceCell(x)}</td><td class="num r-s"><b>${g.g}</b></td><td class="r-r"><span class="pill ${PILL[g.v] || "pill-na"}">${esc(g.v)}</span></td><td class="r-w">${window.WATCH.button(x.id, x.n || x.s)}</td></tr>`).join("")}</tbody></table>
         <p class="small"><a href="#/quick">${L("All quick trades, with target range and stop-loss", "See all quick trades, with target price and stop")}</a></p>`;
-      el.style.minHeight = "";
+      fill(el, () => { el.innerHTML = html; el.style.minHeight = ""; });
     } catch (e) { el.innerHTML = `<p class="muted small">${L("Quick-trade scores could not be loaded.", "The quick-trade scores could not be loaded.")} <a href="#/quick">Quick trades</a></p>`; }
   }
   // the whole list with its filters; only this block is drawn again when a filter changes
@@ -321,7 +401,7 @@
     el.innerHTML = `
       <div class="tabs" role="group" aria-label="Market">${tab("market", "ALL", state.market, "All markets")}${tab("market", "US", state.market, "United States")}${tab("market", "HK", state.market, "Hong Kong")}</div>
       <div class="controls"><label>${L("Sort by", "Put in order of")}<select id="sort">${Object.entries(SORTS).map(([k, v]) => L.opt(k, v[0][0], v[0][1], k === state.sort)).join("")}</select></label>
-        <button type="button" class="btn phone-only" data-more aria-pressed="${!!state.more}">${L("More numbers", "More numbers")}</button></div>
+        ${moreButton()}</div>
       <details class="filters"${state.filters ? " open" : ""}><summary>${L("Filters and valuation method", "More choices: funds, ratings, value method")}</summary>
         <div class="tabs" role="group" aria-label="Stocks or ETFs">${tab("kind", "ALL", state.kind, "Stocks and ETFs")}${tab("kind", "S", state.kind, "Stocks")}${tab("kind", "ETF", state.kind, "ETFs")}</div>
         <div class="tabs" role="group" aria-label="Rating">${["ALL", "Strong Buy", "Buy", "Hold", "Reduce", "Avoid"].map((k) => tab("rating", k, state.rating, k === "ALL" ? "All ratings" : k)).join("")}</div>
@@ -335,8 +415,8 @@
           "Price: the latest price from the live feed when the market has traded since the last full update, otherwise the last closing price; below it, how much it changed that day. A typical 1-day move is what about 2 days in 3 stay within. The orange tag marks funds that use borrowed money or bet on falls (leveraged or inverse ETFs).")}</details>`;
     el.querySelectorAll("[data-f]").forEach((b) => b.onclick = () => { state[b.dataset.f] = b.dataset.v; state.shown = PAGE_ROWS; drawAll(box); liveRows(); el.querySelector(`[data-f="${b.dataset.f}"][data-v="${b.dataset.v}"]`).focus({ preventScroll: true }); });
     el.querySelector("#sort").onchange = (e) => { state.sort = e.target.value; state.shown = PAGE_ROWS; drawAll(box); liveRows(); el.querySelector("#sort").focus({ preventScroll: true }); };
-    el.querySelector(".filters").ontoggle = (e) => { state.filters = e.target.open; };
-    el.querySelector("[data-more]").onclick = (e) => { state.more = !state.more; e.currentTarget.setAttribute("aria-pressed", state.more); const t = el.querySelector("table.rows"); if (t) t.classList.toggle("more", state.more); };
+    el.querySelector(".filters").ontoggle = (e) => { state.filters = e.target.open; keepList(); };
+    keepList();
     const next = el.querySelector("[data-next]");
     if (next) next.onclick = () => { const n = state.shown; state.shown += PAGE_ROWS; drawAll(box); liveRows(); const a = el.querySelectorAll("tbody tr")[n]; if (a) a.querySelector("a").focus({ preventScroll: true }); };
     bindValueSwitch(el);
@@ -525,7 +605,8 @@
         if (stop()) return;
         const same = state.index.filter((x) => x.s.toUpperCase() === C.normalise(id));      // "#/stock/0939" or "#/stock/aapl"
         if (same.length === 1 && same[0].id !== id) { location.replace(C.stockHref(same[0].id, tab)); return; }
-        notFound(box, id); setTitle("Not covered"); return;
+        if (state.byId().get(id)) throw e;                  // the site covers it, only its file did not arrive
+        setTitle("Not covered"); await notFound(box, id, stop); return;
       }
       state.stocks[id] = r;
     }
@@ -935,17 +1016,22 @@
   }
   // the answer in a few words, from the same figures as the tables below it
   function verdict(us, hk) {
-    // every word follows the figures of the tables below it: the share inside the range, the test of the range, and the test against a simple guess
+    // every word follows the figures of the tables below it: the test against a simple guess, the share inside the range, and the test of the range
     const M = [["the US", us], ["Hong Kong", hk]].filter(([, m]) => m && m.status === "ok" && m.evaluation), R = M.filter(([, m]) => isNum((m.evaluation.band_80 || {}).fail_rate));
-    if (!R.length) return "";
-    const rng = R.map(([n, m]) => `${pct(1 - m.evaluation.band_80.fail_rate, 0)} in ${n}`).join(" and "), near = R.every(([, m]) => Math.abs(0.2 - m.evaluation.band_80.fail_rate) <= 0.05), no = R.filter(([, m]) => m.evaluation.band_80.pass === false).map(([n]) => n).join(" and ");
-    const pick = M.map(([n, m]) => { const dm = m.evaluation.diebold_mariano || {}, good = dm.pvalue < 0.05 && m.evaluation.r2_oos > 0;
-      return !(m.selected || []).length ? [`in ${n} no signal passed the test, so no view is taken`, `in ${n} no clue passed the test, so the site does not claim to know which shares will win there`]
-        : !isNum(dm.pvalue) ? null : good ? [`in ${n} the forecasts beat a no-skill benchmark (p = ${num(dm.pvalue, 3)})`, `in ${n} the forecasts were reliably better than a simple guess (p = ${num(dm.pvalue, 3)})`]
-          : [`in ${n} the forecasts were not significantly better than a no-skill benchmark (p = ${num(dm.pvalue, 3)})`, `in ${n} the forecasts were not reliably better than a simple guess (p = ${num(dm.pvalue, 3)})`]; }).filter(Boolean);
-    const both = (i) => pick.map((x) => x[i]).join("; ");
-    return `<div class="card plain">${L.p(`<b>Verdict.</b> 1-year ranges: 80% intervals contained ${rng} of past outcomes, ${near ? "close to nominal" : "off target"}${no ? `, though the formal test still rejects them in ${no}` : ""}. Stock selection: ${both(0)}. Short-horizon direction is close to random.`,
-      `<b>In short:</b> when the site called a range for the year ahead "80% likely", the price ended inside it this often: ${rng}. ${near ? "That is close" : "That is off"}${no ? `, but a strict test still finds the difference in ${no} too big to be luck` : ""}. Picking winners is much harder: ${both(1)}. Which way a price goes in the next days is close to a coin flip.`)}</div>`;
+    const dm = (m) => m.evaluation.diebold_mariano || {}, T = M.filter(([, m]) => isNum(dm(m).pvalue)), sure = ([, m]) => dm(m).pvalue < 0.05, up = ([, m]) => m.evaluation.r2_oos > 0;
+    if (!R.length || !T.length) return "";
+    const both = (xs) => xs.map(([n]) => n).join(" and "), good = T.filter((x) => sure(x) && up(x)), worse = T.filter((x) => sure(x) && !up(x)), same = T.filter((x) => !sure(x));
+    const say = [[good, "better than", "reliably better than"], [same, "no better than", "no better than"], [worse, "worse than", "worse than"]].filter(([xs]) => xs.length);
+    const picks = (i, guess) => say.map((g) => `${g[i]} ${guess} in ${both(g[0])}`).join(" and ");
+    const rng = (unit) => R.map(([n, m], i) => `${pct(1 - m.evaluation.band_80.fail_rate, 0)}${i ? "" : unit} in ${n}`).join(" and "), near = R.every(([, m]) => Math.abs(0.2 - m.evaluation.band_80.fail_rate) <= 0.05), no = R.filter(([, m]) => m.evaluation.band_80.pass === false);
+    const yes = !good.length ? "No." : good.length === T.length ? "Yes." : "Only in part.";
+    const how = T.map(([n, m]) => { const e = m.evaluation, k = `${n}: R² ${pct(e.r2_oos, 2)}, p ${dm(m).pvalue < 0.001 ? "below 0.001" : "= " + num(dm(m).pvalue, 3)}`, none = !(m.selected || []).length;
+      return [k + (none ? "; no signal is validated, so the 1-year forecasts there carry no stock-selection view" : ""), k + (none ? "; no clue passed the test, so the site does not claim to know which shares will win there" : "")]; });
+    return `<div class="card plain" id="verdict">${L.p(`<b>${yes} The 1-year stock-selection forecasts were ${picks(1, "a no-skill benchmark")}.</b> The 80% intervals were ${near ? "close to nominal" : "off target"}: they contained ${rng(" of past outcomes")}.`,
+      `<b>${yes} At picking which shares would do best over a year, the forecasts were ${picks(2, "a simple guess")}.</b> The ranges called "80% likely" were ${near ? "nearly right" : "not right"}: the price ended inside them ${rng(" of the time")}.`)}
+      <details class="small"><summary>${L("The tests behind this verdict", "How we know this")}</summary>
+        ${L.p(`Out-of-sample R² against a no-skill benchmark and the Diebold-Mariano test (p below 0.05 = a reliable difference). ${how.map((x) => x[0]).join(". ")}.${no.length ? ` The formal test of the 80% intervals still rejects them in ${both(no)}.` : ""} Short-horizon direction is close to random; see the tables of the short-horizon models.`,
+          `We replayed the forecasts on past years and compared them with a simple guess. R² is how much of the later price moves they explained, over 0% = better than the guess; p under 0.05 means the difference is too big to be luck. ${how.map((x) => x[1]).join(". ")}.${no.length ? ` A strict test also finds that the ranges in ${both(no)} miss 80% by more than luck would.` : ""} Which way a price goes in the next days is close to a coin flip: see the short-term tables below.`)}</details></div>`;
   }
   // ------------------------------------------------------------------ method & track pages
   // a short list of contents for the long pages
@@ -962,7 +1048,7 @@
       ${toc([["m-now", L("The site today", "The site today")], ["m-steps", L("Methodology", "How the numbers are made, step by step")]].concat(cats.map((c, i) => ["m-c" + i, catName(c)])))}
       <div class="card" id="m-now"><h2>${L("The site today", "The site today")}</h2><div class="grid g4">
         ${stat("Securities covered", "Stocks and ETFs covered", (state.index || []).length.toLocaleString(), L(`US ${counts.US} · HK ${counts.HK} · incl. ${counts.ETF} ETFs`, `US ${counts.US} · HK ${counts.HK} · of which ETFs ${counts.ETF}`))}
-        ${stat("Last model run", "Last full update", esc((meta.generated_utc || "–").replace("T", " ").replace("+00:00", "")) + " UTC", isNaN(Date.parse(meta.generated_utc)) ? "" : C.ago(meta.generated_utc))}
+        ${stat("Last model run", "Last full update", esc(C.ownTime(meta.generated_utc)), isNaN(Date.parse(meta.generated_utc)) ? "" : C.ago(meta.generated_utc))}
         ${stat("Risk-free rate, 1 year", "Safe interest rate, 1 year", `US ${pct(rf.US, 2)} · HK ${pct(rf.HK, 2)}`)}
         ${stat("Coverage stage", "What is covered so far", meta.phase === "all" ? L("All listed stocks", "All listed stocks") : meta.phase === "phase1" ? L("Largest stocks (phase 1)", "The largest companies (first stage)") : esc(meta.phase || "–"))}</div>
         ${L.p("All figures come from a quantitative model on public data, refreshed after each market close; prices and quick-trade scores every few minutes while the market trades. Forecasts are probability intervals, not guarantees, and this is not investment advice. Short-horizon volatility intervals are validated on the <a href=\"#/track\">Track record</a> page; short-horizon direction is close to random.",
@@ -1029,11 +1115,14 @@
   // ------------------------------------------------------------------ the frame around every page: menus, colours, where the reader is
   const learnBtn = document.getElementById("learn-btn"), moreBtn = document.getElementById("more-btn");
   const MENUS = [[learnBtn, document.getElementById("learn-menu")], [moreBtn, document.getElementById("more-sheet")]];
-  function menu(btn, on) { const m = MENUS.find(([b]) => b === btn)[1]; m.hidden = !on; btn.setAttribute("aria-expanded", on ? "true" : "false"); document.body.classList.toggle("sheet-open", !document.getElementById("more-sheet").hidden); }
+  function menu(btn, on) { const m = MENUS.find(([b]) => b === btn)[1]; m.hidden = !on; btn.setAttribute("aria-expanded", on ? "true" : "false"); behind(!document.getElementById("more-sheet").hidden); }
+  // while the sheet with more pages is open, the page behind it can be reached neither by a tap nor by the Tab key
+  function behind(open) { document.body.classList.toggle("sheet-open", open); document.querySelectorAll(".skip, header.top, main, footer, #to-top").forEach((x) => { x.inert = open; }); }
   const closeMenus = () => MENUS.forEach(([b, m]) => { if (!m.hidden) menu(b, false); });
   MENUS.forEach(([b, m]) => { b.onclick = () => { const on = m.hidden; closeMenus(); menu(b, on); if (on) m.querySelector("a").focus(); }; });
   document.addEventListener("click", (e) => { MENUS.forEach(([b, m]) => { if (!m.hidden && !b.contains(e.target) && (!m.contains(e.target) || e.target === m)) menu(b, false); }); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") MENUS.forEach(([b, m]) => { if (!m.hidden) { menu(b, false); b.focus(); } }); });
+  addEventListener("resize", () => { if (!moreBtn.getClientRects().length) menu(moreBtn, false); });       // a wide window has no bottom bar and no sheet
   // light, dark or automatic (site/lang.js keeps the choice)
   const themeButtons = () => document.querySelectorAll("[data-theme-btn]").forEach((b) => { const on = b.dataset.themeBtn === L.theme(); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false"); });
   document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-theme-btn]"); if (b) L.setTheme(b.dataset.themeBtn); });
@@ -1056,10 +1145,10 @@
 
   // ------------------------------------------------------------------ where the reader was on each page: Back returns to the same place
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";
-  let spot = null, moving = true, places = {};
-  try { places = JSON.parse(sessionStorage.getItem("places") || "{}"); } catch (e) { places = {}; }
+  let spot = null, moving = true;
+  const places = tabStore("places");
   window.addEventListener("scroll", () => { upBtn.hidden = window.scrollY < 2500; if (!moving && spot) places[spot] = Math.round(window.scrollY); }, { passive: true });
-  window.addEventListener("pagehide", () => { try { sessionStorage.setItem("places", JSON.stringify(places)); } catch (e) { /* private browsing */ } });
+  window.addEventListener("pagehide", () => { measure(); keepTab("places", places); });
   // null: a page opened by a link. A number: the reader came back to it, and this is where they were
   function visit() {
     const k = history.state && history.state.k;
@@ -1069,11 +1158,13 @@
     return null;
   }
   // parts of a page arrive one after the other, so the place is kept for a moment, until the reader moves
+  let held = null;
   function hold(y) {
     let n = 0;
-    const evs = ["wheel", "touchstart", "keydown", "pointerdown"], stop = () => { n = 99; };
+    held = y;
+    const evs = ["wheel", "touchstart", "keydown", "pointerdown"], stop = () => { n = 99; }, me = turn;
     evs.forEach((e) => window.addEventListener(e, stop, { once: true, passive: true }));
-    const step = () => { if (n >= 15) { moving = false; evs.forEach((e) => window.removeEventListener(e, stop)); return; } n++; if (Math.abs(window.scrollY - y) > 2) window.scrollTo(0, y); setTimeout(step, 100); };
+    const step = () => { if (n >= 15 || me !== turn) { evs.forEach((e) => window.removeEventListener(e, stop)); if (me === turn) { held = null; moving = false; } return; } n++; if (Math.abs(window.scrollY - held) > 2) window.scrollTo(0, held); setTimeout(step, 100); };
     step();
   }
 
@@ -1090,19 +1181,20 @@
     home: homePage,
     quick: async (box) => { const el = titled(box, "Quick trades"); await need("quick"); await window.QUICK.page(el); },
     experts: async (box) => { const el = titled(box, "YouTube &amp; news"); await Promise.all([need("news"), loadIndex()]); await window.EXPERTS.page(el); },
-    watch: async (box) => { await loadIndex(); box.innerHTML = `<h1>Watchlist</h1><div></div>`; window.WATCH.page(box.lastElementChild, (ids) => ids.map((id) => state.byId().get(id)).filter(Boolean), (el, rows) => drawList(el, rows, {})); },
+    watch: async (box) => { await loadIndex(); box.innerHTML = `<h1>Watchlist</h1><div></div>`; window.WATCH.page(box.lastElementChild, (ids) => ids.map((id) => state.byId().get(id)).filter(Boolean), (el, rows) => { el.innerHTML = `<p class="phone-only">${moreButton()}</p><div></div>`; drawList(el.lastElementChild, rows, {}); }); },
     invest: async (box) => { const el = titled(box, "Invest my money"); await Promise.all([need("year"), loadIndex()]); await window.INVEST.investPage(el); },
     learn: async (box) => { const el = titled(box, "Beginner's guide"); await need("learn"); el.innerHTML = window.PLAIN.guide(window.SIMPLE.proGuide()); contents(el); },
     pro: async (box) => { const el = titled(box, "Think like a pro"); await need("company", "news"); await window.PRO.page(el); contents(el); },
     maths: async (box, at) => { const el = titled(box, "Learn the maths"); await need("score"); await window.SCHOOL.page(el, at.arg); },
     method: methodPage,
     track: trackPage,
-    unknown: async (box, at) => { await loadIndex(); notFound(box, at.text); },
+    unknown: noPage,
   };
-  let turn = 0;
+  let turn = 0, again = null;                                // again(): the open page with another value method, without building it anew
   async function route() {
-    const at = C.address(location.hash), no = ++turn, stop = () => no !== turn;
-    if (!at) return;                                          // "#something": not a page (openPart() goes there)
+    const at = C.address(location.hash) || (turn ? null : { page: "unknown" });
+    if (!at) return;                                          // "#something" while a page is open: a block of that page (openPart() goes there)
+    const no = ++turn, stop = () => no !== turn;
     moving = true;
     const back = visit();
     closeMenus(); closeSuggest(); q.value = ""; mark(at);
@@ -1117,7 +1209,8 @@
       if (back !== null) hold(back); else { if (window.scrollY > top) window.scrollTo(0, top); if (go2) openPart(go2); moving = false; }
       return;
     }
-    cur = null;
+    cur = null; again = null; held = null;
+    measure();
     box = document.createElement("div"); box.className = "page"; box.dataset.page = at.page;
     box.innerHTML = `<div class="skel" style="height:44px;width:60%"></div><div class="card skel" style="height:260px"></div><div class="card skel" style="height:420px"></div><p class="sr" role="status">Loading</p>`;
     app.replaceChildren(box);
@@ -1131,7 +1224,7 @@
   }
   const barHeight = () => document.querySelector("header.top").offsetHeight;
   // the same page again (another value method): the reader stays where they are
-  function redraw() { const y = window.scrollY; if (spot) places[spot] = Math.round(y); return route(); }
+  function redraw() { if (again) return again(); const y = window.scrollY; if (spot) places[spot] = Math.round(y); return route(); }
   window.addEventListener("hashchange", route);
   route();
 })();

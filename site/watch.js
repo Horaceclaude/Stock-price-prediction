@@ -29,17 +29,27 @@
       b.querySelector(".st-i").textContent = on ? "★" : "☆"; if (t) t.textContent = on ? "Saved" : "Save";
     });
   }
-  document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-watch]"); if (b) { e.preventDefault(); toggle(b.dataset.watch); } });
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest("[data-watch]");
+    if (!b) return;
+    e.preventDefault();
+    const y = b.getBoundingClientRect().top;
+    toggle(b.dataset.watch);
+    if (b.isConnected) window.scrollBy(0, b.getBoundingClientRect().top - y);      // the list above it grew: the tapped row stays under the finger
+  });
   document.addEventListener("watch:change", paint);
   window.addEventListener("storage", (e) => { if (e.key === KEY || e.key === null) document.dispatchEvent(new CustomEvent("watch:change")); });      // changed in another tab
 
   const NOTE = L("Kept only in this browser: not on other devices, and gone if you clear this site's data.", "Saved only in this browser. You won't see it on another phone or computer, and it is gone if you clear your browser's data for this site.");
   // the page #/watch. rows(ids): the list's rows; draw(box, rows): the site's list (site/app.js)
   function page(box, rows, draw) {
+    let drawn = null;                                  // a star taken away leaves its row until the page is opened again: the next row must not slide under the finger, and a second tap puts it back
     const show = () => {
       if (!document.body.contains(box)) { document.removeEventListener("watch:change", show); return; }
       const xs = rows(list()), y = window.scrollY;
-      box.innerHTML = xs.length ? `<div class="card"><div data-list></div><p class="small muted">${NOTE}</p></div>`
+      if (drawn && drawn.length && xs.every((x) => drawn.includes(x.id))) return;
+      drawn = xs.map((x) => x.id);
+      box.innerHTML = xs.length ? `<div id="live-strip" class="small muted" style="min-height:44px"></div><div class="card"><div data-list></div><p class="small muted">${NOTE}</p></div>`
         : `<div class="card empty"><p class="big" aria-hidden="true">☆</p><p><b>${L("No securities on the Watchlist yet.", "Nothing here yet.")}</b></p><p>${L("Select the star ☆ next to any security to keep it here with its latest price, score and rating.", "Tap the star ☆ next to any share or fund. It then stays here, with its latest price, score and rating.")}</p>
           <p><a class="btn primary" href="#/">${L("Open the rankings", "Choose from the list")}</a></p><p class="small muted">${NOTE}</p></div>`;
       if (xs.length) draw(box.querySelector("[data-list]"), xs);

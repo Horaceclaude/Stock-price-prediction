@@ -98,7 +98,7 @@ jobs:
         if: always()
         run: |
           [ -f build/data/index.json ] || exit 0
-          parts="site scripts/quick_grades.js scripts/quick_stats.json scripts/quick_midday.json scripts/news_rules.js scripts/score_and_news.sh"
+          parts="site scripts/quick_grades.js scripts/quick_stats.json scripts/quick_midday.json scripts/news_rules.js scripts/score_and_news.sh scripts/search_names.py"
           if git fetch -q --depth 1 origin main && ! git diff --quiet HEAD FETCH_HEAD -- $parts; then
             git checkout -q FETCH_HEAD -- $parts && cp -r site/* build/ && echo "page code of $(git rev-parse --short FETCH_HEAD)"
           fi

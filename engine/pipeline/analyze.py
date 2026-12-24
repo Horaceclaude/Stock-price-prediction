@@ -239,6 +239,13 @@ def latest_fy(fund: pd.DataFrame) -> tuple[dict, dict, list[dict]]:
     return cur, prev, recs
 
 
+def traded_days(px: pd.DataFrame) -> int | None:
+    """On how many of the last 60 trading days the security changed hands: a price that nobody trades stands still, and the lists on the
+    website say so (thin() in site/pagecore.js). None: the price source sends no volumes for it."""
+    v = pd.to_numeric(px["volume"], errors="coerce") if "volume" in px else pd.Series(dtype=float)
+    return int((v.iloc[-60:] > 0).sum()) if (v > 0).any() else None
+
+
 def analyze(bundle: dict, ctx: dict) -> dict:
     meta = bundle["meta"]
     px = bundle["prices"]
@@ -259,7 +266,8 @@ def analyze(bundle: dict, ctx: dict) -> dict:
            "stale_days": int(meta.get("stale_days") or 0), "is_etf": is_etf,
            # the step its last 40 days' prices actually use (site/metrics.js shows prices to that many decimals)
            "price_step": MS.observed_step(px[["open", "high", "low", "close"]].iloc[-40:].to_numpy(float).ravel(),
-                                          MS.tick_size(meta["market"], float(price), etp))}
+                                          MS.tick_size(meta["market"], float(price), etp)),
+           "traded_60": traded_days(px)}
     if is_etf:
         out["etf"] = {"category": meta.get("etf_category"), "leverage": lev, "leveraged_inverse": li,
                       "covered_call": bool(meta.get("covered_call"))}
