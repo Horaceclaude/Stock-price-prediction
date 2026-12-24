@@ -1,4 +1,6 @@
 """The price parser must drop a still-trading (partial) day and keep completed ones."""
+from datetime import date, datetime, timezone
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -205,3 +207,76 @@ def test_days_the_price_source_loses_are_kept_from_the_previous_download():
     half = frame([("2026-12-17", 6.71, 9e5), ("2026-12-22", 6.49, 2e6)])
     assert keep_known_days(half, old)[1] == 0 and keep_known_days(half, old)[0] is half
     assert keep_known_days(new, None)[1] == 0
+
+
+# ------------------------------------------------------------------ trading days the price source loses
+def days_frame(days, close=100.0):
+    return pd.DataFrame([{"open": close + i, "high": close + i + 1, "low": close + i - 1, "close": close + i, "volume": 1e6, "adjclose": close + i, "dividend": 0.0}
+                         for i, _ in enumerate(days)], index=pd.to_datetime(days))
+
+
+def test_a_lost_trading_day_is_seen_and_holidays_are_not():
+    from engine.data.prices import complete_to, holidays, lost_days
+    assert "2026-12-25" in holidays()["US"] and "2026-12-25" in holidays()["HK"]
+    full = days_frame(["2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23"])
+    gap = full.drop(pd.Timestamp("2026-12-22"))
+    assert lost_days(full.index, "US") == [] and complete_to(full.index, "NVDA") == date(2026, 12, 23)
+    assert lost_days(gap.index, "US") == [date(2026, 12, 22)] and complete_to(gap.index, "NVDA") == date(2026, 12, 21)
+    # Christmas and the weekend behind it are no gap; a day before the list of holidays begins (1 December 2026) is never judged
+    xmas = days_frame(["2026-12-22", "2026-12-23", "2026-12-24", "2026-12-28"])
+    assert lost_days(xmas.index, "US") == [] and lost_days(xmas.index, "HK") == []
+    assert lost_days(days_frame(["2026-11-20", "2026-11-25", "2026-11-30", "2026-12-01"]).index, "US") == []
+    # a gap more than 4 trading days back doesn't ask for a new download every night; a currency has no trading days
+    old = days_frame(["2026-12-14", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23"])
+    assert lost_days(old.index, "US") == [date(2026, 12, 15)] and complete_to(old.index, "NVDA") == date(2026, 12, 23)
+    assert complete_to(gap.index, "HKDUSD=X") == date(2026, 12, 23)
+
+
+def test_a_lost_us_day_is_kept_from_the_copy_before_and_asked_for_again(tmp_path, monkeypatch):
+    """23 Dec 2026, 21:30 UTC: Yahoo's US histories had 23 Dec but not 22 Dec, which was back some hours later."""
+    import os
+    import time
+    from engine import config
+    from engine.data import prices as PX
+    days = [d.date().isoformat() for d in pd.bdate_range("2026-12-01", "2026-12-23")]
+    full = days_frame(days)
+    answer = {"df": full.drop(pd.Timestamp("2026-12-22"))}
+    monkeypatch.setattr(config, "CACHE", tmp_path)
+    monkeypatch.setattr(PX, "_parse_chart", lambda j, now=None: answer["df"].copy())
+    asked = []
+
+    class Web:
+        def get_json(self, *a, **k):
+            asked.append(1)
+            return {"chart": {"result": [{"meta": {}}]}}
+    now = datetime(2026, 12, 23, 21, 40, tzinfo=timezone.utc).timestamp()
+    monkeypatch.setattr(time, "time", lambda: now)
+    (tmp_path / "prices").mkdir()
+    # with the copy of the evening before, the day stays
+    f = tmp_path / "prices" / "NVDA.parquet"
+    full.iloc[:-1].to_parquet(f)
+    os.utime(f, (now - 86400, now - 86400))
+    out = PX.price_history(Web(), "NVDA")
+    assert len(asked) == 1 and list(out.index) == list(full.index) and out.loc["2026-12-22", "close"] == full.loc["2026-12-22", "close"]
+    # without one the day is missing: the copy counts as complete only up to 21 Dec, so it is asked for again an hour later, and is then whole
+    f.unlink()
+    assert pd.Timestamp("2026-12-22") not in PX.price_history(Web(), "NVDA").index and len(asked) == 2
+    os.utime(f, (now, now))
+    now += 1800
+    PX.price_history(Web(), "NVDA")
+    assert len(asked) == 2                                                        # within the hour it isn't asked for again
+    now += 3 * 3600
+    answer["df"] = full
+    assert list(PX.price_history(Web(), "NVDA").index) == list(full.index) and len(asked) == 3
+    os.utime(f, (now, now))
+    now += 3 * 3600
+    PX.price_history(Web(), "NVDA")
+    assert len(asked) == 3                                                        # complete: nothing to ask
+
+
+def test_days_that_many_names_lack_are_reported():
+    from engine.pipeline.collect import price_gaps
+    full = days_frame(["2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23"])
+    gap, b = full.drop(pd.Timestamp("2026-12-22")), lambda m, p: {"meta": {"market": m}, "prices": p}
+    assert price_gaps([b("US", gap)] * 9 + [b("US", full)] + [b("HK", full)] * 5) == {"US": {"2026-12-22": 9}}
+    assert price_gaps([b("HK", gap)] + [b("HK", full)] * 30) == {}                 # one name alone: a halt in its trading

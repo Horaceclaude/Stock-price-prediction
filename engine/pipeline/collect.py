@@ -16,7 +16,7 @@ from .. import config
 from ..data import fundamentals as F
 from ..data import hkex, sectors, us_extra
 from ..data.http import Http
-from ..data.prices import is_current, price_history, repair_from_exchange
+from ..data.prices import complete_to, is_current, lost_days, price_history, repair_from_exchange
 from ..equations import text_signals
 
 log = logging.getLogger(__name__)
@@ -305,7 +305,7 @@ def refresh_prices(http: Http, bundles: list[dict], deadline: float | None = Non
             except ValueError:
                 at = 0.0
         px0 = b.get("prices")
-        last_day = px0.index[-1].date() if px0 is not None and len(px0) else None
+        last_day = complete_to(px0.index, sym) if px0 is not None and len(px0) else None
         if is_current(at, sym, now, last_day=last_day):
             out["current"] += 1
             continue
@@ -330,6 +330,22 @@ def refresh_prices(http: Http, bundles: list[dict], deadline: float | None = Non
         if st is not None:
             os.utime(p, (st.st_atime, st.st_mtime))   # company data keeps its own age
         out["refreshed"] += 1
+    return out
+
+
+def price_gaps(bundles: list[dict], share: float = 0.05) -> dict[str, dict[str, int]]:
+    """{market: {trading day: names without a price that day}}, for the last ten trading days: the days that more than `share` of a
+    market's names lack. One name without a day is a halt in its trading; many at once are a fault of the price source."""
+    out: dict[str, dict[str, int]] = {}
+    for m in ("US", "HK"):
+        xs = [b["prices"].index for b in bundles if b["meta"].get("market") == m and b.get("prices") is not None and len(b["prices"])]
+        count: dict[str, int] = {}
+        for ix in xs:
+            for d in lost_days(ix, m):
+                count[d.isoformat()] = count.get(d.isoformat(), 0) + 1
+        bad = {d: n for d, n in sorted(count.items()) if n > share * len(xs)}
+        if bad:
+            out[m] = bad
     return out
 
 
