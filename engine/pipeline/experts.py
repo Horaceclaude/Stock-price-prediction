@@ -58,83 +58,8 @@ ZH_HEDGE = re.compile(r"點睇|點部署|點揀|點買|點走|邊隻|邊個|會�
 NEGATION = re.compile(r"\b(?:not|no longer|never|stop|don'?t|doesn'?t|isn'?t|aren'?t|won'?t|wasn'?t|no)\b(?:\s+\w+){0,2}\s*$", re.I)
 POS_RE = [re.compile(p, re.I) for p in POS]
 NEG_RE = [re.compile(p, re.I) for p in NEG]
-# News headlines use "buy", "sell", "sold", "cheap", "opportunity" for deals and price moves ("Microsoft to buy...",
-# "stocks sold off"), so for newsrooms only the language of analyst calls counts.
-# an upgrade or downgrade of a forecast, guidance or outlook ("upgrades its full-year revenue forecast", "China's
-# growth forecast", "2027 GDP forecast") is not a call on the shares; "upgrades Nvidia, citing strong guidance" is
-NOT_A_STOCK_CALL = (r"(?!\s+(?:its|their|the|his|her|this|next|full[- ]year|annual|fy\d*|20\d\d|q[1-4]|"
-                    r"(?:[\w&.-]+\s+)?[\w&.-]+['’]s)\b(?:\s+[\w-]+){0,3}?\s+(?:forecasts?|guidance|outlook|estimates?|"
-                    r"growth|credit|gdp|economy|economic)\b)")
-# nor is a credit-rating action (Moody's, Fitch, S&P Global Ratings): those rate the bonds, not the shares
-CREDIT_CONTEXT = re.compile(r"\b(?:moody['’]?s|fitch|s&p global ratings|credit rating|credit outlook|bond rating|"
-                            r"sovereign rating|rating agency)\b", re.I)
-# outperform / underperform count only as a rating ("upgraded to outperform", "an outperform rating"), not as
-# a market report ("tech stocks outperform as yields fall")
-RATING_LEAD = r"\b(?:to|at|an|rated|rates|reiterat\w*|maintain\w*|keep\w*|with an?|from) "
-STRICT_POS = [r"\bupgrade[sd]?\b" + NOT_A_STOCK_CALL, RATING_LEAD + r"outperform\b(?! the)", r"\boutperform rating\b",
-              r"\boverweight\b", r"\bstrong buy\b", r"\bbuy rating\b",
-              r"\brated? (?:it |the stock |shares )?(?:a )?buy\b", r"\bto buy\b(?= (?:from|at|rating))", r"\btop (?:stock )?picks?\b",
-              r"\bundervalued\b", r"\binitiat(?:e|es|ed|ing) (?:coverage )?(?:\w+ )?(?:with|at) (?:a |an )?(?:buy|overweight|outperform)\b",
-              r"\brais(?:e|es|ed|ing) (?:its |the |their )?(?:\w+ )?(?:fair value|price target)\b", r"\bprice target (?:raised|lifted|increased|hiked)\b"]
-STRICT_NEG = [r"\bdowngrade[sd]?\b" + NOT_A_STOCK_CALL, RATING_LEAD + r"underperform\b(?! the)", r"\bunderperform rating\b",
-              r"\bunderweight\b", r"\bsell rating\b", r"\bstrong sell\b",
-              r"\brated? (?:it |the stock |shares )?(?:a )?sell\b", r"\bto sell\b(?= (?:from|at|rating))", r"\bovervalued\b",
-              r"\binitiat(?:e|es|ed|ing) (?:coverage )?(?:\w+ )?(?:with|at) (?:a |an )?(?:sell|underweight|underperform)\b",
-              r"\bcut[s]? (?:its |the |their )?(?:\w+ )?(?:fair value|price target)\b", r"\b(?:slash|lower)(?:s|ed|es)? (?:its |the |their )?(?:\w+ )?price target\b",
-              r"\bprice target (?:cut|lowered|slashed|reduced)\b"]
-STRICT_POS_RE = [re.compile(p, re.I) for p in STRICT_POS]
-STRICT_NEG_RE = [re.compile(p, re.I) for p in STRICT_NEG]
-UP_DOWN_RE = (STRICT_POS_RE[0], STRICT_NEG_RE[0])          # "upgrades" / "downgrades"
-
-
-def _strict_skip(s: str) -> tuple:
-    return UP_DOWN_RE if CREDIT_CONTEXT.search(s) else ()
-
-
-def recheck_news_calls(arch: pd.DataFrame) -> pd.DataFrame:
-    """Archived news mentions that are no longer in the feed keep the tone they were given. When the strict rules
-    change, a call whose stored call words no longer count (and that no stated value decided) becomes
-    "mentioned, no call", so the page never shows a call that tonight's rules would not make."""
-    if not len(arch) or "kind" not in arch.columns or "words" not in arch.columns:
-        return arch
-    rx = STRICT_POS_RE + STRICT_NEG_RE
-    arch = arch.copy()
-    up = pd.to_numeric(arch["upside"], errors="coerce") if "upside" in arch.columns else pd.Series(np.nan, index=arch.index)
-    for i in arch.index[(arch["kind"] == "news") & arch["tone"].isin(["positive", "negative", "mixed"])]:
-        if np.isfinite(up[i]) and abs(up[i]) >= 0.10:
-            continue                                   # decided by a stated value, not by words
-        words = [w for w in str(arch.at[i, "words"] or "").split("|") if w and w != "nan"]
-        ev = arch.at[i, "evidence"] if "evidence" in arch.columns and isinstance(arch.at[i, "evidence"], str) else ""
-        skip = _strict_skip(norm(ev))
-        keep = [w for w in words if any(r.search(w) for r in rx if r not in skip)]
-        if not keep:
-            arch.at[i, "tone"], arch.at[i, "words"] = "neutral", ""
-        elif len(keep) < len(words):
-            arch.at[i, "words"] = "|".join(keep)
-    return arch
-
-
-def call_words(sentence: str, strict: bool = False) -> list[str]:
-    """The exact words that made a sentence sound positive or negative (shown in bold in the quote)."""
-    s = norm(sentence)
-    rxs = (STRICT_POS_RE + STRICT_NEG_RE) if strict else (POS_RE + NEG_RE + POS_ZH_RE + NEG_ZH_RE)
-    skip = _strict_skip(s) if strict else ()
-    found = []
-    for rx in rxs:
-        if rx in skip:
-            continue
-        for m in rx.finditer(s):
-            w = m.group(0).strip()
-            if w and w not in found:
-                found.append(w)
-    return found[:4]
 POS_ZH_RE = [re.compile(p) for p in POS_ZH]
 NEG_ZH_RE = [re.compile(p) for p in NEG_ZH]
-VALUE_BEFORE = re.compile(r"(?:US)?\$\s?([\d,]+(?:\.\d+)?)\s*(trillion|billion|million|tn|bn|t|b|m)?\s+(?:per[\s-]share\s+)?"
-                          r"(?:fair[\s-]value|price target|target price|valuation)\b", re.I)
-VALUE_RE = re.compile(r"(?:\bworth|\bfair value(?: estimate)?(?: of| is| at| to)?|\bvalued?\b (?:it |the stock |the company |"
-                      r"them |the shares )?at|\bprice target(?: of| to)?|\btarget price(?: of)?)\s*(?:is\s*|of\s*)?(?:US)?\$\s?"
-                      r"([\d,]+(?:\.\d+)?)\s*(trillion|billion|million|tn|bn|t|b|m)?\b", re.I)
 SCALE = {"trillion": 1e12, "tn": 1e12, "t": 1e12, "billion": 1e9, "bn": 1e9, "b": 1e9, "million": 1e6, "m": 1e6}
 
 
@@ -153,25 +78,21 @@ def clause_at(sentence: str, start: int, end: int) -> str:
     return part + ("?" if sentence.rstrip().endswith("?") and not part.endswith("?") else "")
 
 
-def tone(sentence: str, strict: bool = False) -> str:
-    """positive / negative / mixed / question / neutral, from advice words in one sentence (or clause).
-    strict: newsroom headlines, where only analyst-call language counts."""
+def tone(sentence: str) -> str:
+    """positive / negative / mixed / question / neutral, from advice words in one sentence (or clause). Whether it is a
+    recommendation of one share is decided by call_on."""
     s = re.sub(r"#\w+", " ", norm(sentence)).strip()    # hashtags such as '#shorts' are not advice
     if "?" in s or HEDGE.search(s) or ZH_HEDGE.search(s):
         return "question"
     pos = neg = 0
-    pos_re, neg_re = (STRICT_POS_RE, STRICT_NEG_RE) if strict else (POS_RE, NEG_RE)
-    skip = _strict_skip(s) if strict else ()
-    for rx, sign in [(r, 1) for r in pos_re] + [(r, -1) for r in neg_re]:
-        if rx in skip:
-            continue
+    for rx, sign in [(r, 1) for r in POS_RE] + [(r, -1) for r in NEG_RE]:
         for m in rx.finditer(s):
             flip = NEGATION.search(s[:m.start()]) is not None
             if (sign > 0) != flip:
                 pos += 1
             else:
                 neg += 1
-    for rx, sign in ([] if strict else [(r, 1) for r in POS_ZH_RE] + [(r, -1) for r in NEG_ZH_RE]):
+    for rx, sign in [(r, 1) for r in POS_ZH_RE] + [(r, -1) for r in NEG_ZH_RE]:
         for m in rx.finditer(s):
             flip = ZH_NEGATION.search(s[max(0, m.start() - 2):m.start()]) is not None
             if (sign > 0) != flip:
@@ -181,6 +102,112 @@ def tone(sentence: str, strict: bool = False) -> str:
     if pos and neg:
         return "mixed"
     return "positive" if pos else "negative" if neg else "neutral"
+
+
+# ---------------------------------------------------------------------------------------------- is it a call?
+# Only two things count as "buy" or "sell": a rating or plain advice for that very share, and a price target (or fair value) for one
+# share of it. The words must stand in the right place around the name: "Vietnam will buy 20 Boeing jets", "Amazon's chip buying",
+# "Google outperforms OpenAI", "fees fall short", "a deal valued at $6.8 billion" and a credit rating say nothing about the share. For
+# that, the company's name is replaced by § and the names of others by ¤ (see marked). In doubt it is only a mention.
+_X = r"§(?:['’]s?)?(?:\s+(?:stock|shares?|adrs?|common stock))?"
+_BUY = r"(?:strong[- ]|conviction[- ])?buy|outperform|overweight|accumulate"
+_SELL = r"(?:strong[- ])?sell|underperform|underweight|reduce"
+_HOLD = r"hold|neutral|equal[- ]?weight|(?:market|sector|peer)[- ]perform|in[- ]line|sector[- ]weight"
+_R = rf"[\"'“]?(?P<r>{_BUY}|{_SELL}|{_HOLD})\b[\"'”]?"
+_STOP = (r"(?=\s*(?:$|[.,;:!?|)\]—–\-…]|(?:from|at|on|by|as|after|with|for|and|or|citing|saying|says|amid|ahead|because|but|rating|recommendation|"
+         r"call|even|despite|while|before|over|this|now|today|here|again|under|below|until|into|instead|when|if|in)\b))")
+_BE = r"(?:(?:was|were|is|are|got|gets|has|have|been|just|also|being)\s+){0,3}"
+_OLD_NEW = r"(?:upgrad|downgrad|rais|cut|lower|mov|lift|bump|boost|slash|switch|chang)\w*"
+CALLS = [re.compile(p, re.I) for p in (
+    # "upgrades § to overweight", "raised his recommendation on § to overweight"
+    rf"\b(?P<w>{_OLD_NEW})\s+(?:(?:his|her|its|the|their)\s+)?(?:(?:rating|recommendation|view|stance|call|opinion|shares|stock)\s+(?:on|for|of)\s+)?{_X}[^.;¤§]{{0,50}}?\bto\s+(?:an?\s+)?{_R}{_STOP}",
+    # "§ shares downgraded to underperform", "§ initiated at buy", "§ rated a buy"
+    rf"{_X}\s+{_BE}(?P<w>upgraded?|downgraded?|raised|cut|lowered|lifted|moved|initiated|started|resumed|reiterated|maintained|kept|assumed)\b[^.;¤§]{{0,40}}?\b(?:to|at|with|as)\s+(?:an?\s+)?{_R}{_STOP}",
+    rf"{_X}[^.;¤§]{{0,40}}?\b(?P<w>(?:up|down)grade)\s+to\s+(?:an?\s+)?{_R}{_STOP}",
+    rf"{_X}\s+{_BE}(?P<w>rated)\s+(?:an?\s+)?{_R}{_STOP}",
+    # "rates § a buy", "starts coverage of § with overweight"
+    rf"\b(?P<w>(?:initiat|start|begin|began|launch|resum|assum|reiterat|maintain|keep|kept|rate|rating|reaffirm|repeat)\w*)\s+(?:coverage\s+(?:of|on)\s+)?{_X}[^.;¤§]{{0,40}}?\s(?:(?:at|with|as)\s+)?(?:an?\s+|its\s+|their\s+)?{_R}{_STOP}",
+    # "reiterates outperform on §", "a buy rating for §", "§ gets a buy rating"
+    rf"\b(?P<w>(?:initiat|start|reiterat|maintain|keep|kept|repeat|reaffirm|assign|issu)\w*)\s+(?:coverage\s+with\s+)?(?:an?\s+|its\s+|their\s+|the\s+)?{_R}(?:\s+(?:rating|recommendation|call))?\s+(?:on|for)\s+(?:shares\s+of\s+)?{_X}",
+    rf"{_R}\s+(?:rating|recommendation|call)\s+(?:on|for)\s+(?:shares\s+of\s+)?{_X}",
+    rf"{_X}\s+(?:\w+\s+){{0,4}}{_R}\s+(?:rating|recommendation)\b",
+    # "why § is still a buy", "§ is not a buy"
+    rf"{_X}\s*(?:\s(?:is|are|remains?|stays?|looks\s+like|still)|['’]s)(?:n['’]t|\s+not|\s+no\s+longer)?\s+(?:(?:still|now|also|clearly|definitely|currently|again|really|yet)\s+)*(?:an?\s+|our\s+|his\s+|their\s+|its\s+)?{_R}{_STOP}",
+    rf"{_X}\s*[:–-]\s*(?:an?\s+)?(?P<r>(?:strong\s+)?(?:buy|sell))(?=\s*(?:$|[.,;!|]))",
+    # "upgrades §, citing …", "§ downgraded by …": the new rating isn't said
+    rf"\b(?P<up>(?:up|down)grad(?:e|es|ed|ing))\s+(?:shares\s+of\s+)?{_X}(?=\s*(?:$|[.,;:!|])|\s+(?:on|after|as|from|by|citing|saying|amid|ahead|because|again|for|and)\b)",
+    rf"{_X}\s+{_BE}(?P<up>(?:up|down)graded)(?=\s*(?:$|[.,;:!|])|\s+(?:by|on|after|as|at|amid)\b)",
+    # "he would rather buy §", "we are selling §", "Buy § now", "§ is worth buying"
+    rf"\b(?:we|i|you|he|she|they|investors)(?:['’]d|\s+would|\s+should)(?:n['’]t|\s+not|\s+never)?\s+(?:(?:still|rather|also|be|now|really|definitely|probably)\s+)*(?P<v>buy|buying|own|sell|selling|avoid|avoiding|short|add\s+to|trim)\s+(?:more\s+|some\s+)?(?:shares\s+of\s+)?{_X}{_STOP}",
+    rf"\b(?:we|i)(?:['’]re|\s+are|['’]m|\s+am)(?:\s+not)?\s+(?:(?:still|also|now)\s+)*(?P<v>buying|selling|avoiding|shorting|adding\s+to|trimming)\s+(?:more\s+|some\s+)?(?:shares\s+of\s+)?{_X}{_STOP}",
+    rf"(?:^|[:|!]\s*)(?P<v>buy|sell|avoid)\s+{_X}{_STOP}",
+    rf"{_X}\s+(?:is|are|looks?)(?:n['’]t|\s+not)?\s+(?P<v>worth\s+(?:buying|owning))\b",
+    # "stocks to buy: §, ¤", "names § its top pick", "top picks include §"
+    rf"\b(?:stocks?|shares|names|etfs?)\s+to\s+(?P<v>buy|sell|avoid)\b[^.?!]{{0,40}}?:[^.?!]{{0,160}}?§",
+    rf"\b(?P<v>top\s+(?:stock\s+)?picks?)\b[^.?!]{{0,30}}?(?::|\b(?:is|are|includes?)\b)[^.?!]{{0,120}}?§",
+    rf"{_X}\s+(?:\w+['’]?s?\s+){{0,5}}[\"'“‘]?(?P<v>top\s+(?:stock\s+)?pick)\b",
+    # "§ looks overvalued"
+    rf"{_X}\s+(?:(?:is|are|looks?|appears?|seems?|remains?|still|now|also|very|deeply|significantly|slightly|modestly|really|\d+%)\s+){{1,4}}(?P<v>undervalued|overvalued)\b",
+)]
+_NO = re.compile(r"n['’]t\b|\b(?:not|no longer|never)\b", re.I)
+_LOST = re.compile(r"\b(?:drop(?:s|ped)?|remov\w+|los(?:es|t)|replac\w+|former|pull(?:s|ed)?)\b", re.I)      # "drops § as top pick"
+# a credit rating is about the bonds, not the shares
+CREDIT = re.compile(r"\b(?:moody['’]?s|fitch|s&p(?:['’]s)?(?!\s*500)|credit|debt|bonds?|junk|sovereign|rating agency|investment[- ]grade)\b", re.I)
+_BAD = re.compile(r"(?:strong[- ])?sell(?:ing)?|underperform|underweight|reduce|avoid(?:ing)?|short(?:ing)?|trim(?:ming)?|overvalued|downgrad\w+", re.I)
+# Chinese, in the part of the sentence that names the share. Left out: views and watch lists (看好, 看淡, 可留意, 小心), "keep it" (續持), a stop-loss price (止蝕)
+CALL_ZH = re.compile("(?P<buy>推介|首選|心水|買入|吸納|低吸|增持|跑贏|值博|撈底|加倉|首望|上望|上車|可追|可吸|可買|可博)|(?P<sell>沽出|減持|跑輸|避開|減磅|沽貨|走貨|不宜(?:沾|追|買|吸|入|博|持))")
+OWNER_ZH = re.compile("股東|主席|董事|高管|行政總裁|創辦人|北水|南下|機構|基金|公司")                                      # "大股東增持": somebody's trade, not advice
+
+
+def marked(s: str, mine: list[tuple[int, int]], others: list[tuple[int, int]] = ()) -> str:
+    """The sentence with § for the company and ¤ for the others: '§ (NVDA)' is one name."""
+    out, at = "", 0
+    for a, b, c in sorted([(a, b, "§") for a, b in mine] + [(a, b, "¤") for a, b in others]):
+        if a >= at:
+            out, at = out + s[at:a] + c, b
+    t = out + s[at:]
+    t = re.sub(r"([§¤])(\s*(?:,\s*)?\(?\s*(?:(?:NYSE|NASDAQ|HKEX|US|HK)\s*[:.]\s*)?\1\s*\)?)+", r"\1", t, flags=re.I)
+    return re.sub(r"([§¤])\s*\((?:(?:NYSE|NASDAQ|HKEX|US|HK)\s*[:.]\s*)?[A-Z0-9.]{1,6}\)", r"\1", t, flags=re.I)
+
+
+def call_on(sentence: str, clause: str = "") -> tuple[str, list[str]]:
+    """(positive / negative / mixed / hold / neutral, the words that say so) for the company marked § in the sentence (see marked). clause: the
+    part of the sentence around it, for Chinese."""
+    if "?" in sentence or HEDGE.search(sentence) or ZH_HEDGE.search(clause) or _LATER.search(sentence):
+        return "neutral", []
+    good = bad = hold = 0
+    said: list[str] = []
+    credit = CREDIT.search(sentence)
+    for rx in CALLS:
+        for m in rx.finditer(sentence):
+            g = m.groupdict()
+            if g.get("up") and credit or (g.get("v") or "").lower().startswith("top") and _LOST.search(sentence):
+                continue
+            word = g.get("r") or g.get("up") or g.get("v")
+            no = _NO.search(m.group(0)) or NEGATION.search(sentence[:m.start()])
+            if re.fullmatch(_HOLD, word, re.I):
+                hold += 1
+            elif _BAD.fullmatch(word):
+                bad += not no
+                if no:
+                    continue
+            elif no:
+                bad += 1
+            else:
+                good += 1
+            said += [w for w in (g.get("w"), word) if w and w not in said]
+    for m in CALL_ZH.finditer(clause) if clause and not OWNER_ZH.search(clause) else ():
+        no = ZH_NEGATION.search(clause[max(0, m.start() - 2):m.start()])
+        if m.group("buy"):
+            good, bad = good + (not no), bad + bool(no)
+        elif not no:
+            bad += 1
+        said.append(m.group(0))
+    if hold:                                                                     # "downgraded to hold" is no advice to sell
+        return "hold", []
+    if not good and not bad:
+        return "neutral", []
+    return "mixed" if good and bad else "positive" if good else "negative", said[:4]
 
 
 ZH_VALUE = re.compile(r"(?:目標價?|首望|上望|料可達|可達|睇|望)\s*(?:HK)?\$?\s*(\d+(?:\.\d+)?)\s*(?:港?元|蚊)")
@@ -205,17 +232,61 @@ def stated_value_zh(sentence: str) -> float | None:
     return float(m.group(1)) if m else None
 
 
-def stated_value(sentence: str) -> tuple[float, bool] | None:
-    """('worth $650' -> (650, False)); ('valued at $1.5 trillion' -> (1.5e12, True) = a whole-company value)."""
-    m = VALUE_RE.search(sentence) or VALUE_BEFORE.search(sentence)
-    if not m:
+_USD = r"(?:US)?\$\s?(?P<n>\d[\d,]*(?:\.\d+)?)\s*(?P<u>trillion|billion|million|tn|bn|t|b|m)?\b"
+_TARGET = r"(?:price[\s-]targets?|target[\s-]prices?|price[\s-]objective|fair[\s-]value(?:\s+estimate)?)"
+_LATER = re.compile(r"\bby (?:the end of )?20[3-9]\d|\bin (?:\d+|five|ten|three) years|\b(?:years|decades?) ago\b", re.I)             # a dream for 2035 or a view from long ago
+VALUE_FAR = 4.0                                                                                              # more than 4 times today's price, or less than a quarter: read wrongly
+
+
+def stated_value(sentence: str, name: str = r"[\w&.]+(?:['’]s)?(?:\s+(?:stock|shares?))?", tied: bool = False) -> tuple[float, bool] | None:
+    """What one share is worth, or the whole company (True), as the expert says it: ('worth $650' -> (650, False)). name: how the company is written; with
+    the mark § only a value of the company itself counts, not of a part of it, an order or a stake. tied: other companies are named too, so
+    the value must stand right beside this one."""
+    if _LATER.search(sentence):
         return None
-    try:
-        v = float(m.group(1).replace(",", ""))
-    except ValueError:
+    near = rf"(?:{name}|\b(?:the|its|his|her|their|our|a|new|median|average|consensus|street-high|12-month|rais\w+|lift\w*|hik\w+|boost\w*|cut\w*|lower\w*|trim\w*|slash\w*|set\w*|and|with|keep\w*|maintain\w*))\s+(?:12-month\s+)?"
+    for p in (rf"(?:^|{near}){_TARGET}(?:\s+(?:on|for|of)\s+{name})?(?:\s+(?:by|from)\s+\$[\d,.]+)?(?:\s+(?:is|was|to|of|at|raised|lifted|cut|lowered|increased|hiked|set|now|up|down|about|around)){{0,4}}\s*{_USD}",
+              rf"{_USD}\s+(?:per[\s-]share\s+)?(?:12-month\s+)?{_TARGET}\b(?!\s+(?:on|for|of)\s+(?!{name}|(?:the\s+)?(?:stock|shares)|it\b))",
+              rf"(?<!\bhis )(?<!\bher )(?<!\btheir )(?<!\bof ){name}\s+(?:(?:is|are|could|may|might|should|be|really|only|actually|probably|just)\s+){{0,4}}worth\s+(?:(?:about|around|at\s+least|only|just|nearly|over)\s+)?{_USD}",
+              rf"\b(?:i|we|he|she)\s+valued?\s+(?:{name}|it|the\s+(?:company|stock|shares))\s+at\s+{_USD}"):
+        m = re.search(p, sentence, re.I)
+        if m and (not tied or "§" in m.group(0)):
+            sc = (m.group("u") or "").lower()
+            v = float(m.group("n").replace(",", ""))
+            return (v * SCALE[sc], True) if sc in SCALE else (v, False)
+    return None
+
+
+_CHANGED = {1: re.compile(rf"\b(?:cut|lower|slash|trim|reduc)\w*\b[^.;]{{0,40}}?{_TARGET}|{_TARGET}\s+(?:\w+\s+){{0,2}}(?:cut|lowered|slashed|trimmed|reduced)\b", re.I),
+            -1: re.compile(rf"\b(?:rais|lift|hik|boost|increas)\w*\b[^.;]{{0,40}}?{_TARGET}|{_TARGET}\s+(?:\w+\s+){{0,2}}(?:raised|lifted|hiked|boosted|increased)\b", re.I)}
+
+
+def expert_value(s: str, t: str, p: dict, alone: bool = True) -> dict | None:
+    """The price target or value in one sentence (s as written, t marked, alone: no other company it could be about) against tonight's price p; None: nothing usable."""
+    if "?" in s or HEDGE.search(s):
         return None
-    sc = (m.group(2) or "").lower()
-    return (v * SCALE[sc], True) if sc in SCALE else (v, False)
+    val, zval = stated_value(t, _X, not alone), stated_value_zh(s) if alone and HAS_CJK.search(s) else None
+    if val:
+        stated, whole = val
+        ref = p.get("market_cap") if whole else (p.get("price") if p.get("market") == "US" else None)
+    elif zval:                                    # a Chinese target price is Hong Kong dollars per share
+        stated, whole = zval, False
+        ref = p.get("price") if p.get("market") == "HK" and p.get("currency") in ("HKD", None) else None
+    else:
+        return None
+    if not ref or ref <= 0 or not 1 / VALUE_FAR <= stated / ref <= VALUE_FAR:
+        return None
+    return {"stated": stated, "whole_company": whole, "upside": stated / ref - 1}
+
+
+def verdict(call: str, value: dict | None) -> str:
+    """The advice in words and the price target together: a target at least 10% away counts; when they contradict each other it is mixed."""
+    far = "" if value is None or value["upside"] is None or abs(value["upside"]) < 0.10 else "positive" if value["upside"] > 0 else "negative"
+    if call == "hold":
+        return "neutral"
+    if call == "neutral" or not far:
+        return far or call
+    return call if call == far else "mixed"
 
 
 # ---------------------------------------------------------------------------------------------- videos
@@ -281,8 +352,32 @@ def _window(s: str, a: int, b: int, size: int = EVIDENCE_CHARS) -> str:
     return ("…" if lo else "") + s[lo:hi].strip() + ("…" if hi < len(s) else "")
 
 
-def analyse_video(v: dict, al: dict, self_ids: set[str], prices: dict, strict: bool = False) -> dict:
-    """Mentions in one video: {id: {tone, evidence, in_title, value}}. Sponsored videos are skipped, and so are ETFs
+def read_mention(s: str, sid: str, named: list[tuple[str, int, int]], p: dict, alone: bool = True, then: float | None = None) -> dict:
+    """What one sentence says about one of the companies it names: {tone, words, value}. alone: no other company it could be about, so a
+    price target is this one's. then: how far the value was from the price on the night it was read (from the archive)."""
+    mine = [(a, b) for i, a, b in named if i == sid]
+    if not mine:
+        return {"tone": "neutral", "words": [], "value": None}
+    t = marked(s, mine, [(x, y) for i, x, y in named if i != sid])
+    value = expert_value(s, t, p, alone)
+    if then is not None:
+        value = {**value, "upside": then if then == then else None} if value else None              # None: that night's distance isn't known
+    if person_of(s, *mine[0]):
+        return {"tone": verdict("neutral", value), "words": [], "value": value}
+    parts = []
+    for a, b in mine:
+        code = re.match(r"[A-Z]?\s*\([^()]{1,15}\)", s[b:])              # 'Palo Alto Networks(US.PANW)待430美元以下買入', '太古A(00019)可續持'
+        parts.append(clause_at(s, a, b + (code.end() if code else 0)))
+    if value and value["upside"] and _CHANGED[1 if value["upside"] > 0 else -1].search(s):                  # a target that was cut but is still above the price: only a rating beside it says which way
+        call, words = call_on(t)
+        return {"tone": "neutral" if call == "hold" else call, "words": words, "value": value}
+    call, words = call_on(t, " ; ".join(dict.fromkeys(x for x in parts if HAS_CJK.search(x))))
+    final = verdict(call, value)
+    return {"tone": "question" if final == "neutral" and any(tone(x) == "question" for x in parts) else final, "words": words, "value": value}
+
+
+def analyse_video(v: dict, al: dict, self_ids: set[str], prices: dict) -> dict:
+    """Mentions in one video or article: {id: {tone, evidence, in_title, value, words}}. Sponsored videos are skipped, and so are ETFs
     when a guest comes from a fund house (they would be talking about their own products)."""
     if SPONSORED.search(norm(v["title"])):
         return {}
@@ -295,47 +390,26 @@ def analyse_video(v: dict, al: dict, self_ids: set[str], prices: dict, strict: b
               and not is_affiliation(s, a, spans, sid, b, al.get("brokers", set()))
               and not is_figure_of_speech(s, a, b)
               and not (fund_guest and (prices.get(sid) or {}).get("is_etf"))]
-        if not ms:
-            continue
-        ids_here = {sid for sid, _, _ in ms}
-        val = stated_value(s) if len(ids_here) == 1 else None
-        zval = stated_value_zh(s) if len(ids_here) == 1 and val is None and HAS_CJK.search(s) else None
-        tone_of, span_of = {}, {}
-        for sid, a, b in ms:  # the tone around each mention, not of the whole sentence
-            span_of.setdefault(sid, (a, b))
-            code = re.match(r"\s*\([^()]{1,15}\)", s[b:])  # 'Palo Alto Networks(US.PANW)待430美元以下買入'
-            t = "neutral" if person_of(s, a, b) else tone(clause_at(s, a, b + (code.end() if code else 0)), strict)
-            if tone_of.get(sid) in (None, "neutral", "question"):
-                tone_of[sid] = t
-        for sid in ids_here:
-            t = tone_of[sid]
+        first = {}
+        for sid, a, b in ms:
+            first.setdefault(sid, (a, b))
+        for sid, span in first.items():
+            r = read_mention(s, sid, [(i, a, b) for i, a, b in named if i != sid or (i, a, b) in ms], prices.get(sid) or {}, len(first) == 1)
+            t = r["tone"]
             rec = found.setdefault(sid, {"tones": [], "evidence": None, "in_title": False, "value": None})
             rec["tones"].append((t, is_title))
-            if is_title:
-                rec["in_title"] = True
-            if (val or zval) and rec["value"] is None:
-                p = prices.get(sid) or {}
-                if val:
-                    stated, whole = val
-                    ref = p.get("market_cap") if whole else (p.get("price") if p.get("market") == "US" else None)
-                else:                         # a Chinese target price is Hong Kong dollars per share
-                    stated, whole = zval, False
-                    ref = p.get("price") if p.get("market") == "HK" and p.get("currency") in ("HKD", None) else None
-                if ref and ref > 0:
-                    rec["value"] = {"stated": stated, "whole_company": whole, "upside": stated / ref - 1}
-                    rec["evidence"], rec["_ev_tone"] = _window(s, *span_of[sid], QUOTE_CHARS), "value"   # the sentence with the value
-                    rec["words"] = call_words(s, strict)
+            rec["in_title"] = rec["in_title"] or is_title
+            if r["value"] and rec["value"] is None:
+                rec.update(value=r["value"], evidence=_window(s, *span, QUOTE_CHARS), words=r["words"], _ev_tone="value")        # the sentence with the value
             if rec.get("_ev_tone") != "value" and (rec["evidence"] is None or (
                     t in ("positive", "negative") and rec.get("_ev_tone") not in ("positive", "negative"))):
-                rec["evidence"] = _window(s, *span_of[sid], QUOTE_CHARS)
-                rec["_ev_tone"] = t
-                rec["words"] = call_words(s, strict) if t in ("positive", "negative", "mixed") else []
+                rec.update(evidence=_window(s, *span, QUOTE_CHARS), words=r["words"], _ev_tone=t)
     out = {}
     for sid, rec in found.items():
         tt = [t for t, _ in rec["tones"]]
         title_t = [t for t, it in rec["tones"] if it]
         if rec["value"] is not None and abs(rec["value"]["upside"]) >= 0.10:
-            final = "positive" if rec["value"]["upside"] > 0 else "negative"
+            final = next(t for t in tt if t in ("positive", "negative", "mixed", "neutral") and t != "neutral") if any(t in ("positive", "negative", "mixed") for t in tt) else "neutral"
         elif title_t and title_t[0] != "neutral":
             final = title_t[0]
         else:
@@ -345,6 +419,39 @@ def analyse_video(v: dict, al: dict, self_ids: set[str], prices: dict, strict: b
         out[sid] = {"tone": final, "evidence": rec["evidence"], "in_title": rec["in_title"], "value": rec["value"],
                     "words": rec.get("words") or []}
     return out
+
+
+def recheck_calls(arch: pd.DataFrame, al: dict, prices: dict) -> pd.DataFrame:
+    """Archived calls of videos and articles that have left the feed are read again in their own stored words (quote and title), so the
+    page and the track record never keep a call that tonight's rules would not make. A stated value stays only when it is the share's."""
+    if not len(arch):
+        return arch
+    arch = arch.copy()
+    for c in ("upside", "stated", "whole", "words"):
+        if c not in arch.columns:
+            arch[c] = None
+        arch[c] = arch[c].astype(object)
+    up = pd.to_numeric(arch["upside"], errors="coerce")
+    for i in arch.index[arch["tone"].isin(["positive", "negative", "mixed"]) | up.notna()]:
+        sid = arch.at[i, "id"]
+        if sid not in prices:
+            continue                                   # not in tonight's universe: its history stays untouched
+        best = None
+        for text in (arch.at[i, "evidence"], arch.at[i, "title"]):
+            if not isinstance(text, str) or not text:
+                continue
+            s = norm(text)
+            named = find_mentions(s, al)
+            r = read_mention(s, sid, named, prices[sid], then=float(up[i]))
+            if best is None or (r["value"] or r["tone"] not in ("neutral", "question")) and not (best["value"] or best["tone"] not in ("neutral", "question")):
+                best = r
+        best = best or {"tone": "neutral", "words": [], "value": None}
+        if best["value"] and best["value"]["upside"] is None and best["tone"] == "neutral":
+            continue                                   # decided that night by a value it really states, before the distance was archived
+        if best["value"] is None:
+            arch.at[i, "upside"] = arch.at[i, "stated"] = arch.at[i, "whole"] = None
+        arch.at[i, "tone"], arch.at[i, "words"] = best["tone"], "|".join(best["words"])
+    return arch
 
 
 # ---------------------------------------------------------------------------------------------- record
@@ -620,13 +727,13 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
         sym_to_id.setdefault(f"{r['market']}:{r['symbol']}", r["id"])
     channels, new_rows, fetched, self_by_channel = [], [], set(), {}
 
-    def read(src: dict, vids: list[dict], kind: str, strict: bool) -> list[dict]:
+    def read(src: dict, vids: list[dict], kind: str) -> list[dict]:
         self_ids = {sym_to_id.get(t if ":" in t else f"US:{t}") for t in src.get("self", [])} - {None}
         self_by_channel[src["name"]] = self_ids
         items = []
         for v in vids:
             fetched.add(v["video_id"])
-            ments = analyse_video(v, al, self_ids, info, strict)
+            ments = analyse_video(v, al, self_ids, info)
             items.append({"video_id": v["video_id"], "title": v["title"], "url": v["url"], "published": v["published"][:10],
                           "views": v.get("views"),
                           "mentions": [{"id": sid, "s": info[sid]["symbol"], "tone": m["tone"]} for sid, m in ments.items()]})
@@ -643,12 +750,12 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
     for ch in cfg.get("channels", []):
         vids = YT.fetch_channel(http, ch["id"]) if fails < 3 else []   # YouTube unreachable: don't keep trying
         fails = 0 if vids else fails + 1
-        items = read(ch, vids, "video", strict=False)
+        items = read(ch, vids, "video")
         channels.append({k: ch.get(k) for k in ("name", "id", "kind", "focus", "who", "why")} |
                         {"url": f"https://www.youtube.com/channel/{ch['id']}", "ok": bool(vids), "source": "youtube",
                          "domains": ["youtube.com"],
                          "videos": [{k: x[k] for k in ("video_id", "title", "url", "published", "views", "mentions")} for x in items[:8]]})
-    # newsrooms: headlines and their own summaries from public feeds, read with the stricter analyst-call rules
+    # newsrooms: headlines and their own summaries from public feeds, read by the same rules
     try:
         ncfg = NEWS.load_feeds()
     except (OSError, ValueError):
@@ -656,7 +763,7 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
     news_cutoff = (today - timedelta(days=RECENT_DAYS)).isoformat()
     for fd in ncfg.get("feeds", []):
         vids = [v for v in NEWS.fetch_feed(http, fd) if v["published"] >= news_cutoff]
-        items = read(fd, vids, "news", strict=True)
+        items = read(fd, vids, "news")
         channels.append({k: fd.get(k) for k in ("name", "kind", "focus", "who", "why", "domains")} |
                         {"id": None, "url": fd["home"], "ok": bool(vids), "source": "news",
                          "videos": [{k: x[k] for k in ("video_id", "title", "url", "published", "views", "mentions")}
@@ -674,7 +781,7 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
             old = old[[still_named(r, al, self_by_channel.get(r.channel, set()), known, seen)
                        for r in old.itertuples(index=False)]]
         rechecked_out = n0 - len(old)
-        old = recheck_news_calls(old)
+        old = recheck_calls(old, al, info)
     arch = pd.concat([old, pd.DataFrame(new_rows)], ignore_index=True) if new_rows else old
     if len(arch):
         arch = arch.drop_duplicates(subset=["video_id", "id"], keep="last").sort_values("published")
