@@ -44,7 +44,7 @@ if (mode === "indicators") {
 } else if (mode === "livemerge") {
   global.window = global.window || {};
   require(path.join(__dirname, "../../site/live.js"));
-  const m = global.window.LIVE.merge(d.P, d.I, d.L);
+  const m = global.window.LIVE.merge(d.P, d.I, d.L, d.market, d.q);
   out = m ? { d: m.P.d, i: m.I, upTo: m.upTo, bars: m.bars } : null;
 } else if (mode === "livemerge2") {
   // several merges (with the market) and the market clock helpers

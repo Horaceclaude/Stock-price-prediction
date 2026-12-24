@@ -181,7 +181,8 @@
     // extend the latest session; the chart redraws itself when new ones arrive
     let live = null;
     if (P && P.d && window.LIVE) {
-      live = window.LIVE.merge(P0, I0, await window.LIVE.bars(r), r.market);
+      const bf = await window.LIVE.bars(r);
+      live = window.LIVE.merge(P0, I0, bf, r.market, await window.LIVE.quote(r));
       if (live) { P = live.P; I = live.I; }
     }
     if (!P || !P.d) {
@@ -599,7 +600,7 @@
     async function refreshLive(changed) {
       if (!document.body.contains(el)) { stopWatch(); return; }
       if (changed && !changed[r.market]) { showStatus(); return; }
-      const lv = window.LIVE.merge(P0, I0, await window.LIVE.bars(r, true), r.market);
+      const bf = await window.LIVE.bars(r, true), lv = window.LIVE.merge(P0, I0, bf, r.market, await window.LIVE.quote(r));
       const same = (lv && live && lv.upTo === live.upTo && lv.bars === live.bars) || (!lv && !live);
       showStatus();
       if (same) return;

@@ -321,7 +321,8 @@
   // (they have volumes); live bars extend them, replace a session the full update saw only in part, and add the US
   // pre-market and after hours (flagged in I.x). The daily file gets a provisional bar for a newer day, built from
   // the regular session only. Returns null when the live data adds nothing.
-  function merge(P, I, L, market) {
+  // q: quote(), whose high, low and volume of the day belong to the same regular session: a 5-minute bar of the feed can miss a short peak
+  function merge(P, I, L, market, q) {
     const B = (L && L.bars) || [];
     if (!P || !P.d || !B.length) return null;
     const mk = market || (L && L.id && String(L.id).startsWith("HK") ? "HK" : "US");
@@ -347,11 +348,16 @@
       const dnum = Math.floor(regRows[regRows.length - 1][0] / 86400);
       const dayRows = regRows.filter((x) => Math.floor(x[0] / 86400) === dnum);
       const bar = { t: dnum, o: dayRows[0][1], h: Math.max(...dayRows.map((x) => x[2])), l: Math.min(...dayRows.map((x) => x[3])), c: dayRows[dayRows.length - 1][4], v: 0 };
+      if (q && q.session !== "pre" && q.date === new Date(dnum * 864e5).toISOString().slice(0, 10)) {
+        if (q.high > bar.h) bar.h = q.high;
+        if (q.low > 0 && q.low < bar.l) bar.l = q.low;
+        if (q.volume > 0) bar.v = q.volume;
+      }
       const d = P.d, n = d.t.length;
       const fresh = dayRows[dayRows.length - 1][0] > lastNight || !nightDone;
       if (d.t[n - 1] < dnum || (d.t[n - 1] === dnum && fresh && dayRows[dayRows.length - 1][0] >= liveFrom)) {
         P2.d = { t: d.t.slice(), o: d.o.slice(), h: d.h.slice(), l: d.l.slice(), c: d.c.slice(), v: d.v.slice() };
-        if (d.t[n - 1] === dnum) { P2.d.h[n - 1] = Math.max(d.h[n - 1], bar.h); P2.d.l[n - 1] = Math.min(d.l[n - 1], bar.l); P2.d.c[n - 1] = bar.c; }
+        if (d.t[n - 1] === dnum) { P2.d.h[n - 1] = Math.max(d.h[n - 1], bar.h); P2.d.l[n - 1] = Math.min(d.l[n - 1], bar.l); P2.d.c[n - 1] = bar.c; if (bar.v > (d.v[n - 1] || 0)) P2.d.v[n - 1] = bar.v; }
         else for (const k of ["t", "o", "h", "l", "c", "v"]) P2.d[k].push(bar[k]);
         daily = true;
       }
