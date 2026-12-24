@@ -85,7 +85,7 @@ def refresh(out: Path, market: str, index_rows: list[dict], http: Http, last_rea
                 missed = ["company list"]
             else:
                 seen = {r["acc"] for rows in known.values() for r in rows if r.get("acc")} | set(old.get("last") or [])
-                rows, missed = FIL.us_latest(http, since, seen)
+                rows, missed = FIL.us_latest(http, since, seen, timeout=12)        # the scores wait for this: a machine that can't reach the SEC must not hold them up
                 for r in rows:
                     if r["cik"] in ids and r["k"] and r["role"] in ("Filer", "Subject"):
                         found.setdefault(ids[r["cik"]], []).append({**keep(r), "acc": r["acc"]})

@@ -16,13 +16,25 @@ the result. You can close the page at any time; the next time you open it, the n
 
 An open page looks for a new update by itself and shows it, usually within a minute. A closed page misses nothing: the work is done on GitHub.
 
+## How long the work takes (measured)
+
+| Work | Time | When measured |
+|---|---|---|
+| One round of live prices and scores | 22 seconds from start to publishing (18 s prices, 1.3 s scores) | US session, 23 December 2026, every round from 20:25 to 21:05 UTC |
+| Full update after the US close | 43 min 49 s from start to the new website. Before the changes of 23 December: 53 minutes. The slowest parts wait for the price source on purpose (a pause between requests): closing prices 15 min 28 s, charts' bars 11 min 47 s | 23 December 2026, 21:25:03 to 22:08:52 UTC |
+| The company-data update after it | 16 min 55 s | 23 December 2026, 22:09:01 to 22:25:56 UTC |
+
+The live job of that night ran from 20:20 to 02:05 UTC with no refusal by the price source and started its successor by itself. From 21:20 UTC its machine
+could not reach the SEC, Defense World and Investing.com (requests timed out; prices were not affected). The machine of the next run could. While that lasted, each
+after-hours round took 66 to 94 seconds, because the scores waited for the SEC's answer.
+
 ## Where the data comes from, and how late it is
 
 | Data | Source | Delay |
 |---|---|---|
 | US prices | Yahoo Finance (free, no key) | practically none: the last trade was 6 seconds old at the median when read (US session of 23 December 2026), plus up to 5 minutes until the next update and about 30 to 60 seconds to reach the page |
 | Hong Kong prices | Yahoo Finance (free, no key) | at least 15 minutes, by the exchange's rule for free data |
-| Prices that Yahoo refuses or leaves out, in regular trading | Tencent's public quote address (free, no key) | US: the last trade was 21 seconds old at the median, 103 at most (all 584 US securities, 23 December 2026). Hong Kong in trading hours: not measured yet |
+| Prices that Yahoo refuses or leaves out, in regular trading | Tencent's public quote address (free, no key) | US: the last trade was 21 seconds old at the median, 103 at most (all 584 US securities, 23 December 2026). Hong Kong: about 15 minutes late, like Yahoo (24 December 2026, 10:11 Hong Kong time: newest trades 929 seconds old at the median; all 561 names asked for were answered; the price differed from Yahoo's, read a minute earlier, by 0.08% at the median and 2.3% at most) |
 | Company papers | SEC EDGAR, HKEXnews | minutes |
 | Analysts' actions, bad company news (US) | feeds of Defense World and Investing.com | minutes to hours: whenever they write about it |
 | Accounts, dividends, results dates | SEC, Yahoo Finance, HKEXnews | once a day |

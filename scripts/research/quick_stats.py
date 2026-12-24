@@ -69,7 +69,7 @@ STATES = ["normal", "fall3", "fall5", "yearend"]
 MOMENT = {"most": 30, "usual": 10, "depth": (20, 5), "strong": (.5, .9), "rebound": 5, "break": (15, 5, 1.5, 3.0), "good": {"US": 10, "HK": 28}, "hot": (10, .05, .15, 70, 85)}
 STRENGTH = {"rank": 14, "above200": 3, "50over200": 3}
 ODDS = {"win": (10, .44, .56), "avg": (10, -.003, .004), "big": (5, .03, .25)}
-NEWS = {"most": 10, "neutral": 5, "results": -2, "bad": -4, "market": 1}
+NEWS = {"most": 10, "neutral": 5, "results": -2, "bad": -4, "market": 1, "event": -1}       # headlines and analysts (site/newsmath.js) have no past to test
 SAFETY = {"down": (7, .30, .02), "support": 2, "due": 3, "turnover": 3}
 COST = {"US": (.0005, .0003), "HK": (.0040, .0015)}            # round trip in the tests (stocks, funds): fees, stamp duty, spread and
                                                                 # a little slippage, slightly more than the site's usual estimates
@@ -610,7 +610,7 @@ def points(D, P):
     mo = np.where(good, np.maximum(mo, M["good"][D["m"]]), mo)
     if us:
         mo = np.where(is_loser(D), np.maximum(mo, M["usual"] + (M["most"] - M["usual"]) * (1 - run)), mo)
-    news = NEWS["neutral"] + NEWS["market"] * ((D["mk"] <= -.03)[:, None] & L) + NEWS["results"] * (L & D["res"] & S) + NEWS["bad"] * (L & D["bad"] & S)
+    news = NEWS["neutral"] + NEWS["market"] * ((D["mk"] <= -.03)[:, None] & L) + NEWS["results"] * (L & D["res"] & S) + NEWS["bad"] * (L & D["bad"] & S) + NEWS["event"] * D["soon"]
     A = SAFETY
     return dict(moment=np.clip(mo, 0, M["most"]), strength=STRENGTH["rank"] * rs + STRENGTH["above200"] * D["a200"] + STRENGTH["50over200"] * D["o200"],
                 odds=pts(P["win"], ODDS["win"]) + pts(P["net"], ODDS["avg"]) + pts(P["big"], ODDS["big"]), news=np.clip(news, 0, NEWS["most"]),

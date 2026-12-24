@@ -111,50 +111,60 @@ error is **not** shrunk with it. The chances of the endings are then tilted so t
 
 ## News points
 
-Official news is read every night and three times a day from the SEC (8-K, 6-K, offerings, late-filing notices) and HKEXnews
-(all announcements) for every company. 5 points are neutral:
+Since 24 December 2026 the news points come from **one formula** (`site/newsmath.js`), without any AI. The same headlines, word lists, prices and
+official papers always give the same points; `tests/test_news_math.py` works every step out a second time in another language and compares.
 
-- +1 the fall is market-wide (index down 3% or more in 5 days)
-- -2 the fall came with results
-- -4 the fall came with bad official news (insolvency, restated accounts, delisting, default, impairment, cyber attack, late accounts,
-  an investigation of a director) or new shares
+```
+news points = 5 + 4·Ts·m + 2·A + 1·G + 1·K − 1·E − 4·B − 2·R + 1·M        (never below 0 or above 10)
+```
 
-A Hong Kong **profit warning** is shown but costs no points. We checked 5,459 stock-days with a warning in the last 5 days since 2022: once the
+| Letter | Formula | What it catches | What it misses |
+|---|---|---|---|
+| V | stories of the last 24 hours ÷ (stories of the last 30 days ÷ 30) | how loud it is around a name | whether the news is good; a busy results season is loud too |
+| m | 0.5 + V ÷ 4, from 0.5 to 1; 0.75 while V isn't known | fresh news counts more | |
+| T | (P − N) ÷ (P + N), 0 without any; P, N = phrases of the good and the bad list in the headlines | which way the words point | sarcasm, context, what was already expected; many headlines only repeat the price move |
+| Ts | (P − N) ÷ (P + N + 2) | T, but one single word doesn't count like twenty | |
+| A | (U − D) ÷ (U + D + 1); U, D = analysts' upgrades and downgrades | a change of opinion | why; Hong Kong has very few in free sources |
+| G | the same for price targets raised and cut by at least 5% | smaller changes of opinion | |
+| K | +1 or −1 when the price confirms the headlines: on the trading day before, of or after one of them it did at least 3%, and at least 1.5 times its usual day's move, better (or worse) than its market | news that moved the price | news the price hasn't reacted to yet |
+| E | 1 when results or a report the law requires are due within 5 trading days | a jump is likely | in which direction |
+| B | 1 for a bad official paper or new shares while the price is low, or a danger found by key words that the price confirms | company-specific trouble | how bad it is |
+| R | 1 when the price fell with its results | | |
+| M | 1 when the whole market fell 3% or more in 5 days and the price is low | a fall that isn't about the company | |
+
+What goes in:
+
+- **Headlines** (P, N): at most the 100 newest stories of the last 5 trading days whose headline is about the company, from newsrooms, the company itself and official bodies.
+  Videos, stories that only mention it, and automatic or law-firm notices don't count. Bad news that `engine/headlines.py` finds in its two feeds is added. Only the part of a headline that
+  names the company counts: "Nvidia falls as AMD jumps" is bad for one and good for the other. The lists are in `site/news_words.json`, one phrase per line; anyone can read and the owner can edit them.
+  How the headlines are collected: `docs/NEWS_AND_VIDEOS.md`.
+- **V** counts only when at least 90% of the last 30 days have been read.
+- **A results date** comes from the company, an article, or past dates. When none of them gives one, the law's last day is used: in the US 40 days after a quarter and 60 after a
+  year (forms 10-Q and 10-K of large companies), in Hong Kong 2 months after a half-year and 3 months after a year. Only when the last known results came out before that period ended.
+- **Official papers** are read every night and three times a day from the SEC (8-K, 6-K, offerings, late-filing notices) and HKEXnews (all announcements) for every company, and those of
+  the day by the live job. Bad ones: insolvency, restated accounts, delisting, default, impairment, cyber attack, late accounts, an investigation of a director.
+
+A danger found by key words (an investigation or lawsuit by an authority, a recall, a break-in, a refused approval, a failed study, a lowered forecast, an accounting problem, insolvency, a
+boss leaving unexpectedly, a credit rating cut, a short-seller's report) that the price confirms also keeps the whole score at 59 at most.
+
+**What is tested and what is judgement.** B, R and M were measured on prices and official papers since 2015. E is in the history test too. The weights of tone, analysts, targets and K are judgement:
+there is no free archive of old headlines to test them on. So that they can be tested later, `scripts/news_log.py` writes down every number of the formula for every name once a day
+(`store/news_log/` on the branch `data`) and never changes a line again. A first look makes sense after about a year (250 trading days).
+
+Two overlaps to know about: many headlines only say that the price rose or fell, which other parts of the score see as well; and a results date costs 1 point here and up to 3 in the safety part.
+
+A Hong Kong **profit warning** is shown but costs no points of its own. We checked 5,459 stock-days with a warning in the last 5 days since 2022: once the
 price had reacted, the next 5 days were no worse than those of equally jumpy stocks (+0.21%, t 1.6). News that is **newer than the price** on
 the page is another matter: the price has not reacted yet, so the page says so, and new results block a Buy.
 
-**Other news is judged by fixed rules, without any AI and without anybody's help** (since 23 December 2026; before that, an AI's
-findings were kept in a list). The live job reads two public news feeds every 10 minutes: Defense World (published by MarketBeat; about
-2,500 US articles a day) and Investing.com's ten newest analyst headlines. `engine/headlines.py` turns each sentence into an analyst's action, a piece of bad
-news or a results date, and `scripts/news_rules.js` gives the points. Only news of the last 5 trading days counts:
+A fall is called **industry-wide** when the middle one of at least 8 stocks of the same industry and market fell at least 2%, and at least half
+as much as this share, over the same 5 days. No points: it explains the fall.
 
-1. An analyst **downgrade** takes off 3. One upgrade cancels one downgrade. An upgrade alone adds nothing.
-2. A **price target cut** by at least 5%, rating kept, takes off 2. One raise by at least 5% cancels one cut. A raise alone adds
-   nothing; a cut whose size isn't said is shown without points.
-3. **Bad news found by key words** (an investigation or lawsuit by an authority, a recall, a break-in, a refused approval, a failed study, a lowered
-   forecast, an accounting problem, insolvency, a boss leaving unexpectedly, a credit rating cut, a short-seller's report) takes off 2. It takes off 4, and the score stays under 60,
-   when the price confirms it: on the trading day before, of or after the news the share did worse than its market by at least 3%
-   and by at least 1.5 times its usual day's move.
-4. All of this together takes off 5 at most.
-5. A **results date** named in an article is used when the site has none of its own. It says "unconfirmed" and blocks a Buy when it is within the week.
-6. A fall is called **industry-wide** when the middle one of at least 8 stocks of the same industry and market fell at least 2%, and at least half
-   as much as this share, over the same 5 days. No points: it explains the fall.
+When a source can't be read, the page says "data unavailable" with the time of the last reading, and that part counts as neutral (0 points up or down).
 
-What is lost against somebody who reads the news with understanding:
-
-- News about a whole industry or theme (a law on chip exports, the gold price, new casino rules) is not understood. Rule 6 only sees that similar shares fell too.
-- **Hong Kong** has no such free feed that may be read by a program: there, only the official company news counts.
-- Company news that the two feeds don't carry is missed, and some of it arrives up to a few days late.
-- The rules can't weigh how bad something is, or whether it was already expected. The price has to say so (rule 3).
-
-Measured on the news of 8 to 23 December 2026, against the list an AI had made by web search: of its 31 negative analyst actions on
-US companies the rules found 19 (61%); of its 15 other pieces of bad US news they found 2; of its 11 Hong Kong items none. The other way round, the
-rules found downgrades or target cuts for 190 US companies, the list had bad news for 35. On the prices of 22 December, news points differed for 150 of 1,144 securities and
-the label for 6: three went from Avoid to Watch, three from Watch to Avoid; no Buy was involved. Of 52 analyst sentences picked at random and
-checked by eye, all 52 were read correctly.
-
-What is gained: every US company is checked the same way every 10 minutes, and nobody has to do it. When the feeds can't be read, the page says "data unavailable" with the time of the
-last reading, and that news counts as neutral.
+**Before 24 December 2026** fixed rules took points off one by one: −3 for a downgrade no upgrade cancelled, −2 for a target cut of 5% or more, −2 or −4 for bad news found by key words, 5 at most in all.
+Good news earned nothing. **Before 23 December 2026** an AI's findings were kept in a list. Measured on the prices of 22 December 2026 with the stories of that day, the change from rules to the formula moved the news points of
+231 of 1,144 names and the label of 7.
 
 ## Dividends
 
@@ -444,8 +454,8 @@ the score, and few names at the top. What it does differently: it says how past 
 - `scripts/quick_grades.js`: scores all securities at every deploy and writes `data/quick_grades.json`
 - `scripts/quick_stats.json`: the history tables; made by `scripts/research/quick_stats.py`
 - `scripts/research/export_prices.py`, `export_filings.py`, `export_hk_news.py`: the research data
-- `engine/headlines.py`: reads the two news feeds (analysts' actions, bad news by key words, results dates); `scripts/news_rules.js`: the
-  points for them
+- `engine/headlines.py`: reads the two news feeds (analysts' actions, bad news by key words, results dates); `engine/newsfeed.py`: the news and video lists;
+  `scripts/news_rules.js` counts, `site/newsmath.js` holds the formula, `site/news_words.json` the word lists
 - `engine/data/filings.py`: official news and Hong Kong dividend forms
 - `engine/data/prices.py` (`keep_known_days`): Yahoo's daily history loses Hong Kong fund days it already had; the nightly update
   keeps them from the previous download. `engine/data/hk_quotes.json`: HKEX's official fund prices of 18 and 21 December 2026, when

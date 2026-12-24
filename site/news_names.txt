@@ -1,0 +1,904 @@
+# How the news collector recognises a company in a headline, on top of its official name, ticker and Chinese name (engine/newsnames.py).
+# One line per stock or fund:   id | everyday names | must be there | must not be there
+#   everyday names: separated by ";", capital letters count. "=" in front of the list: only these names count, not the official short name.
+#   must be there / must not be there: search patterns for the whole headline (small and capital letters alike; "c:" in front: capitals count).
+#   They apply to names only: a clear ticker such as $TGT or (NYSE: TGT) always counts.
+# Names that are also everyday words, places or people need such a pattern: "Target", "Block", "Visa", "Williams".
+US:AAPL | Apple; iPhone maker | | apple (martin|pie|cider|juice|orchard|sauce|tree|crumble|cake|picking|blossom|farm|butter)|big apple|bad apple|apple daily
+US:AMZN | Amazon; AWS | | amazon(ian)? (rain ?forest|river|basin|jungle|forest|tribe|delta|region|indigenous|deforest)|(in|across|of|threatens) the amazon\b|threatens amazon and|amazonas
+US:GOOGL | Google; Alphabet; Waymo; DeepMind | | alphabet (soup|song|book|letters)
+US:META | Meta; Facebook; Instagram; WhatsApp | | meta[- ]analys
+US:MSFT | Microsoft; Xbox; LinkedIn
+US:NVDA | Nvidia; NVIDIA
+US:TSLA | Tesla | | nikola tesla
+US:NFLX | Netflix
+US:AVGO | Broadcom
+US:AMD | AMD
+US:INTC | Intel | | c:Intel (Report|Officer|Chief|Community|Agenc|Drop|Leak)
+US:ORCL | Oracle | | oracle (of|park|bones?|cards?|red bull|night)|\bthe oracle (?!stocks?|shares?|deals?|founder|cloud|ceo|cases?|debt|bonds?|corp)
+US:CRM | Salesforce; 赛富时
+US:ADBE | Adobe; 奥多比 |  | adobe (brick|house|home|church|ruin|wall|creek)
+US:IBM | IBM
+US:PLTR | Palantir
+US:KO | =Coca-Cola; Coca Cola; Coke | | coca-?cola (hbc|europacific|consolidated|andina|femsa|ccep|arena|400|600)
+US:CCEP | Coca-Cola Europacific; CCEP
+US:PEP | PepsiCo; Pepsi; 百事可乐; 百事公司 |  | rookie of the week|pepsi center
+US:MCD | McDonald's; McDonald’s; McDonalds | | mcdonald[’']?s? (catches|fire|robber|shooting|burgl|stab)|ronald mcdonald house
+US:WMT | Walmart; Wal-Mart | | evacuated|shooting|stabb|shoplift
+US:COST | Costco
+US:HD | Home Depot; 家得宝
+US:LOW | Lowe's; Lowe’s; 劳氏
+US:NKE | Nike | | anti-aircraft|nike (missile|base)
+US:SBUX | Starbucks
+US:DIS | Disney; Disneyland; ESPN; Pixar | | disney jollywood nights favorites
+US:JPM | JPMorgan; JP Morgan; J.P. Morgan; 摩根大通集团
+US:GS | Goldman Sachs; Goldman; 高盛集团
+US:MS | Morgan Stanley; 摩根士丹利集团
+US:BAC | Bank of America; BofA; 美国银行(?!业|股|家协会|系统|们|体系|危机)
+US:WFC | Wells Fargo; 富国银行
+US:C | Citigroup; Citi; Citibank; 花旗集团
+US:BRK-B | Berkshire Hathaway; Berkshire
+US:V | Visa | | \b(h-?1b|h-?2[ab]|[a-z]-?\d|eb-?\d|student|work|travel|tourist|golden|entry|transit|e-?|schengen|spouse|talent|digital nomad|family|business|visitor|holiday) visas?\b|visas\b|visa[- ](free|fee|ban|rule|holder|applic|appoint|polic|program|interview|requirement|restriction|waiver|freeze|bond|status|extension|backlog|issuance|on arrival|delay|suspension|bulletin|process|reform|scheme|overstay|crackdown|warning|curb|lottery|exempt|sponsor|slot|refusal|denial|cancel|revo|issue|services? cent)|visa (new )?rules?\b|\bvisiting\b|passport|embassy|consulate|immigra
+US:MA | Mastercard | | mastercard foundation
+US:PYPL | PayPal; Venmo
+US:XOM | Exxon; ExxonMobil; Exxon Mobil
+US:CVX | Chevron | | chevron championship|chevron pattern|chevron family
+US:LLY | =Eli Lilly; Lilly | eli lilly|\blly\b|\blilly\b.*\b(drug|obes|weight|zepbound|mounjaro|orforglipron|foundayo|fda|shares|stock|novo|pill|pharma|insulin|alzheimer|tirzepatide|retatrutide|earnings|trial|deal|billion|glp|medicine|vaccine|biotech|patients)|\b(drug|obes|weight|fda|novo|pharma|glp|trial)\w*\b.*\blilly\b
+US:NVO | Novo Nordisk; Ozempic maker; Wegovy maker
+US:PFE | Pfizer
+US:MRK | Merck; 默沙东 |  | merck kgaa|merck foundation|german
+US:JNJ | Johnson & Johnson; J&J; 强生(?!控制)
+US:UNH | UnitedHealth; UnitedHealthcare; Optum
+US:BA | Boeing
+US:CAT | Caterpillar; 卡特彼勒 |  | caterpillars|caterpillar (moth|fungus|cake|tunnel)|hungry caterpillar
+US:UBER | Uber; 优步 |  | uber driver (accused|charged|arrest|killed|stab|rob)
+US:F | Ford; F-150; 福特 |  | (betty|harrison|gerald|tom|doug|rob|henry|blasey|john|glenn|whitey|faith|eileen|ernie|lita|ben|will|bryce|mike|rose|president|premier|coach|judge|police|power|fairway|kyle|cody|dee|alan|trent|clementine|willa) ford\b|ford (government|foundation|theat|admits|field|’s theat|'s theat|nation|country|park)|ontario|toronto|dealership|car spoiler
+US:GM | =General Motors; GM; Chevrolet; Cadillac; 通用汽车 |  | \bnotice of (?:an? )?(?:annual |extraordinary |special )?gm\b|\bgm and publication|\b(?:annual|extraordinary|special) gm\b|\bgm (food|crop|mustard|maize|soy|corn|wheat|cotton|wins|says team)|(nfl|nba|nhl|mlb|team|assistant|former|new|yankees|mets|lakers|celtics|jets|giants|bears|sox|cubs) gms?\b|葉|叶|女神
+US:MU | Micron | | \b\d+[- ]microns?\b
+US:QCOM | Qualcomm; Snapdragon
+US:TSM | TSMC; Taiwan Semiconductor
+US:ASML | ASML
+US:MRVL | Marvell; 迈威尔(?!生物); 美满电子
+US:DELL | Dell; 戴尔 |  | susan dell|dell[’']olio|dell[’'][a-rt-z]|gala|dell (children|medical)
+US:SNOW | =Snowflake | snowflake.*\b(ai|data|cloud|stock|shares|earnings|ceo|summit|revenue|software|databricks|inc|analyst)\b|\b(ai|data|cloud|software)\b.*snowflake|\bsnow\b\)
+US:NOW | ServiceNow
+US:SHOP | Shopify
+US:SPOT | Spotify | | spotify playlist
+US:ABNB | Airbnb; 爱彼迎 |  | airbnb (owner|host|guest|murder|party)|topless
+US:BABA | Alibaba; Alibaba Group; Ant Group; Taobao; Qwen; Alibaba.com | | ali baba
+US:MO | Altria; 奥驰亚
+US:PM | Philip Morris; Zyn maker; 菲莫国际; 菲利普莫里斯
+US:PG | Procter & Gamble; P&G; 宝洁
+US:CL | =Colgate; Colgate-Palmolive; Colgate Palmolive; 高露洁 | palmolive|colgate.*\b(shares|stock|earnings|toothpaste|profit|sales|brand|ceo|raises|cuts|dividend|consumer|staples)\b
+US:VZ | Verizon; 威瑞森
+US:T | AT&T
+US:CMCSA | Comcast; NBCUniversal; NBCU; Xfinity; 康卡斯特
+US:CSCO | Cisco | | andre cisco|cisco, texas
+US:ABBV | AbbVie; Allergan; 艾伯维
+US:HSBC | HSBC
+US:SPGI | =S&P Global; 标普全球 | s&p global (inc|shares|stock|to (acquire|buy|spin|sell)|profit|earnings|beats|q[1-4]|reports|raises|ceo|completes|names)|spgi
+US:BLK | BlackRock | | blackrock (energy|european|greater|smaller|world|frontiers|throgmorton|american|latin|income|sustainable|innovation|science|muni|enhanced|capital allocation|tcp).*(trust|fund|plc|net asset|voting rights|dividend)
+US:SCHW | Charles Schwab; Schwab; 嘉信理财 |  | schwab (us|u\.s\.|international|fundamental) .*etf|schwab network|cup
+US:TRV | =Travelers | travelers (companies|cos\b|insurance|shares|stock|earnings|ceo|profit|beats|q[1-4]|posts|reports|inc)|\btrv\b
+US:TJX | TJX; T.J. Maxx; TJ Maxx; TJMaxx; HomeGoods
+US:CSX | CSX
+US:MSCI | =MSCI | msci (inc|shares|stock|earnings|profit|ceo|reports|q[1-4]|to (buy|acquire)|raises)|nyse: ?msci
+US:EBAY | eBay; 易贝
+US:AON | Aon | | aon cent(er|re)|aon next
+US:GSK | GSK; GlaxoSmithKline; 葛兰素史克
+US:TGT | =Target; 塔吉特 | target corp|\btarget[’']s\b|target (stock|shares|stores?|ceo|earnings|sales|cfo|profit|to (cut|open|invest|close|hire|lay)|boycott|shoppers?|employees?|circle|recalls?|turnaround|posts|reports|beats|misses|raises|cuts|holiday)|\bat target\b|vs\.? target|walmart(,| and| or) target|target(,| and| or) (walmart|costco)|\btgt\b | price target|target price|stock target|target date|on target|target[’']s (target|price)
+US:UBS | UBS; 瑞银集团
+US:FOXA | Fox Corp; Fox News; Fox Corporation; 福克斯公司
+US:SHEL | =Shell; Shell Plc; 壳牌 | shell plc|\bshel\b|\bshell[’']s\b|\bshell\b.*\b(oil|gas|lng|energy|bp|ceo|shares|stock|profit|north sea|refiner|nigeria|sells?|agrees|project|output|field|petrol|solar|hydrogen|buyback|dividend|crude|chemicals?|offshore|exxon|chevron|totalenergies|barrels?|wind|court|climate)\b|\b(oil|gas|lng|energy|bp|refiner\w*|offshore|crude)\b.*\bshell\b | shell compan|shell (beach|shock|game|script|out|casing|ai)|bombshell|nutshell|cayman|islands shell|turtle|egg ?shell|sea ?shell|-shell|taco
+US:CME | CME Group; 芝商所
+US:SLB | SLB; Schlumberger; 斯伦贝谢
+US:EQT | =EQT Corp; EQT Corporation | | eqt (ab|partners|private|life sciences|infrastructure|ventures)
+US:SO | =Southern Company; Southern Co. | | southern (co\.? )?(comfort|comment)
+US:MMM | =3M; 3M Co | c:(^|[^\w$£€₹.,])3M (Co|Company|shares|stock|to|CEO|earnings|settle|earplug|PFAS|cuts|raises|beats|reports|says|sees|sues|agrees|plans|posts|profit)|3M[’']s|\bMMM\b
+US:SAP | SAP; SAP SE; 思爱普 |  | maple sap|plant sap
+US:HPQ | =HP Inc; HP; (?<!实)惠普(?!企业|及|通|法) | c:\bHP (Inc|shares|stock|earnings|CEO|to |beats|forecasts?|cuts|sees|reports|PCs?|Q[1-4]|raises|warns|plans)|HP[’']s | hp (tuners|engine)|\d ?hp\b|harry potter
+US:HPE | Hewlett Packard Enterprise; HPE; 慧与
+US:NDAQ | =Nasdaq Inc; Nasdaq, Inc. | nasdaq,? inc|nasdaq (ceo|to (buy|acquire|launch)|profit|earnings)
+US:NTRS | Northern Trust | | wta|golf|open
+US:BHP | BHP; 必和必拓
+US:SONY | Sony; PlayStation; 索尼
+US:RTX | =RTX; Raytheon; Pratt & Whitney; Collins Aerospace; 雷神 | raytheon|pratt & whitney|collins aerospace|\brtx\b.*\b(corp|shares|stock|missile|defen[cs]e|contract|earnings|army|navy|air force|pentagon|engine|boeing|lockheed|airbus|awarded|patriot)\b | rtx ?(\d|pro|spark|a\d|series|on\b|gpu|graphics)|nvidia|geforce|显卡|顯示卡|显存
+US:KLAC | =KLA; KLA Corp; 科磊 | kla (corp|shares|stock|earnings|tencor|beats|reports|raises)|klac|lam research|applied materials|asml
+US:ETN | =Eaton | eaton (corp|shares|stock|earnings|to|completes|acquires|raises|beats|reports|plc|electrical|buys)|\betn\b | eaton (rapids|fire|centre|center|road|county|police|square|house)
+US:ATI | =ATI Inc | ati (inc|shares|stock)|nyse: ?ati
+US:WAT | =Waters Corp; Waters Corporation |
+US:E | Eni; Eni SpA | | eni aluko|eni lake
+US:SE | =Sea Ltd; Sea Limited; Shopee; Garena; 冬海集团
+US:CBRE | CBRE
+US:HTHT | H World; Huazhu
+US:XYZ | =Block; Block Inc; Cash App | \bxyz\b\)|block,? inc|\bblock[’']s\b|block (shares|stock|earnings|beats|reports|raises|cuts|lays|layoffs)|cash app|afterpay|jack dorsey|dorsey[’']s block | h ?& ?r block|block (trade|island|party|\d|chain|deal)|cell ?block|road ?block
+US:KKR | KKR | | knight riders|ipl|kolkata
+US:OKTA | Okta
+US:FLEX | =Flex Ltd |
+US:BEKE | KE Holdings; Beike
+US:RELX | RELX | | relx (vape|pod|e-cig)|vap
+US:IX | =ORIX; Orix Corp | orix | buffaloes|orix (shut|beat|lose|win)|baseball|npb
+US:MPLX | MPLX
+US:MSTR | =Strategy; MicroStrategy; Strategy Inc | mstr|microstrategy|saylor|bitcoin|\bbtc\b|比特币|strategy inc\b|c:\bStrategy (buys|sells|acquires|shares|stock|holds|adds|purchases|raises|pauses|resumes)
+US:WMB | =Williams; Williams Companies; Transco | williams (companies|cos\b|partners|shares|stock)|\bwmb\b|transco|williams.*\b(pipelines?|natural gas)\b|\b(pipelines?|natural gas)\b.*williams
+US:BKNG | =Booking Holdings; Booking.com; Booking; 缤客 | booking holdings|booking\.com|\bbkng\b
+US:ALL | Allstate | | allstate (arena|insurance agency|sugar)|(at|with) allstate\b.*\b(adjuster|job)|adjuster|loans
+US:CCL | =Carnival; Carnival Corp; Carnival Cruise | carnival (corp|cruise|stock|shares|earnings|beats|q[1-4]|raises|ceo|can grow|reports|forecast|sees|profit|ships?|bookings?|results|record|debt|guidance|plc|posts|tops|reinstates)|\bccl\b|\bcruises?\b.*\bcarnival\b|\bcarnival\b.*\bcruis|royal caribbean|norwegian
+US:RKT | =Rocket; Rocket Companies; Rocket Mortgage; Redfin | rocket (companies|mortgage|cos\b)|\brkt\b|redfin|rocket.*\b(mortgage|home loan|mr\.? cooper)\b
+US:RKLB | Rocket Lab
+US:VIK | =Viking; Viking Holdings; Viking Cruises | viking (holdings|cruises?|ocean|river cruise|unveils)|\bvik\b|\bcruis.*\bviking\b|\bviking\b.*\bcruis | viking therapeutics
+US:DOV | =Dover; Dover Corp | dover corp|\bdov\b|dover (shares|stock|earnings|reports|raises|to acquire|acquires)
+US:CMI | =Cummins; 康明斯 | cummins.*\b(engines?|trucks?|shares|stock|earnings|inc|power|diesel|hydrogen|ceo|generators?|emissions?|sales|profit|plant|accelera|dividend|electric)\b | pat cummins|\btest\b|ashes|cricket|boxing day|skipper|captain|bowler|wicket
+US:STT | =State Street; State Street Corp | state street.*\b(corp|global|bank|shares|stock|earnings|ceo|profit|appoints|assets|advisors|custod\w*|digital|dividend|fee|investment)\b | spdr|\betfs?\b|on state street|state street (bridge|store|corridor|closure|block|building|parade|in )
+US:HSY | Hershey; 好时公司 |  | hershey bears|barbara hershey|hersheypark|volleyball|hershey, pa
+US:RYAAY | Ryanair; 瑞安航空
+US:TM | Toyota; 丰田 |  | toyota (center|stadium|arena|park|field|theat)
+US:HMC | Honda; 本田 |  | honda (center|classic|battle|da)\b|soichiro
+US:MCO | =Moody's; Moody’s | moody[’']?s (corp|shares|stock|earnings|profit|revenue|beats|raises outlook|q[1-4]|to acquire)
+US:NET | Cloudflare
+US:BN | =Brookfield Corp; Brookfield Corporation; Brookfield | brookfield corp|\bbn\b\)|brookfield.*\b(billion|fund|raises|acquir\w*|buys?|stake|shares|stock|investment|carney|flatt|bid)\b | brookfield (renewable|asset management|infrastructure|business|place|zoo|high|wis|propert|dtla|homes|police|residential)
+US:BX | Blackstone | | blackstone (griddle|grill|valley|river|labs)
+US:DHI | D.R. Horton; DR Horton; 霍顿房屋
+US:WRB | W.R. Berkley; W. R. Berkley
+US:ORLY | O'Reilly Automotive; O’Reilly Automotive; O'Reilly Auto
+US:ERIC | Ericsson; 爱立信 |  | sven
+US:PHG | Philips; Royal Philips; 飞利浦 |  | philips (arena|petersen)|(bob|ed|sam|mark|john|david) philips
+US:CASY | Casey's; Casey’s General | casey[’']s (general|shares|stock|earnings|stores?|pizza)
+US:DE | Deere; John Deere; 迪尔公司; 约翰迪尔
+US:BDX | Becton Dickinson; Becton
+US:MAR | Marriott; 万豪 |  | marriott cent|marriott school
+US:HLT | Hilton; 希尔顿 |  | (paris|nicky|perez|james|kathy|kyle|tyler) hilton|hilton head
+US:IHG | IHG; InterContinental Hotels
+US:RACE | Ferrari; 法拉利 |  | (vinicio|gianluca|lolita) ferrari|hamilton|leclerc|vasseur|grand prix|\bf1\b|formula (1|one)|qualifying
+US:TAK | Takeda; 武田制药; 武田药品
+US:HON | Honeywell; 霍尼韦尔
+US:EMR | Emerson Electric; Emerson; 艾默生 | emerson electric|\bemr\b|emerson (shares|stock|earnings|to|beats|raises|reports|automation)
+US:GLW | =Corning; 康宁公司 | corning (inc|shares|stock|earnings|glass|optical|to|beats|raises|reports|gorilla)|\bglw\b|gorilla glass | corning,? n
+US:DAL | Delta Air Lines; Delta Airlines; 达美航空
+US:UAL | United Airlines; 美联航; 美国联合航空
+US:UPS | UPS; United Parcel Service; 联合包裹 | c:\bUPS\b.*\b([Ss]hares|[Ss]tock|[Dd]river|[Pp]ackage|[Tt]eamsters|[Pp]lane|[Cc]argo|[Dd]eliver|[Pp]arcel|FedEx|CEO|[Jj]obs|[Ee]arnings|[Cc]uts|[Ss]tore|[Ff]acility|[Hh]ub|[Ss]hip|[Bb]uyout|[Aa]mazon|[Pp]rofit|[Ll]ayoff)|United Parcel|[Aa]mazon.*\bUPS\b|FedEx.*\bUPS\b | ups and downs|power
+US:FDX | FedEx; 联邦快递
+US:WM | =Waste Management; WM | c:Waste Management (Inc|shares|stock|to|raises|beats|reports)|\bWM (shares|stock|to|raises|reports|completes)|NYSE: ?WM | phoenix open
+US:MRSH | Marsh McLennan; Marsh & McLennan
+US:PEG | PSEG; Public Service Enterprise
+US:ED | Con Edison; Con Ed; Consolidated Edison
+US:PCG | PG&E
+US:MTB | M&T Bank
+US:PNC | PNC | | pnc (arena|park|bank arts|music|championship)
+US:USB | =U.S. Bancorp; US Bancorp; U.S. Bank | | u\.s\. bank stadium|u\.s\. banks|us banks
+US:BNY | BNY; BNY Mellon; Bank of New York Mellon; 纽约梅隆银行
+US:TD | TD Bank; Toronto-Dominion; TD Cowen; TD Securities | | td garden
+US:RY | Royal Bank of Canada; RBC | | rbc (heritage|canadian open)
+US:BMO | BMO; Bank of Montreal | | bmo (field|stadium|cent)
+US:BNS | Scotiabank; Bank of Nova Scotia | | scotiabank (arena|saddledome)
+US:CM | CIBC
+US:DB | Deutsche Bank; 德意志银行 |  | deutsche bank park
+US:SAN | Santander; Banco Santander; 桑坦德 |  | santander (cup|arena|uk$)|anthony santander|santander,
+US:BBVA | BBVA
+US:BCS | Barclays; 巴克莱银行 |  | barclays (cent|arena)
+US:LYG | Lloyds; Lloyds Bank; Lloyds Banking | | lloyds pharmacy
+US:ING | ING; ING Groep | c:\bING\b.*\b([Bb]ank|Groep|[Ss]hares|[Pp]rofit|[Ee]arnings|[Bb]uyback|Dutch|[Ee]conom)
+US:MUFG | MUFG; Mitsubishi UFJ; 三菱日联
+US:SMFG | SMFG; Sumitomo Mitsui; 三井住友
+US:HDB | HDFC Bank
+US:IBN | ICICI Bank
+US:INFY | Infosys
+US:ITUB | Itau Unibanco; Itau
+US:BBD | Bradesco
+US:PBR | Petrobras
+US:VALE | Vale SA; Vale; 淡水河谷 | \bvale\b.*\b(iron|mining|miner|nickel|copper|brazil|shares|stock|dam|samarco|ore|mariana)\b | vail|vale of|clyde
+US:ABEV | Ambev
+US:EC | Ecopetrol
+US:CX | Cemex
+US:FMX | FEMSA; Femsa
+US:AMX | America Movil
+US:VOD | Vodafone; 沃达丰
+US:NGG | National Grid
+US:RIO | Rio Tinto; 力拓
+US:BTI | British American Tobacco; BAT; 英美烟草 | british american tobacco|c:\bBAT\b.*\b([Tt]obacco|[Vv]ap|[Cc]igarette|[Nn]icotine|ITC)
+US:DEO | Diageo; Guinness; 帝亚吉欧 |  | guinness (world|book)|alec guinness|record
+US:UL | Unilever; 联合利华 |  | hindustan unilever|\bhul\b|unilever ventures
+US:HLN | Haleon
+US:SNY | Sanofi; 赛诺菲
+US:NVS | Novartis; 诺华(?!致远|诚信|基金)
+US:RCL | Royal Caribbean; 皇家加勒比
+US:LHX | L3Harris
+US:LMT | Lockheed Martin; Lockheed; 洛克希德马丁; 洛克希德·马丁
+US:NOC | Northrop Grumman; Northrop; 诺斯罗普格鲁曼; 诺斯罗普·格鲁曼
+US:GD | General Dynamics; Gulfstream; Electric Boat; 通用动力
+US:GE | GE Aerospace; General Electric; 通用电气
+US:GEV | GE Vernova
+US:GEHC | GE HealthCare; GE Healthcare; GE医疗
+US:TMUS | T-Mobile; T-Mobile US | | t-mobile (arena|park|cent)|deutsche telekom's
+US:ABT | Abbott; Abbott Laboratories; 雅培 | abbott (lab|shares|stock|earnings|nutrition|formula|freestyle|to|recalls?|reports|raises|beats|diabetes|exact|infant|says)|\babt\b | (greg|tony|jim|diane|sean|megyn|chris|jacob|elliott|dan|governor|gov\.?) abbott|texas
+US:BSX | Boston Scientific; 波士顿科学
+US:BMY | Bristol Myers Squibb; Bristol Myers; Bristol-Myers; BMS; 百时美施贵宝; 施贵宝 | bristol|\bbms\b.*\b(drug|cancer|fda|pharma|shares|deal|trial)
+US:GILD | Gilead; 吉利德
+US:REGN | Regeneron; 再生元
+US:VRTX | Vertex Pharmaceuticals; Vertex Pharma; Vertex; 福泰制药 | vertex pharm|\bvrtx\b|vertex.*\b(drug|fda|cystic|pain|shares|stock|trial|journavx|casgevy)\b
+US:ISRG | Intuitive Surgical; 直觉外科; 直觉手术
+US:TMO | Thermo Fisher; 赛默飞
+US:SYK | Stryker; 史赛克 |  | stryker (vehicle|brigade|armored)|x-men|army
+US:EW | Edwards Lifesciences
+US:CVS | CVS; Aetna | | cvs (robber|shooting)
+US:CI | Cigna; 信诺集团
+US:ELV | Elevance
+US:HUM | Humana; 哈门那
+US:HCA | HCA Healthcare
+US:MCK | McKesson; 麦克森
+US:CAH | Cardinal Health
+US:TEVA | Teva; 梯瓦制药
+US:MDLZ | Mondelez; 亿滋
+US:KHC | Kraft Heinz; 卡夫亨氏
+US:KDP | Keurig Dr Pepper; Keurig; Dr Pepper | | dr pepper (ballpark|arena|championship|park)
+US:MNST | Monster Beverage; Monster Energy; 怪物饮料 |  | monster energy (cup|supercross|nascar|series|girl)
+US:KMB | Kimberly-Clark; Kimberly Clark; 金佰利
+US:CHD | Church & Dwight
+US:EL | Estee Lauder; 雅诗兰黛
+US:KR | Kroger; 克罗格
+US:SYY | Sysco
+US:DG | Dollar General; 达乐公司 |  | robb|heist|shooting|arrest|crash
+US:DLTR | Dollar Tree; 美元树 |  | robb|heist|shooting|arrest|measles|recording
+US:ROST | Ross Stores
+US:YUM | Yum Brands; Yum! Brands; Taco Bell; KFC | yum!? brands|\byum\b.*\b(shares|stock|earnings)|(taco bell|kfc|pizza hut)
+US:CMG | Chipotle
+US:DRI | Darden; Olive Garden | darden (restaurants|shares|stock|earnings|beats|raises|reports)|olive garden
+US:QSR | Restaurant Brands; Burger King; Tim Hortons | | tim hortons (field|brier)
+US:EXPE | Expedia; 亿客行
+US:LYV | Live Nation; Ticketmaster
+US:TTWO | Take-Two; Take Two Interactive; Rockstar Games
+US:RBLX | Roblox
+US:HOOD | =Robinhood; Robinhood Markets; 罗宾汉 | robinhood.*\b(markets|shares|stock|crypto|trading|ceo|tenev|app|prediction|earnings|broker|users|tokeni\w*|s&p|ipo|fund|gold|banking|traders?)\b|\bhood\b\)
+US:COIN | Coinbase
+US:IBKR | Interactive Brokers
+US:PANW | Palo Alto Networks
+US:FTNT | Fortinet; 飞塔信息
+US:CRWD | CrowdStrike
+US:ZS | Zscaler
+US:ZM | =Zoom Communications; Zoom | zoom (communications|video|shares|stock|earnings|ceo|to|beats|reports|raises)|\bzm\b\) | zoom(s|ed|ing) |zoom call
+US:TEAM | Atlassian; Jira
+US:DDOG | Datadog
+US:NTAP | NetApp
+US:WDC | Western Digital; 西部数据; 西部资料
+US:STX | Seagate; 希捷 |  | seagate (convention|centre)
+US:AMAT | Applied Materials; 应用材料(?!科|学|化|研)
+US:LRCX | Lam Research; 泛林; 科林研发
+US:TXN | Texas Instruments; 德州仪器
+US:ADI | Analog Devices; 亚德诺
+US:MCHP | Microchip Technology; 微芯科技
+US:ON | onsemi; ON Semiconductor; Onsemi; 安森美
+US:NXPI | NXP; NXP Semiconductors; 恩智浦
+US:STM | STMicroelectronics; STMicro; 意法半导体
+US:UMC | UMC; United Microelectronics; 联华电子; (?<![关互])联电(?!网|话|动|影|商|器|力|子|视|池|台|价) | c:United Microelectronics|\bUMC\b.*([Cc]hip|[Ww]afer|[Ff]oundry|[Ss]hares|[Rr]evenue|TSMC|Taiwan)
+US:ASX | ASE Technology; 日月光
+US:ARM | Arm Holdings; Arm | c:Arm Holdings|\bA(rm|RM)\b.*(chip|CPU|Qualcomm|Nvidia|SoftBank|shares|stock|earnings|royalt|licens|architecture|IPO|CEO|处理器|芯片) | arm (wrestl|injur|surg|pain|deal|race|barn|chair|lock)
+US:CDNS | Cadence Design; Cadence; 楷登电子; 益华电脑 | cadence (design|shares|stock|earnings|to)|\bcdns\b
+US:SNPS | Synopsys; Ansys; 新思科技
+US:ANET | Arista Networks; Arista | arista (networks|shares|stock|earnings)|\banet\b | arista records
+US:APH | Amphenol; 安费诺
+US:TEL | TE Connectivity
+US:MSI | Motorola Solutions; 摩托罗拉系统
+US:NOK | Nokia; 诺基亚
+US:INTU | Intuit; TurboTax; QuickBooks; Mailchimp; 财捷
+US:ADP | ADP; Automatic Data Processing | | adp (report|employment|jobs|payroll|data|private)|private payroll|mock draft
+US:PAYX | Paychex
+US:FISV | Fiserv
+US:APP | AppLovin
+US:APO | Apollo Global; Apollo | apollo (global|shares|stock|earnings|fund|to (buy|acquire|invest|provide)|funds|ceo|seeks|nears|in talks|leads|agrees|raises|-backed)|\bapo\b\)|marc rowan | apollo (hospitals?|tyres|\d|mission|program|astronaut|theat|go\b|space|landing)|moon
+US:ARES | Ares Management |
+US:COF | Capital One | | capital one (arena|bowl|hall|cafe|venture)
+US:AXP | American Express; Amex; 美国运通
+US:PGR | Progressive Corp; Progressive Insurance; 前进保险
+US:HIG | The Hartford; Hartford Insurance | the hartford (shares|stock|reports|names|insurance|raises|announces|financial)|hartford insurance|\bhig\b
+US:AIG | AIG; American International Group
+US:CB | Chubb; 安达保险 |  | chubby|chubb (classic|fire)|insurancejournal
+US:MET | MetLife | | metlife stadium
+US:PRU | Prudential Financial; 保德信
+US:PUK | =Prudential; Prudential plc | prudential plc|prudential.*\b(asia|hong kong|london|ftse|eastspring|indonesia|malaysia|africa|wadhwani|buyback|new business)\b|保诚 | prudential financial|prudential cent
+US:MFC | Manulife
+US:AFL | Aflac
+US:SPG | Simon Property
+US:AMT | American Tower
+US:PSA | Public Storage
+US:PLD | Prologis
+US:O | Realty Income
+US:EQIX | Equinix
+US:DLR | Digital Realty
+US:IRM | Iron Mountain
+US:VICI | Vici Properties; VICI
+US:WELL | Welltower
+US:NEE | NextEra; NextEra Energy; Florida Power & Light
+US:DUK | Duke Energy
+US:D | Dominion Energy
+US:AEP | American Electric Power; AEP
+US:EXC | Exelon; ComEd; Pepco
+US:XEL | Xcel Energy; Xcel | | xcel energy cent
+US:CEG | Constellation Energy; Constellation | constellation energy|\bceg\b|constellation.*\b(nuclear|calpine|power|reactor|three mile)\b | constellation brands
+US:VST | Vistra
+US:OKE | ONEOK; Oneok
+US:KMI | Kinder Morgan; 金德摩根
+US:ENB | Enbridge
+US:LNG | =Cheniere; Cheniere Energy | cheniere
+US:CQP | Cheniere Energy Partners; Cheniere Partners
+US:VG | Venture Global
+US:OXY | Occidental Petroleum; Occidental; Oxy; 西方石油 | occidental (petroleum|shares|stock|to|sells|beats|earnings|debt|ceo)|\boxy\b | occidental college
+US:COP | ConocoPhillips; Conoco; 康菲石油
+US:DVN | Devon Energy
+US:EOG | EOG Resources
+US:FANG | Diamondback Energy
+US:HAL | Halliburton
+US:BKR | Baker Hughes; 贝克休斯
+US:PSX | Phillips 66
+US:MPC | Marathon Petroleum
+US:VLO | Valero | | valero (texas open|alamo)
+US:SU | Suncor
+US:CNQ | Canadian Natural Resources; Canadian Natural
+US:CVE | Cenovus
+US:IMO | Imperial Oil
+US:TTE | TotalEnergies; 道达尔
+US:EQNR | Equinor
+US:NEM | Newmont; 纽蒙特; 纽曼矿业
+US:B | Barrick; Barrick Mining; Barrick Gold
+US:AEM | Agnico Eagle; Agnico
+US:AU | AngloGold; AngloGold Ashanti
+US:GFI | Gold Fields
+US:FCX | Freeport-McMoRan; Freeport-McMoran; Freeport McMoRan; Freeport; 自由港麦克莫兰 | freeport[- ]mcmoran|\bfcx\b|freeport.*\b(copper|grasberg|indonesia|mine)\b|(copper|grasberg|indonesia).*freeport
+US:SCCO | Southern Copper; 南方铜业
+US:NUE | Nucor
+US:STLD | Steel Dynamics
+US:MT | ArcelorMittal; 安赛乐米塔尔
+US:LIN | Linde; 林德集团; 林德气体 | linde.*\b(plc|gas|gases|shares|stock|hydrogen|helium|earnings|industrial|plant)\b | van der linde
+US:APD | Air Products
+US:SHW | Sherwin-Williams; Sherwin Williams
+US:ECL | Ecolab
+US:VMC | Vulcan Materials
+US:MLM | Martin Marietta
+US:CRH | CRH | c:\bCRH\b | china resources
+US:URI | United Rentals
+US:GWW | Grainger; W.W. Grainger | | (rob|percy) grainger
+US:FAST | Fastenal
+US:PH | Parker-Hannifin; Parker Hannifin
+US:ROK | Rockwell Automation; Rockwell | rockwell automation|\brok\b\) |
+US:ITW | Illinois Tool Works
+US:JCI | Johnson Controls
+US:TT | Trane; Trane Technologies
+US:CARR | Carrier Global; Carrier Corp
+US:OTIS | Otis Worldwide; Otis Elevator
+US:IR | Ingersoll Rand
+US:PCAR | Paccar; PACCAR; Peterbilt; Kenworth
+US:CP | =Canadian Pacific Kansas City; Canadian Pacific; CPKC |
+US:CNI | Canadian National Railway; CN Rail
+US:UNP | Union Pacific; 联合太平洋
+US:NSC | Norfolk Southern
+US:JD | JD.com
+US:PDD | PDD Holdings; Temu; Pinduoduo; PDD | c:PDD|Temu|Pinduoduo
+US:NTES | NetEase
+US:TME | Tencent Music
+US:TCOM | Trip.com
+US:FUTU | Futu Holdings; Futu; Moomoo
+US:CHT | Chunghwa Telecom
+US:KB | KB Financial
+US:SHG | Shinhan Financial; Shinhan
+US:WF | Woori Financial; Woori
+US:CPNG | Coupang
+US:MELI | MercadoLibre; Mercado Libre; 美客多
+US:GRMN | Garmin; 佳明 |  | (off|deal|discount|coupon|\$\d+ off)
+US:ALC | Alcon; 爱尔康
+US:FER | Ferrovial
+US:LTM | LATAM Airlines; Latam Airlines
+US:NTR | Nutrien
+US:WPM | Wheaton Precious Metals
+US:FNV | Franco-Nevada; Franco Nevada
+US:FTS | =Fortis Inc; FortisBC | fortis inc|fortisbc|\bfts\b\)
+US:WCN | Waste Connections
+US:RSG | Republic Services
+US:AWK | American Water Works; American Water |
+US:HWM | Howmet
+US:TDG | TransDigm
+US:BE | Bloom Energy
+US:P | =Everpure; Pure Storage
+US:ECHO | EchoStar; Dish Network
+US:SN | SharkNinja
+US:TRI | Thomson Reuters | | thomson reuters foundation|reporting by
+US:A | Agilent
+US:MTD | Mettler-Toledo; Mettler Toledo
+US:WAB | Wabtec
+US:LSCC | Lattice Semiconductor
+US:VLTO | Veralto
+US:SMCI | Super Micro; Supermicro
+US:UI | =Ubiquiti; UniFi | ubiquiti
+US:ARGX | argenx; Argenx
+US:SNN | Smith & Nephew; Smith+Nephew
+US:ESLT | Elbit; Elbit Systems
+US:CLS | Celestica
+US:COHR | =Coherent; Coherent Corp | coherent (corp|shares|stock|earnings|beats|raises)|\bcohr\b |
+US:LITE | Lumentum; 朗美通
+US:NTRA | Natera
+US:RVMD | Revolution Medicines
+US:ALAB | Astera Labs
+US:MPWR | Monolithic Power
+US:CPAY | Corpay
+US:AXON | =Axon; Axon Enterprise | axon (enterprise|shares|stock|taser|body|to|earnings|beats)|\baxon\b.*\b(taser|police|drone|body cam)
+US:WDAY | Workday | | \b(the|a|your|every|each) workday\b|workday (morning|routine)
+US:TWLO | Twilio
+US:FWONA | Liberty Media; Formula One Group
+HK:0001 | CK Hutchison; Hutchison; 长江和记; 李嘉诚旗下长和 | | hutchinson
+HK:0002 | CLP Holdings; CLP Power; CLP
+HK:0003 | Towngas; Hong Kong and China Gas; Hong Kong & China Gas
+HK:0004 | Wharf Holdings; Wharf (Holdings)
+HK:0005 | HSBC
+HK:0006 | Power Assets
+HK:0008 | PCCW; 电讯盈科; 电盈
+HK:0010 | Hang Lung Group
+HK:0012 | Henderson Land; 恒基兆业; 恒基地产
+HK:0013 | Hutchmed; HUTCHMED; 和黄医药
+HK:0016 | Sun Hung Kai Properties; SHKP; 新鸿基地产
+HK:0017 | New World Development; 新世界发展
+HK:0019 | Swire Pacific
+HK:0020 | SenseTime; 商汤
+HK:0023 | Bank of East Asia; 东亚银行
+HK:0027 | Galaxy Entertainment; Galaxy Macau; 银河娱乐
+HK:0041 | Great Eagle Holdings
+HK:0045 | Hongkong and Shanghai Hotels; Peninsula Hotels
+HK:0066 | MTR Corporation; MTR Corp; MTR; 港铁 | | 站(外|对开|附近|旁|一带)|撞栏|车祸
+HK:0069 | Shangri-La Asia
+HK:0083 | Sino Land
+HK:0101 | Hang Lung Properties; 恒隆地产
+HK:0116 | Chow Sang Sang; 周生生
+HK:0123 | Yuexiu Property; 越秀地产
+HK:0136 | China Ruyi; 中国儒意; 儒意
+HK:0142 | First Pacific
+HK:0144 | China Merchants Port; 招商局港口
+HK:0151 | Want Want; 旺旺
+HK:0165 | China Everbright Ltd; China Everbright Limited; 光大控股
+HK:0168 | Tsingtao; Tsingtao Brewery; 青岛啤酒; 青啤
+HK:0175 | Geely; Geely Auto; 吉利汽车; 吉利; 领克; 极氪 | | 大吉利|吉利德
+HK:0179 | Johnson Electric
+HK:0220 | Uni-President China; 统一企业中国
+HK:0241 | Alibaba Health; 阿里健康
+HK:0257 | China Everbright Environment; 光大环境
+HK:0267 | CITIC Ltd; CITIC Limited; 中信股份 |
+HK:0268 | Kingdee; 金蝶
+HK:0270 | Guangdong Investment; 粤海投资
+HK:0285 | BYD Electronic; 比亚迪电子
+HK:0288 | WH Group; Smithfield Foods; 万洲国际
+HK:0291 | China Resources Beer; CR Beer; 华润啤酒
+HK:0293 | Cathay Pacific; Cathay; 国泰航空; 国泰(?!君安|海通|金|人寿|世华|基金|证|民安) | cathay pacific|cathay.*\b(flight|airline|airport|passenger|cargo|shares|pilot|aircraft|route)s?\b|国泰 | cathay (bank|cineplex|general|life)
+HK:0300 | Midea; 美的集团
+HK:0303 | VTech; 伟易达
+HK:0316 | OOIL; Orient Overseas; OOCL; 东方海外
+HK:0322 | Tingyi; Master Kong; 康师傅
+HK:0323 | Maanshan Iron; 马钢股份
+HK:0336 | Huabao International
+HK:0338 | Shanghai Petrochemical; Sinopec Shanghai; 上海石化
+HK:0347 | Angang Steel; 鞍钢股份
+HK:0354 | Chinasoft; 中国软件国际
+HK:0358 | Jiangxi Copper; 江西铜业; 江铜
+HK:0371 | Beijing Enterprises Water; 北控水务
+HK:0384 | China Gas Holdings; 中国燃气
+HK:0386 | Sinopec; Sinopec Corp; 中国石化; 中石化(?!冠德|炼化|油服|工程)
+HK:0388 | HKEX; Hong Kong Exchanges; 港交所; 香港交易所 | | hkexnews
+HK:0390 | China Railway Group; 中国中铁
+HK:0392 | Beijing Enterprises Holdings; 北京控股
+HK:0425 | Minth; Minth Group; 敏实
+HK:0486 | Rusal; RUSAL; 俄铝
+HK:0522 | ASMPT; ASM Pacific
+HK:0548 | Shenzhen Expressway; 深高速
+HK:0551 | Yue Yuen; 裕元
+HK:0576 | Zhejiang Expressway; 沪杭甬
+HK:0590 | Luk Fook; 六福
+HK:0598 | Sinotrans; 中国外运
+HK:0622 | Oshidori
+HK:0631 | Sany International; 三一国际
+HK:0636 | Kerry Logistics; KLN Logistics; 嘉里物流
+HK:0656 | Fosun International; Fosun; 复星国际 | | fosun pharma|复星医药
+HK:0659 | CTF Services; NWS Holdings; 周大福创建
+HK:0669 | Techtronic; Techtronic Industries; Milwaukee Tool; 创科实业
+HK:0670 | China Eastern Airlines; China Eastern; 东航; 东方航空
+HK:0683 | Kerry Properties; 嘉里建设
+HK:0688 | China Overseas Land; 中国海外发展; 中海地产
+HK:0696 | TravelSky; 中国航信
+HK:0700 | Tencent; WeChat; Weixin; 腾讯(?!音乐|网\b); 微信 |
+HK:0728 | China Telecom; 中国电信
+HK:0753 | Air China; 中国国航; 国航
+HK:0762 | China Unicom; 中国联通
+HK:0763 | ZTE; 中兴通讯
+HK:0772 | China Literature; 阅文集团; 阅文
+HK:0780 | Tongcheng Travel; 同程旅行
+HK:0788 | China Tower; 中国铁塔
+HK:0800 | WeRide; 文远知行
+HK:0817 | Jinmao; China Jinmao; 中国金茂
+HK:0823 | Link REIT; 领展
+HK:0836 | China Resources Power; 华润电力
+HK:0853 | MicroPort; 微创医疗(?!机器人)
+HK:0857 | PetroChina; CNPC; 中国石油(?!化工|大学|化学|和化学); 中石油
+HK:0863 | OSL Group; OSL | c:\bOSL\b.*([Cc]rypto|[Dd]igital|[Ss]tablecoin|Hong Kong|[Ss]hares|[Ee]xchange|[Pp]ay|稳定币|加密|数字)
+HK:0868 | Xinyi Glass; 信义玻璃
+HK:0874 | Baiyunshan; 白云山(?!景|脚|风|隧|下|上|机) | | 登山|游客|索道
+HK:0881 | Zhongsheng Group
+HK:0883 | CNOOC; 中国海油; 中海油(?!田服务|服)
+HK:0902 | Huaneng Power; 华能国际
+HK:0914 | Anhui Conch; Conch Cement; 海螺水泥
+HK:0916 | Longyuan Power; 龙源电力
+HK:0939 | China Construction Bank; CCB
+HK:0941 | China Mobile; 中国移动(?!互联网|支付|端)
+HK:0945 | Manulife; 宏利
+HK:0960 | Longfor; 龙湖集团; 龙湖
+HK:0966 | China Taiping; 中国太平(?!洋)
+HK:0968 | Xinyi Solar; 信义光能
+HK:0975 | Mongolian Mining
+HK:0981 | SMIC; 中芯国际; 中芯
+HK:0991 | Datang Power; 大唐发电
+HK:0992 | Lenovo; ThinkPad; 联想集团; 联想(?!到|起|力|的|是)
+HK:0998 | China CITIC Bank; 中信银行(?!国际)
+HK:1024 | Kuaishou; Kling AI; 快手; 可灵
+HK:1033 | Sinopec Oilfield; 石化油服
+HK:1038 | CK Infrastructure; CKI; 长江基建; 长建
+HK:1044 | Hengan International; 恒安国际
+HK:1055 | China Southern Airlines; China Southern; 南方航空; 南航
+HK:1060 | Damai Entertainment; Alibaba Pictures; 大麦娱乐; 阿里影业
+HK:1066 | Weigao; 威高
+HK:1070 | TCL Electronics; TCL电子
+HK:1071 | Huadian Power; 华电国际
+HK:1072 | Dongfang Electric; 东方电气
+HK:1083 | Towngas Smart Energy; 港华智慧能源
+HK:1088 | China Shenhua; Shenhua Energy; 中国神华
+HK:1093 | CSPC; CSPC Pharmaceutical; 石药集团; 石药
+HK:1099 | Sinopharm; 国药控股
+HK:1109 | China Resources Land; CR Land; 华润置地
+HK:1113 | CK Asset; 长实集团; 长实
+HK:1114 | Brilliance China; 华晨中国
+HK:1117 | China Modern Dairy; 现代牧业
+HK:1128 | Wynn Macau; 永利澳门
+HK:1138 | COSCO Shipping Energy; 中远海能
+HK:1157 | Zoomlion; 中联重科
+HK:1171 | Yankuang Energy; Yanzhou Coal; 兖矿能源
+HK:1177 | Sino Biopharmaceutical; Sino Biopharm; 中国生物制药
+HK:1179 | H World; Huazhu; 华住
+HK:1186 | China Railway Construction; CRCC; 中国铁建
+HK:1193 | China Resources Gas; 华润燃气
+HK:1199 | COSCO Shipping Ports; 中远海运港口
+HK:1208 | MMG; MMG Ltd; 五矿资源
+HK:1209 | China Resources Mixc; CR Mixc; 华润万象生活
+HK:1211 | BYD; 比亚迪(?!电子) | | byd arena|byd electronic
+HK:1216 | Zhongyuan Bank; 中原银行
+HK:1258 | China Nonferrous Mining; 中国有色矿业
+HK:1276 | Hengrui; Jiangsu Hengrui; 恒瑞医药; 恒瑞
+HK:1288 | Agricultural Bank of China; AgBank; ABC Hong Kong; 农业银行; 农行
+HK:1299 | AIA; AIA Group; 友邦保险; 友邦(?!吊顶) | | aia (carnival|singapore|vitality park)|aia .*(architect|registration)|嘉年华
+HK:1308 | SITC International; SITC; 海丰国际
+HK:1310 | HKBN; Hong Kong Broadband; 香港宽频
+HK:1316 | Nexteer; 耐世特
+HK:1318 | Mao Geping; 毛戈平
+HK:1336 | New China Life; 新华保险
+HK:1339 | PICC; People's Insurance Company; 中国人保 | | picc p&c|人保财险
+HK:1347 | Hua Hong Semiconductor; Hua Hong; 华虹半导体; 华虹
+HK:1357 | Meitu; 美图
+HK:1359 | China Cinda; 中国信达
+HK:1361 | 361 Degrees; 361度
+HK:1364 | Guming; Good Me; 古茗
+HK:1368 | Xtep; 特步
+HK:1378 | China Hongqiao; 中国宏桥
+HK:1385 | Shanghai Fudan Microelectronics; 复旦微电
+HK:1398 | ICBC; Industrial and Commercial Bank of China; Industrial & Commercial Bank of China; 工商银行 | | icbc (is modernizing|driver|rebate|claims)|british columbia|b\.c\.|dailyhive
+HK:1415 | Cowell e; Cowell; 高伟电子
+HK:1428 | Bright Smart; 耀才
+HK:1501 | Shanghai INT Medical; 瑛泰医疗
+HK:1519 | J&T Express; J&T; 极兔
+HK:1530 | 3SBio; 三生制药
+HK:1548 | GenScript; 金斯瑞
+HK:1551 | Guangzhou Rural Commercial Bank; 广州农商
+HK:1579 | Yihai International; 颐海国际
+HK:1585 | Yadea; 雅迪
+HK:1606 | CDB Leasing; CDB Aviation; 国银金租
+HK:1618 | Metallurgical Corporation of China; 中国中冶
+HK:1651 | Tsugami
+HK:1658 | Postal Savings Bank; 邮储银行
+HK:1686 | SUNeVision; 新意网
+HK:1698 | Tencent Music; 腾讯音乐
+HK:1766 | CRRC; 中国中车; 中车
+HK:1772 | Ganfeng Lithium; Ganfeng; 赣锋锂业; 赣锋
+HK:1776 | GF Securities; 广发证券
+HK:1787 | Shandong Gold; 山东黄金
+HK:1788 | Guotai Junan International; 国泰君安国际
+HK:1797 | East Buy; 东方甄选
+HK:1800 | China Communications Construction; CCCC; 中国交建
+HK:1801 | Innovent; Innovent Biologics; 信达生物
+HK:1810 | Xiaomi; Redmi; 小米(?!粥|椒|粒|辣|饭|面|糕|黄); 雷军
+HK:1816 | CGN Power; 中广核电力; 中国广核
+HK:1818 | Zhaojin Mining; 招金矿业
+HK:1828 | FWD Group; FWD; 富卫 | c:\bFWD\b.*([Ii]nsur|[Gg]roup|Hong Kong|[Ss]hares|Li|[Pp]rofit)|FWD Group|富卫 | \bawd\b|4wd
+HK:1833 | Ping An Good Doctor; Ping An Healthcare; 平安好医生
+HK:1866 | China XLX; 心连心
+HK:1876 | Budweiser APAC; Budweiser Brewing; 百威亚太
+HK:1877 | Junshi; Junshi Biosciences; 君实生物
+HK:1880 | China Tourism Group Duty Free; China Duty Free; CTG Duty Free; 中国中免; 中免
+HK:1882 | Haitian International; 海天国际
+HK:1888 | Kingboard Laminates; 建滔积层板
+HK:1908 | C&D International; 建发国际
+HK:1910 | Samsonite; 新秀丽
+HK:1913 | Prada; 普拉达 | prada.*\b(shares|stock|group|versace|sales|revenue|profit|ceo|bertelli|luxury|deal|results|acqui\w*)\b|普拉达 | devil wears
+HK:1919 | COSCO Shipping; COSCO; 中远海控 | | cosco shipping (ports|energy|development|international)
+HK:1928 | Sands China; 金沙中国
+HK:1929 | Chow Tai Fook; 周大福(?!创建|人寿|企业)
+HK:1963 | Bank of Chongqing; 重庆银行
+HK:1972 | Swire Properties; 太古地产
+HK:1988 | Minsheng Bank; China Minsheng; 民生银行
+HK:1997 | Wharf Real Estate; Wharf REIC; 九龙仓置业
+HK:1999 | Man Wah; Cheers Sofa; 敏华控股
+HK:2007 | Country Garden; 碧桂园(?!服务)
+HK:2013 | Weimob
+HK:2015 | Li Auto; 理想汽车; 理想(L\d|i\d|MEGA)
+HK:2016 | China Zheshang Bank; 浙商银行
+HK:2018 | AAC Technologies; AAC Tech; 瑞声科技
+HK:2020 | Anta; Anta Sports; 安踏
+HK:2026 | Pony.ai; Pony AI; 小马智行
+HK:2038 | FIH Mobile; 富智康
+HK:2039 | CIMC; 中集集团 | | cimc (enric|vehicles)|中集(安瑞科|车辆)
+HK:2050 | Sanhua; Zhejiang Sanhua; 三花智控
+HK:2057 | ZTO Express; ZTO; 中通快递
+HK:2076 | Kanzhun; Boss Zhipin; BOSS直聘
+HK:2096 | Simcere; 先声药业
+HK:2097 | Mixue; 蜜雪(冰城|集团)?
+HK:2099 | China Gold International; 中国黄金国际
+HK:2145 | Chicmax; 上美股份; 韩束
+HK:2162 | Keymed; Keymed Biosciences; 康诺亚
+HK:2196 | Fosun Pharma; 复星医药
+HK:2202 | China Vanke; Vanke; 万科
+HK:2208 | Goldwind; 金风科技
+HK:2228 | XtalPi; 晶泰科技; 晶泰控股
+HK:2238 | GAC Group; GAC Motor; GAC; GAC Aion; 广汽 | c:\bGAC\b|广汽
+HK:2252 | MicroPort MedBot; MedBot; 微创机器人
+HK:2259 | Zijin Gold International; Zijin Gold; 紫金黄金国际
+HK:2268 | WuXi XDC; 药明合联
+HK:2269 | WuXi Biologics; WuXi Bio; 药明生物
+HK:2282 | MGM China; 美高梅中国
+HK:2299 | Billion Industrial
+HK:2313 | Shenzhou International; 申洲国际
+HK:2314 | Lee & Man Paper; 理文造纸
+HK:2315 | Biocytogen; 百奥赛图
+HK:2318 | Ping An; Ping An Insurance; 中国平安; 平保 | | ping an (good doctor|bank|healthcare)
+HK:2319 | Mengniu; China Mengniu; 蒙牛
+HK:2328 | PICC P&C; PICC Property; 中国财险; 人保财险
+HK:2331 | Li Ning; 李宁(?!波)
+HK:2333 | Great Wall Motor; GWM; 长城汽车
+HK:2338 | Weichai Power; Weichai; 潍柴动力; 潍柴
+HK:2343 | Pacific Basin; 太平洋航运
+HK:2357 | AviChina; 中航科工
+HK:2359 | WuXi AppTec; 药明康德
+HK:2367 | Giant Biogene; 巨子生物
+HK:2378 | Prudential plc; 英国保诚; 保诚(?!.*(台湾|人寿))
+HK:2380 | China Power International; 中国电力(?!建设|报|企业|工业|市场|行业|科学|股份)
+HK:2382 | Sunny Optical; 舜宇光学; 舜宇
+HK:2386 | Sinopec Engineering; 中石化炼化工程
+HK:2388 | BOC Hong Kong; Bank of China (Hong Kong); BOCHK; 中银香港
+HK:2400 | XD Inc; TapTap; 心动公司
+HK:2423 | KE Holdings; Beike; 贝壳(?=[\-控找研]|－)
+HK:2432 | Dobot; 越疆
+HK:2460 | China Resources Beverage; C'estbon; 华润饮料; 怡宝
+HK:2506 | iFlytek Healthcare; 讯飞医疗
+HK:2507 | Cirrus Aircraft; Cirrus; 西锐 | cirrus.*\b(aircraft|jet|plane|pilot|sr2|vision|aviation)|西锐 | cirrus logic
+HK:2518 | Autohome; 汽车之家(?=.*(财报|营收|净利|股|回购|分红))
+HK:2525 | Hesai; Hesai Technology; 禾赛
+HK:2556 | Marketingforce; 迈富时
+HK:2577 | Innoscience; 英诺赛科
+HK:2579 | CNGR; CNGR Advanced; 中伟新材; 中伟股份
+HK:2585 | Mokingran; 梦金园
+HK:2586 | Dmall; 多点数智
+HK:2588 | BOC Aviation; 中银航空租赁
+HK:2590 | Geek+; Geekplus; 极智嘉
+HK:2600 | Chalco; Aluminum Corporation of China; 中国铝业; 中铝
+HK:2601 | CPIC; China Pacific Insurance; 中国太保
+HK:2602 | Onewo; 万物云
+HK:2607 | Shanghai Pharmaceuticals; Shanghai Pharma; 上海医药
+HK:2610 | Nanshan Aluminium International; 南山铝业国际
+HK:2611 | Guotai Haitong; 国泰海通
+HK:2618 | JD Logistics; 京东物流
+HK:2628 | China Life; China Life Insurance; 中国人寿 | | china life (taiwan|holding)|中国人寿(海外|财险)|台湾
+HK:2631 | SICC; 天岳先进
+HK:2638 | HK Electric; 港灯
+HK:2688 | ENN Energy; 新奥能源
+HK:2689 | Nine Dragons Paper; 玖龙纸业
+HK:2696 | Henlius; Shanghai Henlius; 复宏汉霖
+HK:2698 | Softcare
+HK:2727 | Shanghai Electric; 上海电气
+HK:2778 | Champion REIT
+HK:2799 | CITIC Financial Asset Management; 中信金融资产
+HK:2866 | COSCO Shipping Development; 中远海发
+HK:2883 | China Oilfield Services; COSL; 中海油服
+HK:2888 | Standard Chartered; StanChart; 渣打 | | 渣打(马拉松|香港马拉松)|marathon
+HK:2899 | Zijin Mining; 紫金矿业
+HK:3033 | CSOP Hang Seng TECH
+HK:3288 | Foshan Haitian; Haitian Flavouring; 海天味业
+HK:3306 | JNBY; 江南布衣
+HK:3311 | China State Construction International; 中国建筑国际
+HK:3320 | China Resources Pharmaceutical; 华润医药
+HK:3323 | CNBM; China National Building Material; 中国建材(?!联合会|行业|报|市场)
+HK:3328 | Bank of Communications; BoCom; 交通银行
+HK:3330 | Lingbao Gold; 灵宝黄金
+HK:3347 | Tigermed; 泰格医药
+HK:3360 | Far East Horizon; 远东宏信
+HK:3606 | Fuyao Glass; Fuyao; 福耀玻璃; 福耀
+HK:3618 | Chongqing Rural Commercial Bank; 重庆农商行; 渝农商行
+HK:3668 | Yancoal; Yancoal Australia
+HK:3690 | Meituan; 美团; Keeta
+HK:3692 | Hansoh; Hansoh Pharma; 翰森制药 | | 约翰森
+HK:3698 | Huishang Bank; 徽商银行
+HK:3750 | CATL; Contemporary Amperex; 宁德时代
+HK:3759 | Pharmaron; 康龙化成
+HK:3800 | GCL Technology; GCL Tech; 协鑫科技
+HK:3808 | Sinotruk; 中国重汽
+HK:3877 | CSSC Shipping; China State Shipbuilding Leasing; 中国船舶租赁
+HK:3888 | Kingsoft Corp; Kingsoft; 金山软件 | | kingsoft (cloud|office)
+HK:3896 | Kingsoft Cloud; 金山云
+HK:3898 | CRRC Times Electric; Zhuzhou CRRC; 时代电气
+HK:3899 | CIMC Enric; 中集安瑞科
+HK:3900 | Greentown China; 绿城中国
+HK:3908 | CICC; China International Capital; 中金公司
+HK:3931 | CALB; 中创新航
+HK:3933 | United Laboratories; 联邦制药
+HK:3958 | Orient Securities; 东方证券
+HK:3968 | China Merchants Bank; 招商银行; 招行(?!标|聘|情|业)
+HK:3969 | China Railway Signal; CRSC; 中国通号
+HK:3983 | China BlueChemical; 中海石油化学
+HK:3988 | Bank of China; BOC | c:Bank of China\b|\bBOC (Hong Kong|shares|profit) | bank of china \(hong kong\)|bank of china hong kong|people's bank of china|central bank of china
+HK:3993 | CMOC; CMOC Group; China Molybdenum; 洛阳钼业; 洛钼
+HK:3996 | China Energy Engineering; Energy China; 中国能建
+HK:3998 | Bosideng; 波司登
+HK:6030 | CITIC Securities; 中信证券
+HK:6031 | Sany Heavy; Sany; 三一重工 | | sany (international|renewable)
+HK:6049 | Poly Property Services; 保利物业
+HK:6055 | China Tobacco International; 中烟香港
+HK:6060 | ZhongAn; ZA Bank; 众安在线; 众安(?!集团)
+HK:6066 | CSC Financial; China Securities Co; 中信建投
+HK:6088 | FIT Hon Teng; Foxconn Interconnect; 鸿腾精密; 鸿腾
+HK:6098 | Country Garden Services; 碧桂园服务
+HK:6099 | China Merchants Securities; 招商证券
+HK:6127 | Joinn Laboratories; JOINN; 昭衍新药
+HK:6160 | BeOne; BeOne Medicines; BeiGene; 百济神州
+HK:6166 | Cambridge Industries; CIG Shanghai; 剑桥科技
+HK:6178 | Everbright Securities; 光大证券
+HK:6181 | Laopu Gold; Laopu; 老铺黄金; 老铺
+HK:6186 | China Feihe; Feihe; 中国飞鹤; 飞鹤
+HK:6198 | Qingdao Port; 青岛港(?!湾)
+HK:6613 | Lens Technology; 蓝思科技
+HK:6616 | Global New Material
+HK:6618 | JD Health; 京东健康
+HK:6655 | Huaxin Cement; Huaxin Building Materials; 华新水泥; 华新建材
+HK:6680 | JL Mag; JL MAG; 金力永磁
+HK:6682 | Fourth Paradigm; 第四范式; 范式智能
+HK:6690 | Haier; Haier Smart Home; 海尔智家; 海尔
+HK:6693 | Chifeng Gold; Chifeng Jilong; 赤峰黄金
+HK:6699 | Angelalign; Angel Align; 时代天使
+HK:6806 | Shenwan Hongyuan; 申万宏源
+HK:6808 | Sun Art; RT-Mart; 高鑫零售; 大润发
+HK:6818 | China Everbright Bank; Everbright Bank; 光大银行
+HK:6821 | Asymchem; 凯莱英
+HK:6823 | HKT; HKT Trust; 香港电讯 | c:\bHKT\b.*([Tt]rust|[Tt]elecom|5G|[Ss]hares|[Pp]rofit|[Cc]loud|Hong Kong)|香港电讯 | \d(am|pm)? ?hkt|\d:\d\d hkt|hkt\)
+HK:6855 | Ascentage; Ascentage Pharma; 亚盛医药
+HK:6862 | Haidilao; 海底捞
+HK:6865 | Flat Glass; Flat Glass Group; 福莱特
+HK:6869 | Yangtze Optical; YOFC; 长飞光纤
+HK:6881 | China Galaxy Securities; CGS International; 中国银河证券; 银河证券
+HK:6886 | Huatai Securities; 华泰证券
+HK:6887 | Sunshine Lake Pharma; 东阳光药
+HK:6936 | SF Holding; SF Express; 顺丰控股; 顺丰(?!同城)
+HK:6963 | Sunshine Insurance; 阳光保险
+HK:6969 | Smoore; Vaporesso; 思摩尔
+HK:6979 | ZJLD; 珍酒李渡; 珍酒
+HK:6990 | Kelun-Biotech; Kelun Biotech; 科伦博泰
+HK:6993 | Blue Moon Group; 蓝月亮 | blue moon group|蓝月亮(集团|洗)
+HK:8279 | AGTech
+HK:9606 | DualityBio; Duality Biologics; Duality Bio; 映恩生物
+HK:9618 | JD.com; Jingdong; 京东(?!健康|物流|方|工业)
+HK:9626 | Bilibili; 哔哩哔哩; B站
+HK:9633 | Nongfu Spring; 农夫山泉
+HK:9636 | JF SmartInvest; 九方智投
+HK:9638 | Ferretti; Ferretti Group; 法拉帝
+HK:9660 | Horizon Robotics; 地平线(机器人|HSD|征程|余凯)?(?=.*(智驾|芯片|机器人|股|自动驾驶|车))
+HK:9668 | China Bohai Bank; Bohai Bank; 渤海银行
+HK:9688 | Zai Lab; 再鼎医药
+HK:9690 | Tuhu; Tuhu Car; 途虎
+HK:9696 | Tianqi Lithium; 天齐锂业
+HK:9698 | GDS Holdings; GDS Services; 万国数据
+HK:9699 | SF Intra-City; Hangzhou SF Intra-city; 顺丰同城
+HK:9858 | Youran Dairy; 优然牧业
+HK:9863 | Leapmotor; 零跑
+HK:9866 | NIO; Nio Inc; Onvo; 蔚来; 乐道汽车 | | nio (from|of)
+HK:9868 | XPeng; Xpeng; XPENG; 小鹏(汽车|集团|MONA|G\d|P\d|X\d|机器人|Robotaxi)?
+HK:9880 | UBTech; UBTECH; UBTech Robotics; 优必选
+HK:9888 | Baidu; Apollo Go; Ernie Bot; 百度(?!网盘|搜索|一下|贴吧|知道|文库|百科|地图|热搜|新闻|经验) | | 百度搜索$|_百度|百度网盘
+HK:9896 | Miniso; MINISO; 名创优品
+HK:9898 | Weibo Corp; Weibo | weibo.*\b(shares|stock|earnings|revenue|corp|results|profit|sina)\b|微博.*(财报|营收|净利|股价|回购|美股|港股) | 微博网友|on weibo
+HK:9899 | NetEase Cloud Music; 网易云音乐
+HK:9901 | New Oriental; 新东方(?!烹饪|前途|在线|老师)
+HK:9911 | Newborn Town; 赤子城
+HK:9926 | Akeso; 康方生物; 康方
+HK:9927 | Seres; Aito; 赛力斯; 问界
+HK:9961 | Trip.com; Ctrip; 携程
+HK:9969 | InnoCare; InnoCare Pharma; 诺诚健华
+HK:9973 | Chery; Chery Automobile; 奇瑞
+HK:0697 | Shoucheng Holdings; 首程控股
+HK:0564 | ZMJ; Zhengzhou Coal Mining Machinery; 郑煤机; 中创智领
+HK:0586 | Conch Venture; 海螺创业
+HK:0639 | Shougang Fushan; 首钢资源
+HK:0666 | Rept Battero; REPT; 瑞浦兰钧
+HK:0667 | China East Education; 中国东方教育
+HK:0921 | Hisense Home Appliances; Hisense; 海信家电; 海信 | | hisense arena
+HK:0956 | China Suntien; 新天绿能
+HK:1030 | Seazen; 新城控股; 新城发展
+HK:1133 | Harbin Electric; 哈尔滨电气; 哈电
+HK:1164 | CGN Mining; 中广核矿业
+HK:1286 | Impro Precision; 鹰普精密
+HK:1302 | LifeTech Scientific; 先健科技
+HK:1330 | Dynagreen; 绿色动力
+HK:1456 | Guolian Minsheng; 国联民生
+HK:1513 | Livzon; 丽珠集团; 丽珠医药
+HK:1523 | Plover Bay; 珩湾科技; Peplink
+HK:1681 | Consun Pharmaceutical; 康臣药业
+HK:1783 | Envision Greenwise
+HK:1811 | CGN New Energy; 中广核新能源
+HK:1836 | Stella International; 九兴控股
+HK:1883 | CITIC Telecom; 中信国际电讯
+HK:1898 | China Coal Energy; 中煤能源
+HK:1952 | Everest Medicines; 云顶新耀
+HK:2005 | SSY Group; 石四药
+HK:2025 | Ruifeng Power
+HK:2128 | China Lesso; Lesso; 中国联塑; 联塑
+HK:2142 | Harbour BioMed; HBM Holdings; 和铂医药
+HK:2155 | Morimatsu; 森松国际
+HK:2225 | Jinhai Medical
+HK:2233 | West China Cement; 西部水泥
+HK:2276 | Conant Optical; 康耐特光学
+HK:2285 | Chervon; EGO tools; 泉峰控股
+HK:2419 | Dekon Food; 德康农牧
+HK:2510 | TS Lines; 德翔海运
+HK:2580 | AUX Electric; Aux Electric; 奥克斯
+HK:2595 | GenFleet; GenFleet Therapeutics; 劲方医药
+HK:2596 | Yibin Bank; 宜宾银行
+HK:2630 | Vigonvita; 旺山旺水
+HK:2648 | Anjoy Foods; 安井食品; 安井
+HK:2666 | Universal Medical; 环球医疗
+HK:2669 | China Overseas Property; 中海物业
+HK:2869 | Greentown Service; 绿城服务
+HK:3339 | Lonking; 中国龙工; (?<!九)龙工(?!业)
+HK:3393 | Wasion; 威胜控股; 威胜
+HK:3633 | Zhongyu Energy
+HK:3677 | Zenergy; 正力新能
+HK:3858 | Jiaxin International Resources; 佳鑫国际
+HK:3939 | Wanguo Gold; Wanguo International; 万国黄金
+HK:6196 | Bank of Zhengzhou; 郑州银行
+HK:6199 | Bank of Guizhou; 贵州银行
+HK:7709 | CSOP SK hynix Daily; 南方两倍做多海力士; 两倍做多海力士; 2倍做多海力士; 两倍做多SK海力士
+HK:7747 | CSOP Samsung Electronics Daily; 两倍做多三星; 2倍做多三星
+HK:7226 | 南方两倍做多恒生科技; 两倍做多恒生科技; 南方2倍做多恒生科技
+HK:7552 | 南方两倍做空恒生科技; 两倍做空恒生科技; 南方2倍看空恒生科技
+HK:7500 | 南方两倍做空恒指; 两倍做空恒生指数; 南方2倍看空恒生指数
+HK:7200 | 南方两倍做多恒指; 两倍做多恒生指数
+HK:7388 | 南方两倍做空英伟达; 两倍做空英伟达; 南方2倍做空英伟达
+HK:7788 | 南方两倍做多英伟达; 两倍做多英伟达; 南方2倍做多英伟达
+HK:2800 | Tracker Fund; Tracker Fund of Hong Kong; 盈富基金
+HK:2828 | Hang Seng China Enterprises Index ETF; 恒生中国企业ETF
+HK:3067 | iShares Hang Seng TECH ETF; 安硕恒生科技
+HK:3032 | Hang Seng TECH Index ETF; 恒生科技ETF
+HK:2840 | SPDR金ETF
+HK:2823 | iShares FTSE A50; 安硕A50
+HK:2822 | CSOP FTSE China A50; 南方A50
+HK:3188 | ChinaAMC CSI 300; 华夏沪深三百; 华夏沪深300ETF
+HK:3042 | ChinaAMC Bitcoin ETF; 华夏比特币ETF
+US:TIP | iShares TIPS Bond ETF
+US:BUD | 百威英博
+US:CTSH | 高知特
+US:MDT | 美敦力
+US:ACN | 埃森哲
+US:ICE | 洲际交易所
+US:AMGN | 安进公司
+US:BIIB | 渤健
+US:VRT | 维谛
+US:ILMN | 因美纳
+US:DHR | 丹纳赫
+US:ADSK | 欧特克
+US:MRNA | 莫德纳
+US:TER | 泰瑞达
+HK:0778 | =Fortune REIT; Fortune Real Estate Investment Trust; 置富產業信託; 置富产业信托
+US:VTI | VTI | | 台版

@@ -91,14 +91,15 @@
   }
   // scripts that only some pages use are fetched when such a page is opened; index.html has the ones every page needs
   const PARTS = {
-    lists: ["quickgrade.js", "livescore.js"],
+    lists: ["newsmath.js", "quickgrade.js", "livescore.js"],
     news: ["simple.js", "experts.js"],
-    stock: ["simple.js", "fees.js", "indicators.js", "quickgrade.js", "livescore.js", "quicktrade.js", "brief.js", "vendor/lightweight-charts.standalone.production.js", "chart.js"],
+    stories: ["simple.js", "newsmath.js", "quickgrade.js", "news.js", "experts.js"],
+    stock: ["simple.js", "fees.js", "indicators.js", "newsmath.js", "quickgrade.js", "livescore.js", "newsbox.js", "quicktrade.js", "brief.js", "vendor/lightweight-charts.standalone.production.js", "chart.js"],
     trade: ["simple.js", "fees.js", "simcore.js", "sellcore.js", "sim.js", "sell.js", "invest.js"],
     year: ["simple.js", "fees.js", "invest.js"],
     company: ["simple.js", "experts.js", "pro.js"],
     score: ["simple.js", "equations.js", "school.js"],
-    quick: ["quickgrade.js", "livescore.js", "fees.js", "quicktrade.js", "quick.js"],
+    quick: ["newsmath.js", "quickgrade.js", "livescore.js", "fees.js", "quicktrade.js", "quick.js"],
     learn: ["simple.js", "pro.js"],
   };
   const got = {};
@@ -558,7 +559,7 @@
       me.drawn[tab] = (async () => {
         const rest = tab === "trade" ? panel.querySelector("[data-rest]") : panel;
         rest.innerHTML = `<div class="skel card" style="height:480px"></div>`;
-        try { if (PARTS[tab]) await need(tab); await DRAW[tab](rest, me); }
+        try { if (tab === "news") await need("stories"); else if (PARTS[tab]) await need(tab); await DRAW[tab](rest, me); }
         catch (e) { me.drawn[tab] = null; failed(rest, () => openTab(tab)); if (window.console) console.error(e); }
       })();
     }

@@ -242,6 +242,7 @@ if (require.main === module) {
   const items = A.load(dir, null, { market });
   if (!items.length || !items.ix[market]) { console.error("no closing data for " + market); process.exit(1); }
   try { items.headlines = JSON.parse(fs.readFileSync(path.join(folder, "headlines.json"), "utf8")); } catch (e) { /* never read: the pages say so */ }
+  items.feed = NR.feed(folder);
   const doc = live(items, market, read("quotes.json"), read("news.json"), read("grades.json"), now);
   const bad = QG.monotonic(Object.values(doc.rows).map((x) => ({ score: x.g, label: x.v })));
   if (bad.length || !Object.keys(doc.rows).length) { console.error("label order check failed or no rows", bad.slice(0, 3)); process.exit(1); }
