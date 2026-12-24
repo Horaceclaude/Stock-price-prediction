@@ -6,7 +6,7 @@ its ORDINARY shares, so price x shares and every "per share" value would be wron
 
 The ratio is on the cover page of the annual report ("American Depositary Shares, each representing 20 Series L Shares").
 It is read from there by fixed rules. A cover that names receipts without the ratio (Shell, ING, Diageo ...) sends the reader to
-the text of the same report, where at least two sentences must say it and three of four must agree. When the ratio still can't be
+the text of the same report, where three of four sentences that say it must agree. When the ratio still can't be
 read, the answer is None: the company's value is then unknown, never guessed. Limit: a ratio changed after the annual report is seen a year later."""
 from __future__ import annotations
 
@@ -31,6 +31,8 @@ _RECEIPT = r"american deposit[ao]ry (?:shares?|receipts?)|\badss?\b|\badrs?\b"
 _EACH = re.compile(rf"(?:\beach|\bevery|\bone)\s+(?:(?P<per>{_ONES}|\d+)\s+)?(?:(?:of (?:which|them)|such|{_RECEIPT}|\([^)]{{0,40}}\))[\s,]*){{0,3}}"
                    r"(?:currently |now )?represent(?:s|ing)?\s+(?:the (?:right|rights) to receive\s+|(?:an )?(?:ownership )?interests? in\s+|ownership of\s+|a\s+)?" + NUM +
                    r"(?=(?P<what>(?:\W+[\w./$€£¥-]+){1,14}))", re.I)
+
+_LAST = re.compile(rf"(?:{_RECEIPT})(?:\s*\([^)]{{0,40}}\))?,?\s+representing\s+(?:(?P<equal>an equal number of)\s+(?:\w+ ){{0,2}}shares|{NUM}(?:\s+\w+){{0,3}}\s+shares(?:\s+[\w./]+){{0,7}}?\s+each\b)", re.I)
 
 
 def _number(m) -> float | None:
@@ -83,10 +85,13 @@ def _said(text: str, at: list[int]) -> list:
 
 
 def ratio_in_text(text: str) -> float | None:
-    """The ratio from the whole report, for a cover that doesn't give it: said at least twice, and the same in three of four places."""
+    """The ratio from the whole report, for a cover that doesn't give it: the same in at least three of four places that say it."""
     found = _said(text, [m.start() for m in re.finditer(_RECEIPT, text, re.I)])
+    # "ADSs, representing four Diageo ordinary shares each" and "ADSs, representing an equal number of Ordinary Shares"
+    for m in _LAST.finditer(text):
+        found.append(1.0 if m.group("equal") else round(_number(m), 6))
     top = Counter(found).most_common(1)
-    return top[0][0] if top and top[0][0] and top[0][1] >= 2 and top[0][1] >= 0.75 * len(found) else None
+    return top[0][0] if top and top[0][0] and top[0][1] >= 0.75 * len(found) else None
 
 
 def of_company(http, cik: int, filings: dict, words=None) -> float | None:
