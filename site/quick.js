@@ -9,7 +9,7 @@
   "use strict";
   const L = window.L;        // both wordings of every text (site/lang.js)
   const LS = window.LIVESCORE;   // which score is the current one, its age, today's history
-  let DATA = null, LIVEQ = {}, quickWatch = null;
+  let DATA = null, LIVEQ = {}, quickWatch = null, standTimer = null;
   const state = { view: "score", h: "1", m: "ALL", t: "ALL", li: false, pos: false, ok: false, sort: "grade", n: 50, lab: "ALL", day: "ALL", ssort: "score", lev: true, sn: 50, filters: false, open: new Set() };
   const HLABEL = { "1": "next day", "3": "3 days", "5": "1 week" };
   const HPRO = { "1": "1 day", "3": "3 days", "5": "1 week" };
@@ -156,7 +156,7 @@
     const edge = (e, s) => e > 0 ? `1/${Math.max(1, Math.round(s / e)).toLocaleString()}` : "–";
     const th = (cl, pro, plain, tp, tn) => `<th class="${cl}"${tp ? L.attr("title", tp, tn) : ""}>${L(pro, plain)}</th>`;
     app.innerHTML = `
-      ${L.p("Return distribution for buying now and closing after 1, 3 or 5 trading days. Close to random: a 50% chance is a coin flip, and costs are certain.", "What usually happens if you buy now and sell after a day, 3 days or a week. It is close to a coin flip, and the trading costs are certain.", "lead")}
+      ${L.p("Return distribution for buying now and closing after 1, 3 or 5 trading days. Close to random: a 50% chance is a coin flip, and costs are certain.", "What usually happens if you buy now and sell after a day, 3 days or a week. It is close to a coin flip (a 50% chance), and the trading costs are certain.", "lead")}
       ${viewTabs()}
       <div class="card">
         <div class="tabs" role="group" aria-label="Holding time">${tab("h", "1", "Next trading day", H === "1")}${tab("h", "3", "3 trading days", H === "3")}${tab("h", "5", "1 week", H === "5")}</div>
@@ -242,7 +242,6 @@
       : o.kind === "live" || o.kind === "over" ? L(`${n}: closed; the day's last prices.`, `${n}: closed, the last prices of the day.`) : L(`${n}: close of ${day}.`, `${n}: closing prices of ${day}.`)}</div>`;
   }
   const stand = () => `<div class="small muted" id="q-stand">${standLine("HK")}${standLine("US")}</div>`;
-  setInterval(() => { const e = document.getElementById("q-stand"), h = e && standLine("HK") + standLine("US"); if (e && e._h !== h) { e._h = h; e.innerHTML = h; } }, 20000);
   // shared by both views: what a row still hides on a phone, switch the view, the update times. site/app.js opens the page of a row that is clicked
   function wireRows(app, d) {
     app.querySelectorAll("[data-row]").forEach((b) => b.onclick = () => { const tr = b.closest("tr"), id = tr.dataset.id, on = !state.open.has(id); if (on) state.open.add(id); else state.open.delete(id); tr.classList.toggle("open", on); b.setAttribute("aria-expanded", on); });
@@ -469,6 +468,9 @@
       return;
     }
     show(app, d);
+    // the state above the list gets older although nothing new comes in; the timer ends with the page
+    clearInterval(standTimer);
+    standTimer = setInterval(() => { if (!document.body.contains(app)) { clearInterval(standTimer); return; } const e = document.getElementById("q-stand"), h = e && standLine("HK") + standLine("US"); if (e && e._h !== h) { e._h = h; e.innerHTML = h; } }, 20000);
     if (window.LIVE) {   // the latest delayed prices, when the live feed has them, kept up to date while the page is open
       const fill = async (fresh) => {
         const got = await Promise.all(["US", "HK"].map((m) => window.LIVE.quotes(m, fresh)));
