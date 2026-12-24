@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import hashlib
 import html
 import json
 import os
@@ -51,6 +52,7 @@ AGAIN_S = 3                                      # wait before the one repeat of
 LATE_H = 3                                       # a missing file is asked for again this long
 AT_ONCE = 4
 UTC = timezone.utc
+RULES = hashlib.sha1(b"".join(p.read_bytes() for p in (Path(__file__), Path(NN.__file__), NN.SITE / "news_names.txt"))).hexdigest()[:12]          # another value: the stored lists are read again
 
 
 # ------------------------------------------------------------------ small things
@@ -70,16 +72,19 @@ def host(url: str) -> str:
     return re.sub(r"^www\.", "", urlsplit(url).netloc.lower().split(":")[0])
 
 
+PORT = re.compile(r":(?:443|80)$")               # the usual doors of a site: with or without them it is the same page
+
+
 def clean_link(url: str) -> str:
-    """The same article under one address: https, no "www.", "m.", tracking words or place in the page."""
+    """The same article under one address: https, no usual port, tracking words or place in the page."""
     p = urlsplit(html.unescape(url.strip()))
     q = [(k, v) for k, v in parse_qsl(p.query) if not re.match(r"utm_|fbclid|gclid|cmp|ref$|source$|src$|from$|mod$|spm|tag$|feature", k, re.I)]
-    return urlunsplit(("https", p.netloc.lower(), p.path.rstrip("/") or "/", urlencode(q), ""))
+    return urlunsplit(("https", PORT.sub("", p.netloc.lower()), p.path.rstrip("/") or "/", urlencode(q), ""))
 
 
 def key_of(link: str) -> str:
     p = urlsplit(link)
-    return re.sub(r"^(?:www|m|amp|mobile)\.", "", p.netloc) + re.sub(r"/amp$", "", p.path) + "?" + p.query
+    return re.sub(r"^(?:www|m|amp|mobile)\.", "", PORT.sub("", p.netloc)) + re.sub(r"/amp$", "", p.path) + "?" + p.query
 
 
 STOP = set("a an the of to in on for and or as at by with from is are be it its this that after over into amid s".split())
@@ -139,7 +144,7 @@ def judge(title: str, link: str, tier: int, zh: bool) -> str | None:
     """"m": written by a program or sent out in bulk; "": news; None: not news, or nothing about business in a general paper."""
     if NN.too_short(title) or NN.NOT_NEWS.search(title) or NN.NOT_NEWS_LINK.search(urlsplit(link).path + "/"):
         return None
-    if NN.AUTOMATIC.search(title):
+    if NN.automatic(title):
         return "m"
     if tier == 1 and not (NN.BUSINESS_ZH.search(NN.fold(NN.plain(title))) if zh else NN.BUSINESS.search(NN.plain(title))):
         return None
@@ -159,9 +164,11 @@ class Book:
         self.items: list[dict] = []
         self.words: dict[int, frozenset] = {}
         self.by_day: dict[str, list[dict]] = {}
-        for x in (main.get("items") or []) + (rest.get("items") or []):
+        for x in reversed((main.get("items") or []) + (rest.get("items") or [])):                    # the oldest first: of two with one address the earlier stays
             if key_of(x["u"]) not in self.links:
                 self._keep(x)
+            else:
+                self.dirty = True
 
     @staticmethod
     def _read(p: Path) -> dict:
@@ -200,11 +207,11 @@ class Book:
         w = words(x["t"])
         if x["k"] != "v":
             at = moment(x["d"])
-            for k in range(-3, 4):
-                for y in self.by_day.get((at + timedelta(days=k)).strftime("%Y-%m-%d"), ()):
-                    if y["k"] != "v" and y["l"] == x["l"] and abs((moment(y["d"]) - at).total_seconds()) <= STORY_H * 3600 and same_story(w, self.words[id(y)]):
-                        self._join(y, x)
-                        return True
+            same = [y for k in range(-3, 4) for y in self.by_day.get((at + timedelta(days=k)).strftime("%Y-%m-%d"), ())
+                    if y["k"] != "v" and y["l"] == x["l"] and abs((moment(y["d"]) - at).total_seconds()) <= STORY_H * 3600 and same_story(w, self.words[id(y)])]
+            if same:                                                                    # word for word comes first, or that one would stand there twice
+                self._join(next((y for y in same if self.words[id(y)] == w), same[0]), x)
+                return True
         self._keep(x)
         return True
 
@@ -216,11 +223,15 @@ class Book:
     def _join(self, y: dict, x: dict):
         """x tells the same story as y: the earlier of the two stands in front."""
         others = y.setdefault("o", [])
-        y["n"] = y.get("n", 0) + 1
+        y["n"] = y.get("n", 0) + 1 + x.get("n", 0)
         front = (x["d"], x["u"]) < (y["d"], y["u"])
         s, u = (y["s"], y["u"]) if front else (x["s"], x["u"])
         if s != (x["s"] if front else y["s"]) and s not in [o[0] for o in others] and len(others) < OTHERS:
             others.append([s, u])
+        for s, u in x.get("o") or []:                                                    # x had others behind it (only when a list is read again)
+            if s != y["s"] and s not in [o[0] for o in others] and len(others) < OTHERS:
+                others.append([s, u])
+            self.links[key_of(u)] = y
         self.links[key_of(x["u"])] = y
         if front:
             self._move(y, x["d"])
@@ -231,6 +242,21 @@ class Book:
         y["w"] = max(y["w"], x["w"])
         if y["k"] == "m" and x["k"] != "m":
             y["k"] = x["k"]
+
+    def again(self, look):
+        """The stored articles once more, after a change of the rules: look gives an article as it is now, or None when it doesn't belong
+        here any more. Doubles become one."""
+        old, self.items, self.links, self.words, self.by_day, dirty = self.items, [], {}, {}, {}, self.dirty
+        for x in sorted(old, key=lambda x: (x["d"], x["u"])):
+            was = json.dumps(x)
+            x["u"] = clean_link(x["u"])
+            if x.get("o"):
+                x["o"] = [[s, clean_link(u)] for s, u in x["o"]]
+            y = look(x)
+            dirty = dirty or y is None or json.dumps(y) != was
+            if y is not None:
+                self.add(y)
+        self.dirty = dirty or len(self.items) != len(old)
 
     def save(self, now: datetime) -> bool:
         first = stamp(now - timedelta(days=DAYS))
@@ -322,10 +348,52 @@ class Collector:
             if about and kind != "v":
                 book.name(said.get(sid))
         if topics and tier == 2 and x["k"] != "m":
-            one = len({min([i, *NN.TWIN.get(i, [])]) for i, about in found.items() if about and i not in self.follows}) == 1
-            for k in NN.topics(title):
-                if k in self.topics and not (one and k in NN.INDEXES):          # "Micron falls before the US opening" is no news about the index
-                    self.book(k, True).add(dict(x, w=1))
+            for k in self._topics(title, found):
+                self.book(k, True).add(dict(x, w=1))
+
+    def _topics(self, title: str, found: dict[str, int]) -> list[str]:
+        one = len({min([i, *NN.TWIN.get(i, [])]) for i, about in found.items() if about and i not in self.follows}) == 1
+        return [k for k in NN.topics(title) if k in self.topics and not (one and k in NN.INDEXES)]          # "Micron falls before the US opening" is no news about the index
+
+    def again(self):
+        """The rules for names, kinds or doubles have changed: every stored list is read once more with the new ones (some seconds)."""
+        known: dict[str, tuple] = {}
+
+        def find(title: str):
+            if title not in known:
+                said: dict[str, str] = {}
+                known[title] = self.names.find(title, "", said), said
+            return known[title]
+
+        def look(key: str, topic: bool, x: dict):
+            if x["k"] == "v":
+                return x
+            verdict = judge(x["t"], x["u"], 2, x["l"] == "zh")
+            found = find(x["t"])[0]
+            if verdict is None or topic and (verdict or key not in self._topics(x["t"], found)):
+                return None
+            if verdict or x["k"] == "m":
+                x["k"] = verdict or ("r" if self.src.wire(host(x["u"])) else "a")
+            if not topic:
+                if key not in found and not x.get("e"):                                  # "e": from the site's own archive, which has its own rules
+                    return None
+                x["w"] = found.get(key, 0)
+            return x
+
+        for p in [*self.folder.glob("*.json"), *(self.folder / "topic").glob("*.json")]:
+            topic = p.parent != self.folder
+            key = p.stem if topic else p.stem.replace("_", ":", 1)
+            if topic and key in self.topics or key in self.ids and p.stem != "state":
+                b = self.book(key, topic)
+                n, names = len(b.items), b.said
+                b.again(lambda x: look(key, topic, x))
+                if not topic:
+                    b.said, dirty = set(), b.dirty
+                    for x in b.items:
+                        if x["k"] != "v" and x["w"]:
+                            b.name(find(x["t"])[1].get(key))
+                    b.dirty = dirty or b.said != names
+                self.note("gone with the new rules", n - len(b.items))
 
     # -------------------------------------------------------------- GDELT
     def _file(self, at: datetime):
@@ -533,6 +601,9 @@ class Collector:
     def tidy_up(self):
         """Once a day every list loses what is older than 30 days, also those without news; lists of names that left the site go."""
         day = self.now.strftime("%Y-%m-%d")
+        if self.state.get("rules") != RULES:
+            self.again()
+            self.state["rules"] = RULES
         if self.state.get("tidied") == day:
             return
         for p in self.folder.glob("*.json"):

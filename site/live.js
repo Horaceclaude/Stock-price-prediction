@@ -447,7 +447,18 @@
     MARKETS.forEach((m) => get(m + "/quotes.json").then((d) => { const p = m + "/quotes.json"; if (d && lastSeen[p] === undefined) lastSeen[p] = d.generated; }));
   }
 
-  const file = (path) => get(path);            // any other file of the branch "live", such as news/US_NVDA.json; null when there is none
+  // any other file of the branch "live", such as news/US_NVDA.json; null when there is none. A file that did not come is asked for once more,
+  // and file.why[path] says what the null means: "none" = there is no such file, "error" = it could not be loaded ("" = it came)
+  async function file(path) {
+    const d = await get(path), c = file.asked[path];
+    if (d) { file.why[path] = ""; return d; }
+    if (c && Date.now() - c.at < POLL_MS - 5000) return c.p;
+    const e = file.asked[path] = { at: Date.now() };
+    e.p = within(fetch(`https://raw.githubusercontent.com/${repo()}/${version() || "live"}/${path}`, { cache: "no-store" }).then(async (r) => (r.ok ? { d: await r.json() } : { why: r.status === 404 ? "none" : "error" })).catch(() => null), 8000)
+      .then((a) => { file.why[path] = a ? a.why || "" : "error"; if (file.why[path] === "error") delete file.asked[path]; return (a && a.d) || null; });
+    return e.p;
+  }
+  file.why = {}; file.asked = {};
   W.LIVE = { file, EVERY, SOURCES, STALE_MIN, health, unread, isOld, sourceNote, quote, quotes, bars, status, grades, merge, watch, beat, refresh, day, clock, when, repo, session, parts, nextOpen, marketLine, marketLineHTML, sessionOfBar, offsetMin,
              zone, barUTC, yourTimeOfBar, nextUpdate, whenText, CITY, _poll: poll, _tick: tick, _follow: follow, _beat: beatAll };
   if (node) module.exports = { EVERY, SOURCES, STALE_MIN, unread, isOld, when, origin, sourceNote, merge, session, clock, day, CITY, nextOpen, marketLine, sessionOfBar, offsetMin, parts, withBars, patchBars,

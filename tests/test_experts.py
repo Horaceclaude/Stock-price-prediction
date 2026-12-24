@@ -234,7 +234,8 @@ def test_chinese_videos():
     assert set(found("匯豐料騰訊業績理想")) == {"HK:0700"}       # a bank's research, not its own shares
     assert set(found("匯豐業績勝預期")) == {"HK:0005"}
     assert found("Global X ETFs特約 Hot Talk：騰訊點睇") == {}  # a sponsored show
-    guests = "【嘉賓】\n匯豐環球研究分析師 陳大文\n南方東英分銷銷售部副總裁 張健朗\n\n【內容簡介】\n可關注南方恒生科技，騰訊亦值得關注。"
+    assert X.tone("可關注騰訊") == "positive" and found("可關注騰訊")["HK:0700"]["tone"] == "neutral"          # a watch list is no advice to buy
+    guests = "【嘉賓】\n匯豐環球研究分析師 陳大文\n南方東英分銷銷售部副總裁 張健朗\n\n【內容簡介】\n可關注南方恒生科技，騰訊可趁低吸納。"
     m = found("ETF攻略", guests)
     assert set(m) == {"HK:0700"}       # guest lines are not mentions; the fund house's own ETF is not a pick
     assert m["HK:0700"]["tone"] == "positive"
@@ -252,20 +253,18 @@ def test_stated_value_is_compared_with_tonights_price():
     assert old == {"upside": 0.925, "upside_basis": "then"}                            # archived before: say "then"
 
 
-def test_news_uses_only_analyst_call_language_and_keeps_the_exact_words():
+def test_only_analyst_call_language_counts_and_the_exact_words_are_kept():
     al = X.build_aliases(SECS)
-    deal = X.analyse_video({"title": "Microsoft to buy gaming studio as Nvidia shares slip", "description": ""}, al, set(), {},
-                           strict=True)
+    deal = X.analyse_video({"title": "Microsoft to buy gaming studio as Nvidia shares slip", "description": ""}, al, set(), {})
     assert all(m["tone"] == "neutral" for m in deal.values())          # a takeover or a price move is not a call
     up = X.analyse_video({"title": "Morgan Stanley upgrades Nvidia to overweight, raises price target to $250",
                           "description": "The bank said the sell-off was overdone."}, al, set(),
-                         {"US:NVDA": {"market": "US", "price": 125.0}}, strict=True)
+                         {"US:NVDA": {"market": "US", "price": 125.0}})
     m = up["US:NVDA"]
     assert m["tone"] == "positive" and m["value"]["stated"] == 250.0
     assert m["evidence"] == "Morgan Stanley upgrades Nvidia to overweight, raises price target to $250"   # word for word
     assert "upgrades" in m["words"] and "overweight" in m["words"]
-    down = X.analyse_video({"title": "Barclays downgrades Nvidia, cuts price target", "description": ""}, al, set(), {},
-                           strict=True)
+    down = X.analyse_video({"title": "Barclays downgrades Nvidia, cuts price target", "description": ""}, al, set(), {})
     assert down["US:NVDA"]["tone"] == "negative"
 
 
@@ -312,37 +311,58 @@ def test_news_feeds_join_the_nightly_step_with_exact_words(tmp_path):
     assert "All newsrooms" in out["track_record"] or out["track_record"] == {}
 
 
-def test_strict_news_rules_skip_company_forecasts_credit_ratings_and_market_reports():
-    calls = {"Morgan Stanley upgrades Nvidia to overweight": "positive", "UBS upgrades Nvidia, citing strong guidance": "positive",
-             "Nvidia downgraded to underperform at BofA": "negative", "Jefferies reiterates outperform on Broadcom": "positive"}
-    not_calls = ["Stocks gained, with bullish forecasts from AI chip designer Broadcom lifting investor confidence.",
-                 "Broadcom upgrades its full-year revenue forecast", "IMF upgrades China's growth forecast",
-                 "Moody's upgrades Hong Kong's credit rating", "Fitch upgrades Alibaba to A+",
-                 "Tech stocks outperform as yields fall", "Nvidia is expected to underperform the market"]
-    for s, want in calls.items():
-        assert X.tone(s, True) == want, s
-    for s in not_calls:
-        assert X.tone(s, True) == "neutral" and X.call_words(s, True) == [], s
+CALL_SECS = SECS + [{"id": f"US:{t}", "symbol": t, "name": n, "market": "US", "is_etf": False} for t, n in (
+    ("GOOGL", "Alphabet Inc."), ("BA", "BOEING CO"), ("MSTR", "Strategy Inc"), ("MO", "ALTRIA GROUP, INC."), ("MRNA", "Moderna, Inc."), ("AMZN", "AMAZON COM INC"), ("ACN", "Accenture plc"), ("TSLA", "Tesla, Inc."),
+    ("GS", "GOLDMAN SACHS GROUP INC"), ("PFE", "PFIZER INC"), ("NKE", "NIKE, Inc."), ("DELL", "Dell Technologies Inc."), ("CAT", "CATERPILLAR INC"), ("MU", "MICRON TECHNOLOGY INC"), ("BABA", "Alibaba Group Holding Ltd"))]
 
 
-def test_archived_news_calls_are_rechecked_when_the_rules_change():
+def calls_in(sentence, price=100.0, cap=1e12):
+    al = X.build_aliases(CALL_SECS)
+    out = X.analyse_video({"title": sentence, "description": ""}, al, set(), {s["id"]: {"market": s["market"], "price": price, "market_cap": cap, "currency": "USD"} for s in CALL_SECS})
+    return {k: v["tone"] for k, v in out.items() if v["tone"] in ("positive", "negative", "mixed")}
+
+
+def test_a_call_is_a_rating_plain_advice_or_a_price_target_for_that_very_share():
+    calls = {"Morgan Stanley upgrades Nvidia to overweight": ("US:NVDA", "positive"), "UBS upgrades Nvidia, citing strong guidance": ("US:NVDA", "positive"),
+             "Nvidia downgraded to underperform at BofA": ("US:NVDA", "negative"), "Jefferies reiterates outperform on Broadcom": ("US:AVGO", "positive"),
+             "Barclays' Adam Seiden raised his recommendation on Caterpillar to overweight, citing a long cycle": ("US:CAT", "positive"),
+             "Tune in to find out why Broadcom is still a buy even after Morningstar lowered its fair value estimate on stock": ("US:AVGO", "positive"),
+             "He explains what would bring him back, and why he would rather buy Broadcom.": ("US:AVGO", "positive"), "Microsoft or not, Nike is not a buy here": ("US:NKE", "negative"),
+             "Micron downgraded by Bernstein on expected DRAM chip pricing peak": ("US:MU", "negative"), "Why I'm Buying Tesla While Others Sell": ("US:TSLA", "positive"),
+             "Bonus Episode: Why Broadcom Stock Is Worth $150": ("US:AVGO", "positive"), "Our $60 fair value on Nvidia": ("US:NVDA", "negative")}
+    for s, (sid, want) in calls.items():
+        assert calls_in(s) == {sid: want}, s
+
+
+def test_what_stood_in_the_lists_of_december_2026_and_is_no_call():
+    for s in ("Nvidia has more downside than upside potential, says Seaport's Jay Goldberg", "Vietnam will also buy 20 Boeing jets and spend billions on US agriculture.",
+              "Strategy spent about $402 million buying Bitcoin between October 1 and December 13", "Google says its latest cyber model outperforms competition from Anthropic and OpenAI",
+              "Google tells Android app developers to upgrade encryption", "Meera Chandan of JPMorgan examines the dollar’s bullish trend.", "The latest takeover approach from Altria Group and Japan Tobacco significantly undervalued it.",
+              "Plus, how China could respond to U.S. chip curbs, three undervalued dividend stocks and what’s next for Moderna", "The rest of Sozzi's list: Micron's quarter and Amazon's chip buying", "Accenture & AI Consulting Opportunities",
+              "Boeing Co. secured an order for 16 widebody jets from Taiwan’s Eva Airways Corp. in a deal valued at $6.8 billion", "Tesla's car and energy businesses may be worth $80 a share, an analyst says",
+              "Nvidia debt downgraded, Nasdaq drops 1%", "What Nvidia's credit rating downgrade means for OpenAI", "Wall St falls on chip-export curbs, Nvidia downgrade", "S&P Downgrades Nvidia to AA-, Warns It May Go Lower", "S&P downgrades Nvidia, citing governance",
+              "Goldman to Top US Equity Sale Ranks as Fees Fall Short of Record", "Pfizer’s 2027 guidance that fell short of Wall Street’s expectations.", "Why Nike may need to sell fewer Jordans", "BMO's Simeon Siegel on why Nike cannot sell more",
+              "Tune in to find out if Marvell Technology remains a buy after earnings, why Morningstar downgraded its fair value estimate on Dell’s stock", "JPMorgan writes in a note downgrading another company to underweight"):
+        assert calls_in(s, cap=1.3e11) == {}, s
+    # and what older tests knew
+    for s in ("with bullish forecasts from AI chip designer Broadcom lifting investor confidence.", "Broadcom upgrades its full-year revenue forecast", "Fitch upgrades Alibaba to A+", "Nvidia is expected to underperform the market",
+              "Nvidia downgraded to hold", "Is Nvidia a buy?", "Dan Ives Raises His SpaceX Stock Price Target to $250 and Still Expects a Tesla Merger in 2027", "Nvidia price target cut to $190 as risks grow", "Prediction: Nvidia stock is worth $300 by 2035",
+              "His Dell Shares Are Worth About $80 billion", "32 Years Ago, Warren Buffett Explained Why He Wouldn't Buy Nike Stock."):
+        assert calls_in(s) == {}, s
+
+
+def test_archived_calls_are_read_again_in_their_own_words():
+    al = X.build_aliases(CALL_SECS)
+    prices = {s["id"]: {"market": s["market"], "price": 100.0, "market_cap": 1e12} for s in CALL_SECS if s["id"] != "US:MO"}
+    row = lambda v, sid, tone, words, up, ev, kind="news": {"video_id": v, "id": sid, "kind": kind, "tone": tone, "words": words, "upside": up, "stated": None if up is None else 100 * (1 + up), "whole": False, "evidence": ev, "title": "Market wrap"}
     arch = pd.DataFrame([
-        {"video_id": "n1", "id": "US:AVGO", "kind": "news", "tone": "positive", "words": "bullish", "upside": None,
-         "evidence": "with bullish forecasts from AI chip designer Broadcom"},
-        {"video_id": "n2", "id": "US:NVDA", "kind": "news", "tone": "positive", "words": "upgrades|bullish", "upside": None,
-         "evidence": "UBS upgrades Nvidia, bullish on data centres"},
-        {"video_id": "n3", "id": "US:BABA", "kind": "news", "tone": "positive", "words": "upgrades", "upside": None,
-         "evidence": "Fitch upgrades Alibaba to A+"},
-        {"video_id": "n4", "id": "US:MU", "kind": "news", "tone": "positive", "words": "", "upside": 0.4,
-         "evidence": "Micron price target $200"},
-        {"video_id": "v5", "id": "US:TSLA", "kind": "video", "tone": "positive", "words": "bullish", "upside": None,
-         "evidence": "I'm bullish on Tesla"}])
-    out = X.recheck_news_calls(arch).set_index("video_id")
-    assert out.loc["n1", "tone"] == "neutral" and out.loc["n1", "words"] == ""      # "bullish" is not an analyst call
-    assert out.loc["n2", "tone"] == "positive" and out.loc["n2", "words"] == "upgrades"
-    assert out.loc["n3", "tone"] == "neutral"                                        # a credit rating, not a stock call
-    assert out.loc["n4", "tone"] == "positive"                                       # decided by the stated value
-    assert out.loc["v5", "tone"] == "positive"                                       # YouTube keeps its own rules
+        row("n1", "US:AVGO", "positive", "bullish", None, "with bullish forecasts from AI chip designer Broadcom"), row("n2", "US:NVDA", "positive", "upgrades|bullish", None, "UBS upgrades Nvidia, bullish on data centres"),
+        row("n3", "US:BABA", "positive", "upgrades", None, "Fitch upgrades Alibaba to A+"), row("n4", "US:MU", "positive", "", 0.4, "Micron price target $200"),
+        row("v5", "US:TSLA", "positive", "bullish", None, "I'm bullish on Tesla", "video"), row("v6", "US:TSLA", "negative", "", -0.8, "Tesla's car and energy businesses may be worth $80 a share", "video"),
+        row("v7", "US:MO", "positive", "bullish", None, "bullish on Altria", "video"), row("v8", "US:NVDA", "neutral", "", None, "Nvidia opens an office", "video")])
+    out = X.recheck_calls(arch, al, prices).set_index("video_id")
+    assert out["tone"].to_dict() == {"n1": "neutral", "n2": "positive", "n3": "neutral", "n4": "positive", "v5": "neutral", "v6": "neutral", "v7": "positive", "v8": "neutral"}      # v7 isn't in tonight's universe
+    assert out.loc["n2", "words"] == "upgrades" and out.loc["n4", "upside"] == 0.4 and pd.isna(out.loc["v6", "upside"]) and pd.isna(out.loc["v6", "stated"])
 
 
 def test_factor_words_in_english_and_chinese():
