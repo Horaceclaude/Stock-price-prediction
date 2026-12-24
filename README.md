@@ -288,6 +288,7 @@ site/               the static website (reads build/data/*.json); chart.js, indi
 scripts/            quick_grades.js scores every security at each deploy, live_grades.js every 5 minutes during the day;
                     quick_stats.json and quick_midday.json hold the history tests, made by
                     scripts/research/; news_rules.js counts the news by fixed rules and site/newsmath.js
-                    turns the counts into points (no AI); news_log.py records the counts every day
+                    turns the counts into points (no AI); news_log.py records the counts every day;
+                    search_names.py writes the other names people type in the search (data/names.json)
 .github/workflows/  full update (after each close), live prices (every 5 minutes, keeps itself running), news, tests
 ```

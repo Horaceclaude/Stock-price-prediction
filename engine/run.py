@@ -709,7 +709,7 @@ def export(results: list[dict], models: dict, rf: dict, http: Http, markets, pha
     for r in results:
         sc, fc = r["scorecard"], r["forecast"]
         index.append({"id": r["id"], "s": r["symbol"], "y": r.get("yahoo"), "n": r["name"], "m": r["market"], "c": r["currency"],
-                      "p": r["price"], "ps": r.get("price_step"), "pd": r.get("price_date"), "sc": sc["score"], "rt": sc["rating"], "cf": sc["confidence"],
+                      "p": r["price"], "ps": r.get("price_step"), "pd": r.get("price_date"), "td": r.get("traded_60"), "sc": sc["score"], "rt": sc["rating"], "cf": sc["confidence"],
                       "er": fc["expected_total_return"], "pu": fc["prob_price_up"],
                       "up": (r.get("fair_value") or {}).get("upside"), "mc": r.get("market_cap"),
                       "sc2": (r.get("scorecard_growth") or sc)["score"], "rt2": (r.get("scorecard_growth") or sc)["rating"],

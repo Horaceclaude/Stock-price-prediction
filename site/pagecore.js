@@ -12,18 +12,20 @@
     "qt-card": "trade", "st-card": "trade", "sell-card": "trade", "sim-card": "trade", "lev-card": "trade",
     "year-card": "year", "size-card": "year", "fan-card": "year", "built-card": "year", "news-card": "news", "experts-card": "news",
     "pro-card": "company", "report-card": "company", "value-card": "company", "score-card": "score", "vm-card": "score", "methods-card": "score", "model-card": "score" };
-  const PAGES = ["", "quick", "experts", "watch", "invest", "learn", "pro", "maths", "method", "track"], ALSO = { watchlist: "watch" };       // ALSO: a name people type for a page
+  const PAGES = ["", "quick", "experts", "watch", "invest", "learn", "pro", "maths", "method", "track"];
+  const ALSO = { watchlist: "watch" };                      // another address people type for a page
 
-  // "#/stock/HK%3A0939/trade" -> { page: "stock", id: "HK:0939", tab: "trade" }; null: not an address of this site
+  // "#/stock/HK%3A0939/trade" -> { page: "stock", id: "HK:0939", tab: "trade" }; null: not a page but a block of one ("#qt-card")
   function address(hash) {
     let h = String(hash || "#/");
     try { h = decodeURIComponent(h); } catch (e) { /* a broken % sign: read it as it is */ }
     if (h === "#") h = "#/";
     if (!h.startsWith("#/")) return null;
     const [page, ...rest] = h.slice(2).replace(/\/$/, "").split("/");
-    if (page === "stock") { const tab = (rest[1] || "").toLowerCase(); return { page, id: rest[0] || "", tab: TABS.some(([k]) => k === tab) ? tab : "overview" }; }
+    if (page === "stock" && (rest[0] || "").trim()) { const tab = (rest[1] || "").toLowerCase(); return { page, id: rest[0] || "", tab: TABS.some(([k]) => k === tab) ? tab : "overview" }; }
     if (page === "maths") return { page, arg: rest.length ? rest.join("/") : null };
-    return PAGES.includes(ALSO[page] || page) && !rest.length ? { page: ALSO[page] || page || "home" } : { page: "unknown", text: page };
+    const p = Object.prototype.hasOwnProperty.call(ALSO, page) ? ALSO[page] : page;
+    return PAGES.includes(p) && !rest.length ? { page: p || "home" } : { page: "unknown", text: page };
   }
   const stockHref = (id, tab) => "#/stock/" + encodeURIComponent(id) + (tab && tab !== "overview" ? "/" + tab : "");
 
@@ -33,13 +35,60 @@
     s = String(s || "").trim().toUpperCase().replace(/\.HK$/, "").replace(/^HK:|^US:/, "");
     return /^\d{1,5}$/.test(s) ? String(parseInt(s, 10)).padStart(4, "0") : s;
   }
-  function search(index, text, n) {
+  // other names of a company (Google, 騰訊) come from data/names.json, made by scripts/search_names.py:
+  // { n: { id: "name;name" }, t, s: traditional characters and their simplified forms, same: { a code not covered: the company's other listing } }
+  const CJK = /[\u3400-\u9fff]/;
+  // small letters without accents, apostrophes and dots; everything else between the words becomes one space
+  function fold(text, names) {
+    let t = String(text || "").normalize("NFKC").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f'’`.]/g, "");
+    if (names && names.t && CJK.test(t)) { if (!names.map) names.map = new Map([...names.t].map((c, i) => [c, [...names.s][i]])); t = [...t].map((c) => names.map.get(c) || c).join(""); }
+    return t.replace(/([\u3400-\u9fff]+)/g, " $1 ").replace(/[^a-z0-9\u3400-\u9fff]+/g, " ").trim();
+  }
+  // people say Alibaba for "Alibaba Group Holding Ltd", 比亚迪 for 比亚迪股份
+  const FORM = new Set("inc incorporated corp corporation co company companies ltd limited plc holdings holding group sa nv ag se lp llc adr ads the com de".split(" "));
+  const core = (s) => { const w = s.split(" "); while (w.length > 1 && FORM.has(w[w.length - 1])) w.pop(); return w.join("").replace(/(?:控股|集团|股份|有限公司)+$/, ""); };
+  // every row with its names in that form; made once for each list
+  const made = new WeakMap();
+  function entries(index, names) {
+    let m = made.get(index);
+    if (!m || m.names !== names) {
+      m = { names, xs: index.map((x) => {
+        const all = [x.n || ""].concat(names && names.n && names.n[x.id] ? names.n[x.id].split(";") : []).map((s) => fold(s, names));
+        return { x, code: x.s.toUpperCase(), short: fold(x.s).replace(/ /g, ""), all, core: all.map(core), close: all.map((s) => s.replace(/ /g, "")), words: all.flatMap((s) => s.split(" ")) };
+      }) };
+      made.set(index, m);
+    }
+    return m.xs;
+  }
+  // how well a security fits the typed words, in any order: 0 the code itself ... 7 a part inside a name; 9 not at all
+  function fit(e, q) {
+    if (q.code === e.code || q.close === e.short) return 0;
+    const isCode = (w) => normalise(w) === e.code || w === e.short, market = (w) => w === String(e.x.m || "").toLowerCase(), starts = (w) => e.words.some((y) => y.startsWith(w));
+    const inside = (w) => (CJK.test(w) || w.length > 2) && e.close.some((y) => y.includes(w)), all = (f) => q.words.every((w) => market(w) || f(w));
+    if (q.words.some(isCode) && all((w) => isCode(w) || starts(w) || inside(w))) return 1;
+    if (e.close.includes(q.close) || e.core.includes(q.close)) return 2;
+    if (q.words.length === 1 && (e.code.startsWith(q.code) || e.short.startsWith(q.close))) return 3;
+    const text = q.words.join(" ");
+    if (e.all.some((y) => (y + " ").startsWith(text + " "))) return 4;
+    if (e.close.some((y) => y.startsWith(q.close)) || (all(starts) && e.all.some((y) => y.startsWith(q.words[0])))) return 5;
+    if (all(starts)) return 6;
+    return all(inside) || (CJK.test(q.close) && e.close.some((y) => y.length > 1 && CJK.test(y) && q.close.includes(y))) ? 7 : 9;
+  }
+  function search(index, text, n, names) {
     if (!index || !String(text || "").trim()) return [];
-    const t = normalise(text), low = text.trim().toLowerCase();
-    const exact = index.filter((x) => x.s.toUpperCase() === t);
-    const pre = index.filter((x) => x.s.toUpperCase().startsWith(t) && !exact.includes(x));
-    const name = index.filter((x) => (x.n || "").toLowerCase().includes(low) && !exact.includes(x) && !pre.includes(x));
-    return exact.concat(pre, name).slice(0, n || 12);
+    const look = (t) => {
+      const words = fold(t, names).split(" ").filter(Boolean), q = { code: normalise(t), words, close: words.join("") };
+      if (!words.length) return [];
+      return entries(index, names).map((e, i) => [fit(e, q), thin(e.x) ? 1 : 0, i, e.x]).filter((r) => r[0] < 9).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).map((r) => r[3]);
+    };
+    let out = look(text);
+    if (!out.length) { const t = String(text).replace(/\b(?:stocks?|shares?|prices?|company|etf)\b/gi, " "); if (t.trim() && t !== text) out = look(t); }     // "tencent share price"
+    return out.slice(0, n || 12);
+  }
+  // a code this site does not cover, of a company whose other listing it does: { code, row }, or null
+  function twin(index, text, names) {
+    const code = normalise(text), id = names && names.same && names.same[code], row = id && (index || []).find((x) => x.id === id);
+    return row && !index.some((x) => x.s.toUpperCase() === code) ? { code, row } : null;
   }
   // names or codes that look like a text that was not found: one letter or digit different, or a word of the name
   function near(index, text, n) {
@@ -49,7 +98,19 @@
       .filter(([d]) => d < 9).sort((a, b) => a[0] - b[0] || (b[1].mc || 0) - (a[1].mc || 0)).slice(0, n || 5).map(([, x]) => x);
   }
 
+  // nobody trades it: its price stands still, which says nothing about its risk or its chances. td: the days with trades among the last 60
+  // (engine/pipeline/analyze.py). A data file without td: a share, not a fund, whose usual day is under 0.05% up or down
+  function thin(x) { return isNum(x.td) ? x.td < 30 : x.t !== "ETF" && isNum(x.s1) && x.s1 < 0.0005; }
+
   // ------------------------------------------------------------------ words
+  // a moment on the reader's own clock, with the name of its time zone: "24 Dec 2026, 12:00 HKT"
+  function ownTime(iso, zone) {
+    const d = new Date(iso);
+    if (!iso || isNaN(d)) return "unknown";
+    const z = zone || Intl.DateTimeFormat().resolvedOptions().timeZone, part = (o) => d.toLocaleString("en-GB", Object.assign({ timeZone: z }, o));
+    const name = z === "Asia/Hong_Kong" ? "HKT" : d.toLocaleString(/^America\//.test(z) ? "en-US" : "en-GB", { timeZone: z, timeZoneName: "short" }).split(" ").pop();
+    return `${part({ day: "numeric", month: "short", year: "numeric" })}, ${part({ hour: "2-digit", minute: "2-digit" })} ${name}`;
+  }
   // how long ago something happened, never in long minutes ("576 min ago")
   function ago(d, now) {
     const m = Math.max(0, Math.round(((now === undefined ? Date.now() : now) - new Date(d).getTime()) / 60000)), h = Math.round(m / 60), days = Math.round(h / 24);
@@ -108,6 +169,6 @@
     return shown({ price: x.p, price_date: x.pd }, q, h, q.date === x.pd ? q.prev : null, ses);
   }
 
-  const API = { TABS, PLACE, address, stockHref, normalise, search, near, ago, age, marketWarning, shown, rowPrice };
+  const API = { TABS, PLACE, address, stockHref, normalise, search, twin, near, thin, ago, age, ownTime, marketWarning, shown, rowPrice };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else window.PAGECORE = API;
 })();

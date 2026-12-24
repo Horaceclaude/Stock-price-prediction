@@ -24,12 +24,12 @@
     for (const [up, t] of (etf ? HK_ETP_TICKS : HK_TICKS)) if (price < up) return t;
     return 5;
   }
-  // the step this stock's prices actually move in: the engine's price_step (from the last 40 days' prices, e.g. a US
-  // share whose trades print at half cents), never coarser than the exchange's table at today's price; before the
-  // engine sends it, the table alone
+  // the step a price is shown in, the smallest one that can be ordered. US prices of one dollar and more: whole cents (the price source also
+  // sends half cents and finer, made between buyers and sellers; nobody can order at those). Elsewhere the engine's price_step, from the
+  // prices of the last 40 days, never coarser than the exchange's table at today's price; without it, the table alone
   function step(r) {
     const s = r && r.price_step, t = tableTick(r && r.market, r && r.price, r && r.is_etf);
-    return isNum(s) && s > 0 ? Math.min(s, t) : t;
+    return isNum(s) && s > 0 && !(r.market === "US" && r.price >= 1) ? Math.min(s, t) : t;
   }
   function decimalsOf(x) {
     let d = 0;
