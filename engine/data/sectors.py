@@ -50,19 +50,30 @@ def sic_to_sector(sic) -> str | None:
     return None
 
 
+# Whole words, one or many ("port", "ports", but not "portfolio"). A word that stands in every results announcement says
+# nothing about the business: each company has bank balances, banking facilities and bank loans, buys wealth management products,
+# pays social insurance and reports dealings in its listed securities. For banks, insurers, brokers and exchanges only words
+# of their own business count (what they earn, lend, insure or manage for others).
 KEYWORDS = {
-    "Financials": ["bank", "banking", "insurance", "insurer", "reinsurance", "securities", "brokerage",
-                   "asset management", "wealth management", "loans and advances", "deposits from customers",
-                   "life insurance", "net interest income", "financial services"],
+    "Financials": ["loans and advances", "deposits from customers", "net interest income", "net interest margin",
+                   "non-performing loan", "npl ratio", "distressed asset", "capital adequacy", "fee and commission income", "personal loan",
+                   "consumer finance", "money lending", "mortgage loan", "insurance revenue", "insurance service result",
+                   "insurance contract liabilities", "written premium", "premium income", "new business value",
+                   "annualised new premium", "annual premium equivalent", "policyholder", "reinsurance", "solvency",
+                   "underwriting", "investment banking", "securities brokerage", "securities trading", "securities dealing",
+                   "brokerage commission", "brokerage income", "brokerage business", "margin financing", "margin loan",
+                   "securities lending", "futures brokerage", "assets under management", "asset management business",
+                   "wealth management business", "fund management business", "clearing house", "clearing fee", "trading fee",
+                   "listing fee"],
     "Real Estate": ["property development", "real estate", "properties held for sale", "property investment",
                     "land bank", "rental income", "reit", "property sales", "contracted sales", "gross floor area",
-                    "residential", "office", "leasing", "occupancy", "square feet", "sq ft", "tenants",
+                    "residential", "office building", "office portfolio", "office tower", "leasing", "occupancy", "square feet", "sq ft", "tenants",
                     "investment property portfolio", "development properties", "landbank", "property portfolio"],
     "Utilities": ["electricity", "power generation", "power plant", "gas supply", "town gas", "water supply",
                   "sewage", "utility", "utilities", "transmission and distribution", "scheme of control", "kwh",
-                  "megawatt", "generating capacity", "tariff", "grid", "power station", "renewable energy",
+                  "megawatt", "generating capacity", "on-grid tariff", "electricity tariff", "gas tariff", "water tariff", "grid", "power station", "renewable energy",
                   "nuclear", "coal-fired", "gas-fired", "energy business", "power business"],
-    "Energy": ["crude oil", "oil and gas", "natural gas", "petroleum", "refinery", "refining", "coal",
+    "Energy": ["crude oil", "oil and gas", "natural gas", "petroleum", "refinery", "refineries", "refining", "coal",
                "lng", "upstream", "oilfield"],
     "Materials": ["mining", "copper", "gold", "iron ore", "steel", "cement", "aluminium", "aluminum", "chemical",
                   "zinc", "lithium", "nonferrous", "paper", "glass"],
@@ -73,9 +84,9 @@ KEYWORDS = {
                                "gaming revenue", "restaurant", "e-commerce", "jewellery", "luxury", "tourism",
                                "education services", "home appliances", "catering", "same-store sales",
                                "integrated resort", "mass gaming", "vip gaming"],
-    "Consumer Staples": ["food", "beverage", "dairy", "brewery", "beer", "supermarket", "tobacco", "personal care",
+    "Consumer Staples": ["food", "beverage", "dairy", "brewery", "breweries", "beer", "supermarket", "tobacco", "personal care",
                          "edible oil", "meat", "agricultural products", "snacks", "liquor"],
-    "Health Care": ["pharmaceutical", "hospital", "medical device", "biotech", "biologics", "drug", "healthcare",
+    "Health Care": ["pharmaceutical", "hospital", "medical device", "biotech", "biotechnology", "biologics", "drug", "healthcare",
                     "health care", "vaccine", "clinical trial", "innovative drugs", "diagnostic"],
     "Information Technology": ["semiconductor", "software", "chip", "integrated circuit", "hardware",
                                "electronic components", "smartphone", "cloud services", "it services",
@@ -83,20 +94,27 @@ KEYWORDS = {
     "Communication Services": ["telecommunications", "mobile network", "5g network", "online games", "social network",
                                "advertising", "media", "broadband", "streaming", "internet platform", "subscribers"],
 }
+# words that every report uses in another sense
+EVERYDAY = re.compile(r"\bconstruction in progress\b|\bunder construction\b|\bsocial media\b")
+# the exchange's short names, in whole words; with a star also as the beginning of a longer word (BANK* fits BANKCOMM; LIFE doesn't
+# fit LIFETECH, a maker of heart implants, and GOLD doesn't fit GOLDWIND, a maker of wind turbines)
 NAME_HINTS = {
-    "Financials": ["BANK", "INSURANCE", "INSUR", "SECURITIES", "FINANCIAL", "LIFE", "ASSURANCE", "CAPITAL"],
-    "Real Estate": ["PROPERTIES", "PROPERTY", "PPT", "PROP", "LAND", "REAL ESTATE", "REIT", "ESTATE",
-                    "DEVELOPMENT", "DEV"],
-    "Utilities": ["POWER", "GAS", "WATER", "ELECTRIC", "ENERGY HOLD"],
-    "Energy": ["OIL", "PETRO", "COAL", "CNOOC", "SINOPEC"],
-    "Materials": ["MINING", "STEEL", "CEMENT", "GOLD", "COPPER", "ALUMIN", "CHEMICAL", "PAPER"],
-    "Industrials": ["SHIPPING", "AIRLINE", "AIRWAYS", "RAILWAY", "CONSTRUCTION", "ENGINEERING", "LOGISTICS", "PORT"],
-    "Consumer Discretionary": ["MOTOR", "AUTO", "HOTEL", "ENT", "SPORTS", "RETAIL", "TRAVEL", "EDU"],
-    "Consumer Staples": ["FOOD", "BEER", "BREW", "DAIRY", "BEVERAGE", "MENGNIU", "TINGYI", "WANT WANT"],
-    "Health Care": ["PHARM", "MEDICAL", "HEALTH", "BIO", "HOSPITAL"],
-    "Information Technology": ["TECH", "SEMI", "SOFTWARE", "ELECTRONIC", "SMIC"],
-    "Communication Services": ["TELECOM", "MOBILE", "UNICOM", "MEDIA", "TENCENT", "NETEASE"],
+    "Financials": ["BANK*", "BANKING", "INSUR*", "SECURIT*", "SEC", "FINANC*", "LIFE", "ASSURANCE", "CAPITAL", "PICC", "INS", "HKEX"],
+    "Real Estate": ["PROPERT*", "PPT", "PROP", "LAND", "REAL ESTATE", "REIT", "ESTATE", "DEVELOPMENT", "DEV"],
+    "Utilities": ["POWER", "GAS", "WATER", "ELECTRIC", "ENERGY HOLD*"],
+    "Energy": ["OIL*", "PETRO*", "COAL", "CNOOC", "SINOPEC"],
+    "Materials": ["MINING", "STEEL", "CEMENT", "GOLD", "COPPER", "ALUMIN*", "CHEMICAL*", "PAPER"],
+    "Industrials": ["SHIPPING", "AIRLINE*", "AIRWAYS", "RAILWAY", "CONSTRUCTION", "ENGINEERING", "LOGISTICS", "PORT"],
+    "Consumer Discretionary": ["MOTOR*", "AUTO", "HOTEL*", "ENT", "SPORTS", "RETAIL", "TRAVEL", "EDU*"],
+    "Consumer Staples": ["FOOD*", "BEER", "BREW*", "DAIRY", "BEVERAGE", "MENGNIU", "TINGYI", "WANT WANT"],
+    "Health Care": ["PHARM*", "MEDICAL", "HEALTH*", "BIO*", "HOSPITAL"],
+    "Information Technology": ["TECH", "SEMI*", "SOFTWARE", "ELECTRONIC*", "SMIC"],
+    "Communication Services": ["TELECOM*", "MOBILE", "UNICOM", "MEDIA", "TENCENT", "NETEASE"],
 }
+_word = lambda w: re.compile(rf"\b{re.escape(w)}(?:s|es)?\b")
+_hint = lambda h: re.compile(rf"\b{re.escape(h.rstrip('*'))}" + ("" if h.endswith("*") else r"\b"))
+_KEYS = {sec: [_word(w) for w in ws] for sec, ws in KEYWORDS.items()}
+_HINTS = {sec: [_hint(h) for h in hs] for sec, hs in NAME_HINTS.items()}
 
 
 def hk_sector(name: str, text: str | None = None, is_reit: bool = False) -> tuple[str | None, float]:
@@ -105,15 +123,18 @@ def hk_sector(name: str, text: str | None = None, is_reit: bool = False) -> tupl
         return "Real Estate", 1.0
     score: Counter = Counter()
     up = (name or "").upper()
-    for sec, hints in NAME_HINTS.items():
+    for sec, hints in _HINTS.items():
         for hnt in hints:
-            if re.search(rf"\b{re.escape(hnt)}", up):
+            if hnt.search(up):
                 score[sec] += 25
     if text:
-        low = text[:60000].lower()
-        for sec, words in KEYWORDS.items():
-            for w in words:
-                score[sec] += min(len(re.findall(rf"\b{re.escape(w)}", low)), 15)  # no single word dominates
+        low = EVERYDAY.sub(" ", re.sub(r"\s+", " ", text[:60000].lower()))         # a line break may stand inside "loans and advances"
+        for sec, words in _KEYS.items():
+            n = [min(len(w.findall(low)), 15) for w in words]                      # no single word dominates
+            if sec == "Financials" and not score[sec] and sum(x > 0 for x in n) < 3:
+                continue                                                           # a word or two: a treasury or a customer, not a lender
+            score[sec] += sum(n)
+    score = +score
     if not score:
         return None, 0.0
     (best, top), *rest = score.most_common(2) + [(None, 0)]
