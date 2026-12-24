@@ -50,9 +50,9 @@ class Http:
         if host.endswith("sec.gov"):
             if not config.SEC_CONTACT_EMAIL:
                 raise SecNotConfigured("Set SEC_CONTACT_EMAIL to use SEC data (SEC fair-access policy).")
-            return {"User-Agent": f"StockPricePrediction/1.0 {config.SEC_CONTACT_EMAIL}",
+            return {"User-Agent": f"{config.USER_AGENT} {config.SEC_CONTACT_EMAIL}",
                     "Accept-Encoding": "gzip, deflate"}
-        return {"User-Agent": config.PLAIN_AGENT if host in config.PLAIN_HOSTS else config.USER_AGENT, "Accept": "*/*"}
+        return {"User-Agent": config.USER_AGENT, "Accept": "*/*"}
 
     def _pace(self, host: str):
         gap = self.gaps.get(host) or config.HOST_INTERVAL.get(host, config.DEFAULT_INTERVAL)
