@@ -57,7 +57,7 @@
   }
   const noLive = (day) => [`Last good price: official close of ${day}. Live prices are not available now.`, `Last good price: the official closing price of ${day}. Live prices are not available now.`];
   const notYet = (day) => [`Last good price: official close of ${day}. No trade of today has reached this site yet.`, `Last good price: the official closing price of ${day}. No price of today has reached this site yet.`];
-  const oldPrice = (at, read) => [`Last good price at ${at}. No newer price has been delivered${read ? `; last read at ${read}` : ""}.`, `Last good price at ${at}. No newer price has come in since then${read ? ` (we last got one at ${read})` : ""}.`];
+  const oldPrice = (at, read) => [`Last good price, from ${at}: no price source has answered for this security${read ? ` since ${read}` : " for too long"}. The price now can be different.`, `This is the last good price, from ${at}. We could not get a newer one${read ? ` since ${read}` : " for too long"}, so the price now can be different.`];
   // one market's prices on a list: [Pro, Plain], or null when all is well. h: LIVE.health(market), or a stand-in; day: the last official close
   function marketWarning(h, day) {
     if (!h || !h.open) return null;

@@ -130,7 +130,8 @@
   // one market's line and warnings, kept up to date by keep() (the age of the prices changes while nothing else does)
   function stateHTML(m, now) {
     const o = state(m, now), w = warnings(o), bad = o.missing || o.kind === "off";
-    return `<div class="${bad ? "ls-bad" : ""}">${bad ? "⚠ " : dot(o)}${both(stateText(o))}</div>${w.map((x) => `<div class="ls-bad">⚠ ${both(x)}</div>`).join("")}`;
+    const src = LV.sourceNote ? LV.sourceNote(m, ST, new Date(o.now)) : null;                     // only while the backup source helps out
+    return `<div class="${bad ? "ls-bad" : ""}">${bad ? "⚠ " : dot(o)}${both(stateText(o))}</div>${w.map((x) => `<div class="ls-bad">⚠ ${both(x)}</div>`).join("")}${src ? `<div class="muted">${both(src)}</div>` : ""}`;
   }
   const slot = (m) => `<div class="ls-state small" data-ls-state="${m}">${stateHTML(m)}</div>`;
 

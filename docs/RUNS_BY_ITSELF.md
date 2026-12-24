@@ -22,11 +22,28 @@ An open page looks for a new update by itself and shows it, usually within a min
 |---|---|---|
 | US prices | Yahoo Finance (free, no key) | practically none: the last trade was 6 seconds old at the median when read (US session of 23 December 2026), plus up to 5 minutes until the next update and about 30 to 60 seconds to reach the page |
 | Hong Kong prices | Yahoo Finance (free, no key) | at least 15 minutes, by the exchange's rule for free data |
+| Prices that Yahoo refuses or leaves out, in regular trading | Tencent's public quote address (free, no key) | US: the last trade was 21 seconds old at the median, 103 at most (all 584 US securities, 23 December 2026). Hong Kong in trading hours: not measured yet |
 | Company papers | SEC EDGAR, HKEXnews | minutes |
 | Analysts' actions, bad company news (US) | feeds of Defense World and Investing.com | minutes to hours: whenever they write about it |
 | Accounts, dividends, results dates | SEC, Yahoo Finance, HKEXnews | once a day |
 
 When a source gives nothing, the page keeps the last good number, says "data unavailable" and shows the time of that number. It never fills a gap with a guess.
+
+## Two price sources: how the switch works
+
+1. Yahoo Finance is asked first. A request that gets no answer is repeated after 5 seconds and once more after 15. After a refusal (HTTP 429 or 403) nothing more is sent to
+   Yahoo in that round, because more questions make a refusal last longer.
+2. Whatever is missing is asked from Tencent in the same round: up to 60 securities per request, one request a second, about 10 for a market.
+3. A Tencent price is checked before it is used: traded today, not older than the price the page has, its previous close within 10% of ours, and a jump of more than 20% only after a second reading
+   confirms it. The day's change is always worked out against the previous close the page already had.
+4. After a refusal Yahoo rests for 15 minutes, then 30, then 60. Then one request goes first. Two good rounds (at least 90% answered), and Yahoo does everything again.
+5. When neither answers, the last good price stays. After 20 trading minutes without a reading the page calls it "last good price" and gives its time. Nothing is guessed.
+
+Every price row says where its price came from (field 10 in `quotes.json`; the page shows the name). The backup works only in regular trading and for 35 minutes after the
+close; before the opening and in the evening only Yahoo is asked, and the last price stays when it refuses.
+
+Tencent's address is public, but it is not an official service and no terms for this use were found. It can end any day; then the site is back to one source. Both could also fail at the
+same time. `diagnose.yml` with `what: backup` tests the backup by hand and changes nothing. The code: `scripts/live_backup.py`; the tests: `tests/test_live_backup.py`.
 
 ## What the programs do when something breaks
 
@@ -55,7 +72,7 @@ These parts keep working, but slowly get older until a person changes them:
 | The key words that judge news | New ways of writing are missed | Small to medium |
 | List of US funds, YouTube channels, news feeds | New funds are not added; a feed can close | Small |
 | Holidays | Known until 2045; a new or moved holiday is not. An unplanned closing (a typhoon) is noticed because no price arrives. | Small |
-| Yahoo Finance's free data | Not an official service: it can change or stop without notice. Then prices stop, the page says so, and the alarm opens. | **The biggest risk** |
+| Yahoo Finance's and Tencent's free data | Neither is an official service: each can change or stop without notice. If Yahoo stops, Tencent gives prices in regular trading, but charts, dividends and accounts still come from Yahoo. If both stop, prices stop, the page says so, and the alarm opens. | **The biggest risk** |
 | GitHub's free machines and pages | Free for public projects today; that could change | Small to medium |
 
 If a source changes its format, someone has to repair the program. No free website can promise otherwise. A paid data source with a contract would make the

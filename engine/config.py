@@ -13,6 +13,10 @@ SITE_SRC = ROOT / "site"
 REPO_URL = "https://github.com/Horaceclaude/Stock-price-prediction"
 USER_AGENT = f"StockPricePrediction/1.0 (+{REPO_URL})"
 
+# The backup price source gets a general program name: honest, and without the site's address.
+PLAIN_AGENT = "stock-price-reader/1.0"
+PLAIN_HOSTS = {"qt.gtimg.cn"}
+
 # The SEC requires automated clients to declare a real contact email in the User-Agent.
 # Set it as a GitHub repository secret named SEC_CONTACT_EMAIL (a secret is hidden in the job logs, a variable is not).
 # Without it, SEC is not called.
@@ -33,6 +37,7 @@ HOST_INTERVAL = {
     "data.sec.gov": 0.15, "www.sec.gov": 0.15,                  # SEC fair access: <= 10 requests/second
     "query1.finance.yahoo.com": 1.2, "query2.finance.yahoo.com": 1.2,
     "www1.hkexnews.hk": 0.5, "www.hkexnews.hk": 0.5, "www.hkex.com.hk": 0.5, "di.hkex.com.hk": 0.5,
+    "qt.gtimg.cn": 1.0,                                          # the backup price source: 10 requests a market
     "www.youtube.com": 1.5,                                      # public channel feeds, ~15 requests a night
 }
 DEFAULT_INTERVAL = 0.5

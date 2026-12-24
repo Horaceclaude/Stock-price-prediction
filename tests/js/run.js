@@ -54,6 +54,8 @@ if (mode === "indicators") {
           sessions: d.moments.map(([mk, iso]) => L.session(mk, new Date(iso)).name),
           opens: d.moments.map(([mk, iso]) => { const o = L.nextOpen(mk, new Date(iso)); return o ? o.toISOString() : null; }),
           lines: d.moments.map(([mk, iso]) => L.marketLine(mk, null, new Date(iso))),
+          origin: (d.origins || []).map(([q, m, now]) => { const o = L.origin(q, m, new Date(now)); return [o.source, o.readAt, o.stale, L.unread(m, q[9], new Date(now))]; }),
+          notes: (d.notes || []).map(([m, st, now]) => L.sourceNote(m, st, new Date(now))),
           withBars: (d.fixes || []).map((f) => L.withBars(f.q, f.bf, f.market)),
           patchBars: (d.fixes || []).map((f) => L.patchBars(f.bf, f.q)),
           zones: (d.zones || []).map(([mk, iso]) => { const z = L.zone(mk, new Date(iso)); return [z.abbr, z.utc, z.label]; }),

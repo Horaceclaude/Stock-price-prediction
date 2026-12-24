@@ -456,7 +456,7 @@
   // the header's price: the newest one, the change of its trading day, when it is from and where it comes from. [Pro, Plain]
   const KIND = {
     live: ["Live, delayed", "Right now, a little late"], lunch: ["Lunch break: last trade", "Lunch break: the last price of the morning"], prov: ["Close, provisional", "Closing price, not final yet"],
-    close: ["Official close", "Closing price"], last: ["Last good price", "Last good price"], pre: ["Pre-market", "Before the opening"], post: ["After hours", "After the closing"],
+    close: ["Official close", "Closing price"], last: ["Last good price · not current", "Last good price · not the price now"], pre: ["Pre-market", "Before the opening"], post: ["After hours", "After the closing"],
   };
   const P = (r, x) => pxf(r, window.METRICS.snap(x, window.METRICS.step(r)));
   function priceHTML(r, p) {
@@ -469,7 +469,7 @@
       <details class="small px-more"><summary>ⓘ ${L("About this price", "About this price")}</summary>
         ${L.p(`Official close of ${esc(r.price_date)}: ${P(r, r.price)} (${auction[0]}). The change is measured against the previous trading day's close${x ? `, that of the ${x.kind === "pre" ? "pre-market" : "after-hours"} price against the close shown above it` : ""}.`,
           `The official closing price of ${esc(r.price_date)} is ${P(r, r.price)}, ${auction[1]}. The change is since the closing price of the trading day before${x ? `; for the price ${x.kind === "pre" ? "before the opening" : "after the closing"} it is since the closing price above it` : ""}.`)}
-        ${p.readAt ? L.p(`Quote last read at ${esc(p.readAt)}.`, `This site last read the price at ${esc(p.readAt)}.`) : ""}
+        ${p.source ? L.p(`Source: ${esc(p.source)}${p.readAt ? `; last read at ${esc(p.readAt)}` : ""}.`, `The price comes from ${esc(p.source)}${p.readAt ? `; this site last read it at ${esc(p.readAt)}` : ""}.`) : ""}
         ${L.p(`Live quotes are delayed${hk ? " by at least 15 minutes" : ""}. The quick-trade score is recalculated with every price update in trading hours; the other ratings use official closing prices, recalculated by the full update after each close (16:40 HKT, 16:25 New York time).`,
           `Live prices are a little late${hk ? " (at least 15 minutes)" : ""}. The quick-trade score is worked out again with every price update in trading hours; the other ratings use official closing prices, and the full update after each day's close (16:40 HKT, 16:25 New York time) works them out again.`)}
         <div id="price-check"></div></details>`;

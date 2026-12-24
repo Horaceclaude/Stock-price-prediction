@@ -8,7 +8,7 @@ on:
         required: true
         default: "MA XOM AVGO ITW VRSN TD"
       what:
-        description: "Checks to run: sec, news, prices, sources, backup (space-separated)"
+        description: "Checks to run: sec, news, prices, sources, backup, feedtest (space-separated)"
         required: false
         default: "sec news"
       symbols:
@@ -72,3 +72,14 @@ jobs:
           python-version: "3.12"
       - run: pip install requests==2.34.2
       - run: python scripts/diagnose_backup.py
+  feedtest:
+    if: contains(github.event.inputs.what || '', 'feedtest')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests==2.34.2
+      - run: python scripts/diagnose_newsfeeds.py ${{ contains(github.event.inputs.symbols, '-') && github.event.inputs.symbols || '' }}
