@@ -495,7 +495,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     financial = is_financial(meta, cur) if not is_etf else False
     lessor = (not financial and not is_etf) and is_lessor(meta, cur, bundle.get("report_info"))
     group = peer_group(meta, financial) if not is_etf else "ETF"
-    out.update({"financial": financial, "peer_group": group, "market_cap": _f(mcap),
+    out.update({"financial": financial, "peer_group": group, "market_cap": _f(mcap), "shares_per_receipt": meta.get("shares_per_receipt"),
                 "business_model": "leasing/financing" if lessor else ("financial" if financial else None),
                 "reporting_currency": cur.get("currency"), "fx_reporting_to_trading": _f(fx),
                 "fundamentals_source": cur.get("source"), "fiscal_year_end": str(pd.Timestamp(cur["period_end"]).date()) if cur else None})

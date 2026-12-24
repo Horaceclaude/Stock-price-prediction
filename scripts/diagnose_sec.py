@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from engine.data import fundamentals as F  # noqa: E402
+from engine.data import fundamentals as F, receipts as R  # noqa: E402
 from engine.data.http import Http  # noqa: E402
 
 http = Http()
@@ -41,3 +41,13 @@ for t in sorted(tickers):
     print("   parsed FY rows:\n", fy[["period_end", "revenue", "net_income", "shares_outstanding"]].to_string() if len(fy) else "   none")
     dei = facts.get("facts", {}).get("dei", {}).get("EntityCommonStockSharesOutstanding", {}).get("units", {}).get("shares", [])
     print("   dei shares (last 4):", [(r["end"], r["val"], r.get("form")) for r in dei[-4:]])
+    # US receipts: the words on the cover page and the ratio read from them
+    fl = F.sec_profile(http, cik[t]).get("filings") or {}
+    new = next(((f, a, d) for f, a, d in zip(fl.get("form", []), fl.get("accessionNumber", []), fl.get("primaryDocument", [])) if f in ("10-K", "20-F", "40-F") and d), None)
+    if new:
+        raw = http.get(f"https://www.sec.gov/Archives/edgar/data/{cik[t]}/{new[1].replace('-', '')}/{new[2]}", cache=False, timeout=120)
+        text = R.plain((raw or b"").decode("utf-8", errors="replace"))
+        at = text.lower().find("american depositary")
+        print(f"   RECEIPT {t} {new[0]} ratio={R.ratio(text) if raw else 'NOT READ'} cover: {text[max(0, at - 40):at + 330] if 0 <= at < 12000 else '(no receipts named)'}")
+        fx = R.per_receipt(R.fix_thousands(df), R.ratio(text) if raw else None)
+        print("   COUNT", t, "filed", df["shares_outstanding"].tail(3).tolist(), "used", fx["shares_outstanding"].tail(3).tolist())

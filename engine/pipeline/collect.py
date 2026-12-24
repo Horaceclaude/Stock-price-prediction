@@ -14,7 +14,7 @@ import pandas as pd
 
 from .. import config
 from ..data import fundamentals as F
-from ..data import hkex, sectors, us_extra
+from ..data import hkex, receipts, sectors, us_extra
 from ..data.http import Http
 from ..data.prices import complete_to, is_current, lost_days, price_history, repair_from_exchange
 from ..equations import text_signals
@@ -212,8 +212,15 @@ def collect_stock(http: Http, row: dict, max_new_pdfs: int = 4) -> dict | None:
             if ev:
                 bundle["events"] = {"results_dates": ev, "source": "SEC 8-K item 2.02"}
             if prof.get("filings"):
-                texts = [{"date": t["filed"], "kind": "annual", "text": t["text"]}
-                         for t in us_extra.sec_annual_report_texts(http, int(meta["cik"]), prof["filings"])]
+                reports = us_extra.sec_annual_report_texts(http, int(meta["cik"]), prof["filings"])
+                texts = [{"date": t["filed"], "kind": "annual", "text": t["text"]} for t in reports]
+                try:                                                 # a US receipt can stand for several shares: the count per receipt
+                    meta["shares_per_receipt"] = receipts.of_company(http, int(meta["cik"]), prof["filings"], reports[0]["text"] if reports else None)
+                except LookupError as exc:                           # tonight's request failed: the ratio read before stays
+                    old = ((load_bundle(meta["id"]) or {}).get("meta") or {}).get("shares_per_receipt", "never read")
+                    log.warning("shares per receipt of %s: %s; known before: %s", meta["id"], exc, old)
+                    meta["shares_per_receipt"] = None if old == "never read" else old
+            fund = receipts.per_receipt(receipts.fix_thousands(fund), meta.get("shares_per_receipt", 1.0))
         if fund.empty:
             fund = F.yahoo_fundamentals(http, meta["yahoo"], "US")
         bundle["report_info"] = {}
