@@ -199,8 +199,9 @@
     const open = nextOpen(market, now), od = open ? parts(market, open) : null;
     return open ? `${od.date === s.date ? "today" : "on " + open.toLocaleDateString("en-GB", { timeZone: ZONE[market], weekday: "long" })} at 09:30 ${CITY[market]}${yours(open, market)}` : "";
   }
-  // nobody trades today though the calendar says so (a storm, a day of mourning): the live job has seen it today
-  const noTrading = (market, st, d) => !!(st && st.no_trading_today && st.updated && day(Date.parse(st.updated) / 1000, market) === today(market, d));
+  // nobody trades today though the calendar says so (a storm, a day of mourning): the live job has seen it today, from a source
+  // that answered (without an answer nobody knows)
+  const noTrading = (market, st, d) => !!(st && st.no_trading_today && !(st.failed > (st.ok || 0)) && st.updated && day(Date.parse(st.updated) / 1000, market) === today(market, d));
   // one line on the state of a market, e.g. "US pre-market trading (thin, from 04:00); the regular session opens
   // today at 09:30 New York time (22:30 your time)."
   function marketLine(market, st, d) {
