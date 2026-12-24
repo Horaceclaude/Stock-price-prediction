@@ -31,7 +31,7 @@ def core(expression):
 @needs_node
 def test_old_and_new_addresses():
     got = core("""["#/stock/HK:0939", "#/stock/HK%3A0939", "#/stock/HK:0939/trade", "#/stock/HK:0939/Trade/", "#/stock/US:ADBE/nothing",
-                   "#/quick", "", "#", "#/", "#/maths/3", "#/nonsense", "#qt-card"].map(C.address)""")
+                   "#/quick", "", "#", "#/", "#/maths/3", "#/nonsense", "#qt-card", "#/watch", "#/watchlist"].map(C.address)""")
     share = {"page": "stock", "id": "HK:0939", "tab": "overview"}
     assert got[0] == got[1] == share
     assert got[2] == got[3] == {**share, "tab": "trade"}
@@ -41,6 +41,7 @@ def test_old_and_new_addresses():
     assert got[9] == {"page": "maths", "arg": "3"}
     assert got[10] == {"page": "unknown", "text": "nonsense"}
     assert got[11] is None                                                      # a block of the page, not a page
+    assert got[12] == got[13] == {"page": "watch"}
 
 
 @needs_node

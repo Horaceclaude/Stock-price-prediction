@@ -207,6 +207,23 @@ def test_before_the_first_trade_and_after_the_close(world):
     assert not y["old"] and y["warnings"] == []
 
 
+def test_updates_that_stopped_before_the_end_are_not_called_the_last_prices(world):
+    us, hk = world["roots"]["US"], world["roots"]["HK"]
+    d = day(world, "HK", ("10:55", quotes(hk, "HK", DAY, "10:55", late=900), None))
+    x = view(world, "HK", "12:20", d)["markets"]["HK"]                                  # lunch
+    assert strip(x["text"][0]).startswith("Hong Kong: lunch break (12:00–13:00 HKT). The updates stopped before that: the scores use prices up to 10:39 HKT, not the morning's last ones.")
+    assert len(x["warnings"]) == 1 and "may be out of date" in x["warnings"][0][0] and "live-dot on" not in x["html"]
+    e = day(world, "US", ("14:00", quotes(us, "US", DAY, "14:00"), None))
+    y = view(world, "US", "16:40", e)["markets"]["US"]
+    assert "trading has ended. The updates stopped before that: the scores use prices up to 13:59 New York time, not the day's last ones." in strip(y["text"][0])
+    z = view(world, "US", "08:00", e, date="2026-12-24")["markets"]["US"]                # the next morning, and the full update has not come either
+    assert "prices up to Wed, 23 Dec, 13:59 New York time" in strip(z["text"][0]) and "today" not in strip(z["text"][0]) and len(z["warnings"]) == 1
+    # the morning's last prices are there: nothing to warn about
+    f = day(world, "HK", ("12:20", quotes(hk, "HK", DAY, "12:20", late=1200), None))
+    v = view(world, "HK", "12:40", f)["markets"]["HK"]
+    assert "The scores use the morning's last prices." in v["text"][0] and v["warnings"] == []
+
+
 def test_news_that_could_not_be_read(world):
     d = day(world, "US", ("12:00", quotes(world["roots"]["US"], "US", DAY, "12:00"), news(at("US", DAY, "12:00"), ago=2 * 3600)))
     w, = view(world, "US", "12:01", d)["markets"]["US"]["warnings"]

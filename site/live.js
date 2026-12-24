@@ -140,6 +140,13 @@
   };
   const day = (sec, market) => new Date(sec * 1000).toLocaleDateString("en-CA", { timeZone: ZONE[market] });   // YYYY-MM-DD
   const clock = (sec, market) => exClock(new Date(sec * 1000), market) + " " + CITY[market] + yours(new Date(sec * 1000), market);
+  // some 1,000 rows ask for the same few answers, and Intl is slow on a phone: the last ones are remembered
+  const once = (f, key) => { const m = new Map(); return (...a) => { const k = key(...a); if (!m.has(k)) { if (m.size > 500) m.clear(); m.set(k, f(...a)); } return m.get(k); }; };
+  const minute = (d) => Math.floor((d ? d.getTime() : Date.now()) / 60000);
+  const today = once((market, d) => day((d ? d.getTime() : Date.now()) / 1000, market), (market, d) => market + minute(d));
+  // the time of a price: "10:40 HKT", and with its day when that isn't today on the exchange's calendar: "Thu 24 Dec, 10:40 HKT"
+  const when = once((sec, market, d) => (day(sec, market) === today(market, d) ? "" : new Date(sec * 1000).toLocaleDateString("en-GB", { timeZone: ZONE[market], weekday: "short", day: "numeric", month: "short" }).replace(",", "") + ", ")
+    + clock(sec, market), (sec, market, d) => sec + market + minute(d));
   const regularEnd = (market, tLocal) => CAL.hours(isoOf(tLocal * 1000), market).end;
   const sessionOfBar = (market, tLocal) => { const m = Math.floor((((tLocal % 86400) + 86400) % 86400) / 60); return m < 570 ? "pre" : m >= regularEnd(market, tLocal) ? "post" : "regular"; };
 
@@ -192,11 +199,13 @@
     const open = nextOpen(market, now), od = open ? parts(market, open) : null;
     return open ? `${od.date === s.date ? "today" : "on " + open.toLocaleDateString("en-GB", { timeZone: ZONE[market], weekday: "long" })} at 09:30 ${CITY[market]}${yours(open, market)}` : "";
   }
+  // nobody trades today though the calendar says so (a storm, a day of mourning): the live job has seen it today
+  const noTrading = (market, st, d) => !!(st && st.no_trading_today && st.updated && day(Date.parse(st.updated) / 1000, market) === today(market, d));
   // one line on the state of a market, e.g. "US pre-market trading (thin, from 04:00); the regular session opens
   // today at 09:30 New York time (22:30 your time)."
   function marketLine(market, st, d) {
     const now = d || new Date(), s = session(market, now), n = NAME[market];
-    if (s.name === "holiday" || (st && st.no_trading_today && s.name !== "weekend")) return `${n} market: no trading today (a holiday); prices are from the last trading day. It opens ${opens(market, s, now)}.`;
+    if (s.name === "holiday" || (noTrading(market, st, now) && s.name !== "weekend")) return `${n} market: no trading today (a holiday); prices are from the last trading day. It opens ${opens(market, s, now)}.`;
     const when = opens(market, s, now);
     const c = s.half ? (market === "HK" ? "12:00" : "13:00") : "16:00";
     if (s.name === "regular") return s.half ? `${n} market open; half day: it closes at ${c} ${CITY[market]}.` : `${n} market open.`;
@@ -209,7 +218,7 @@
   // the same line in plain words
   function marketLinePlain(market, st, d) {
     const now = d || new Date(), s = session(market, now), n = NAME[market];
-    if (s.name === "holiday" || (st && st.no_trading_today && s.name !== "weekend")) return `${n} stock market: closed today (a holiday), so the prices are from the last trading day. It opens ${opens(market, s, now)}.`;
+    if (s.name === "holiday" || (noTrading(market, st, now) && s.name !== "weekend")) return `${n} stock market: closed today (a holiday), so the prices are from the last trading day. It opens ${opens(market, s, now)}.`;
     const when = opens(market, s, now);
     const c = s.half ? (market === "HK" ? "12:00" : "13:00") : "16:00";
     if (s.name === "regular") return s.half ? `${n} stock market: open now, but only for half a day: it closes at ${c} ${CITY[market]}.` : `${n} stock market: open now.`;
@@ -228,17 +237,38 @@
   // ------------------------------------------------------------------ prices
   // minutes of regular trading since a price was last read, 0 outside trading hours. Hong Kong's prices come 15 minutes late, so its first
   // reading of the day is at 09:35 and the first after lunch at 13:10; the minutes before that don't count.
-  function unread(market, readSec, d) {
+  function unread(market, readSec, d, any) {      // any: also in the lunch break and just after the close
     const now = d || new Date(), s = session(market, now);
-    if (s.name !== "regular") return 0;
+    if (s.name !== "regular" && !any) return 0;
     const h = CAL.hours(s.date, market), r = readSec ? parts(market, new Date(readSec * 1000)) : null, open = h.open + (market === "HK" ? 5 : 0);
     const from = r && r.date === s.date ? Math.max(open, r.mins) : open, gap = h.lunch ? Math.max(0, Math.min(s.mins, 790) - Math.max(from, 745)) : 0;
     return Math.max(0, s.mins - from - gap);
   }
+  // The last moment before `d` from which on a reading has the last price of a part of the day, in UTC seconds: the end of the morning in
+  // Hong Kong or the end of the day, 15 minutes later in Hong Kong. It counts 15 minutes after that, when the next readings are there too.
+  const lastEnd = once((market, d) => {
+    const loc = Math.floor((d ? d.getTime() : Date.now()) / 1000) + offsetMin(market, d) * 60, late = market === "HK" ? 15 : 0;
+    for (let k = 0; k < 15; k++) {
+      const t0 = Math.floor(loc / 86400) * 86400 - k * 86400, h = CAL.hours(isoOf(t0 * 1000), market);
+      if (!CAL.closed(isoOf(t0 * 1000), market)) for (const x of [h.end, h.lunch && h.lunch[0]]) if (x && t0 + (x + late + 15) * 60 <= loc) return barUTC(market, t0 + (x + late) * 60);
+    }
+    return 0;
+  }, (market, d) => market + minute(d));
+  // Is a price that was read at readSec only "the last good one"? In trading hours after STALE_MIN trading minutes without a reading, and that
+  // stays so in the lunch break and after the close. And when the last reading came before the end of the morning or of the day (3 minutes are
+  // allowed): then it is a price from the middle of the day, not the last one of the morning and not the closing price.
+  const isOld = once((market, readSec, d) => {
+    const s = session(market, d), h = CAL.hours(s.date, market), late = market === "HK" ? 15 : 0, n = Math.floor((d ? d.getTime() : Date.now()) / 1000);
+    if (!CAL.closed(s.date, market) && s.mins > h.open) {
+      const end = h.lunch && s.mins < h.lunch[1] ? h.lunch[0] : h.end, over = s.mins - end - late;
+      if (unread(market, readSec, new Date((over > 0 ? n - over * 60 : n) * 1000), true) > STALE_MIN) return true;
+    }
+    return readSec > 0 && readSec < lastEnd(market, d) - 180;
+  }, (market, readSec, d) => market + readSec + "/" + minute(d));
   // what the page must say about a price: its source, when it was last read, and whether it is only the last good one
   function origin(q, market, d) {
     const read = q && q[9] > 0 ? q[9] : null;
-    return { source: SOURCES[(q && q[10]) || 0], read, readAt: read ? clock(read, market) : "", stale: read !== null && unread(market, read, d) > STALE_MIN };
+    return { source: SOURCES[(q && q[10]) || 0], read, readAt: read ? when(read, market, d) : "", stale: read !== null && isOld(market, read, d) };
   }
   // where a market's prices come from now, when that isn't the first source alone: [Pro, Plain], else null. st: status.json
   function sourceNote(market, st, d) {
@@ -248,18 +278,19 @@
     return by[0] > by[1] ? [`Backup source (${SOURCES[1]}) for ${by[1]} of ${n} prices: ${SOURCES[0]} did not answer for them.`, `${by[1]} of ${n} prices come from our second source (${SOURCES[1]}), because the first one (${SOURCES[0]}) did not answer for them.`]
       : [`Prices come from the backup source (${SOURCES[1]}): ${SOURCES[0]} is not answering${rest ? `; next try after ${rest}` : ""}.`, `Prices now come from our second source (${SOURCES[1]}), because the first one (${SOURCES[0]}) does not answer${rest ? `. We ask it again after ${rest}` : ""}.`];
   }
-  // one market's prices as a whole: missing = the live files can't be read; stale = no reading for too long while the market trades;
-  // readAt = the last reading; note = sourceNote()
-  async function health(market, d) {
-    const doc = await get(market + "/quotes.json"), st = await get("status.json"), open = session(market, d).name === "regular";
+  // one market's prices as a whole: missing = the live files can't be read; stale = isOld(), also after the close; readAt and date = the last
+  // reading; open = it trades now; note = sourceNote()
+  async function health(market, d, fresh) {
+    const doc = await get(market + "/quotes.json", age(fresh)), st = await get("status.json", age(fresh));
+    const open = session(market, d).name === "regular" && !noTrading(market, ((st && st.markets) || {})[market], d);
     const newest = doc && doc.q ? Object.values(doc.q).reduce((m, q) => Math.max(m, q[9] || 0), 0) : 0;
-    return { open, missing: !doc, readAt: newest ? clock(newest, market) : "", stale: open && (!doc || unread(market, newest, d) > STALE_MIN), note: sourceNote(market, st, d) };
+    return { open, missing: !doc, readAt: newest ? when(newest, market, d) : "", date: newest ? day(newest, market) : "", stale: doc ? (open || newest > 0) && isOld(market, newest, d) : open, note: sourceNote(market, st, d) };
   }
   // high, low, volume: the day's numbers of the regular session, null when the source didn't give them. volume is the number of shares
   // traded since the opening (Hong Kong and the US alike), without the trading before the opening and after the closing
   function shape(q, market) {
     const reg = q[3] > 0 ? q[3] : null, sess = q[4] || "regular", has = (x) => (x > 0 ? x : null);
-    return { ...origin(q, market), price: q[0], prev: q[1], time: q[2], at: clock(q[2], market), date: day(q[2], market), session: sess, high: has(q[6]), low: has(q[7]), volume: has(q[8]),
+    return { ...origin(q, market), price: q[0], prev: q[1], time: q[2], at: when(q[2], market), date: day(q[2], market), session: sess, high: has(q[6]), low: has(q[7]), volume: has(q[8]),
              reg, change: q[1] > 0 ? q[0] / q[1] - 1 : null, regChange: reg && q[1] > 0 ? reg / q[1] - 1 : null,
              extChange: reg && sess === "post" ? q[0] / reg - 1 : null };
   }
@@ -283,10 +314,12 @@
     else out.bars.push([slot, last[4], Math.max(last[4], q[0]), Math.min(last[4], q[0]), q[0]]);
     return out;
   }
+  // fresh: true = ask again now; "kept" = the answer that is here already, without a request (see beat)
+  const age = (fresh) => (fresh === "kept" ? Infinity : fresh ? 0 : undefined);
   // the latest price of one security when it is newer than the full update's close (otherwise null): a later day,
   // or the same day's after-hours trading
   async function quote(r, fresh) {
-    const doc = await get(r.market + "/quotes.json", fresh ? 0 : undefined);
+    const doc = await get(r.market + "/quotes.json", age(fresh));
     let q = doc && doc.q && doc.q[r.id];
     if (!q || !(q[0] > 0) || !(q[2] > 0)) return null;
     if (store[barsPath(r)]) q = withBars(q, await store[barsPath(r)].p, r.market);   // only if the chart loaded it
@@ -298,13 +331,13 @@
   }
   // every security's latest price for one market (Quick trades and the rankings)
   async function quotes(market, fresh) {
-    const doc = await get(market + "/quotes.json", fresh ? 0 : undefined);
+    const doc = await get(market + "/quotes.json", age(fresh));
     if (!doc || !doc.q) return null;
     const out = {};
     for (const [id, q] of Object.entries(doc.q)) if (q[0] > 0 && q[2] > 0) out[id] = shape(q, market);
     return { made: doc.generated, session: doc.session, q: out };
   }
-  async function status(fresh) { return get("status.json", fresh ? 0 : undefined); }
+  async function status(fresh) { return get("status.json", age(fresh)); }
   // the quick-trade scores worked out during the day (scripts/live_grades.js), or null
   async function grades(market, fresh) {
     const p = market + "/grades.json", d = await get(p, fresh ? 0 : undefined, 25000);
@@ -314,7 +347,7 @@
   // today's 5-minute bars of one security: {day, prev, bars: [[exchange-clock seconds, o, h, l, c], ...]}; asked for
   // only when the quotes file lists the security (it lists exactly those with bars), so no request ends in "not found"
   async function bars(r, fresh) {
-    const doc = await get(r.market + "/quotes.json", fresh ? 0 : undefined);
+    const doc = await get(r.market + "/quotes.json", age(fresh));
     if (!doc || !doc.q || !doc.q[r.id]) return null;
     return patchBars(await get(barsPath(r), fresh ? 0 : undefined), doc.q[r.id]);
   }
@@ -362,12 +395,20 @@
   }
 
   // ------------------------------------------------------------------ refresh while a page is open
-  const watchers = new Set(), lastSeen = {};
-  let timer = null, polledAt = 0;
+  const watchers = new Set(), beats = new Set(), lastSeen = {};
+  let timer = null, polledAt = 0, beatAt = 0;
   function watch(fn) {
     watchers.add(fn);
-    if (!timer) { timer = setInterval(tick, TICK_MS); setTimeout(tick, 400); }
+    if (!timer) { timer = setInterval(() => { tick(); beatAll(); }, TICK_MS); setTimeout(tick, 400); }
     return () => watchers.delete(fn);
+  }
+  // Prices get older while nothing new comes in, and just then no watcher is called. beat(fn) calls fn about once a minute, and when the
+  // reader comes back to the page, to judge them again by the clock (with fresh = "kept", so nothing is asked for).
+  function beat(fn) { beats.add(fn); return () => beats.delete(fn); }
+  function beatAll(now) {
+    if (typeof document !== "undefined" && document.hidden || !(now || Date.now() - beatAt >= 60000)) return;
+    beatAt = Date.now();
+    for (const fn of [...beats]) { try { fn(); } catch (e) { /* a page that is gone */ } }
   }
   // look at the prices (and the scores, once a page has used them) and tell every part of the page that watches what changed
   async function poll() {
@@ -394,15 +435,15 @@
     } finally { ticking = false; }
   }
   if (typeof document !== "undefined") {
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) { tick(); beatAll(true); } });
     // what the first loads saw, so the first poll reports only real changes
     polledAt = Date.now();
     MARKETS.forEach((m) => get(m + "/quotes.json").then((d) => { const p = m + "/quotes.json"; if (d && lastSeen[p] === undefined) lastSeen[p] = d.generated; }));
   }
 
   const file = (path) => get(path);            // any other file of the branch "live", such as news/US_NVDA.json; null when there is none
-  W.LIVE = { file, EVERY, SOURCES, STALE_MIN, health, unread, sourceNote, quote, quotes, bars, status, grades, merge, watch, refresh, day, clock, repo, session, parts, nextOpen, marketLine, marketLineHTML, sessionOfBar, offsetMin,
-             zone, barUTC, yourTimeOfBar, nextUpdate, whenText, CITY, _poll: poll, _tick: tick, _follow: follow };
-  if (node) module.exports = { EVERY, SOURCES, STALE_MIN, unread, origin, sourceNote, merge, session, clock, day, CITY, nextOpen, marketLine, sessionOfBar, offsetMin, parts, withBars, patchBars,
+  W.LIVE = { file, EVERY, SOURCES, STALE_MIN, health, unread, isOld, sourceNote, quote, quotes, bars, status, grades, merge, watch, beat, refresh, day, clock, when, repo, session, parts, nextOpen, marketLine, marketLineHTML, sessionOfBar, offsetMin,
+             zone, barUTC, yourTimeOfBar, nextUpdate, whenText, CITY, _poll: poll, _tick: tick, _follow: follow, _beat: beatAll };
+  if (node) module.exports = { EVERY, SOURCES, STALE_MIN, unread, isOld, when, origin, sourceNote, merge, session, clock, day, CITY, nextOpen, marketLine, sessionOfBar, offsetMin, parts, withBars, patchBars,
                                                          zone, barUTC, yourTimeOfBar, nextUpdate, whenText };
 })();
