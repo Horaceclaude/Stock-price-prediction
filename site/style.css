@@ -503,3 +503,4 @@ input, select, textarea { font-size: 16px !important; }
   .sell .controls.sell-in { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 12px; } .sell .controls.sell-in input, .sell .controls.sell-in select { width: 100%; box-sizing: border-box; min-width: 0; }
 }
 @media (max-width: 720px) { .pro-table tr:has(td:first-child .pill) td:first-child { width: auto; } }
+#sch-msg .pick { display: flex; align-items: center; gap: 6px; min-height: 44px; border-top: 1px solid var(--border); }

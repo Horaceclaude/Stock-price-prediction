@@ -242,8 +242,8 @@ if (mode === "indicators") {
   // functions of the tabs Trade, 1 year, Company and Score and of the maths page by name: [["SIMPLE", "check", [arguments]], ...]
   global.window.SITE = { isNum: (x) => typeof x === "number" && isFinite(x), esc: (x) => String(x == null ? "" : x), pct: (x, n = 1) => (typeof x === "number" && isFinite(x) ? (x * 100).toFixed(n) + "%" : "–"), growthOn: () => false };
   global.window.PLAIN = { term: (k, pro, plain) => global.window.L(pro, plain || pro) };
-  for (const f of ["metrics", "fees", "simcore", "sellcore", "words", "simple", "sim", "invest", "pro", "equations", "school"]) { const m = require(path.join(__dirname, `../../site/${f}.js`)); if (f === "metrics") global.window.METRICS = m; if (f === "fees") global.window.FEES = m; if (f === "sellcore") global.window.SELLCORE = m; }
-  out = d.map(([o, f, a]) => { const r = global.window[o][f](...(a || [])); return r === undefined ? null : r; });
+  for (const f of ["pagecore", "metrics", "fees", "simcore", "sellcore", "words", "simple", "sim", "invest", "pro", "equations", "school"]) { const m = require(path.join(__dirname, `../../site/${f}.js`)); if (f === "metrics") global.window.METRICS = m; if (f === "fees") global.window.FEES = m; if (f === "sellcore") global.window.SELLCORE = m; if (f === "pagecore") global.window.PAGECORE = m; }
+  out = d.map(([o, f, a]) => { const r = o.split(".").reduce((x, k) => x[k], global.window)[f](...(a || [])); return r === undefined ? null : r; });
 } else if (mode === "rng") {
   const R = SIM.makeRng(d.seed), u = [], z = [], t = [], p = [];
   for (let i = 0; i < d.n; i++) { u.push(R()); z.push(R.normal()); t.push(R.t(d.nu)); p.push(R.poisson(d.lam)); }

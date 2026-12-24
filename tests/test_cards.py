@@ -4,11 +4,13 @@ import json
 import math
 import re
 import subprocess
+from pathlib import Path
 
 import pytest
 
 from tests.test_site_js import NODE, js
 
+SITE = Path(__file__).resolve().parents[1] / "site"
 pytestmark = pytest.mark.skipif(NODE is None, reason="Node.js not installed")
 
 
@@ -176,14 +178,72 @@ def test_the_count_of_methods_adds_up_to_all_of_them(tmp_path):
 
 
 def test_the_checklist_and_the_trade_tab_give_the_same_results_day_move():
-    from pathlib import Path
-    site = Path(__file__).resolve().parents[1] / "site"
     for f in ("pro.js", "invest.js"):
-        for x in re.findall(r"[^;\n]*st\.results_day_variance_ratio\)[^;\n]*", (site / f).read_text()):
+        for x in re.findall(r"[^;\n]*st\.results_day_variance_ratio\)[^;\n]*", (SITE / f).read_text()):
             assert "Math.sqrt(st.results_day_variance_ratio)" in x, x
 
 
 def test_the_plain_score_table_has_no_equation_numbers():
-    from pathlib import Path
-    app = (Path(__file__).resolve().parents[1] / "site/app.js").read_text()
+    app = (SITE / "app.js").read_text()
     assert r"esc(d[1].replace(/\s*\(Eq [^)]*\)/g" in app
+
+
+# ------------------------------------------------------------------ the Invest page
+def test_a_gain_is_never_called_a_loss_and_the_two_very_bad_cases_are_told_apart(tmp_path):
+    def s(var, es, q):
+        return {"var_95": var, "es_99": es, "quantiles": {"0.01": q}}
+    normal, calm = call(tmp_path, ["INVEST", "badCases", [s(.1228, .3938, -.2550), 10000, "USD"]], ["INVEST", "badCases", [s(-.0132, .0139, -.0009), 20000, "HKD"]])
+    for t in (re.sub("<[^>]+>", "", x) for x in normal):
+        assert "USD 1,228 or more" in t and "a loss of about USD 2,550" in t.replace("loss of USD", "loss of about USD") and "USD 3,938" in t and "average" in t
+    for t in (re.sub("<[^>]+>", "", x) for x in calm):
+        assert "-HKD" not in t and "no loss" in t and re.search(r"gain of (about )?HKD 264", t) and "HKD 278" in t
+
+
+def test_the_amount_for_every_holding_really_buys_every_holding(tmp_path):
+    P = {"max_weight": .10, "sector_cap": .25, "corr": [], "positions": [
+        {"id": "US:A", "weight": .10, "price": 90, "sector": "a", "expected_gross": .08, "sigma": .2, "cost": .001}, {"id": "US:B", "weight": .05, "price": 700, "sector": "b", "expected_gross": .08, "sigma": .2, "cost": .001},
+        {"id": "US:C", "weight": .08, "price": 300, "sector": "c", "expected_gross": .08, "sigma": .2, "cost": .001}]}
+    a = call(tmp_path, ["INVEST", "amountForAll", [P, 2000, False]])[0]
+    now, then = call(tmp_path, ["INVEST", "executable", [P, 2000, False]], ["INVEST", "executable", [P, a, False]])
+    assert any(x["shares"] == 0 for x in now) and all(x["shares"] > 0 for x in then) and a > 2000      # never less than what the reader typed
+
+
+# ------------------------------------------------------------------ the maths page
+def test_one_point_less_growth_also_lowers_next_years_dividend(tmp_path):
+    out = call(tmp_path, ["SCHOOL.CALCS", "gordon", [{"d": 2, "r": 9, "g": 2}]])[0]
+    assert f"{2 * 1.02 / .07:.2f}" in out and f"{2 * 1.01 / .08:.2f}" in out and f"{2 * 1.02 / .08:.2f}" not in out
+
+
+def test_a_margin_limit_that_is_passed_is_said_and_never_a_negative_fall(tmp_path):
+    a, b = call(tmp_path, ["SCHOOL.CALCS", "lev", [{"L": 5, "m": 25, "R": -10, "b": 8}]], ["SCHOOL.CALCS", "lev", [{"L": 2, "m": 25, "R": -10, "b": 8}]])
+    for t in two(a):
+        assert "already passed" in t and "-6" not in t and "20%" in t
+    for t in two(b):
+        assert "33.3%" in t and "already" not in t
+
+
+def test_every_box_of_every_calculator_has_limits(tmp_path):
+    src = (SITE / "school.js").read_text()
+    lim = json.loads(subprocess.run([NODE, "-e", "global.window = {}; for (const f of ['lang', 'equations', 'school']) require('./site/' + f + '.js'); console.log(JSON.stringify(window.SCHOOL.LIM))"], capture_output=True, text=True, check=True, cwd=SITE.parent).stdout)
+    for name, inputs in re.findall(r'\$\{calc\("(\w+)", \[.*?\], (\[\[.*)\)\}', src):
+        for k in re.findall(r'\["(\w+)", (?:\[|")', inputs):
+            assert k in lim[name], (name, k)
+    assert lim["div"]["rho"] == {"min": 0, "max": 1} and lim["regime"]["pc"]["max"] < 100
+    r = call(tmp_path, ["SIMPLE", "check", ["1.45", lim["div"]["rho"]]], ["SIMPLE", "check", ["148", lim["regime"]["pc"]]], ["SIMPLE", "check", ["", lim["div"]["rho"]]])
+    assert not any(x["ok"] for x in r)
+
+
+def test_the_maths_page_counts_its_lessons_and_equations_from_the_lists():
+    src = (SITE / "school.js").read_text()
+    covered = {int(n) for x in re.findall(r"eqs: \[([\d, ]*)\]", src) for n in x.split(",") if n.strip()}
+    total = {int(n) for n in re.findall(r"\{n:(\d+), c:", (SITE / "equations.js").read_text())}
+    assert covered == set(range(1, 87)) and total == set(range(1, 91))
+    assert "every one of the site" not in src and "cover all ${nEq}" not in src and "|| 86" not in src
+
+
+def test_the_example_company_is_found_by_name_and_a_miss_is_told(tmp_path):
+    ix = [{"id": "HK:0700", "s": "0700", "n": "TENCENT"}, {"id": "US:AAPL", "s": "AAPL", "n": "Apple Inc."}, {"id": "HK:0939", "s": "0939", "n": "CHINA CON BANK"}, {"id": "HK:3988", "s": "3988", "n": "BANK OF CHINA"}]
+    a, b, c, d = call(tmp_path, *[["SCHOOL", "find", [ix, t]] for t in ("Tencent", "700", "china", "XYZQ")])
+    assert a["go"]["id"] == b["go"]["id"] == "HK:0700"
+    assert c["go"] is None and c["found"] and len(c["list"]) == 2
+    assert d["go"] is None and not d["found"]
