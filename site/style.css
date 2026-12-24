@@ -456,7 +456,8 @@ input, select, textarea { font-size: 16px !important; }
   table.stack tr { display: block; padding: 10px 0; border-bottom: 1px solid var(--border); } table.stack tr:last-child { border-bottom: 0; }
   table.stack td.num { margin-right: 18px; } table.stack td, table.stack td.num { display: block; width: auto !important; border: 0; padding: 2px 0; text-align: left; overflow-wrap: anywhere; white-space: normal !important; }
   table.stack td:first-child:not(:only-child) { font-size: 15px; font-weight: 600; } table.stack td:empty { display: none; }
-  table.stack .ml { display: block; font-size: 12.5px; color: var(--text-secondary); font-weight: 400; margin-top: 4px; } table.stack td.num:not(:first-child) { display: inline-block; } table.stack td.num .ml { display: inline; margin: 0 8px 0 0; } table.stack td.num .ml::after { content: ":"; }
+  table.stack .ml { display: block; font-size: 12.5px; color: var(--text-secondary); font-weight: 400; margin-top: 4px; } table.stack td.num:not(:first-child), table.stack td.in-line { display: inline-block; margin-right: 18px; } table.stack td.num .ml, table.stack .in-line .ml { display: inline; margin: 0 6px 0 0; } table.stack td.num .ml::after, table.stack .in-line .ml::after { content: ":"; }
+  .alloc td:nth-child(2) > .ml { display: none; }
 }
 @media (max-width: 720px) { .rows.more .ml { display: inline; margin-right: 6px; } }
 .swipe td.num { white-space: nowrap; }
@@ -469,3 +470,4 @@ input, select, textarea { font-size: 16px !important; }
 @media (max-width: 720px) { table.small:not(.stack) th, table.small:not(.stack) td { padding-left: 5px; padding-right: 5px; } }
 @media (max-width: 720px) { .pro-table, .pro-table tbody { display: block; } .pro-table thead { display: none; } .pro-table tr { display: grid; grid-template-columns: 28px minmax(0, 1fr); padding: 8px 0; border-bottom: 1px solid var(--border); } .pro-table td, .pro-table td:first-child { display: block; border: 0; padding: 0; text-align: left; white-space: normal; } .pro-table td:nth-child(3) { grid-column: 2; } .pro-table tr:has(td:first-child .pill) { grid-template-columns: minmax(0, 1fr); gap: 4px; } .pro-table tr:has(td:first-child .pill) td:nth-child(3) { grid-column: 1; } }
 #qt-ring { min-height: 86px; } @media (max-width: 640px) { #qt-ring { min-height: 202px; } }   /* its size when filled, so nothing below it moves */
+#learn-btn span { margin-left: 5px; }

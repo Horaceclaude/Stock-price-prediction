@@ -163,7 +163,7 @@
       <div class="card">
         <div class="tabs" role="group" aria-label="Holding time">${tab("h", "1", "Next trading day", H === "1")}${tab("h", "3", "3 trading days", H === "3")}${tab("h", "5", "1 week", H === "5")}</div>
         <div class="controls">
-          <label>${L("Sort by", "Put in order of")}<select id="qsort">${Object.entries(SORTS).map(([k, v]) => L.opt(k, v[0][0], v[0][1], k === state.sort)).join("")}</select></label>
+          <label>${L("Sort by", "Order by")}<select id="qsort">${Object.entries(SORTS).map(([k, v]) => L.opt(k, v[0][0], v[0][1], k === state.sort)).join("")}</select></label>
         </div>
         <details class="filters"${state.filters ? " open" : ""}><summary>${L("Filters", "More choices")}</summary>
         <div class="tabs" role="group" aria-label="Market">${tab("m", "ALL", "All markets", state.m === "ALL")}${tab("m", "US", "United States", state.m === "US")}${tab("m", "HK", "Hong Kong", state.m === "HK")}</div>
@@ -370,13 +370,13 @@
       + (hkOff && hq.n ? " " + L(`Hong Kong has no Buy label for now: there, scores of 70 or more returned ${P(hq.net, 2, true)} on average after costs in ${hq.n.toLocaleString()} past trades, not reliably above zero.`, `Hong Kong has no Buy label for now: there, scores of 70 or more made ${P(hq.net, 2, true)} on average after costs in ${hq.n.toLocaleString()} past trades, which is not reliably above zero.`) : "");
     const label3 = (v) => `<b>${c[v].toLocaleString()}</b> ${v}`;
     app.innerHTML = `
-      ${L.p("One score (0–100) per security for a trade of up to 5 trading days.", "One score (0–100) for each share: is now a good moment to buy it for a week?", "lead")}
+      ${L.p("One score (0–100) per security for a trade of up to 5 trading days.", "Is now a good moment to buy it for a week? Score 0–100.", "lead")}
       ${viewTabs()}
       <div class="stand">${stand()}${LS.button()}</div>
       <div class="card">
         <div class="tabs" role="group" aria-label="Market">${tab("m", "ALL", "All markets", state.m === "ALL")}${tab("m", "US", "United States", state.m === "US")}${tab("m", "HK", "Hong Kong", state.m === "HK")}</div>
         <div class="controls">
-          <label>${L("Sort by", "Put in order of")}<select id="ssort">${Object.entries(SSORT).map(([k, v]) => L.opt(k, v[0][0], v[0][1], k === state.ssort)).join("")}</select></label>
+          <label>${L("Sort by", "Order by")}<select id="ssort">${Object.entries(SSORT).map(([k, v]) => L.opt(k, v[0][0], v[0][1], k === state.ssort)).join("")}</select></label>
         </div>
         <details class="filters"${state.filters ? " open" : ""}><summary>${L("Filters", "More choices")}</summary>
         <div class="tabs" role="group" aria-label="Stocks or ETFs">${tab("t", "ALL", "Stocks and ETFs", state.t === "ALL")}${tab("t", "S", "Stocks", state.t === "S")}${tab("t", "ETF", "ETFs", state.t === "ETF")}</div>

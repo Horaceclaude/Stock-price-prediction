@@ -590,7 +590,7 @@
     if (t.classList.contains("stack") && t.tHead && !t.dataset.named) {
       t.dataset.named = "1";
       const names = [...t.tHead.rows[t.tHead.rows.length - 1].cells].map((x) => x.innerHTML.trim());
-      for (const b of t.tBodies) for (const row of b.rows) [...row.cells].forEach((x, i) => { if (i && names[i] && x.colSpan === 1) x.insertAdjacentHTML("afterbegin", `<span class="ml">${names[i]}</span>`); });
+      for (const b of t.tBodies) for (const row of b.rows) [...row.cells].forEach((x, i) => { const len = x.textContent.trim().length; if (i && len && len <= 14 && !x.children.length) x.classList.add("in-line"); if (i && len && names[i] && x.colSpan === 1) x.insertAdjacentHTML("afterbegin", `<span class="ml">${names[i]}</span>`); });
     }
     let w = t.parentElement;
     if (!t.offsetParent || !w) return;                                      // in a closed part: looked at when it opens
