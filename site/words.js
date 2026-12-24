@@ -287,6 +287,17 @@
   const driver = (d) => { const f = DRV[(d || {}).f]; if (!f) { missing.add((d || {}).f + ": " + (d || {}).text); return [String((d || {}).text || ""), String((d || {}).text || "")]; } return f(String(d.text || ""), num1(String(d.text || ""))); };
   const key = (k) => { const v = KEYS[k] || (SCEN[k] ? SCEN[k] : null); if (!v) missing.add("detail: " + k); return v || [String(k).replace(/_/g, " "), String(k).replace(/_/g, " ")]; };
 
-  window.WORDS = { tr, show, crit, driver, key, scenario, source, missing, RULES, CRIT, DRV, KEYS, SCEN, SOURCES };
+  // the names of the short-term model's signals on their own, without a number: [Pro, Plain]
+  const SIGNALS = {
+    rev_1d: ["last day's move, reversed", "yesterday's move, expected to turn back"], rev_1w: ["last week's move, reversed", "last week's move, expected to turn back"], rev_1m: ["last month's move, reversed", "last month's move, expected to turn back"],
+    ind_rev_1w: ["last week's move against its sector, reversed", "last week's move against its industry, expected to turn back"], mom_12_1: ["12-month momentum excluding the last month", "the trend of the past 12 months, without the last one"],
+    high_52w: ["distance from the 52-week high", "how far it is below its highest price in 52 weeks"], max_1m: ["largest one-day jump of the month", "its biggest one-day jump last month"], vol_1m: ["one-month volatility", "how much it swung last month"],
+    ivol_1m: ["one-month idiosyncratic volatility", "its own swings last month, without the market's"], amihud_1m: ["illiquidity", "how thinly it trades"], abn_volume: ["abnormal volume", "unusually busy trading"], sue_recent: ["recent earnings surprise", "a recent surprise in its results"],
+    overnight_1m: ["overnight returns", "moves while the market is closed"], intraday_1m: ["intraday returns", "moves while the market is open"], seasonal: ["calendar-month seasonality", "how it usually does in this month of the year"],
+    rev_growth: ["revenue growth", "growing sales"], earn_growth: ["earnings growth", "growing profit"], margin_chg: ["change in profit margin", "keeping more or less of its sales as profit"], net_issuance: ["net share issuance", "new shares sold, or old ones bought back"],
+    gp_a: ["gross profit to assets", "how profitable it is for its size"], tone_chg: ["change in report tone", "a change of tone in its reports"], results_soon: ["results due soon", "results about to come out"], sector_mom_1m: ["one-month sector momentum", "how its industry did last month"],
+  };
+  const signal = (k) => { const w = SIGNALS[k] || [k.replace(/_/g, " "), k.replace(/_/g, " ")]; return window.L(esc(w[0]), esc(w[1])); };
+  window.WORDS = { signal, SIGNALS, tr, show, crit, driver, key, scenario, source, missing, RULES, CRIT, DRV, KEYS, SCEN, SOURCES };
   if (typeof module !== "undefined" && module.exports) module.exports = window.WORDS;
 })();

@@ -442,7 +442,7 @@ input, select, textarea { font-size: 16px !important; }
   .btn, button.primary, .seg button, .tabs button, .tb-pill, .ls-btn, .more-btn, button.more { min-height: 44px; }
   .controls input:not([type=checkbox]), .controls select, .sim-bar input[type=number], .sim-bar select, input[type=number], select { min-height: 44px; }
   summary { padding: 11px 0; min-height: 44px; } .px-more summary { padding: 11px 0; } label.check, .pc-menu label { min-height: 44px; }
-  .search input { height: 44px; } .wording .seg { border: 0; } .toc a { min-height: 44px; display: flex; align-items: center; } .toc ul { display: block; }
+  .search input { height: 44px; } .wording .seg { border: 0; } .toc a { min-height: 44px; display: flex; align-items: center; } .toc ul { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
   .linkish, .linklike { min-height: 44px; }
   .term { padding: 4px 0; }
 }

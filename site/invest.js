@@ -66,7 +66,7 @@
     if (!st || !st.horizons) {
       return `<div class="card"><h2>Short-term outlook</h2><p class="muted">${L("The 1-day, 3-day, 1-week and 1-month analysis becomes available after the next nightly update.", "The 1-day, 3-day, 1-week and 1-month analysis appears after the next nightly update.")}</p></div>`;
     }
-    const VW = { gjr_t: "GJR-GARCH-t", garch_t: "GARCH-t", har: "HAR", ewma: "EWMA" };
+    const VW = { gjr_t: "GJR-GARCH-t", garch_t: "GARCH-t", har: "HAR", ewma: "EWMA", vix_beta: "VIX × beta" };
     const vw = Object.entries(st.vol_weights || {}).filter(([, v]) => v > 0.005).sort((a, b) => b[1] - a[1]);
     const mix = vw.map(([k, v]) => `${VW[k] || k} ${pct(v, 0)}`).join(", "), hk = r.market === "HK";
     const jump = isNum(st.results_day_variance_ratio) ? Math.sqrt(st.results_day_variance_ratio).toFixed(1) + "×" : null, iv = st.implied_vol_near ? pct(st.implied_vol_near.iv, 0) : null;
@@ -486,7 +486,7 @@
     if (!sh || !sh.horizons || !Object.keys(sh.horizons).length) return `<p class="muted">${L("Short-horizon results become available after the next nightly update.", "The short-term results appear after the next nightly update.")}</p>`;
     const rows = ["1", "3", "5", "21"].filter((h) => sh.horizons[h]).map((h) => {
       const x = sh.horizons[h], ic = x.ic || {}, ls = x.long_short || {};
-      return `<tr><td>${esc(HORIZON_NAME[h])}</td><td>${(x.selected || []).length ? esc(x.selected.join(", ")) : L("none", "none")}</td>
+      return `<tr><td>${esc(HORIZON_NAME[h])}</td><td>${(x.selected || []).length ? x.selected.map((k) => window.WORDS.signal(k)).join(", ") : L("none", "none")}</td>
         <td class="num">${isNum(ic.mean_ic) ? ic.mean_ic.toFixed(3) : "–"} ${isNum(ic.t_nw) ? "(t = " + ic.t_nw.toFixed(1) + ")" : ""}</td>
         <td class="num">${isNum(x.direction_hit_rate) ? pct(x.direction_hit_rate, 1) : L("no view", "no opinion")}</td><td class="num">${pct(x.r2_oos, 2)}</td><td class="num">${pct(x.calibration_slope, 0)}</td>
         <td class="num">${isNum(ls.gross_mean) ? pct(ls.gross_mean, 2, true) + " → " + pct(ls.net_mean, 2, true) : "–"}</td></tr>`;

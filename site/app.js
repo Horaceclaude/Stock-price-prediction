@@ -922,12 +922,17 @@
   }
   // the answer in a few words, from the same figures as the tables below it
   function verdict(us, hk) {
-    const M = [["the US", us], ["Hong Kong", hk]].filter(([, m]) => m && m.status === "ok" && m.evaluation), out = M.filter(([, m]) => isNum((m.evaluation.band_80 || {}).fail_rate)).map(([n, m]) => [n, 1 - m.evaluation.band_80.fail_rate]);
-    if (!out.length) return "";
-    const rng = out.map(([n, v]) => `${pct(v, 0)} in ${n}`).join(" and "), ok = out.every(([, v]) => Math.abs(v - 0.8) <= 0.05), sig = M.map(([n, m]) => [n, (m.selected || []).length]), none = sig.filter(([, k]) => !k).map(([n]) => n), some = sig.filter(([, k]) => k).map(([n]) => n);
-    const pick = [some.length ? `it found signals that passed the strict test in ${some.join(" and ")}` : "", none.length ? `in ${none.join(" and ")} no signal passed, so it does not claim to know which shares will win there` : ""].filter(Boolean).join("; ");
-    return `<div class="card plain">${L.p(`<b>Verdict.</b> 1-year ranges: 80% intervals contained ${rng} of past outcomes (target 80%), ${ok ? "close to nominal" : "off target"}. Stock selection: ${pick}. Short-horizon direction is close to random.`,
-      `<b>In short:</b> the ranges for a year ahead ${ok ? "held up well" : "were off"}: when the site said "80% likely", the price ended inside ${rng} of the time. Picking winners is much harder: ${pick}. Which way a price goes in the next days is close to a coin flip.`)}</div>`;
+    // every word follows the figures of the tables below it: the share inside the range, the test of the range, and the test against a simple guess
+    const M = [["the US", us], ["Hong Kong", hk]].filter(([, m]) => m && m.status === "ok" && m.evaluation), R = M.filter(([, m]) => isNum((m.evaluation.band_80 || {}).fail_rate));
+    if (!R.length) return "";
+    const rng = R.map(([n, m]) => `${pct(1 - m.evaluation.band_80.fail_rate, 0)} in ${n}`).join(" and "), near = R.every(([, m]) => Math.abs(0.2 - m.evaluation.band_80.fail_rate) <= 0.05), no = R.filter(([, m]) => m.evaluation.band_80.pass === false).map(([n]) => n).join(" and ");
+    const pick = M.map(([n, m]) => { const dm = m.evaluation.diebold_mariano || {}, good = dm.pvalue < 0.05 && m.evaluation.r2_oos > 0;
+      return !(m.selected || []).length ? [`in ${n} no signal passed the test, so no view is taken`, `in ${n} no clue passed the test, so the site does not claim to know which shares will win there`]
+        : !isNum(dm.pvalue) ? null : good ? [`in ${n} the forecasts beat a no-skill benchmark (p = ${num(dm.pvalue, 3)})`, `in ${n} the forecasts were reliably better than a simple guess (p = ${num(dm.pvalue, 3)})`]
+          : [`in ${n} the forecasts were not significantly better than a no-skill benchmark (p = ${num(dm.pvalue, 3)})`, `in ${n} the forecasts were not reliably better than a simple guess (p = ${num(dm.pvalue, 3)})`]; }).filter(Boolean);
+    const both = (i) => pick.map((x) => x[i]).join("; ");
+    return `<div class="card plain">${L.p(`<b>Verdict.</b> 1-year ranges: 80% intervals contained ${rng} of past outcomes, ${near ? "close to nominal" : "off target"}${no ? `, though the formal test still rejects them in ${no}` : ""}. Stock selection: ${both(0)}. Short-horizon direction is close to random.`,
+      `<b>In short:</b> when the site called a range for the year ahead "80% likely", the price ended inside it this often: ${rng}. ${near ? "That is close" : "That is off"}${no ? `, but a strict test still finds the difference in ${no} too big to be luck` : ""}. Picking winners is much harder: ${both(1)}. Which way a price goes in the next days is close to a coin flip.`)}</div>`;
   }
   // ------------------------------------------------------------------ method & track pages
   // a short list of contents for the long pages
@@ -944,7 +949,7 @@
       ${toc([["m-now", L("The site today", "The site today")], ["m-steps", L("Methodology", "How the numbers are made, step by step")]].concat(cats.map((c, i) => ["m-c" + i, catName(c)])))}
       <div class="card" id="m-now"><h2>${L("The site today", "The site today")}</h2><div class="grid g4">
         ${stat("Securities covered", "Stocks and ETFs covered", (state.index || []).length.toLocaleString(), L(`US ${counts.US} · HK ${counts.HK} · incl. ${counts.ETF} ETFs`, `US ${counts.US} · HK ${counts.HK} · of which ETFs ${counts.ETF}`))}
-        ${stat("Last model run", "Last full update", esc((meta.generated_utc || "–").replace("T", " ")) + " UTC", meta.generated_utc ? C.ago(meta.generated_utc.replace(" ", "T").replace(/Z?$/, "Z")) : "")}
+        ${stat("Last model run", "Last full update", esc((meta.generated_utc || "–").replace("T", " ").replace("+00:00", "")) + " UTC", isNaN(Date.parse(meta.generated_utc)) ? "" : C.ago(meta.generated_utc))}
         ${stat("Risk-free rate, 1 year", "Safe interest rate, 1 year", `US ${pct(rf.US, 2)} · HK ${pct(rf.HK, 2)}`)}
         ${stat("Coverage stage", "What is covered so far", meta.phase === "all" ? L("All listed stocks", "All listed stocks") : meta.phase === "phase1" ? L("Largest stocks (phase 1)", "The largest companies (first stage)") : esc(meta.phase || "–"))}</div>
         ${L.p("All figures come from a quantitative model on public data, refreshed after each market close; prices and quick-trade scores every few minutes while the market trades. Forecasts are probability intervals, not guarantees, and this is not investment advice. Short-horizon volatility intervals are validated on the <a href=\"#/track\">Track record</a> page; short-horizon direction is close to random.",
