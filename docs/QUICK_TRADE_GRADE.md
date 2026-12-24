@@ -53,6 +53,22 @@ shows the place in its market (for example "US no. 1 of 584"), as most ranking s
 - **49 at most (so Avoid)** when it can't be traded sensibly: old price, turnover under US$200,000 a day, a typical day's move
   above 10% or below 0.1% of the price, a leveraged or inverse fund, or a price pinned to a takeover offer (typical day under 1%).
 
+### How "how low is it" is counted
+
+Five measures give 0 to 30 low-price points; the score uses a sixth of them, so at most 5 points of "a good moment".
+
+| Measure | Points | None at | All at |
+|---|---|---|---|
+| Fall in 5 trading days | 0 to 10 | 0% | -10% |
+| Fall in 20 trading days | 0 to 5 | 0% | -20% |
+| Price below its 20-day average | 0 to 5 | 0% | -10% |
+| RSI(14) | 0 to 5 | 50 | 25 |
+| Distance to the support below, in typical days (ATR) | 0 to 5 | 3 | 1 |
+
+Between "none" and "all" the points grow in a straight line. Example: a stock that fell 5% in 5 days (5.0 points) and 8% in 20 days
+(2.0), stands 4% below its 20-day average (2.0), has an RSI of 40 (2.0) and support 2 typical days below (2.5) has 13.5 of 30, which
+adds 5 x 13.5 / 30 = 2.25 points to the ordinary day's 10. If the "dip" points are higher than that, they count instead.
+
 ### Why the older version was replaced
 
 The version of the morning of 22 December gave 30 points for a low price, 50 for the expected rise, 20 for news, and took off up
