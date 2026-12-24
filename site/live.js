@@ -255,9 +255,11 @@
     const newest = doc && doc.q ? Object.values(doc.q).reduce((m, q) => Math.max(m, q[9] || 0), 0) : 0;
     return { open, missing: !doc, readAt: newest ? clock(newest, market) : "", stale: open && (!doc || unread(market, newest, d) > STALE_MIN), note: sourceNote(market, st, d) };
   }
+  // high, low, volume: the day's numbers of the regular session, null when the source didn't give them. volume is the number of shares
+  // traded since the opening (Hong Kong and the US alike), without the trading before the opening and after the closing
   function shape(q, market) {
-    const reg = q[3] > 0 ? q[3] : null, sess = q[4] || "regular";
-    return { ...origin(q, market), price: q[0], prev: q[1], time: q[2], at: clock(q[2], market), date: day(q[2], market), session: sess,
+    const reg = q[3] > 0 ? q[3] : null, sess = q[4] || "regular", has = (x) => (x > 0 ? x : null);
+    return { ...origin(q, market), price: q[0], prev: q[1], time: q[2], at: clock(q[2], market), date: day(q[2], market), session: sess, high: has(q[6]), low: has(q[7]), volume: has(q[8]),
              reg, change: q[1] > 0 ? q[0] / q[1] - 1 : null, regChange: reg && q[1] > 0 ? reg / q[1] - 1 : null,
              extChange: reg && sess === "post" ? q[0] / reg - 1 : null };
   }
