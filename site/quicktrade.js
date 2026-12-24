@@ -213,7 +213,7 @@
         : L(`Analyst headlines (Investing.com; few cover Hong Kong stocks) judged by fixed rules, no AI; last read ${ft}.`, `Headlines on analysts' opinions (from Investing.com; few are about Hong Kong shares) were judged by fixed rules, without AI; last read ${ft}.`)}</li>`;
 
     // the news lists of the collector (engine/newsfeed.py): up to when the counted headlines go
-    const eqAt = nw.eq && nw.eq.at, headLine = `<li class="muted">${eqAt ? L(`Headlines counted up to ${esc(eqAt.replace("T", " ").replace("Z", ""))} UTC.`, `Headlines were counted up to ${esc(eqAt.replace("T", " ").replace("Z", ""))} UTC.`) : L("News lists: data unavailable for this score; headlines count as neutral.", "The news lists could not be read for this score, so headlines count as neutral.")}</li>`;
+    const eqAt = nw.eq && nw.eq.at, headLine = `<li class="muted">${eqAt ? L(`Headlines counted up to ${esc(window.PAGECORE.ownTime(eqAt))}.`, `Headlines were counted up to ${esc(window.PAGECORE.ownTime(eqAt))}.`) : L("News lists: data unavailable for this score; headlines count as neutral.", "The news lists could not be read for this score, so headlines count as neutral.")}</li>`;
 
     // why each part has its points, in a few words
     const newsWhy = nw.pts.length ? L(`${N.neutral} is neutral`, `${N.neutral} is neutral`) + nw.pts.map(([t, v]) => `; ${v > 0 ? "+" : "−"}${Math.abs(v)} ${L("for", "for")} ${D(t)}`).join("")

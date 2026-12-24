@@ -227,7 +227,7 @@
     const hasGrowth = Object.values(d.securities || {}).some((x) => x.rating_growth);
     const buys = callsOf(d, "positive"), sells = callsOf(d, "negative");
     const names = esc([...new Set(nw.map((c) => c.name.replace(/ (Markets|Technology|Companies|Business|Finance|財經)$/, "")))].join(", ")), nr = L("None at present.", "None right now.");
-    const upd = esc(String(d.generated || "").replace("T", " ").replace("+00:00", " UTC")), since = esc(d.archive_since || "–");
+    const upd = esc(window.PAGECORE.ownTime(d.generated)), since = esc(d.archive_since || "–");
     app.innerHTML = `${L.p(`The calls of ${yt.length} YouTube channels and ${nw.length} newsrooms in their verbatim wording, next to this site's own rating.`, `What ${yt.length} YouTube channels and ${nw.length} newsrooms said, in their exact words, next to what this site says.`, "lead")}
       <div class="card" id="recommend"><h2>👍 ${L(`Buy calls by experts (last ${days} days)`, `What the experts recommend buying (last ${days} days)`)}</h2>${callCards(buys, "positive", d, 10)}
         ${L.p("A buy call is an explicit rating or plain advice on this very share (the decisive words are in <b>bold</b>), or a price target at least 10% above the current price. In doubt a mention is left out. Read or watch the source before acting: the keyword rules can misclassify.", "A \"buy call\" is a clear rating or plain advice about this very share (the words that decided it are in <b>bold</b>), or a price target at least 10% above today's price. When it is not clear, we leave it out. Read or watch the source before you act: our word rules can misread it.", "small muted")}</div>
