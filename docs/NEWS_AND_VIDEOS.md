@@ -54,7 +54,7 @@ The rules are in `engine/newsnames.py`; `site/news_names.txt` adds names and exc
 "SPY" is not a spy, and a broker that rates a share is not what the article is about. The same holds for listed subsidiaries, for sponsors of a share sale, and for "listed on Hong Kong Exchanges and Clearing".
 When the rules change, the collector reads its stored lists once more with the new rules (about half a minute, once), so old mistakes leave the lists too.
 
-**Automatic notices** (kind `m`) are written by programs: "shares cross below the 200-day average", "Acme LLC buys 1,200 shares of …", 融资净买入, 沽空, 大宗交易, 月报表. They are shown in their own group and are not counted as
+**Automatic notices** (kind `m`) are written by programs: "Acme crosses above 200-day moving average", "Acme stake raised by First LLC", 获融资净买入2.3亿元, 大宗交易成交3000万元, 证券变动月报表. They are shown in their own group and are not counted as
 stories. The patterns are `AUTOMATIC` (English) and `AUTOMATIC_ZH` (Chinese, simplified and traditional) in the same file. In doubt a line stays an article.
 
 ## What counts as an expert's call
