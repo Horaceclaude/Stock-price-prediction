@@ -207,7 +207,7 @@
     const eqAt = nw.eq && nw.eq.at, headLine = `<li class="muted">${eqAt ? L(`Headlines counted up to ${esc(eqAt.replace("T", " ").replace("Z", ""))} UTC.`, `Headlines were counted up to ${esc(eqAt.replace("T", " ").replace("Z", ""))} UTC.`) : L("News lists: data unavailable for this score; headlines count as neutral.", "The news lists could not be read for this score, so headlines count as neutral.")}</li>`;
 
     // why each part has its points, in a few words
-    const newsWhy = nw.pts.length ? L(`${N.neutral} is neutral${nw.pts.map(([, v]) => `, ${v > 0 ? "+" : "−"}${Math.abs(v)}`).join("")}`, `${N.neutral} is neutral${nw.pts.map(([, v]) => `, ${v > 0 ? "+" : "−"}${Math.abs(v)}`).join("")}`)
+    const newsWhy = nw.pts.length ? L(`${N.neutral} is neutral`, `${N.neutral} is neutral`) + nw.pts.map(([t, v]) => `; ${v > 0 ? "+" : "−"}${Math.abs(v)} ${L("for", "for")} ${D(t)}`).join("")
       : L(`${N.neutral} is neutral: nothing found that counts`, `${N.neutral} is neutral: nothing found that counts for or against it`);
     const why = {
       moment: kind,
@@ -339,12 +339,10 @@
       ${h3("news", "News", "News")}
       <ul class="small"><li>${L(`Starts at ${N.neutral} (neutral)`, `It starts at ${N.neutral}, which is neutral`)}</li>${nw.pts.map(([t, v, u]) => `<li>${v > 0 ? "+" : "−"}${Math.abs(v)}: ${D(t)}${u ? link(u) : ""}</li>`).join("")}
         <li class="muted">${srcLine}</li>${feedLine}${headLine}</ul>
-      ${window.NEWSBOX ? window.NEWSBOX.html(r, row) : ""}
-
       ${h3("safety", "Downside protection (falling-knife check)", "How safe is it if things go wrong? (falling-knife check)")}
       ${safetyTable}
       <ul class="small">${knife.map((x) => `<li>${x}.</li>`).join("")}</ul></details>
-
+      ${window.NEWSBOX ? window.NEWSBOX.html(r, row) : ""}
       <details class="small"><summary>${L("Scoring methodology", "How this score works")}</summary>${methodHTML(GRADES)}
         ${L.p(`Prices: ${tr0 ? `last trade of ${esc(row.d)}, ${tr0} ${zone}` : `close of ${esc(row.d)}`}${mk.day ? `; index 5-day return ${pct(mk.r5, 1, true)}` : ""}. Not investment advice.`, `${tr0 ? `The price is the last trade of ${esc(row.d)}, ${tr0} ${zone}` : `Prices are the closing prices of ${esc(row.d)}`}${mk.day ? `; the whole market moved ${pct(mk.r5, 1, true)} in 5 trading days` : ""}. This is not advice on what to buy.`)}</details>
     </div>`;

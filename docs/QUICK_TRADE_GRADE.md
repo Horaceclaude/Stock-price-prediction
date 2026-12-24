@@ -30,7 +30,7 @@ Every part only adds points. The most possible is 30 + 20 + 25 + 10 + 15 = **100
 | News | 0 to 10 | 5 is neutral; see "News points" |
 | How safe is it if things go wrong? | 0 to 15 | chance of touching -8% within 5 days (7: none at 30%, all at 2%), support below the price (2), no results due within the week (3), turnover (3: none at US$200,000 a day, all at US$5 million) |
 
-`score = moment + strength + odds + news + safety`, each part with two decimals, then rounded.
+`score = moment + strength + odds + news + safety`, each part with two decimals, then rounded to a whole number (a half goes up: 46.50 becomes 47).
 
 **The label comes only from the score:** Buy 70-100, Watch 60-69, Avoid 0-59. A higher score can never carry a worse label
 (the build stops if it would). "Avoid" means *no quick trade now*; it says nothing about keeping a stock for years. The page also
