@@ -504,3 +504,5 @@ input, select, textarea { font-size: 16px !important; }
 }
 @media (max-width: 720px) { .pro-table tr:has(td:first-child .pill) td:first-child { width: auto; } }
 #sch-msg .pick { display: flex; align-items: center; gap: 6px; min-height: 44px; border-top: 1px solid var(--border); }
+/* period and method buttons go on to a second line instead of being cut off */
+.sim-bar .seg { flex-wrap: wrap; } .sim-bar .seg button, .sim-bar .seg button + button { flex: 1 0 auto; max-width: 100%; white-space: normal; border: 0; box-shadow: 0 0 0 .5px var(--border); }
