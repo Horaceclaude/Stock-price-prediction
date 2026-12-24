@@ -10,12 +10,10 @@ STORE = Path(os.environ.get("SPP_STORE", ROOT / "store"))   # irreplaceable arch
 BUILD = Path(os.environ.get("SPP_BUILD", ROOT / "build"))   # generated website
 SITE_SRC = ROOT / "site"
 
-REPO_URL = "https://github.com/Horaceclaude/Stock-price-prediction"
-USER_AGENT = f"StockPricePrediction/1.0 (+{REPO_URL})"
-
-# The backup price source gets a general program name: honest, and without the site's address.
-PLAIN_AGENT = "stock-price-reader/1.0"
-PLAIN_HOSTS = {"qt.gtimg.cn"}
+REPO_URL = "https://github.com/Horaceclaude/Stock-price-prediction"      # where the pages find the live prices; not told to other servers
+# How the programs introduce themselves: honest (a program, not a browser) and general, without the site's address or its owner.
+# Only the SEC asks for a contact and gets one (below).
+USER_AGENT = "stock-price-reader/1.0"
 
 # The SEC requires automated clients to declare a real contact email in the User-Agent.
 # Set it as a GitHub repository secret named SEC_CONTACT_EMAIL (a secret is hidden in the job logs, a variable is not).
