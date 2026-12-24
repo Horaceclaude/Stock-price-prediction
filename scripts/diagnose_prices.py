@@ -16,7 +16,7 @@ args = sys.argv[1:]
 SPARK_MODE = bool(args) and args[0] == "spark"
 syms = (args[1:] if SPARK_MODE else args) or ["0700.HK", "0005.HK", "AAPL"]
 s = requests.Session()
-H = {"User-Agent": config.USER_AGENT, "Accept": "*/*"}
+H = {"User-Agent": config.PLAIN_AGENT, "Accept": "*/*"}          # honest and general: no name, address or project
 now = int(time.time())
 forms = {
     "engine form (period2 = next midnight UTC)": {"period1": "0", "period2": str((now // 86400 + 1) * 86400), "interval": "1d", "events": "div,split"},
