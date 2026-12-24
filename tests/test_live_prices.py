@@ -435,7 +435,8 @@ def repo_with_data(folder: Path, n: int) -> Path:
         subprocess.run(["git", "init", "-q", "-b", "data", str(folder)], check=True, capture_output=True)
         git("config", "uploadpack.allowFilter", "true")
         git("config", "uploadpack.allowAnySHA1InWant", "true")
-    for f, x in (("index.json", []), ("filings.json", {"generated_utc": f"2026-12-23T0{n}:36+00:00"}), ("stocks/US_A.json", {"n": n}), ("prices/US_A.json", {}), ("intraday/US_A.json", {}), ("quick.json", {})):
+    for f, x in (("index.json", []), ("filings.json", {"generated_utc": f"2026-12-23T0{n}:36+00:00"}), ("stocks/US_A.json", {"n": n}), ("prices/US_A.json", {}), ("intraday/US_A.json", {}), ("quick.json", {}),
+                 ("meta.json", {"price_gaps": [0.1, -0.2] if n == 1 else {"US": {"2026-12-22": 583}}})):
         p = folder / "site_data" / f
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps(x))
@@ -450,12 +451,13 @@ def test_the_job_fetches_only_the_closing_data_it_needs_and_only_when_it_changed
     s.url = "file://" + str(src)
     site = s.refresh()
     assert json.loads((site / "stocks" / "US_A.json").read_text()) == {"n": 1} and s.read_utc == "2026-12-23T01:36+00:00"
+    assert s.gaps == {}                                              # a list instead of {market: {day: names}}, as published on 24 December 2026: left out
     assert not (site / "intraday").exists() and not (site / "quick.json").exists()
     sha = s.sha
     assert s.refresh() == site and s.sha == sha
     repo_with_data(src, 2)
     s.refresh()
-    assert s.sha != sha and json.loads((site / "stocks" / "US_A.json").read_text()) == {"n": 2} and s.read_utc == "2026-12-23T02:36+00:00"
+    assert s.sha != sha and json.loads((site / "stocks" / "US_A.json").read_text()) == {"n": 2} and s.read_utc == "2026-12-23T02:36+00:00" and s.gaps == {"US": {"2026-12-22": 583}}
     shutil.rmtree(src)                                                # GitHub doesn't answer: the copy already there is used
     assert s.refresh() == site
     with pytest.raises(Exception):
@@ -661,6 +663,12 @@ def test_the_owner_hears_once_when_no_fresh_data_comes_in_and_again_when_it_does
     assert LK.trouble(now, {"US": {"good": None, "no_trading_today": True}}, {}) == []
     lost = LK.trouble(now, {"US": {"good": "2026-12-23T16:59:00Z"}}, {}, gaps={"US": {"2026-12-22": 583}})
     assert len(lost) == 1 and "left out 2026-12-22 for 583 names" in lost[0]
+    # a check that fails never stops the job that brings the prices, and it neither opens nor closes the alarm (24 December 2026)
+    asked = []
+    with monkeypatch.context() as mp:
+        mp.setattr(LK, "alarm", lambda *a, **k: asked.append(a) or "none")
+        assert "failed (AttributeError" in LK.health("a/b", "t", now, fine, {}, None, None, {"US": [0.1, 0.2]}) and not asked
+        assert "all well | alarm: none" in LK.health("a/b", "t", now, fine, {}, None, None, {}) and len(asked) == 1
     assert LK.trouble(datetime(2026, 12, 23, 15, 0, tzinfo=timezone.utc), {}, {}) == []               # half an hour after the opening it is too early to say
     assert LK.trouble(datetime(2026, 12, 28, 17, 0, tzinfo=timezone.utc), {"US": {"good": "2026-12-28T16:59:00Z"}}, {"US": "2026-12-24"}) == []   # Christmas and a weekend between
     # nothing can be saved, or no scores: the prices look fine, and still the page is old

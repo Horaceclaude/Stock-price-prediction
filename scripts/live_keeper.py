@@ -161,6 +161,18 @@ def trouble(now: datetime, markets: dict, closing: dict, feeds_read: str | None 
     return out
 
 
+def health(repo: str, token: str, *facts) -> str:
+    """The check of the website's data, and the owner's alarm. Only a check: whatever goes wrong in it, the prices go on (on 24 December
+    2026 an error here stopped the live job four times in a row at the opening of the US market). The alarm then stays as it was."""
+    try:
+        bad = trouble(*facts)
+        said = f"check of the website's data: {bad or 'all well'} | alarm: {alarm(repo, token, bad)}"
+    except Exception as exc:  # noqa: BLE001
+        said = f"the check of the website's data failed ({type(exc).__name__}: {exc}); the prices go on"
+    print(said, flush=True)
+    return said
+
+
 def sections(body: str | None) -> dict[str, str]:
     """What each of the two checks has written into the open issue: {"live": ..., "check": ...}. Without a mark it is from the live job."""
     return dict(re.findall(r"<!-- (\w+) -->\n(.*?)\n<!-- end -->", body or "", re.S)) or {"live": ""}
@@ -453,7 +465,8 @@ class SiteData:
                 except (OSError, ValueError):
                     self.read_utc = None
                 try:
-                    self.gaps = json.loads((site / "meta.json").read_text()).get("price_gaps") or {}
+                    g = json.loads((site / "meta.json").read_text()).get("price_gaps")
+                    self.gaps = {m: d for m, d in g.items() if m in NAMES and isinstance(d, dict)} if isinstance(g, dict) else {}
                 except (OSError, ValueError):
                     self.gaps = {}
                 print(f"closing data of the site: {head[:9]}, official news read until {self.read_utc}", flush=True)
@@ -696,8 +709,8 @@ def main(argv=None):
                 news_read = json.loads((Path(a.out) / "news" / "state.json").read_text())["gdelt"].get("read")
             except (OSError, ValueError, KeyError):
                 news_read = None
-            checked, bad = time.time(), trouble(now, markets, closing, feeds_read, news_read, site.gaps, (time.time() - lost) / 60 if lost else 0)
-            print("check of the website's data:", bad or "all well", "| alarm:", alarm(repo, token, bad), flush=True)
+            checked = time.time()
+            health(repo, token, now, markets, closing, feeds_read, news_read, site.gaps, (time.time() - lost) / 60 if lost else 0)
         for key, inputs in due_updates(now, held(done, tried, now), phase_name):
             try:
                 dispatch(repo, token, "nightly.yml", inputs)

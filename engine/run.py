@@ -342,9 +342,9 @@ def main(argv=None):
     bundles = keep
     stocks_only = [b for b in bundles if not b["meta"]["is_etf"]]
     log.info("analysing %d securities (%d ETFs)", len(bundles), len(bundles) - len(stocks_only))
-    gaps = COL.price_gaps(bundles)
-    if gaps:
-        log.warning("trading days that many price histories lack: %s", gaps)
+    lost_days = COL.price_gaps(bundles)
+    if lost_days:
+        log.warning("trading days that many price histories lack: %s", lost_days)
 
     # official company news of the last weeks (SEC filings, HKEXnews announcements): keeps the results calendar current
     # and tells the quick-trade score whether a fall came with company news. It never stops the run.
@@ -532,9 +532,9 @@ def main(argv=None):
     # methods: "cautious" (the default) and "growth-friendly", which visitors can choose on the site.
     for m in markets:
         for key, label in (("fair_value", "median_fair_value_gap"), ("fair_value_growth", "median_fair_value_gap_growth")):
-            gaps = [math.log(r[key]["value"] / r["price"]) for r in ok
-                    if r["market"] == m and (r.get(key) or {}).get("value") and r["price"] > 0]
-            med = float(np.median(gaps)) if len(gaps) >= 10 else 0.0
+            to_price = [math.log(r[key]["value"] / r["price"]) for r in ok
+                        if r["market"] == m and (r.get(key) or {}).get("value") and r["price"] > 0]
+            med = float(np.median(to_price)) if len(to_price) >= 10 else 0.0
             models[m][label] = med
             for r in ok:
                 if r["market"] == m and (r.get(key) or {}).get("value"):
@@ -570,7 +570,7 @@ def main(argv=None):
         # the same plans with the growth-friendly ratings
         alloc[m + "_growth"] = allocate.build([dict(r, scorecard=r.get("scorecard_growth") or r["scorecard"]) for r in ok], adj, m)
         log.info("%s portfolios built", m)
-    export(ok, models, rf, http, markets, a.phase, t0, alloc, gaps)
+    export(ok, models, rf, http, markets, a.phase, t0, alloc, lost_days)
     # the official news list for the website (the last good copy when tonight's could not be read)
     if filings:
         jdump(filings, Path(config.BUILD) / "data" / "filings.json")
@@ -700,7 +700,7 @@ def range_accuracy(results: list[dict]) -> dict:
 
 
 def export(results: list[dict], models: dict, rf: dict, http: Http, markets, phase: str, t0: float,
-           alloc: dict | None = None, gaps: dict | None = None):
+           alloc: dict | None = None, lost_days: dict | None = None):
     build = Path(config.BUILD)
     if build.exists():
         shutil.rmtree(build)
@@ -741,7 +741,7 @@ def export(results: list[dict], models: dict, rf: dict, http: Http, markets, pha
            "repo": config.REPO_URL.split("github.com/")[-1],          # where the website finds the live-price branch
            "price_dates": {m: max((str(r.get("price_date")) for r in results if r.get("market") == m and r.get("price_date")), default=None)
                            for m in markets},
-           "price_gaps": gaps or {},                                  # days that many price histories lack (collect.price_gaps)
+           "price_gaps": lost_days or {},                                  # days that many price histories lack (collect.price_gaps)
            "live_track_record": live_track_record(results)}, build / "data" / "meta.json")
 
 

@@ -280,3 +280,15 @@ def test_days_that_many_names_lack_are_reported():
     gap, b = full.drop(pd.Timestamp("2026-12-22")), lambda m, p: {"meta": {"market": m}, "prices": p}
     assert price_gaps([b("US", gap)] * 9 + [b("US", full)] + [b("HK", full)] * 5) == {"US": {"2026-12-22": 9}}
     assert price_gaps([b("HK", gap)] + [b("HK", full)] * 30) == {}                 # one name alone: a halt in its trading
+
+
+def test_the_list_of_lost_days_reaches_the_file_unchanged():
+    """engine/run.py used one name for two things, so the list of lost trading days became a list of numbers in meta.json, and the live
+    job, which reads it, stopped (24 December 2026). The name is given once and handed on."""
+    import ast
+    from pathlib import Path
+    tree = ast.parse((Path(__file__).resolve().parents[1] / "engine" / "run.py").read_text(encoding="utf8"))
+    given = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "lost_days" and isinstance(n.ctx, ast.Store)]
+    assert len(given) == 1
+    handed = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "export"]
+    assert len(handed) == 1 and any(isinstance(a, ast.Name) and a.id == "lost_days" for a in handed[0].args)
