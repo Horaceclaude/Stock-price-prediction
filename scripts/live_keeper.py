@@ -146,8 +146,8 @@ def trouble(now: datetime, markets: dict, closing: dict, feeds_read: str | None 
         if LP.phase(m, now)[0] != "regular" or x.get("no_trading_today") or lt.hour * 60 + lt.minute < LP.regular(m, lt.date().isoformat())[0] + 60:
             continue
         quiet, s = minutes_since(x.get("good"), now), x.get("scores") or {}
-        if quiet < ALARM_MIN and s and not s.get("ok") and minutes_since(s.get("good"), now) >= ALARM_MIN:
-            out.append(f"{name}: new prices come in, but the quick-trade scores could not be worked out for {since_text(minutes_since(s.get('good'), now))}: {SCORE_WHY.get(s.get('why'), s.get('why'))}. "
+        if quiet < ALARM_MIN and s.get("failing_since") and minutes_since(s["failing_since"], now) >= ALARM_MIN:
+            out.append(f"{name}: new prices come in, but the quick-trade scores could not be worked out for {since_text(minutes_since(s['failing_since'], now))}: {SCORE_WHY.get(s.get('why'), s.get('why'))}. "
                        "The website shows the last good scores and says so.")
         if quiet >= ALARM_MIN:
             out.append(f"{name}: no new prices for {since_text(quiet)}, although the market is open. "
@@ -615,7 +615,7 @@ def main(argv=None):
     tried: dict[str, tuple[int, float]] = {}
     news: dict[str, tuple[float, Future]] = {}           # when the news of a market was last asked for, and the answer
     handed, closing, checked = False, {}, 0.0
-    saved, unsaved = time.time(), 0                      # when the branch last took an update, and how many it has refused since
+    lost = None                                          # since when the branch takes no updates
     now = datetime.now(timezone.utc)
     if first_work(now, done) - now > timedelta(hours=SUCCESSOR_WITHIN_H):
         print(f"nothing to do before {first_work(now, done):%a %H:%M} UTC; the watchdog timer starts a run later", flush=True)
@@ -682,7 +682,8 @@ def main(argv=None):
                           "by": res["by"], "no_trading_today": no_trading, "good": stamp(now) if res["ok"] > res["kept"] + res["failed"] else before.get("good"), **({"days_off": off} if off else {})}
             print(json.dumps(dict(res, asked=asked_so_far(http), refused=http.refusals.get(LP.HOST), first=first.state(), second=second.state())), flush=True)
             markets[m]["scores"] = score(Path(a.out), m, reading, now)
-            markets[m]["scores"]["good"] = stamp(now) if markets[m]["scores"]["ok"] else (before.get("scores") or {}).get("good")
+            if not markets[m]["scores"]["ok"]:
+                markets[m]["scores"]["failing_since"] = (before.get("scores") or {}).get("failing_since") or stamp(now)
             changed.append(m)
             if markets[m]["scores"].get("from"):
                 closing[m] = markets[m]["scores"]["from"]
@@ -695,7 +696,7 @@ def main(argv=None):
                 news_read = json.loads((Path(a.out) / "news" / "state.json").read_text())["gdelt"].get("read")
             except (OSError, ValueError, KeyError):
                 news_read = None
-            checked, bad = time.time(), trouble(now, markets, closing, feeds_read, news_read, site.gaps, (time.time() - saved) / 60 if unsaved >= 3 else 0)
+            checked, bad = time.time(), trouble(now, markets, closing, feeds_read, news_read, site.gaps, (time.time() - lost) / 60 if lost else 0)
             print("check of the website's data:", bad or "all well", "| alarm:", alarm(repo, token, bad), flush=True)
         for key, inputs in due_updates(now, held(done, tried, now), phase_name):
             try:
@@ -716,10 +717,10 @@ def main(argv=None):
                               f"worked out from them, every {LP.REG // 60} minutes in regular trading and every {LP.THIN // 60} in the "
                               "US pre-market and after hours."}
             status_path.write_text(json.dumps(status, separators=(",", ":")))
-            unsaved += 1
+            lost = lost or time.time()
             try:
                 if branch.publish(f"Live prices {now:%Y-%m-%dT%H:%MZ}", promised) is not False:
-                    saved, unsaved = time.time(), 0
+                    lost = None
                 print(f"round finished {time.time() - now.timestamp():.0f} s after it started", flush=True)
             except (RuntimeError, subprocess.SubprocessError, OSError) as exc:
                 print("publishing failed, the next round tries again:", exc, flush=True)

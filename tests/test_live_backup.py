@@ -251,3 +251,185 @@ def test_the_page_names_the_source_and_says_when_a_price_is_only_the_last_good_o
     n = o["notes"]
     assert n[0] is None and n[3] is None and n[4] is None and "5 of 585" in n[1][0] and "5 of 585" in n[1][1]
     assert n[2][0].startswith("Prices come from the backup source (Tencent): Yahoo Finance is not answering; next try after 13:15") and "13:15" in n[2][1]
+
+
+# --- every price is checked, from both sources (the rule is written at the top of live_backup.py) ---
+
+class Says(Yahoo):
+    """The first source with free answers: price, previous close, currency, a shift of the trade time; `raw` replaces the whole answer."""
+
+    def __init__(self, price=101.0, prev=100.0, now=NOW, shift=0, currency="USD", raw=None):
+        super().__init__(price, now=now)
+        self.prev, self.shift, self.currency, self.raw = prev, shift, currency, raw
+
+    def get_json(self, url, params, **kw):
+        if LP.HOST in self.open_circuit:
+            return None
+        self.asked += 1
+        if self.raw is not None:
+            return self.raw
+        t = int(self.now.timestamp()) - 60 + self.shift
+        meta = {"chartPreviousClose": self.prev, "currency": self.currency, "regularMarketPrice": self.price, "regularMarketTime": t, "regularMarketDayHigh": self.price,
+                "regularMarketDayLow": self.price, "regularMarketVolume": 1000}
+        return {"spark": {"result": [{"symbol": s, "response": [{"meta": meta, "timestamp": [t - 60, t], "indicators": {"quote": [{"close": [self.price, self.price]}]}}]}
+                                     for s in params["symbols"].split(",")]}}
+
+
+def when(now):
+    return (now - timedelta(hours=5, seconds=10)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def rounds(tmp_path, *steps, rows=None):
+    """Rounds five minutes apart. A step: (what Yahoo says or None = it refuses, what Tencent says or None); -> the row of one name after each."""
+    jumps, out = {}, []
+    for i, (y, t) in enumerate(steps):
+        now = NOW + timedelta(minutes=5 * i)
+        first = Says(now=now, **y) if y is not None else Yahoo(refuse_from=1)
+        spare = Tencent(**{"when": when(now), **t}) if t is not None else Tencent(refuse=True)
+        res, doc = round_(tmp_path, first, spare, now=now, jumps=jumps, rows=rows or [dict(r, c="USD") for r in ROWS])
+        out.append((doc["q"].get("US:S1"), res))
+    return out
+
+
+GOOD, SAME = {}, dict(price=101.5)
+WRONG = {"x100": dict(price=10100.0), "x100 with its close": dict(price=10100.0, prev=10000.0), "HKD for USD": dict(price=788.0), "pence": dict(price=1.01), "huge": dict(price=1e300)}
+
+
+@pytest.mark.parametrize("wrong", [*WRONG.values(), dict(shift=2 * 86400), dict(shift=3 * 3600), dict(price=788.0, currency="HKD"), dict(currency="HKD")])
+def test_a_wrong_price_of_yahoo_is_never_shown(tmp_path, wrong):
+    # the other source answers: its price is used, in the same round, also as the very first price of the day
+    (q, res), = rounds(tmp_path / "first", (wrong, SAME))
+    assert q[0] == 101.5 and q[1] == 100.0 and q[10] == 1 and res["ok"] == 46 and sum(res["odd"].values()) >= 45 and "Yahoo Finance: " in next(iter(res["odd"]))
+    assert res["odd_names"][0][:2] == ["US:S0", "Yahoo Finance"] and len(res["odd_names"]) == 8
+    # the other source is silent for an hour: the last good price stays, with its own time of trade and of reading
+    got = rounds(tmp_path / "later", (GOOD, None), *[(wrong, None)] * 12)
+    assert all(q == got[0][0] and res["kept"] >= 45 and res["odd"] for q, res in got[1:])          # (the index row says no currency)
+    f = json.loads((tmp_path / "later" / "US" / "bars" / "US_S1.json").read_text())
+    assert {x for b in f["bars"] for x in b[1:]} == {101.0}
+    # and with nothing good before it, there is no price at all, never a wrong one
+    (q, res), = rounds(tmp_path / "none", (wrong, None))
+    assert q is None and res["failed"] >= 45                                       # (nobody knows an earlier close of the index here)
+
+
+@pytest.mark.parametrize("wrong", WRONG.values())
+def test_a_wrong_price_of_the_backup_does_not_confirm_itself(tmp_path, wrong):
+    got = rounds(tmp_path, (GOOD, None), *[(None, wrong)] * 12, (dict(price=102.0), None))
+    assert all(q == got[0][0] and res["odd"] for q, res in got[1:-1]) and got[-1][0][0] == 102.0 and len(got[-1][0]) == 10
+
+
+def test_a_trade_time_later_today_does_not_freeze_the_price(tmp_path):
+    got = rounds(tmp_path, (GOOD, None), (None, dict(price=102.0, when="2026-12-23 15:59:00")), (dict(price=103.0), None), (None, dict(price=104.0)))
+    assert [q[0] for q, _ in got] == [101.0, 101.0, 103.0, 104.0] and got[1][1]["odd"] == {"Tencent: a trade time in the future": 46}
+
+
+@pytest.mark.parametrize("price", [50.0, 202.0, 505.0, 1500.0, 7.0])
+def test_a_real_move_comes_in_at_once_when_both_sources_say_it(tmp_path, price):
+    got = rounds(tmp_path, (GOOD, None), (dict(price=price), dict(price=price * 1.02)))
+    assert got[1][0][0] == price and got[1][0][1] == 100.0 and not got[1][1]["odd"]
+
+
+@pytest.mark.parametrize("price", [50.5, 202.0, 480.0])
+def test_with_one_source_only_a_real_move_waits_for_the_next_round(tmp_path, price):
+    got = rounds(tmp_path / "y", (GOOD, None), (dict(price=price), None), (dict(price=price * 1.01), None))
+    assert [q[0] for q, _ in got] == [101.0, 101.0, pytest.approx(price * 1.01)]
+    got = rounds(tmp_path / "t", (GOOD, None), (None, dict(price=price)), (None, dict(price=price * 1.01)))
+    assert [q[0] for q, _ in got] == [101.0, 101.0, pytest.approx(price * 1.01)]
+    # the same trade said again is no second reading
+    got = rounds(tmp_path / "s", (GOOD, None), (None, dict(price=price, when="2026-12-23 13:05:00")), (None, dict(price=price, when="2026-12-23 13:05:00")))
+    assert got[2][0][0] == 101.0
+
+
+def test_the_one_source_confirms_the_other_also_a_round_later(tmp_path):
+    got = rounds(tmp_path, (GOOD, None), (dict(price=900.0), None), (None, dict(price=905.0)))
+    assert [q[0] for q, _ in got] == [101.0, 101.0, 905.0]
+
+
+def test_a_split_changes_the_previous_close_too(tmp_path):
+    split = dict(price=10.2, prev=10.0)                                            # ten for one, known on the morning of the day
+    (q, _), = rounds(tmp_path / "both", (split, split))
+    assert q[0] == 10.2 and q[1] == 10.0
+    split = dict(price=25.5, prev=25.0)                                            # one source only: with the second reading
+    for who in ("y", "t"):
+        got = rounds(tmp_path / who, *[(split, None) if who == "y" else (None, split)] * 2)
+        assert got[0][0] is None and got[1][0][0] == 25.5 and got[1][0][1] == 25.0
+
+
+def test_the_doubtful_one_of_two_is_thrown_away(tmp_path):
+    got = rounds(tmp_path, (GOOD, None), (dict(price=300.0), dict(price=102.0)), (dict(price=300.0), dict(price=102.5)), (dict(price=300.0), dict(price=103.0)))
+    assert [q[0] for q, _ in got] == [101.0, 102.0, 102.5, 103.0]                  # saying it again and again doesn't help against the other source
+    got = rounds(tmp_path / "two", (GOOD, None), (dict(price=300.0), dict(price=30.0)))
+    assert got[1][0] == got[0][0] and got[1][1]["odd"] == {"Yahoo Finance: a large jump": 46, "Tencent: a large jump": 46}
+
+
+def test_a_single_wrong_point_does_not_reach_the_days_high_or_the_chart(tmp_path):
+    class Spike(Says):
+        def get_json(self, url, params, **kw):
+            d = super().get_json(url, params, **kw)
+            for x in d["spark"]["result"]:
+                r = x["response"][0]
+                r["indicators"]["quote"][0]["close"][0] = 10100.0
+                r["meta"]["regularMarketDayHigh"] = 10100.0
+            return d
+    res, doc = round_(tmp_path, Spike(), None)
+    q = doc["q"]["US:S1"]
+    assert q[0] == q[6] == q[7] == 101.0 and res["odd"] == {"Yahoo Finance: a single wrong price in the day": 46}
+
+
+def test_pre_market_prices_are_checked_too(tmp_path):
+    class Early(Says):
+        def get_json(self, url, params, **kw):
+            t = int(self.now.timestamp()) - 60
+            meta = {"chartPreviousClose": 98.0, "currency": "USD", "regularMarketPrice": 100.0, "regularMarketTime": t - 57600}
+            return {"spark": {"result": [{"symbol": s, "response": [{"meta": meta, "timestamp": [t], "indicators": {"quote": [{"close": [self.price]}]}}]} for s in params["symbols"].split(",")]}}
+    start, jumps = datetime(2026, 12, 23, 12, 0, 20, tzinfo=timezone.utc), {}
+    prices = []
+    for i, p in enumerate((101.0, 10100.0, 10100.0, 140.0, 141.0)):                  # wrong twice, then a real jump on the results
+        now = start + timedelta(minutes=10 * i)
+        _, doc = round_(tmp_path, Early(p, now=now), None, now=now, sess="pre", jumps=jumps)
+        prices.append(doc["q"]["US:S1"][0])
+    assert prices == [101.0, 101.0, 101.0, 101.0, 141.0]
+
+
+JUNK = [{"spark": "busy"}, {"spark": None}, {"spark": []}, {"spark": {"result": "x"}}, {"spark": {"result": None}}, [], [1, 2], "busy", 7, True,
+        {"spark": {"result": [None, 3, {"symbol": "S1"}, {"symbol": "S1", "response": [None]}, {"symbol": "S1", "response": "x"}, {"symbol": ["S1"], "response": [{}]}]}},
+        {"spark": {"result": [{"symbol": "S1", "response": [{"meta": [], "timestamp": "x", "indicators": {"quote": [None]}}]}]}},
+        {"spark": {"result": [{"symbol": "S1", "response": [{"meta": {"gmtoffset": "x", "tradingPeriods": 5, "currentTradingPeriod": [1]}, "timestamp": ["a", None, 1.5], "indicators": {"quote": [{"close": ["b", {}, "c"]}]}}]}]}},
+        {"S1": None}, {"S1": []}, {"S1": {"timestamp": 5, "close": 5}}, {"S1": {"timestamp": ["x"], "close": [None], "chartPreviousClose": {}}}, {"finance": {"error": "x"}}]
+
+
+@pytest.mark.parametrize("raw", JUNK)
+def test_an_answer_of_another_form_is_no_answer_and_the_backup_is_asked(tmp_path, raw):
+    (q, res), = rounds(tmp_path, (dict(raw=raw), SAME))
+    assert q[0] == 101.5 and res["by"] == [0, 46] and res["refused"] and res["share"] == 0
+    y = Says(raw=raw)
+    round_(tmp_path / "b", y, None)
+    assert y.asked <= 6 and LP.HOST in y.open_circuit                              # nothing more is asked in this round, and the source gets its rest
+
+
+def test_a_web_page_or_another_refusal_leads_to_the_same_rest(tmp_path, monkeypatch):
+    sent = []
+
+    class Page:
+        status_code, content, headers, text = 999, b"<html>no</html>", {}, "<html>no</html>"
+
+    monkeypatch.setattr(HT.time, "sleep", lambda s: None)
+    for code_ in (999, 401, 200):
+        h = HT.Http(cache_dir=tmp_path / str(code_), gaps={LB.HOST: 1e-9, LP.HOST: 1e-9})
+        Page.status_code = code_
+        monkeypatch.setattr(h.session, "get", lambda url, **kw: sent.append(url) or Page())
+        sent.clear()
+        many = [{"id": f"US:S{i}", "m": "US", "s": f"S{i}"} for i in range(400)]
+        res = LP.run(tmp_path / f"o{code_}", "US", many, h, now=NOW, sess="regular", backup=h)
+        assert res["refused"] and sum(LP.HOST in u for u in sent) <= 12 and sum(LB.HOST in u for u in sent) <= 2, (code_, len(sent))
+        h.open_circuit.clear()
+        sent.clear()
+        LP.run(tmp_path / f"o{code_}", "US", many, h, now=NOW, sess="regular", gently=True)
+        assert len(sent) <= 2                                                       # after its rest: one request first
+
+
+def test_old_answers_of_the_first_source_are_no_holiday_when_the_other_one_has_trades(tmp_path):
+    y = dict(shift=-86400)
+    (q, res), = rounds(tmp_path / "a", (y, SAME))
+    assert q[0] == 101.5 and q[10] == 1 and res["day"] == "2026-12-23"
+    (q, res), = rounds(tmp_path / "b", (y, dict(when="2026-12-22 16:00:00")))      # both say: nobody has traded. A real holiday
+    assert res["day"] != "2026-12-23" and res["ok"] == 46
