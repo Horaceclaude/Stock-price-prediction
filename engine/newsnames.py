@@ -63,16 +63,35 @@ def headline(title: str, outlet: str = "", domain: str = "") -> str:
 NOT_NEWS = re.compile(r"stock price,? (?:&? ?news|quote|live|today)|\bclass [a-c] \(|购车指南|\bsave \$\d+|\$\d+ (?:off|saving|discount)\b|\bnow (?:only |just )?\$[\d,.]+ [-–—]|share price (?:live|today|,)|stock quote\b|\bquotes? & chart|最新价格.*行情|行情_走势|走势图|股吧|"
                       r"\bRNS announcements\b|\bcoupons?\b|promo codes?|discount codes?|horoscope|obituar|\bjob(?:s)? (?:at|in|opening)|\badjuster - |"
                       r"\bcrossword\b|\bwordle\b|\bhow to watch\b|\bbest deals\b|where to buy|下载_|官方下载|报价以及|怎么样\?|说明书|"
-                      r"\b(?:shares?|adrs?) - (?:transaction|total voting)|total voting rights|net asset value\(s\)|form 8\.[35]|个股报价|個股報價|forum discussion|stock price, share price|\bstore hours\b|\bstores? (?:open|closed) on (?:christmas|thanksgiving|new year)|^[\w .,&'-]+ \([\u4e00-\u9fff]+\)$|holding\(s\) in company|transaction in own shares", re.I)
+                      r"\b(?:shares?|adrs?) - (?:transaction|total voting)|total voting rights|net asset value\(s\)|form 8\.[35]|个股报价|個股報價|- udn部落格|^[A-Z.]{1,6} - .{2,60} Analysis$|stock quotes?, company news|airline profile$|forum discussion|stock price, share price|\bstore hours\b|\bstores? (?:open|closed) on (?:christmas|thanksgiving|new year)|^[\w .,&'-]+ \([\u4e00-\u9fff]+\)$|holding\(s\) in company|transaction in own shares", re.I)
 NOT_NEWS_LINK = re.compile(r"/(?:jobs?|careers?|coupons?|promo|horoscopes?|sports?|recipes?|obituar\w*|games?|video-?games|puzzles|shopping|dy/article|quote|quotes|symbol|market-activity)/", re.I)
 # written by a program or sent out in bulk: shown apart, never counted
 AUTOMATIC = re.compile(r"\b(?:shares? (?:sold|acquired|bought|purchased) by|(?:stake|position|holdings?|stock position) (?:raised|lifted|trimmed|lessened|boosted|cut|lowered|increased|decreased|reduced|grown) by|"
-                       r"shares? gap (?:up|down)|trading (?:up|down) [\d.]+%|(?:hits?|reaches|sets) new (?:52-week|12-month|1-year) (?:high|low)|crosses (?:above|below) .{0,30}moving average|"
-                       r"(?:short interest|critical (?:survey|contrast|analysis)|head[- ]to[- ]head) |invests? \$[\d.,]+ (?:million |thousand )?in |sells? [\d,]+ shares of|insider selling|"
+                       r"shares? gap (?:up|down)|trading (?:up|down) [\d.]+%|\((?:nyse|nasdaq)[^)]*\).{0,30}(?:hits?|reaches|sets) new (?:52-week|12-month|1-year) (?:high|low)|crosses (?:above|below) .{0,30}moving average|"
+                       r"(?:short interest|critical (?:survey|contrast|analysis)|head[- ]to[- ]head (?:analysis|survey|review|contrast|comparison))[ :]|(?:llc|l\.?p\.?|ltd\.?|advisors?|advisers|partners|wealth|management|trust co\w*) invests? \$[\d.,]+ (?:million |thousand )?in |sells? [\d,]+ shares of|insider selling:|"
                        r"(?:investors?|shareholders?|lawsuit|class action|stockholder|deadline|fraud) (?:alert|notice|reminder|deadline|investigation)|investigation alert|investigates (?:the )?(?:merger|proposed)|equity action|investors? (?:with|who) (?:substantial |suffered )?loss|"
                        r"class action (?:lawsuit|filed|has been filed)|securities (?:fraud|class action)|law (?:firm|offices)|rosen|pomerantz|levi & korsinsky|bronstein|faruqi|hagens berman|kessler topaz|glancy|schall law|"
-                       r"每日[\d.]*倍做[多空]|\d倍做[多空].{0,14}ETF|"
                        r"market (?:size|report|outlook|forecast|to (?:reach|surpass|hit)) .{0,60}(?:cagr|by 20\d\d)|\bcagr\b)", re.I)
+
+# the same in Chinese, for a headline in simplified characters with plain signs (see plain and fold). A line with a price, a turnover or a
+# flow of money and nothing else is written by a program; with a reason behind it ("…涨超4% 小摩看好…") it stays an article
+_N, _U = r"\d[\d.,]*", r"(?:万|亿)?(?:美元|港元|港币|元|股|手)"
+_ALSO = rf"(?:报(?:收|价)?于?{_N}{_U}|现报{_N}{_U}|(?:全天|总)?成交(?:额|金额|量)?(?:为|达|约)?{_N}{_U}|换手率{_N}%|总?市值{_N}{_U}|(?:近\d+日|当日)?主力(?:资金)?(?:合计)?净流[入出](?:-?{_N}{_U})?|振幅{_N}%)"
+AUTOMATIC_ZH = re.compile("|".join([
+    rf"^[^,:;!?|]{{2,45}}?(?:收盘|开盘|盘中|盘前|盘后|早盘|午后|尾盘|收|现)?(?:[上下]?[涨跌升]幅?(?:超|逾|近|约)?{_N}%|收平|持平|平开|平盘|微[涨跌]{_N}%)(?:[ ,]*{_ALSO})+$",
+    r"倍做[多空].{0,14}ETF.{0,4}(?:收|开盘)|每日[\d.两]*倍做[多空]",                                                  # funds that move two or three times as much
+    r"重仓股[^,]{2,14}(?:持平|平盘|(?:开盘)?[涨跌]\d)|前十大重仓股占比|申赎清单|(?:ETF|基金|联接|债券|混合|指数)[A-Z]?(?:单位)?净值(?:上涨|下跌|增长)?[\d.]*%?$",
+    rf"大宗交易(?:平台)?(?:折价|溢价|平价|合计)?成交|(?:现|发生)\d+笔大宗交易|获融资(?:净)?买入{_N}|融资融券余额",
+    r"主力资金净流[入出].{0,12}(?:近\d+日|大盘|估值)|近\d+日.{0,24}(?:大盘|主力资金)|(?:连续|近)\d+个交易日主力资金(?:连续)?净流[入出],?合计[\d.]+(?:万|亿)元$",
+    rf"(?:概念|行业|板块)[^,]{{0,6}}净流[入出](?:资金)?{_N}(?:万|亿)元,|持仓量较前一?日|持股比例于\d+月\d+日从{_N}%",
+    r"(?:价格|金价)今天多少(?:钱)?一克|\d+日涨停分析|共\d+股连[涨跌]\d+天",
+    r"证券变动(?:的)?月报表|翌日披露报表|代表委任表格|登记(?:股东|持有人)[之的]?(?:通知)?(?:信函|函件)"]))                       # forms every company of Hong Kong sends in
+
+
+def automatic(title: str) -> bool:
+    """Written by a program or sent out in bulk."""
+    return bool(AUTOMATIC.search(title) or CJK.search(title) and AUTOMATIC_ZH.search(fold(plain(title))))
+
 
 # a word that says "business" or "the share", for general newspapers and for names that need it
 BUSINESS = re.compile(r"\b(?:stocks?|shares?|shareholders?|investors?|earnings|revenues?|profits?|sales|results|quarter(?:ly)?|forecasts?|outlook|guidance|dividends?|buybacks?|ipo|listing|valuation|market (?:cap|value)|"

@@ -156,6 +156,27 @@ def test_what_is_no_news():
     assert NF.judge("Apple shares fall after outage", "https://bbc.com/x", 1, False) == ""
 
 
+@pytest.mark.parametrize("title", [
+    "微软2倍做多ETF收涨0.53%，成交额2102.8万美元", "微軟2倍做多ETF收漲0.53%，成交額2102.8萬美元", "微软2倍做多ETF收平，成交额3011.57万美元", "微软每日2倍做多ETF开盘下跌2.93%，报21.19美元", "微软开盘下跌1.19%，报436.36美元",
+    "工业互联网ETF大成（159013）开盘涨0.65%，重仓股北方华创涨0.19%，比亚迪跌0.07%", "比亚迪收涨0.39%，成交额11.92亿元", "比亞迪收漲0.39%，成交額11.92億元", "比亚迪跌1.01%，成交额7.18亿元，主力资金净流出3505.99万元",
+    "博时中证A100ETF（561770）2026年12月17日申赎清单调整：亿纬锂能增持居前，比亚迪减持居前", "国泰创业板人工智能ETF净值上涨1.45%", "JGRO前十大重仓股占比47.4298%，第一大重仓股为谷歌", "FEMSA（FMX）12月12日收涨0.8%报119.75美元",
+    "赤峰黄金(600988.SH)大宗交易成交15万股 成交金额607.5万元", "农业银行发生5笔大宗交易 合计成交4057.17万元", "广汽集团连续9个交易日主力资金净流出，合计9426.25万元", "12月2日海天味业主力资金净流出，股价震荡弱于大盘，当前估值处历史低位",
+    "摩根大通在阿里健康H股的持股比例于12月11日从8.02%降至7.87%", "周大福黄金价格今天多少一克（2026年11月27日）", "[HK]众安在线(06060):截至二零二六年十一月三十日止股份发行人的证券变动月报表", "[HK]劲方医药-B:翌日披露报表",
+    "Harbor Wealth LLC invests $1.2 million in Apple Inc.", "Critical Analysis: Apple (NASDAQ:AAPL) and Sony"])
+def test_lines_written_by_a_program(title):
+    assert NN.automatic(title) and NF.judge(title, "https://finance.sina.com.cn/x.shtml", 2, bool(NN.CJK.search(title))) == "m"
+
+
+@pytest.mark.parametrize("title", [
+    "港股异动 | 泉峰控股(02285)午后涨超4% 花旗指美国黑五超预期利好出口板块 公司持续补强北美团队", "特斯拉盘前涨超2%", "美光科技盘前跌超5%", "英伟达盘后一度跌超7%，后拉升涨1%", "黄仁勋在闭门问询中错过GTC，英伟达收涨2.7%",
+    "中国人寿连续3个交易日主力资金净流入，合计3.09亿元，国泰海通研报称中国人寿旗下双基金领投中科聚变太赫兹新一轮股权融资", "蔚来发布第三季度财报：总营收339.6亿元，净利润8.4亿元", "美光营收年增逾 360%，财报亮眼却难阻盘后重挫逾 7%",
+    "宁德时代固态项目获批！电池ETF永赢（158019）盘中涨超2.27%，创业板电池ETF永赢（158081）盘中涨超2.17%", "南向资金丨中芯国际遭净卖出9.86亿港元", "海螺水泥：12月10日斥资176.05万港元回购10万股", "比亚迪2026年11月汽车销量48万辆，同比增长1%",
+    "Accenture, Jio to invest $480 million in 50:50 AI joint venture", "Nvidia invests $24 million in AI infrastructure unit of India's L&T", "Lilly's 'triple-G' obesity drug beats Zepbound in head-to-head trial",
+    "Stock Market Midday, Dec. 23: Markets Edge Higher, Disney Sets New 52-Week High", "Coinbase shares plunge 12% as Bitcoin hits 2-year low; how are insider selling and AI fears hurting"])
+def test_articles_are_not_taken_for_lines_of_a_program(title):
+    assert not NN.automatic(title) and NF.judge(title, "https://www.cnbc.com/x.html", 2, bool(NN.CJK.search(title))) == ""
+
+
 # ------------------------------------------------------------------ one story once, newest first
 def test_same_story_is_one_item_with_the_first_source_in_front(data, tmp_path):
     rows = [article("Nvidia falls as Congress passes chip export bill for China", "marketwatch.com", "2026-12-23T11:44:00Z"),
@@ -168,6 +189,44 @@ def test_same_story_is_one_item_with_the_first_source_in_front(data, tmp_path):
     assert [x["s"] for x in items] == ["Forbes", "Fortune", "CNBC"]                    # another number is another story
     assert items[-1]["n"] == 2 and sorted(o[0] for o in items[-1]["o"]) == ["MarketWatch", "Reuters"]
     assert [x["d"] for x in items] == sorted((x["d"] for x in items), reverse=True)
+
+
+def test_the_port_in_an_address_makes_no_second_article(data, tmp_path):
+    assert NF.clean_link("https://www.cnbc.com:443/a/b.html?utm_source=x") == NF.clean_link("http://www.cnbc.com:80/a/b.html") == "https://www.cnbc.com/a/b.html"
+    assert NF.key_of("https://www.cnbc.com:443/a") == NF.key_of("https://cnbc.com/a") != NF.key_of("https://cnbc.com:8443/a")
+    one = article("Nvidia falls after chip bill")
+    collect(data, tmp_path, gal(Q, [one, dict(one, url=one["url"].replace("cnbc.com", "cnbc.com:443"), title="Nvidia falls after chip bill, live updates and more words here")]))
+    assert [x["t"] for x in load(tmp_path, "US:NVDA")["items"] if x["k"] == "a"] == ["Nvidia falls after chip bill"]
+
+
+def test_the_same_words_come_before_similar_ones(tmp_path):
+    """An article like two stored ones went to the first of them and gave it the headline of the second, which then stood there twice."""
+    a, c, b = ("Nvidia chief executive Jensen Huang tells Congress chips reached China" + x for x in ("", " by mistake again", " by mistake again today"))
+    book = NF.Book(tmp_path, "US:NVDA")
+    x = lambda t, s, h: {"t": t, "s": s, "d": f"2026-12-23T{h}:00Z", "u": f"https://{s}/{h}", "k": "a", "l": "en", "w": 1}
+    assert not NF.same_story(NF.words(a), NF.words(b)) and NF.same_story(NF.words(a), NF.words(c)) and NF.same_story(NF.words(b), NF.words(c))
+    for y in (x(a, "a.com", "10"), x(b, "b.com", "11"), x(c, "c.com", "09"), x(b, "d.com", "08")):
+        book.add(y)
+    assert sorted((y["t"], y["s"], y["n"]) for y in book.items) == [(c, "c.com", 1), (b, "d.com", 1)]
+
+
+def test_stored_lists_are_read_again_when_the_rules_change(data, tmp_path, monkeypatch):
+    collect(data, tmp_path, gal(Q, [article("Nvidia falls after chip bill"), article("Apple supplier raises its forecast")]))
+    p = tmp_path / "live" / "news" / "US_NVDA.json"
+    d = json.loads(p.read_text())
+    old = lambda t, u, h, **k: {"t": t, "s": "X", "d": f"2026-12-22T{h}:00Z", "u": u, "k": "a", "l": "en", "w": 1, **k}
+    d["items"] += [old("Farmers grow more apples", "https://x.com/1", "10"), old("Nvidia opens an office", "https://x.com:443/2", "11"), old("Nvidia opens an office", "https://y.com/2", "12", s="Y"),
+                   old("英伟达收涨0.39%，成交额11.92亿美元", "https://x.com/3", "13", l="zh"), old("AI chips are everywhere", "https://x.com/4", "14", e=1, w=0), old("Any video", "https://www.youtube.com/watch?v=q", "15", k="v", w=0)]
+    p.write_text(json.dumps(d))
+    stored = lambda: [(x["t"], x["k"], x["w"], x["u"]) for x in load(tmp_path, "US:NVDA")["items"] if x["s"] in "XY"]
+    collect(data, tmp_path, {})
+    assert len(stored()) == 6                                                                              # the same rules: nothing is touched
+    monkeypatch.setattr(NF, "RULES", "other")
+    c = collect(data, tmp_path, {})
+    assert c.state["rules"] == "other" and c.notes["gone with the new rules"] == 2
+    assert stored() == [("Any video", "v", 0, "https://www.youtube.com/watch?v=q"), ("AI chips are everywhere", "a", 0, "https://x.com/4"), ("英伟达收涨0.39%，成交额11.92亿美元", "m", 1, "https://x.com/3"),
+                        ("Nvidia opens an office", "a", 1, "https://x.com/2")]
+    assert any(x["s"] == "CNBC Television" for x in load(tmp_path, "US:NVDA")["items"])
 
 
 def test_known_links_are_not_added_again_and_nothing_is_written_twice(data, tmp_path):
