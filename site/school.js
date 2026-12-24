@@ -103,7 +103,7 @@
   // several formulas in one string are separated by 3+ spaces; each gets its own line. Legend: [symbol, professional, plain]
   const formula = (f, legend) => `<div class="formula mono">${f.split(/\s{3,}/).map((x) => `<div>${x}</div>`).join("")}</div>${legend ? `<ul class="symbols small">${legend.map(([sym, pro, plain]) => `<li><span class="mono">${sym}</span> = ${L(pro, plain)}</li>`).join("")}</ul>` : ""}`;
   const question = (pro, plain) => `<p><b>The question:</b> ${L(pro, plain)}</p>`;
-  const example = (r) => `<p class="small"><b>${L(`Worked example: ${esc(r.symbol)}`, `Worked example with ${esc(r.symbol)}'s own numbers`)}</b></p>`;
+  const example = (r) => { const day = window.SIMPLE && r.price_date ? window.SIMPLE.longDay(r.price_date) : ""; return `<p class="small"><b>${L(`Worked example: ${esc(r.symbol)}`, `Worked example with ${esc(r.symbol)}'s own numbers`)}</b>${day ? ` <span class="muted">(${L(`prices: last close, ${day}`, `prices: the last closing price, ${day}`)})</span>` : ""}</p>`; };
   const who = (pro, plain) => `<p class="small used-by"><b>🏦 ${L("Used by:", "Who uses it:")}</b> ${L(pro, plain)}</p>`;
   const mistakes = (xs) => `<p class="small"><b>${L("Common errors:", "Common mistakes:")}</b></p><ul class="small">${xs.map((x) => `<li>${two(x)}</li>`).join("")}</ul>`;
   const quiz = (q, a) => `<details class="quiz small"><summary><b>${L("Test question:", "Check yourself:")}</b> ${two(q)}</summary><p>${two(a)}</p></details>`;
@@ -111,6 +111,16 @@
   const calc = (id, title, inputs) => `<div class="calc" data-calc="${id}"><b>${L("Calculator:", "Try it yourself:")} ${two(title)}</b><div class="controls">
     ${inputs.map(([k, label, v, step]) => `<label>${two(label)}<input type="number" data-k="${k}" value="${v}" step="${step || "any"}"></label>`).join("")}</div><div class="calc-out small"></div></div>`;
   const CALCS = {};
+  // what each box of a calculator accepts; anything else stays in the box with a message, and the result keeps the last good number
+  const UP = (max) => ({ above: 0, max }), IN = (min, max) => ({ min, max }), ANY = IN(-1e12, 1e12);
+  const LIM = {
+    compound: { a: UP(1e12), r: IN(-99, 1000), n: IN(0, 200), l: IN(0, 99) }, vol: { v: UP(1000), a: UP(1e12) }, ewma: { s: UP(100), m: IN(-99, 1000) }, tails: { k: UP(8), nu: IN(2.1, 200) }, var: { s: UP(100), a: UP(1e12), d: IN(1, 250) },
+    regime: { pc: IN(0, 99.9), ps: IN(0, 99.9) }, capm: { rf: IN(-5, 50), b: IN(-10, 10), e: IN(-20, 50) }, dcfsens: { dw: IN(-20, 50), dg: IN(-20, 20) }, comps: { e: UP(1e6), pe: UP(1000), p: UP(1e7) }, gordon: { d: UP(1e6), r: UP(100), g: IN(-50, 99) },
+    accruals: { ni: ANY, cfo: ANY, ta: UP(1e12) }, tsmom: { r: IN(-100, 10000), c: IN(-5, 50), s: UP(1000) }, bsm: { S: UP(1e7), K: UP(1e7), days: IN(1, 3650), sig: UP(500), r: IN(-5, 50) }, law: { ic: IN(-1, 1), b: IN(0, 1e6) },
+    bl: { p: IN(-100, 1000), sp: UP(1000), v: IN(-100, 1000), sv: UP(1000) }, mc: { mu: IN(-99, 1000), sig: UP(400), s0: UP(1e7) }, kelly: { m: IN(-100, 1000), s: UP(1000), f: IN(0, 100) }, div: { s: UP(1000), rho: IN(0, 1), n: IN(1, 10000) },
+    rc: { w: IN(0, 100), s1: UP(1000), s2: UP(1000), rho: IN(-1, 1) }, cost: { c: IN(0, 100), n: IN(0, 10000), g: IN(-100, 1000) }, lev: { L: IN(1, 20), m: IN(1, 95), R: IN(-100, 1000), b: IN(0, 100) },
+    kupiec: { n: IN(1, 1e6), x: IN(0, 1e6), p: IN(0.01, 50) }, dsr: { sr: IN(-10, 10), y: IN(0.5, 100), n: IN(1, 1e6) },
+  };
 
   // ------------------------------------------------------------------ lessons
   const PARTS = [["Foundations", "The basics"], ["Risk, the way banks measure it", "Risk, the way banks measure it"], ["Value, the way investment banks value companies", "What a company is worth, the way big banks work it out"],
@@ -454,7 +464,7 @@
   CALCS.gordon = (v) => {
     const r = v.r / 100, g = v.g / 100;
     if (r - g <= 0.005) return `<span class="flag">${L("The required return must exceed the growth rate: the formula divides by r − g.", "The return you need must stay above the growth: the formula divides by r − g.")}</span>`;
-    const d1 = v.d * (1 + g), val = d1 / (r - g), val2 = d1 / (r - g + 0.01);
+    const d1 = v.d * (1 + g), val = d1 / (r - g), val2 = v.d * (1 + g - 0.01) / (r - g + 0.01);      // one point less, next year's dividend included
     return `D₁ = ${num(v.d, 2)} × (1 + ${num(g, 3)}) = ${num(d1, 2)}; value = ${num(d1, 2)} / (${num(r, 3)} − ${num(g, 3)}) = <b>${num(val, 2)}</b>. ${L("Growth lower by 1 percentage point gives", "With 1 point less growth it is only")} ${num(val2, 2)} (${pct(val2 / val - 1, 0, true)}).`;
   };
 
@@ -672,7 +682,7 @@
   CALCS.law = (v) => L(`IR ≈ ${v.ic} × √${v.b} = <b>${num(v.ic * Math.sqrt(Math.max(v.b, 0)), 2)}</b> (above 0.5 is good for a professional fund; actual bets are correlated, so the true figure is lower).`, `IR ≈ ${v.ic} × √${v.b} = <b>${num(v.ic * Math.sqrt(Math.max(v.b, 0)), 2)}</b> (above 0.5 is good for a professional fund; real bets often win or lose together, so the true number is lower).`);
 
   LESSONS.push({ id: "bl", part: 3, eqs: [31], title: ["Combining views: the Black-Litterman model (Goldman Sachs)", "Mixing several opinions into one forecast (Black-Litterman, from Goldman Sachs)"], body(r) {
-    const fc = r.forecast || {}, w = fc.view_weights || {}, prior = fc.prior_expected_return, post = fc.posterior_log_mean, d31 = D(r, 31);
+    const fc = r.forecast || {}, w = window.SIMPLE ? Object.fromEntries(window.SIMPLE.mix(r).weights) : fc.view_weights || {}, prior = fc.prior_expected_return, post = fc.posterior_log_mean, d31 = D(r, 31);
     const pl = d31.prior, alpha = fc.alpha_cross_sectional, ar = V(r, 19);
     const views = { prior: pl, "cross-sectional model": isNum(pl) && isNum(alpha) ? pl + alpha : null, "ARIMA time series": ar };
     const VN = { prior: ["Prior (CAPM)", "The starting point (CAPM)"], "cross-sectional model": ["Cross-sectional model", "The stock-ranking model"], "ARIMA time series": ["ARIMA time-series model", "The forecast from past moves alone (ARIMA)"] }, vn = (k) => VN[k] || [esc(k), esc(k)];
@@ -685,10 +695,10 @@
       ${L.p("Each view's weight depends on its demonstrated reliability. An unreliable view receives almost no weight.", "In words: how much each opinion counts depends on how often it proved right. An opinion you can't rely on gets almost no say.", "small")}
       ${example(r)}
       ${steps([
-        [`Prior (CAPM): <b>${pct(prior, 2)}</b> a year${isNum(pl) ? `, or ${pct(pl, 2)} as a log return after dividends and the volatility adjustment` : ""}.`, `The starting point (CAPM): <b>${pct(prior, 2)}</b> a year${isNum(pl) ? `. Without dividends, and corrected for its swings, that is ${pct(pl, 2)} as a log return` : ""}.`],
+        [`Prior (CAPM): <b>${pct(prior, 2)}</b> a year${isNum(pl) ? `, or ${pct(pl, 2)} as a median log return (half the variance taken off)` : ""}.`, `The starting point (CAPM): <b>${pct(prior, 2)}</b> a year${isNum(pl) ? `. As a middle result (a log return, with half of the swings squared taken off) that is ${pct(pl, 2)}` : ""}.`],
         ...Object.entries(w).map(([k, x]) => [`${vn(k)[0]}${isNum(views[k]) ? `: view of ${pct(views[k], 2, true)}` : ""}; weight earned: <b>${pct(x, 1)}</b>.`, `${vn(k)[1]}${isNum(views[k]) ? ` says ${pct(views[k], 2, true)}` : ""}; how much it counts: <b>${pct(x, 1)}</b>.`]),
         ok ? [`Weighted average: ${fsum}.`, `Mixed together, each opinion times how much it counts: ${fsum}.`] : [`Result (annual log return): <b>${pct(post, 2, true)}</b>.`, `The result (as a yearly log return): <b>${pct(post, 2, true)}</b>.`],
-        [`Converted to a simple return, allowing for volatility: expected total return of <b>${pct(fc.expected_total_return, 1, true)}</b>. This is the centre of the Monte Carlo simulation (${lref("montecarlo")}).`, `Turned back into an ordinary percentage, with its swings and dividends counted: on average it should earn <b>${pct(fc.expected_total_return, 1, true)}</b>. That is the middle of the 20,000 simulated futures (${lref("montecarlo")}).`],
+        [`Plus half the variance, converted to a simple return: expected total return of <b>${pct(fc.expected_total_return, 1, true)}</b>. This is the centre of the Monte Carlo simulation (${lref("montecarlo")}).`, `Now add half of the swings squared again, and turn it back into an ordinary percentage: on average it should earn <b>${pct(fc.expected_total_return, 1, true)}</b>. That is the middle of the 20,000 simulated futures (${lref("montecarlo")}).`],
       ])}
       ${calc("bl", ["combining two views", "mix two opinions"], [["p", ["Prior (%)", "Starting point (%)"], 8, 0.5], ["sp", ["Its uncertainty (± %)", "How unsure it is (± %)"], 3, 0.5], ["v", ["Model view (%)", "A model's opinion (%)"], 14, 0.5], ["sv", ["Its uncertainty (± %)", "How unsure it is (± %)"], 6, 0.5]])}
       ${who("developed at Goldman Sachs by Fischer Black and Robert Litterman (1990–92); widely used by asset managers to combine forecasts with market equilibrium.", "invented at the bank Goldman Sachs by Fischer Black and Robert Litterman (1990–92). Many firms that manage money use it to mix their own forecasts with what the market already expects.")}
@@ -773,7 +783,7 @@
         [`Equal weights: ${half}, below the average of the two volatilities because the correlation is below 1.`, `Half of your money in each: ${half}. That is less than the average of the two, because they don't always move together.`],
         [`With many similar stocks (correlation of about 0.3, volatility ${pct(vol, 0)}): 1 stock ${pct(vol, 0)}, 5 stocks ${nst[0]}, 10 stocks ${nst[1]}, 30 stocks ${nst[2]}. Risk converges to √0.3 × ${pct(vol, 0)} = ${pct(vol * Math.sqrt(0.3), 0)} and no lower: that floor is market risk.`, `Now many stocks like it (correlation about 0.3, each swings ${pct(vol, 0)}): 1 stock ${pct(vol, 0)}, 5 stocks ${nst[0]}, 10 stocks ${nst[1]}, 30 stocks ${nst[2]}. The swing shrinks toward √0.3 × ${pct(vol, 0)} = ${pct(vol * Math.sqrt(0.3), 0)}, but never below it. What is left is the risk of the whole market, and you can't spread that away.`],
       ]) : missing("Volatility is", "its swings")}
-      ${calc("div", ["volatility of n similar holdings", "how much do n similar things swing together?"], [["s", ["Volatility of each (%)", "Swing of each in a year (%)"], isNum(vol) ? Math.round(vol * 100) : 30, 1], ["rho", ["Average correlation", "How much they move together (0 to 1)"], 0.3, 0.05], ["n", ["Number of holdings", "How many you own"], 10, 1]])}
+      ${calc("div", ["volatility of n similar holdings", "how much do n similar things swing together?"], [["s", ["Volatility of each (%)", "Swing of each in a year (%)"], isNum(vol) ? Math.round(vol * 100) : 30, 1], ["rho", ["Average correlation (0 to 1)", "How much they move together (0 to 1)"], 0.3, 0.05], ["n", ["Number of holdings", "How many you own"], 10, 1]])}
       ${who("Harry Markowitz (1952, Nobel Prize 1990) founded modern portfolio construction; mean-variance optimisation (Eq 68) is the starting point at every asset manager.", "Harry Markowitz (1952, Nobel Prize 1990) started the modern way of putting a portfolio together. Weighing average gain against swings (Eq 68) is where every firm that manages money begins.")}
       ${mistakes([["Holding many stocks from one industry: high correlation provides little diversification.", "Owning many stocks from one industry: they move together, so it hardly helps."], ["Assuming diversification protects against a market-wide decline: it removes company-specific risk, not market risk.", "Thinking it protects you when the whole market crashes: it removes the risk of single companies, not of the market."]])}
       ${quiz(["10 stocks, each with 30% volatility, average correlation 0.3. What is the portfolio volatility?", "you own 10 stocks. Each swings 30% a year, and the average correlation is 0.3. How much do they swing together?"], "30% × √(0.3 + 0.7/10) = 30% × √0.37 ≈ 18%.")}`;
@@ -796,7 +806,7 @@
           isNum(b.hhi) ? [`Sector concentration (Eq 71): HHI = ${num(b.hhi, 2)} (1 = entirely in one sector).`, `Is it all in one industry? (Eq 71) HHI = ${num(b.hhi, 2)}, where 1 means everything is in one sector.`] : "",
           me ? [`${esc(r.symbol)} is included: <b>${pct(me.weight, 1)}</b> of capital, ${pct(me.risk_share, 0)} of the risk.`, `${esc(r.symbol)} is in it, with <b>${pct(me.weight, 1)}</b> of the money and ${pct(me.risk_share, 0)} of the risk.`] : [`${esc(r.symbol)} is not included (its expected return does not justify a position after risk and costs).`, `${esc(r.symbol)} is not in it (its expected gain wasn't good enough after risk and costs).`],
         ])}` : L.p("The portfolio for this market loads with the market data; see the Invest page.", "The portfolio for this market loads together with the market's data; see the Invest page.", "small muted")}
-      ${calc("rc", ["risk contributions in a two-asset portfolio", "who carries the risk when you own two things?"], [["w", ["Weight of asset 1 (%)", "Money in thing 1 (%)"], 50, 5], ["s1", ["Volatility 1 (%)", "Swing of thing 1 (%)"], 30, 1], ["s2", ["Volatility 2 (%)", "Swing of thing 2 (%)"], 15, 1], ["rho", ["Correlation", "How much they move together (0 to 1)"], 0.3, 0.05]])}
+      ${calc("rc", ["risk contributions in a two-asset portfolio", "who carries the risk when you own two things?"], [["w", ["Weight of asset 1 (%)", "Money in thing 1 (%)"], 50, 5], ["s1", ["Volatility 1 (%)", "Swing of thing 1 (%)"], 30, 1], ["s2", ["Volatility 2 (%)", "Swing of thing 2 (%)"], 15, 1], ["rho", ["Correlation (−1 to 1)", "How much they move together (−1 to 1)"], 0.3, 0.05]])}
       ${who("Ledoit & Wolf's shrinkage (2004) is standard in quant portfolio construction; risk contributions and risk budgets are how banks' asset-management arms and risk-parity funds such as Bridgewater's All Weather allocate risk; the HHI is the concentration index used by competition regulators.", "computer-driven funds clean up their tables with the method of Ledoit & Wolf (2004); the parts of banks that manage money, and funds such as Bridgewater's All Weather, share out risk instead of money; the offices that check whether companies are getting too powerful use the HHI.")}
       ${mistakes([["Equal capital is not equal risk: in a 50/50 portfolio of a volatile and a stable asset, most of the risk comes from the volatile one (see the calculator).", "Equal money isn't equal risk: if you put 50/50 into a wild thing and a calm thing, most of the risk comes from the wild one (try the calculator)."], ["Relying on an unadjusted correlation matrix of hundreds of stocks: it is mostly noise until shrunk.", "Trusting the raw table for hundreds of stocks: most of it is chance, until you clean it up."]])}
       ${quiz(["weights of 50%, 30% and 20%. What are the HHI and the effective number of holdings?", "you put 50%, 30% and 20% of your money into three things. What is the HHI, and how many equal holdings is that like?"], "0.25 + 0.09 + 0.04 = 0.38; 1 / 0.38 ≈ 2.6.")}`;
@@ -850,9 +860,10 @@
       ${quiz(["3× leverage, maintenance margin 25%. What decline triggers a margin call?", "you hold 3× your own money, and 25% must stay yours. How big a fall brings a margin call?"], "(3 − 1) / (3 × 0.75) = 0.889, so a fall of 11.1%.")}`;
   } });
   CALCS.lev = (v) => {
+    const now = v.L > 1 && 1 / v.L <= v.m / 100 + 1e-9;      // the own part is already below what the broker asks for
     const own = v.L * v.R / 100 - (v.L - 1) * v.b / 100 / 12, call = v.L > 1 ? (v.L - 1) / (v.L * (1 - v.m / 100)) - 1 : null;
-    return L(`A ${v.R}% price change over one month at ${v.L}× leverage changes own capital by <b>${pct(own, 1, true)}</b>. ${call !== null ? `Margin call at a decline of <b>${pct(-call, 1)}</b>; own capital is wiped out at a decline of ${pct(1 / v.L, 0)}.` : "No borrowing, no margin call."}`,
-      `If the price moves ${v.R}% in a month and you hold ${v.L}× your own money, your money changes by <b>${pct(own, 1, true)}</b>. ${call !== null ? `A margin call comes when the price has fallen <b>${pct(-call, 1)}</b>; all your money is gone when it has fallen ${pct(1 / v.L, 0)}.` : "Without borrowing there is no margin call."}`);
+    return L(`A ${v.R}% price change over one month at ${v.L}× leverage changes own capital by <b>${pct(own, 1, true)}</b>. ${now ? `Own capital is only ${pct(1 / v.L, 0)} of the position, at or below the ${v.m}% maintenance margin: <b>the limit is already passed</b>, so the margin call comes at once; own capital is wiped out at a decline of ${pct(1 / v.L, 0)}.` : call !== null ? `Margin call at a decline of <b>${pct(-call, 1)}</b>; own capital is wiped out at a decline of ${pct(1 / v.L, 0)}.` : "No borrowing, no margin call."}`,
+      `If the price moves ${v.R}% in a month and you hold ${v.L}× your own money, your money changes by <b>${pct(own, 1, true)}</b>. ${now ? `Your own part is only ${pct(1 / v.L, 0)} of what you hold, not more than the ${v.m}% that must stay yours. So <b>the limit is already passed</b>: the margin call comes at once. All your money is gone when the price has fallen ${pct(1 / v.L, 0)}.` : call !== null ? `A margin call comes when the price has fallen <b>${pct(-call, 1)}</b>; all your money is gone when it has fallen ${pct(1 / v.L, 0)}.` : "Without borrowing there is no margin call."}`);
   };
 
   // ============================== Part 6: testing
@@ -878,6 +889,7 @@
       ${quiz(["a 99% VaR model is backtested over 250 days with 11 exceptions. Which traffic-light zone applies?", "a model names a loss that should be passed on only 1 day in 100 (a 99% VaR). In 250 days, it was passed on 11 days. Which colour of the traffic light is that?"], ["Red (10 or more exceptions): the model materially underestimates risk.", "Red (10 or more misses): the model makes the risk look much smaller than it is."])}`;
   } });
   CALCS.kupiec = (v) => {
+    if (v.x > v.n) return `<span class="flag">${L("More exceptions than days tested: check the two numbers.", "There can't be more misses than days tested: check the two numbers.")}</span>`;
     const n = Math.max(Math.round(v.n), 1), x = Math.min(Math.max(Math.round(v.x), 0), n), p = Math.min(Math.max(v.p / 100, 1e-6), 0.5);
     const ll0 = (n - x) * Math.log(1 - p) + x * Math.log(p), ph = x / n;
     const ll1 = (x > 0 ? x * Math.log(ph) : 0) + (n - x > 0 ? (n - x) * Math.log(1 - ph) : 0);
@@ -1104,6 +1116,12 @@
   const market = {}, port = {};
   async function getJSON(url) { try { const x = await fetch(url, { cache: "no-cache" }); return x.ok ? await x.json() : null; } catch (e) { return null; } }
 
+  // the example company by code or by name: { go } when it is clear, else { found, list }: the ones that match, or that look like it
+  function find(list, text) {
+    const C = window.PAGECORE, hits = C.search(list, text, 6), code = C.normalise(text);
+    if (hits.length && (hits.length === 1 || hits[0].s.toUpperCase() === code)) return { go: hits[0], found: true, list: hits };
+    return hits.length ? { go: null, found: true, list: hits } : { go: null, found: false, list: String(text || "").trim() ? C.near(list, text, 3) : [] };
+  }
   async function page(app, arg) {
     if (!index) index = (await getJSON("data/index.json")) || [];
     const parts = String(arg || "").split("/"), lessonId = parts[1] || null;
@@ -1118,21 +1136,28 @@
     const open = lessonId && LESSONS.some((l) => l.id === lessonId) ? lessonId : LESSONS[0].id;
     const names = {}, title = (l) => L(esc(l.title[0]), esc(l.title[1])), part = (l) => L(esc(PARTS[l.part][0]), esc(PARTS[l.part][1]));
     (window.EQUATIONS || []).forEach((e) => { names[e.n] = [e.name, e.np || e.name]; });
-    const nEq = (window.EQUATIONS || []).length || 86;
+    // the equations with a lesson, and the few without one, counted from the lists themselves
+    const nEq = (window.EQUATIONS || []).length || Object.keys(EQ_LESSON).length, none = (window.EQUATIONS || []).filter((e) => !EQ_LESSON[e.n]), cov = Object.keys(EQ_LESSON).length;
+    const rest = none.length ? [` The other ${none.length} (${none.map((e) => `Eq ${e.n}, ${esc(e.name)}`).join("; ")}) have no lesson; their formulas are on the Score tab of every stock.`, ` The other ${none.length} (${none.map((e) => `Eq ${e.n}, ${esc(e.np || e.name)}`).join("; ")}) have no lesson; you find their formulas on the Score tab of every stock.`] : ["", ""];
     app.innerHTML = `<div class="card plain"><h2>${L("The mathematics behind the site, step by step", "Learn the maths, step by step")}</h2>
-        ${L.p(`${LESSONS.length} lessons cover all ${nEq} equations used on the site. Each lesson poses one question, defines the formula symbol by symbol, works it through with actual data for the security you select, provides a calculator, names the institutions that use the method, lists common errors and closes with a test question. The lessons are sequential, starting with lesson 1. The last lesson combines them into an investment-bank analyst's workflow.`, `${LESSONS.length} lessons explain every one of the site's ${nEq} equations. Each lesson asks one question, explains the formula piece by piece, works it out with the real numbers of the stock or fund you choose, gives you a calculator to try it, tells you which banks and funds use it, shows common mistakes, and ends with a question to check yourself. Start with lesson 1: each lesson builds on the ones before. The last lesson puts everything together, the way an analyst at a big bank would.`)}
-        <div class="controls"><label>${L("Security used in the examples", "Use the numbers of")}<input id="sch-q" list="sch-list"${L.attr("placeholder", "ticker, e.g. AAPL, 0700, SPY", "type a code, e.g. AAPL, 0700, SPY")} value="${esc(r.symbol)}"></label></div>
+        ${L.p(`${LESSONS.length} lessons cover ${cov} of the ${nEq} equations used on the site.${rest[0]} Each lesson poses one question, defines the formula symbol by symbol, works it through with actual data for the security you select, provides a calculator, names the institutions that use the method, lists common errors and closes with a test question. The lessons are sequential, starting with lesson 1. The last lesson combines them into an investment-bank analyst's workflow.`, `${LESSONS.length} lessons explain ${cov} of the site's ${nEq} equations.${rest[1]} Each lesson asks one question, explains the formula piece by piece, works it out with the real numbers of the stock or fund you choose, gives you a calculator to try it, tells you which banks and funds use it, shows common mistakes, and ends with a question to check yourself. Start with lesson 1: each lesson builds on the ones before. The last lesson puts everything together, the way an analyst at a big bank would.`)}
+        <div class="controls"><label>${L("Security used in the examples", "Use the numbers of")}<input id="sch-q" list="sch-list"${L.attr("placeholder", "ticker or name, e.g. AAPL, 0700, Tencent", "type a code or a name, e.g. AAPL, 0700, Tencent")} value="${esc(r.symbol)}"></label></div>
+        <p class="small" id="sch-msg" role="status" hidden></p>
         <datalist id="sch-list">${index.slice(0, 2000).map((x) => `<option value="${esc(x.s)}">${esc(x.n)}</option>`).join("")}</datalist>
         <p class="small muted">${L("Current security:", "Now using")} <b>${esc(r.name)}</b> (${esc(r.symbol)}, ${esc(r.market)}), price ${money(r.price, r.currency)} on ${esc(r.price_date)}. <a href="#/stock/${encodeURIComponent(r.id)}">Open its page</a>.</p>
         <details><summary class="small"><b>Contents</b></summary><ol class="small toc">${LESSONS.map((l, i) => `<li value="${i + 1}">${l.part !== (LESSONS[i - 1] || {}).part ? `<span class="muted">${part(l)}: </span>` : ""}${lref(l.id, title(l))}</li>`).join("")}</ol></details>
-        <details><summary class="small"><b>Find an equation</b> (all ${Object.keys(EQ_LESSON).length})</summary><p class="small eq-index">${Object.keys(EQ_LESSON).map(Number).sort((a, b) => a - b).map((n) => `<a href="#" class="lref" data-l="${EQ_LESSON[n]}"${names[n] ? L.attr("title", names[n][0], names[n][1]) : ""}>${n}</a>`).join(" ")}</p></details></div>
+        <details><summary class="small"><b>Find an equation</b> (the ${cov} with a lesson)</summary><p class="small eq-index">${Object.keys(EQ_LESSON).map(Number).sort((a, b) => a - b).map((n) => `<a href="#" class="lref" data-l="${EQ_LESSON[n]}"${names[n] ? L.attr("title", names[n][0], names[n][1]) : ""}>${n}</a>`).join(" ")}</p></details></div>
       ${LESSONS.map((l, i) => `${l.part !== (LESSONS[i - 1] || {}).part ? `<h2 class="part-title">Part ${l.part + 1}. ${part(l)}</h2>` : ""}<div class="card lesson" id="lesson-${l.id}"><details ${l.id === open ? "open" : ""}><summary class="lesson-title">Lesson ${i + 1}. ${title(l)}${l.eqs.length ? ` <span class="muted small">Eq ${l.eqs.join(", ")}</span>` : ""}</summary>${safeBody(l, r, ctx)}</details></div>`).join("")}
       <div class="card small muted">${L("These lessons document how the site's figures are derived. They are educational material, not personal advice.", "These lessons explain how the site's numbers are made. They are for learning, not personal advice.")}</div>`;
     const q = document.getElementById("sch-q");
     q.onchange = () => {
-      const t = q.value.trim().toUpperCase().replace(/\.HK$/, "");
-      const hit = index.find((x) => x.s.toUpperCase() === t || x.s.toUpperCase() === t.padStart(4, "0"));
-      if (hit) location.hash = "#/maths/" + encodeURIComponent(hit.id);
+      const f = find(index, q.value), msg = document.getElementById("sch-msg");
+      msg.hidden = true;
+      if (f.go) { location.hash = "#/maths/" + encodeURIComponent(f.go.id); return; }
+      if (!q.value.trim()) return;
+      const names = f.list.map((x) => `<a class="pick" href="#/maths/${encodeURIComponent(x.id)}"><b>${esc(x.s)}</b> ${esc(x.n)}</a>`).join("");
+      msg.innerHTML = `${f.found ? L("Several match. Select one:", "There is more than one. Which one do you mean?") : L(`No covered stock or ETF matches “${esc(q.value.trim())}”.${f.list.length ? " Similar:" : ""} The examples still use ${esc(r.symbol)}.`, `We found no stock or fund for “${esc(q.value.trim())}”.${f.list.length ? " Did you mean one of these?" : ""} The examples still use ${esc(r.symbol)}.`)}${names}`;
+      msg.hidden = false;
     };
     app.querySelectorAll(".lref").forEach((a) => a.addEventListener("click", (ev) => { ev.preventDefault(); goLesson(r, a.dataset.l); }));
     wire(app, r);
@@ -1158,15 +1183,21 @@
   function wire(app, r) {
     app.querySelectorAll(".calc").forEach((box) => {
       const id = box.dataset.calc, out = box.querySelector(".calc-out");
-      const run = () => {
+      const good = {};      // the last number of each box that made sense
+      box.querySelectorAll("input").forEach((i) => { good[i.dataset.k] = parseFloat(i.defaultValue); });
+      const run = (e) => {
         const v = {};
-        box.querySelectorAll("input").forEach((i) => { v[i.dataset.k] = parseFloat(i.value) || 0; });
+        box.querySelectorAll("input").forEach((i) => {
+          const k = i.dataset.k, c = window.SIMPLE.check(i.value, Object.assign({ keep: String(good[k]) }, (LIM[id] || {})[k] || ANY), !!(i.validity && i.validity.badInput));
+          if (c.ok) { good[k] = c.v; window.SIMPLE.note(i, null); } else if (e && e.target === i && (e.type === "change" || i.value !== "")) window.SIMPLE.note(i, c.say, true);      // an empty box: not while typing
+          v[k] = good[k];
+        });
         try {
           if (id === "dcfsens") out.innerHTML = dcfSens(r, v);
           else if (CALCS[id]) out.innerHTML = CALCS[id](v, box);
         } catch (e) { out.innerHTML = L("Invalid input: check the values entered.", "Something isn't right: check the numbers you typed."); }
       };
-      box.querySelectorAll("input, textarea").forEach((i) => { i.oninput = run; });
+      box.querySelectorAll("input, textarea").forEach((i) => { i.oninput = run; i.onchange = run; });
       run();
     });
   }
@@ -1180,5 +1211,5 @@
     return L(`With a WACC of ${pct(w, 2)} and long-run growth of ${pct(gT, 2)}: value per share <b>${money(per, r.currency)}</b> (${chg} relative to the base case of ${base}).`, `If investors need ${pct(w, 2)} a year (WACC) and it grows ${pct(gT, 2)} a year in the long run, one share is worth <b>${money(per, r.currency)}</b> (${chg} compared with the normal guess of ${base}).`);
   }
 
-  window.SCHOOL = { page, Phi, lessonFor: (n) => EQ_LESSON[n] || null, lessonCount: () => LESSONS.length };
+  window.SCHOOL = { page, Phi, find, CALCS, LIM, lessonFor: (n) => EQ_LESSON[n] || null, lessonCount: () => LESSONS.length };
 })();

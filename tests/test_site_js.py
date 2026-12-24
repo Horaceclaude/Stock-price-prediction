@@ -1,6 +1,7 @@
 """The website's chart indicators and price simulator (site/indicators.js, site/simcore.js) checked from Python:
 indicators against independent reference implementations, the simulator against the engine's own simulators and
 against closed-form probabilities. Needs Node.js (present on GitHub's runners); skipped where it is missing."""
+from datetime import date, timedelta
 import json
 import math
 import shutil
@@ -302,6 +303,12 @@ def test_live_bars_replace_or_extend_the_latest_session(tmp_path):
     assert out2["d"]["t"][-1] == day0 + 3 and out2["d"]["c"][-1] == 12.2 and len(out2["d"]["t"]) == 3
     # live data that is not newer than the nightly bars changes nothing
     assert js("livemerge", {"P": P2, "I": I2, "L": {"bars": [[mon, 11.6, 11.7, 11.5, 11.6]]}}, tmp_path) is None
+    # the source's own high, low and volume of the day widen today's bar; those of another day, or from before the opening, don't
+    iso = (date(1970, 1, 1) + timedelta(days=day0 + 3)).isoformat()
+    day = lambda **k: js("livemerge", {"P": P, "I": I, "L": L, "q": dict({"date": iso, "session": "regular", "high": 12.5, "low": 11.4, "volume": 70}, **k)}, tmp_path)["d"]
+    assert [day()[k][-1] for k in "ohlcv"] == [11.6, 12.5, 11.4, 12.2, 70]
+    for k in ({"date": "2025-01-03"}, {"session": "pre"}, {"high": None, "low": None, "volume": None}):
+        assert [day(**k)[x][-1] for x in "ohlcv"] == [11.6, 12.4, 11.5, 12.2, 0]
 
 
 def test_live_extended_hours_and_market_clock(tmp_path):

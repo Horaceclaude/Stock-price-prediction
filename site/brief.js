@@ -13,9 +13,10 @@
                         and RSI(12) below 30 today or the day before, and RSI(12) rising = Bullish (recovery from oversold). Else Neutral.
      3 volume           last full day against the 20 days before it, and Chaikin Money Flow over 20 days. CMF from +0.05 = Bullish, to -0.05 =
                         Bearish; Neutral when the volume is under 0.7 of usual or the stock is hardly traded.
-     4 key levels       close above every high of the 60 days before = Bullish; below every low (dividends taken off) = Bearish;
+     4 key levels       the nearest low and high of the last 10, 20 and 60 trading days and of the last 365 days. Close above every high of the 60 days before = Bullish; below every low (dividends taken off) = Bearish;
                         else Neutral.
-     5 official papers  the newest one of the last 5 trading days; the label follows the news part of the quick-trade score.
+     5 news             the news points of the quick-trade score without the point it takes off for a results date: from 6.5 of 10 =
+                        Bullish, up to 3.5 = Bearish, else Neutral; one single word gives no label. First the largest reason for the label, then the newest official paper.
    Not shown, because no public source gives it for automatic use: which brokers bought or sold, large and small orders, and the open
    contracts of options (the key levels take that place). The card says so. */
 (function () {
@@ -26,7 +27,8 @@
   const isNum = (x) => typeof x === "number" && isFinite(x), esc = L.esc;
   const BULL = "Bullish", BEAR = "Bearish", FLAT = "Neutral";
   const PAIRS = [[5, 20], [10, 60], [50, 200]], FRESH = 5, CMF_ON = 0.05, WEAK = 0.7, HEAVY = 1.5, CAP = 95;
-  const WINDOWS = [10, 20, 60, 250];                      // the lows and highs looked at, in trading days (250 = about a year)
+  const WINDOWS = [10, 20, 60], YEAR = 365;               // the lows and highs looked at: trading days, and days for the year (as in the key numbers)
+  const NEWS_UP = 6.5, NEWS_DOWN = 3.5;                   // news points from which a label is given: one or two single words don't reach them
   const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const md = (t) => { const d = new Date(t * 86400000); return `${MON[d.getUTCMonth()]} ${d.getUTCDate()}`; };          // day number -> "Dec 23"
   const mdy = (iso) => { const t = QG.dayOf(iso); return t === null ? iso : `${md(t)}, ${iso.slice(0, 4)}`; };
@@ -134,11 +136,10 @@
     // the nearest low below and the nearest high above the price that are at least a quarter of a typical day away: prices really
     // traded, as on the chart and on quote pages (the quick-trade score takes dividends off earlier lows first)
     let sup = null, res = null;
-    for (const w of WINDOWS) {
-      if (n < w) continue;
-      const m = w;
-      let lo = n - m, hi = n - m;
-      for (let i = n - m; i < n; i++) { if (raw.l[i] <= raw.l[lo]) lo = i; if (raw.h[i] >= raw.h[hi]) hi = i; }
+    const y0 = M.yearFrom(raw.t), spans = WINDOWS.filter((w) => n >= w).map((w) => [w, n - w]).concat(y0 >= 0 ? [[YEAR, y0]] : []);
+    for (const [w, from] of spans) {
+      let lo = from, hi = from;
+      for (let i = from; i < n; i++) { if (raw.l[i] <= raw.l[lo]) lo = i; if (raw.h[i] >= raw.h[hi]) hi = i; }
       const s = { p: raw.l[lo], t: raw.t[lo], w }, r = { p: raw.h[hi], t: raw.t[hi], w };
       if (price - s.p >= min && s.p < price && (!sup || s.p > sup.p + 1e-12)) sup = s;
       if (r.p - price >= min && r.p > price && (!res || r.p < res.p - 1e-12)) res = r;
@@ -149,17 +150,17 @@
       for (let i = k - 60; i < k; i++) { top = Math.max(top, raw.h[i]); bot = Math.min(bot, a.l[i]); }      // a fall that is only a dividend doesn't count
       stance = price > top ? BULL : price < bot ? BEAR : FLAT;
     }
-    const nm = (w) => (w === 250 ? "52-week" : `${w}-day`);
-    const gap = (v) => pct(Math.abs(v / price - 1), 1), longest = WINDOWS.filter((w) => n >= w).pop(), span = longest === 250 ? ["the past year", "about a year"] : longest ? [`the last ${longest} trading days`, `${longest} trading days`] : ["the few days of prices", "the few days of prices we have"];
+    const nm = (w) => (w === YEAR ? "52-week" : `${w}-day`), year = (t) => new Date(t * 86400000).getUTCFullYear(), on = (t) => md(t) + (year(t) === year(raw.t[k]) ? "" : `, ${year(t)}`);
+    const gap = (v) => pct(Math.abs(v / price - 1), 1), longest = (spans[spans.length - 1] || [0])[0], span = longest === YEAR ? ["the past year", "about a year"] : longest ? [`the last ${longest} trading days`, `${longest} trading days`] : ["the few days of prices", "the few days of prices we have"];
     const pro = [], plain = [];
-    const S = sup ? [`support ${px(sup.p)} (${nm(sup.w)} low, ${md(sup.t)}) is ${gap(sup.p)} below the price`, `the nearest floor (support) is ${px(sup.p)}, ${gap(sup.p)} lower (${nm(sup.w)} low, ${md(sup.t)})`] : [`no earlier low in ${span[0]} is below the price`, `the price is at or near its lowest in ${span[1]}, so there is no earlier floor below it`];
-    const R = res ? [`resistance ${px(res.p)} (${nm(res.w)} high, ${md(res.t)}) is ${gap(res.p)} above`, `the nearest ceiling (resistance) is ${px(res.p)}, ${gap(res.p)} higher (${nm(res.w)} high, ${md(res.t)})`] : [`no earlier high in ${span[0]} is above the price`, `the price is at or near its highest in ${span[1]}, so there is no earlier ceiling above it`];
+    const S = sup ? [`support ${px(sup.p)} (${nm(sup.w)} low, ${on(sup.t)}) is ${gap(sup.p)} below the price`, `the nearest floor (support) is ${px(sup.p)}, ${gap(sup.p)} lower (${nm(sup.w)} low, ${on(sup.t)})`] : [`no earlier low in ${span[0]} is below the price`, `the price is at or near its lowest in ${span[1]}, so there is no earlier floor below it`];
+    const R = res ? [`resistance ${px(res.p)} (${nm(res.w)} high, ${on(res.t)}) is ${gap(res.p)} above`, `the nearest ceiling (resistance) is ${px(res.p)}, ${gap(res.p)} higher (${nm(res.w)} high, ${on(res.t)})`] : [`no earlier high in ${span[0]} is above the price`, `the price is at or near its highest in ${span[1]}, so there is no earlier ceiling above it`];
     const br = stance === BULL ? ["Breakout above the highs of the last 60 days; ", "It broke above every price of the 60 days before; "] : stance === BEAR ? ["Breakdown below the lows of the last 60 days; ", "It fell below every price of the 60 days before; "] : null;
     if (!sup && !res) { pro.push(`The price hardly moved in ${span[0]}: no earlier low or high is far enough away to use.`); plain.push(`The price hardly moved in ${span[0]}, so there is no floor or ceiling to name.`); }
     else { pro.push(`${br ? br[0] : ""}${br ? S[0] : cap(S[0])}; ${R[0]}.`); plain.push(`${br ? br[1] : ""}${br ? S[1] : cap(S[1])}; ${R[1]}.`); }
     const lines = [];
-    if (sup) lines.push([sup.p, "Support", "Floor (support)"]);
-    if (res) lines.push([res.p, "Resistance", "Ceiling (resistance)"]);
+    if (sup) lines.push([sup.p, "Support", "Floor"]);
+    if (res) lines.push([res.p, "Resistance", "Ceiling"]);
     if (plan && isNum(plan.target) && isNum(plan.stop)) {
       const rel = (v) => pct(v / price - 1, 1, true), two = isNum(plan.t1) && plan.t1 < plan.target;
       pro.push(`{qt} (${plan.label}, ${plan.score}/100): target ${two ? `${px(plan.t1)}–${px(plan.target)} (${rel(plan.t1)} to ${rel(plan.target)})` : `${px(plan.target)} (${rel(plan.target)})`}, stop-loss ${px(plan.stop)} (${rel(plan.stop)}).`);
@@ -169,29 +170,38 @@
     return { key: "lvl", stance, tags: ["key levels"], text: [pro.join(" "), plain.join(" ")], sup, res, lines };
   }
 
-  // ------------------------------------------------------------------ 5. newest official paper or analyst action
+  // ------------------------------------------------------------------ 5. news: the largest reason, the newest official paper, the next results
   const ROUTINE = new Set(["buyback", "report6k"]);                          // filed all the time, not news by themselves
+  // x.news: the news part of the quick-trade score, or null: { at: points of 10, pts: [[text, points, link, "due" for the results date or
+  // "words" for the headlines]], p, n: good and bad words counted }
   function catalyst(x) {
-    if (x.fund) return { key: "news", stance: FLAT, tags: ["news"], text: ["A fund files no company news; its price follows the holdings it tracks.", "A fund has no company news of its own: its price follows what it holds."] };
-    const F = x.filings, mk = x.market, src = mk === "HK" ? "HKEX" : "SEC", t = x.a.t, from = t[Math.max(0, t.length - 1 - 5)];
-    if (!F || !F.checked) return { key: "news", stance: FLAT, tags: ["news"], none: true, text: [`${src} filings unavailable for this company${F && F.asked ? ` (last checked ${F.asked})` : ""}.`, `We could not read this company's official papers (${src})${F && F.asked ? `; last tried ${F.asked}` : ""}.`] };
+    const text = [[], []], link = [], say = (p, q) => { text[0].push(p); text[1].push(q); }, N = x.news, parts = ((N || {}).pts || []).filter((q) => q[3] !== "due");
+    // a results date says that a jump is likely, not in which direction: its point is given back before the label is chosen
+    const at = N && isNum(N.at) ? N.at + (N.pts || []).reduce((s, q) => s + (q[3] === "due" ? -q[1] : 0), 0) : null;
+    const seen = at === null ? FLAT : at >= NEWS_UP - 1e-9 ? BULL : at <= NEWS_DOWN + 1e-9 ? BEAR : FLAT, side = seen === BULL ? 1 : -1;
+    const [t, , u, sort] = parts.filter((q) => Math.sign(q[1]) === side).sort((p, q) => Math.abs(q[1]) - Math.abs(p[1]))[0] || [null];
+    const single = seen !== FLAT && sort === "words" && Math.abs((N.p || 0) - (N.n || 0)) < 2, stance = single ? FLAT : seen;
+    if (seen !== FLAT) {
+      const [p, q] = L.split(t || "").map((w) => cap(w.replace(/( \((?:key words|found by key words)\)): .*$/s, "$1").replace(/^(\d{4}-\d\d-\d\d)/, (d) => md(QG.dayOf(d))).replace(/\.$/, "")));
+      if (t) { say(`${p}${single ? ": one word alone gives no label" : ""}.`, `${q}${single ? ". One word alone is too little to call the news good or bad" : ""}.`); if (u) link.push([u, "Open the source", "Open the source"]); }
+    } else if (parts.length) say(`Headlines and analysts give ${f1(at)} of 10 news points: too close to the middle for a label.`, `The headlines and analysts give ${f1(at)} of 10 news points: too close to the middle to call it good or bad.`);
+    const F = x.filings, mk = x.market, src = mk === "HK" ? "HKEX" : "SEC", T = x.a.t, from = T[Math.max(0, T.length - 1 - 5)];
+    const next = () => { if (x.due && x.due.date) say(`Results due ${x.due.sure ? "on" : "around"} ${mdy(x.due.date)}.`, `Its next results come out ${x.due.sure ? "on" : "around"} ${mdy(x.due.date)}.`); };
+    const done = (none, tag) => ({ key: "news", stance, tags: ["news"].concat(tag ? [tag] : []), none: none && !parts.length, text: [text[0].join(" "), text[1].join(" ")], link, at });
+    if (x.fund) { say("A fund files no company news; its price follows the holdings it tracks.", "A fund has no company news of its own: its price follows what it holds."); return done(false); }
+    if (!F || !F.checked) { const was = F && F.asked ? [` (last checked ${F.asked})`, `; last tried ${F.asked}`] : ["", ""]; say(`${src} filings unavailable for this company${was[0]}.`, `We could not read this company's official papers (${src})${was[1]}.`); next(); return done(true); }
     const rows = (F.rows || []).filter((r) => r && r.d && !ROUTINE.has(r.k)).slice().sort((p, q) => (q.d + (q.t || "")).localeCompare(p.d + (p.t || ""))), top = rows[0];
     const kind = (r) => L.split(QG.KIND[r.k] || QG.KIND.update), day = (r) => md(QG.dayOf(r.d));
-    // the label follows the news points of the quick-trade score: under 5 = bad news counted, over 5 = good news counted
-    const np = x.newsPts, stance = !isNum(np) ? FLAT : np < 5 - 1e-9 ? BEAR : np > 5 + 1e-9 ? BULL : FLAT, bad = stance === BEAR && x.newsWhy ? L.split(x.newsWhy).map((q) => q.replace(/( \((?:key words|found by key words)\)): .*$/s, "$1").replace(/^(\d{4}-\d\d-\d\d)/, (d) => md(QG.dayOf(d)))) : null;
-    const text = [[], []], link = [];
     if (top && QG.dayOf(top.d) > from) {
       const [p, q] = kind(top), form = top.f ? ` (${top.f})` : "";
-      text[0].push(`${day(top)}${top.t ? ` ${top.t}` : ""}: ${p}${form}, filed with the ${src}.`); text[1].push(`${day(top)}${top.t ? ` ${top.t}` : ""}: ${q}, an official paper${form} at the ${src}.`);
-      if (top.u) link.push([top.u, "Open the filing", "Open the paper"]);
+      say(`${day(top)}${top.t ? ` ${top.t}` : ""}: ${p}${form}, filed with the ${src}.`, `${day(top)}${top.t ? ` ${top.t}` : ""}: ${q}, an official paper${form} at the ${src}.`);
     } else {
       const was = top ? [` (latest: ${kind(top)[0]}, ${day(top)})`, ` (the latest: ${kind(top)[1]}, ${day(top)})`] : ["", ""];
-      text[0].push(`No material filing found in the last 5 trading days${was[0]}.`); text[1].push(`No important official paper found in the last 5 trading days${was[1]}.`);
-      if (top && top.u) link.push([top.u, "Open the filing", "Open the paper"]);
+      say(`No material filing found in the last 5 trading days${was[0]}.`, `No important official paper found in the last 5 trading days${was[1]}.`);
     }
-    if (bad) { text[0].push(`${bad[0].replace(/\.$/, "")}.`); text[1].push(`${bad[1].replace(/\.$/, "")}.`); }
-    else if (x.due && x.due.date) { text[0].push(`Results due ${x.due.sure ? "on" : "around"} ${mdy(x.due.date)}.`); text[1].push(`Its next results come out ${x.due.sure ? "on" : "around"} ${mdy(x.due.date)}.`); }
-    return { key: "news", stance, tags: [src], text: [text[0].join(" "), text[1].join(" ")], link };
+    if (top && top.u && !link.some((q) => q[0] === top.u)) link.push([top.u, "Open the filing", "Open the paper"]);
+    next();
+    return done(false, src);
   }
 
   // ------------------------------------------------------------------ the one-sentence headline (never longer than 95 characters)
@@ -209,35 +219,35 @@
     const by = Object.fromEntries(rows.map((r) => [r.key, r])), pick = (s) => ORDER.filter((q) => by[q] && by[q].stance === s && !by[q].none).map((q) => SAY[q === "ma" && by.ma.pairs.some((p) => p.fresh && p.side === (s === BULL ? 1 : -1)) ? "cross" : q][s]);
     const weak = !!(by.vol && by.vol.weak), up = pick(BULL), dn = pick(BEAR), any = rows.some((r) => !r.none && r.key !== "news");
     if (!any) return ["Not enough price history for daily signals yet", "There are not enough daily prices yet to say anything"];
-    const pro = (u, d, w) => {
+    const pro = (u, d, w, most) => {
       const plural = (xs) => xs.length > 1 || xs[0][1];
       if (u.length && d.length) return `${cap(list(u.map((q) => q[0])))} contrast${plural(u) ? "" : "s"} with ${list(d.map((q) => q[0]).concat(w ? ["weak volume"] : []))}`;
       const one = u.length ? u : d;
       if (one.length) return `${cap(list(one.map((q) => q[0])))}${w ? ` on weak volume` : ""}, with no ${u.length ? "bearish" : "bullish"} signal`;
       const why = [by.ma && !by.ma.none ? "moving averages show no direction" : "", by.boll && !by.boll.none ? "RSI is not extreme" : "", by.vol && !by.vol.none ? (w ? "volume is weak" : "volume shows no pressure") : ""].filter(Boolean);
-      return why.length ? `No clear signal: ${list(why)}` : "No clear signal: too little price history so far";
+      return why.length ? `No clear signal: ${list(why.slice(0, most))}` : "No clear signal: too little price history so far";
     };
-    const simple = (u, d, w) => {
+    const simple = (u, d, w, most) => {
       const few = "few shares are changing hands";
       if (u.length && d.length) return `${cap(list(u.map((q) => q[2])))}, but ${list(d.map((q) => q[2]).concat(w ? [few] : []))}`;
       const one = u.length ? u : d;
       if (one.length) return `${cap(list(one.map((q) => q[2])))}${w ? `, but ${few}` : `, and nothing here points ${u.length ? "down" : "up"}`}`;
       const why = [by.ma && !by.ma.none ? "the averages show no direction" : "", by.vol && !by.vol.none ? (w ? few : "neither buyers nor sellers look stronger") : ""].filter(Boolean);
-      return why.length ? `Nothing clear: ${list(why)}` : "Nothing clear yet: there are too few days of prices so far";
+      return why.length ? `Nothing clear: ${list(why.slice(0, most))}` : "Nothing clear yet: there are too few days of prices so far";
     };
     const fit = (f) => {                                                       // the least telling parts go first, until it fits
-      let u = up.slice(0, 2), d = dn.slice(0, 2), w = weak;
+      let u = up.slice(0, 2), d = dn.slice(0, 2), w = weak, most = 3;
       for (;;) {
-        const s = f(u, d, w);
+        const s = f(u, d, w, most);
         if (s.length <= CAP) return s;
-        if (d.length > 1 && d.length >= u.length) d = d.slice(0, -1); else if (u.length > 1) u = u.slice(0, -1); else if (w) w = false; else return s.slice(0, CAP).replace(/[\s,;:]+\S*$/, "");
+        if (d.length > 1 && d.length >= u.length) d = d.slice(0, -1); else if (u.length > 1) u = u.slice(0, -1); else if (!u.length && !d.length && most > 1) most--; else if (w) w = false; else return s;
       }
     };
     return [fit(pro), fit(simple)];
   }
 
   /* x: { market, fund, P (daily file, today's live bar added when there is one), live (is the last bar today's unfinished one), full (the
-     official daily file, for the volume), thin, r (the stock page's data, for its price step), plan, filings, newsPts, newsWhy, due } */
+     official daily file, for the volume), thin, r (the stock page's data, for its price step), plan, filings, news, due } */
   function build(x) {
     const d = x.P && x.P.d;
     if (!d || !d.c || !d.c.length) return null;
@@ -264,6 +274,7 @@
   // ------------------------------------------------------------------ words explained (one sentence each)
   const TERMS = [
     ["MA5, MA20 …", "Moving average: the mean closing price of the last 5, 20, … trading days.", "The average closing price of the last 5, 20, … trading days; it smooths out the daily ups and downs."],
+    ["With dividends taken off", "Averages, bands and RSI use closes lowered by the dividends paid since, so a payout is not read as a fall; on a dividend payer they are a little lower than averages of the plain prices.", "When a company pays a dividend, its price drops by about that amount. The averages here take that out, so a payout doesn't look like a fall. That makes them a little lower than on some other sites."],
     ["Golden cross / death cross", "A shorter moving average crossing above (golden) or below (death) a longer one.", "Golden cross: the short average climbs above the long one, so prices have been rising lately; death cross: the opposite."],
     ["Bollinger Band", "The 20-day average plus and minus two standard deviations of the closing price; %B is where the price sits between the two (0 = lower, 1 = upper).", "The range the price has mostly stayed in over the last 20 days; above the top or below the bottom is unusual."],
     ["RSI(12)", "Relative strength index over 12 days (0–100): average gain against average loss; above 70 is called overbought, below 30 oversold.", "A 0-to-100 gauge of how fast the price rose or fell in the last 12 days; over 70 means up very fast, under 30 means down very fast."],
@@ -277,7 +288,7 @@
     ["Bands and RSI: close above the upper band and RSI(12) above 70 = Bearish; below the lower band with RSI(12) below 30 and rising = Bullish; else Neutral.", "Range and RSI: above the range with RSI(12) over 70 = Bearish (it rose very fast). Below the range with RSI(12) under 30 and turning up = Bullish. Else Neutral."],
     ["Volume: CMF-20 of at least +0.05 = Bullish, −0.05 or lower = Bearish; Neutral when volume is under 0.7× usual or the stock is hardly traded.", "Volume: CMF-20 of +0.05 or more = Bullish, −0.05 or less = Bearish. Neutral when fewer than 0.7 times the usual shares traded, or when it is hardly traded at all."],
     ["Key levels: above every high of the previous 60 days = Bullish; below every low = Bearish; else Neutral.", "Key levels: higher than every price of the 60 days before = Bullish, lower than every one = Bearish. Else Neutral."],
-    ["News: follows the news points of the quick-trade score (under 5 of 10 = Bearish, over 5 = Bullish).", "News: follows the news points of the quick-trade score: under 5 of 10 = Bearish, over 5 = Bullish."],
+    ["News: the news points of the quick-trade score, without the point it takes off when results are due: 6.5 of 10 or more = Bullish, 3.5 or less = Bearish, else Neutral. One word alone in the headlines gives no label.", "News: the news points of the quick-trade score (without the point it takes off when results are due). 6.5 of 10 or more = Bullish, 3.5 or less = Bearish. Else Neutral. One good or bad word alone gives no label."],
   ];
 
   // ------------------------------------------------------------------ the card
@@ -332,13 +343,13 @@
       busy = true;
       try {
         const [bf, q, F] = await Promise.all([LV ? LV.bars(r0) : null, LV ? LV.quote(r0) : null, r0.is_etf ? null : json("filings.json"), LS ? LS.load([r0.market], false, r0.id) : null]);
-        const m = LV && bf ? LV.merge(P0, I0, bf, r0.market) : null, live = !!(m && m.daily), P = live ? m.P : P0, row = LS ? LS.row(r0.id) : null;
+        const m = LV && bf ? LV.merge(P0, I0, bf, r0.market, q) : null, live = !!(m && m.daily), P = live ? m.P : P0, row = LS ? LS.row(r0.id) : null;
         let plan = null;
         if (row && row.plan && window.QTUI) { try { const g = window.QTUI.priced(row); plan = { target: g.plan.target, t1: g.plan.t1, stop: g.plan.stop, label: g.label, score: g.score }; } catch (e) { plan = null; } }
         const liq = M.liquidity(r0, P0.d, I0), nw = (row || {}).nw || {}, np = ((row || {}).pts || {}).news;
         const F1 = F ? { rows: (F.securities || {})[r0.id] || [], checked: (F.checked || []).includes(r0.id), asked: (F.generated_utc || "").slice(0, 10) } : null;
         X = { r: r0, market: r0.market, fund: !!r0.is_etf, P, live, full: P0.d, thin: liq.low, plan,
-              filings: F1, newsPts: np, newsWhy: nw.pts && nw.pts[0] ? nw.pts[0][0] : null, due: (row || {}).due || null };
+              filings: F1, news: isNum(np) ? { at: np, pts: nw.pts || [], p: (nw.eq || {}).p, n: (nw.eq || {}).n } : null, due: (row || {}).due || null };
         B = build(X);
         if (!B) { el.innerHTML = ""; return; }
         const now = new Date(), S = LV ? LV.session(r0.market, now) : { name: "after" };
@@ -360,7 +371,7 @@
       if (a) { e.preventDefault(); go(a.dataset.go); return; }
       if (!b || !B) return;
       const key = b.dataset.act;
-      if (key === "news") { go(document.getElementById("news-card") ? "news-card" : "experts-card"); return; }
+      if (key === "news") { go("news-card"); return; }
       const on = b.getAttribute("aria-pressed") !== "true", row = B.rows.find((q) => q.key === key);
       document.dispatchEvent(new CustomEvent("pchart:focus", { detail: { id: r0.id, view: on ? view(row, X.P) : null } }));
       press(key, on);
@@ -372,6 +383,11 @@
       P0 = e.detail.P; I0 = e.detail.I; draw();
     };
     document.addEventListener("pchart:data", onData);
+    const onNone = (e) => {                                // no price file: the card says so instead of missing without a word
+      if (!document.body.contains(el)) { document.removeEventListener("pchart:none", onNone); return; }
+      if (e.detail && e.detail.id === r0.id && !B) el.innerHTML = `<div class="card tb"><div class="tb-head"><h2>${ICON}<span>Trading Signals Brief</span></h2></div><p>${e.detail.failed ? L("Unavailable: the price history could not be loaded.", "Not available right now: the prices could not be loaded. Try again in the chart above.") : L("Unavailable: no price history for this security yet.", "Not available yet: this site has no price history for it.")}</p></div>`;
+    };
+    document.addEventListener("pchart:none", onNone);
     const onChart = (e) => {                               // the reader changed the chart by hand: no pill is "on" any more
       if (!document.body.contains(el)) { document.removeEventListener("pchart:unfocus", onChart); return; }
       if (e.detail && e.detail.id === r0.id) press("", false);

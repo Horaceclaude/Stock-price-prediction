@@ -295,7 +295,7 @@ def test_prices_use_each_stocks_price_step(tmp_path):
              {"market": "HK", "price": 3.0, "etf": True, "values": [3.002]},
              {"market": "US", "price": 187.39, "values": [187.38999938964844]},
              {"market": "US", "price": 0.5123, "values": [0.5123]},
-             {"market": "US", "price": 123.455, "price_step": 0.005, "values": [123.455]},
+             {"market": "US", "price": 54.14, "price_step": 0.0005, "values": [54.14, 54.2365]},
              {"market": "US", "price": 123.45, "price_step": 0.05, "values": [123.455]}]      # never coarser than the table
     out = js("audit", {"ticks": cases}, tmp_path)["ticks"]
     assert out[0]["step"] == pytest.approx(0.005) and out[0]["decimals"] == 3
@@ -307,7 +307,7 @@ def test_prices_use_each_stocks_price_step(tmp_path):
     assert out[4]["step"] == pytest.approx(0.002) and out[4]["shown"] == ["3.002"]           # ETFs: their own table
     assert out[5]["step"] == pytest.approx(0.01) and out[5]["shown"] == ["187.39"]
     assert out[6]["step"] == pytest.approx(0.0001) and out[6]["shown"] == ["0.5123"]
-    assert out[7]["step"] == pytest.approx(0.005) and out[7]["shown"] == ["123.455"]         # half-cent prices kept whole
+    assert out[7]["step"] == pytest.approx(0.01) and out[7]["shown"] == ["54.14", "54.24"]   # US prices of a dollar and more: cents, whatever the source sends
     assert out[8]["step"] == pytest.approx(0.01)
 
 

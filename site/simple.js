@@ -19,6 +19,59 @@
   };
   const T = (k, a, b) => window.PLAIN.term(k, a, b);
 
+  // ------------------------------------------------------------------ what a reader types
+  // never changed without a word: a value outside sensible limits stays in its box, a short message under the box says what is
+  // allowed, and the page goes on with the value it had. o: { min, max, above (more than this), empty (what an empty box means; without
+  // it a number is needed), unit, keep (the value still used, as text or [Pro, Plain]) }
+  function check(text, o, bad) {
+    const t = String(text == null ? "" : text).trim(), f = (x) => x.toLocaleString("en-US", { maximumFractionDigits: 6 }) + (o.unit || "");
+    if (!t && !bad && "empty" in o) return { ok: true, v: o.empty };
+    const v = t === "" ? NaN : Number(t), low = isNum(o.above) ? v > o.above : !isNum(o.min) || v >= o.min;
+    if (isNum(v) && low && (!isNum(o.max) || v <= o.max)) return { ok: true, v };
+    const lim = isNum(o.above) ? `above ${f(o.above)}${isNum(o.max) ? ` and up to ${f(o.max)}` : ""}` : isNum(o.max) ? `from ${f(isNum(o.min) ? o.min : 0)} to ${f(o.max)}` : `of ${f(o.min)} or more`;
+    const k = Array.isArray(o.keep) ? o.keep : o.keep ? [o.keep, o.keep] : null;
+    return { ok: false, v: null, say: [`Enter a number ${lim}.${k ? ` The calculation still uses ${k[0]}.` : ""}`, `Please type a number ${lim}.${k ? ` Until then, ${k[1]} is used.` : ""}`] };
+  }
+  // a short message under a box (null takes it away). bad: the value is not used
+  function note(inp, say, bad) {
+    const at = inp.closest("label") || inp.parentElement;
+    let el = at.querySelector(".field-note");
+    if (!say) { if (el) el.remove(); inp.removeAttribute("aria-invalid"); return; }
+    if (!el) { el = document.createElement("span"); el.className = "field-note"; el.setAttribute("role", "status"); at.append(el); }
+    el.innerHTML = L(say[0], say[1]); el.classList.toggle("bad", !!bad);
+    if (bad) inp.setAttribute("aria-invalid", "true"); else inp.removeAttribute("aria-invalid");
+  }
+  // reads a box: { ok, v }. quiet: while someone is still typing no message appears, but an old one goes away when it is right again
+  function field(inp, o, quiet) {
+    const c = check(inp.value, o, !!(inp.validity && inp.validity.badInput));
+    if (c.ok) note(inp, null); else if (!quiet) note(inp, c.say, true);
+    return c;
+  }
+
+  // ------------------------------------------------------------------ the price a calculation starts from: the one in the page's header
+  // { price, live, day, when: [Pro, Plain] }; live: false = the last official close (the only one the nightly forecasts know)
+  const longDay = (iso) => { const t = Date.parse(iso + "T12:00:00Z"); return isFinite(t) ? new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : String(iso || ""); };
+  const lastClose = (r) => { const d = longDay(r.price_date); return { price: r.price, live: false, day: r.price_date, when: [`official close of ${d}`, `last closing price, ${d}`] }; };
+  function fromHeader(r, p) {
+    if (!p || !(p.price > 0) || p.kind === "close" || (p.kind === "last" && !p.at)) return lastClose(r);
+    const at = p.at, w = { live: [`latest delayed quote, ${at}`, `latest price, a little late, ${at}`], lunch: [`last trade before the lunch break, ${at}`, `last price before the lunch break, ${at}`], prov: [`provisional close, ${at}`, `closing price, not final yet, ${at}`],
+      last: [`last good price, ${at}`, `last good price, ${at}`], pre: [`pre-market price, ${at}`, `price before the opening, ${at}`], post: [`after-hours price, ${at}`, `price after the closing, ${at}`] }[p.kind] || [`price of ${at}`, `price of ${at}`];
+    return { price: p.price, live: true, day: p.date, when: w };
+  }
+  async function priceNow(r, fresh) {
+    const LV = window.LIVE, C = window.PAGECORE;
+    if (!LV || !C) return lastClose(r);
+    try { const q = await LV.quote(r, fresh); return q ? fromHeader(r, C.shown(r, q, null, null, LV.session(r.market))) : lastClose(r); } catch (e) { return lastClose(r); }
+  }
+
+  // draws a chart again when its place gets much wider or narrower (a phone that is turned), so that its letters keep their size
+  function onWidth(el, fn) {
+    if (el._width) removeEventListener("resize", el._width);
+    let w = el.clientWidth;
+    el._width = () => { if (!document.body.contains(el)) { removeEventListener("resize", el._width); return; } if (el.clientWidth && Math.abs(el.clientWidth - w) > 40) { w = el.clientWidth; fn(); } };
+    addEventListener("resize", el._width);
+  }
+
   // ------------------------------------------------------------------ grades and stars
   function grade(frac) {
     if (!isNum(frac)) return "–";
@@ -64,6 +117,7 @@
     return G[G.length - 1];
   }
   const LIGHT = { good: "🟢", ok: "🟡", warn: "🟠", bad: "🔴", info: "🔵" };
+  const limited = window.PAGECORE.limited;
   function verdictCard(r) {
     const sc = r.scorecard, fc = r.forecast, st = r.short_term || {}, H = st.horizons || {}, c = r.currency;
     const amt = r.market === "HK" ? 10000 : 1000, e = r.etf || {};
@@ -77,9 +131,11 @@
       "Avoid": ["bad", ["No: multiple warning signals", "No: too many warning signs"]],
     }[sc.rating] || ["info", [sc.rating, sc.rating]];
     const er = money(amt * fc.expected_total_return, c, 0), pb = pct(fc.prob_beat_cash), v95 = money(amt * fc.var_95, c, 0), am = money(amt, c, 0);
+    const lim = limited(sc) || ["", ""], dead = (sc.limits || []).some((x) => x.at_most === sc.score && x.at_most < 30) && r.traded_60 < 6;
+    if (dead) RA[1] = ["No: it hardly trades, so its price and this score say little", "No: almost nobody trades it, so its price says little and you could hardly sell it again"];
     rows.push([RA[0], ["Suitable to buy and hold for about one year?", "Should I buy it to keep for about a year?"], RA[1],
-      [`On ${am}: mean total return ${er} after one year; probability of outperforming cash ${pb}. 1-year 95% VaR (loss in a 1-in-20 bad year): about ${v95}.`,
-       `On ${am}, the average expectation is ${er} after a year (a ${pb} chance of beating a bank deposit). In a bad year (1 in 20) it could lose about ${v95}.`]]);
+      [`${lim[0] ? lim[0] + " " : ""}On ${am}: mean total return ${er} after one year; probability of outperforming cash ${pb}. 1-year 95% VaR (loss in a 1-in-20 bad year): about ${v95}.`,
+       `${lim[1] ? lim[1] + " " : ""}On ${am}, the average expectation is ${er} after a year (a ${pb} chance of beating a bank deposit). In a bad year (1 in 20) it could lose about ${v95}.`]]);
     // 2. quick trade
     const w = H["5"];
     if (w) {
@@ -117,24 +173,52 @@
       rows.push(["bad", ["Suitable for holding periods of months?", "Can I hold it for months?"], ["No: designed for holding periods of about one day", "No: it is built for trades of about a day"],
         dec ? [`Daily resets cost about ${dec} a year even if the index ends unchanged.`, `Resetting every day costs about ${dec} a year even if the index ends where it started.`] : ["Daily resets erode its value in volatile markets.", "Resetting every day makes it lose value in choppy markets."]]);
     }
-    const s = stars(r), two = (x, f = (y) => y) => L(f(x[0]), f(x[1]));
+    const two = (x, f = (y) => y) => L(f(x[0]), f(x[1]));
+    // the answers can be read at a glance; the reasons open with a tap
     return `<div class="card verdict"><h2>${L("Key conclusions", "The short answer")}</h2>
-      <table class="small verdict-table"><tbody>${rows.map(([l, q, a, why, id]) => `<tr${id ? ` id="${id}"` : ""}><td class="light">${LIGHT[l]}</td><td><b>${two(q, esc)}</b><div class="answer">${two(a, esc)}</div><div class="muted">${two(why)}</div></td></tr>`).join("")}</tbody></table>
-      <h3 style="margin-top:14px">${L("Section grades", "Report card")}</h3>${reportCard(sc)}
+      <div class="va-all">${rows.map(([l, q, a, why, id]) => `<details class="va"${id ? ` id="${id}"` : ""}><summary><span class="light" aria-hidden="true">${LIGHT[l]}</span><span class="va-t"><span class="va-q">${two(q, esc)}</span> <span class="answer">${two(a, esc)}</span></span></summary><div class="muted small">${two(why)}</div></details>`).join("")}</div>
+      <p class="small muted va-tip">${L("Select a row for its reasons.", "Tap an answer to see why.")}</p></div>`;
+  }
+  // the grades of the 1-year score's parts and the price against the value estimate
+  function gradesCard(r) {
+    const sc = r.scorecard, s = stars(r);
+    return `<div class="card"><h2>${L("Section grades", "Report card")}</h2>${reportCard(sc)}
       ${s ? L.p(`<b>Price to fair value:</b> <span class="stars">${s.text}</span> ${s.gap >= 0 ? `about ${pct(s.gap)} below` : `about ${pct(-s.gap)} above`} the fair-value estimate, relative to this market's typical gap. Its ${T("uncertainty", "uncertainty")} is <b>${esc(s.unc)}</b>, so 5 stars requires a discount of ${pct(s.D)}: the ${T("margin_of_safety", "margin of safety")} against estimation error.${s.unc === "Extreme" && s.gap > 0.5 ? ` <b>Caution:</b> a price this far below the estimate often means the market anticipates problems not yet visible in the accounts (such as bad loans or debts), so treat these stars with great caution.` : ""}`,
         `<b>Price vs our value estimate:</b> <span class="stars">${s.text}</span> ${s.gap >= 0 ? `about ${pct(s.gap)} below` : `about ${pct(-s.gap)} above`} our estimate of what a share is worth (compared with the typical gap in this market). Because its ${T("uncertainty", "uncertainty")} is <b>${esc(s.unc)}</b>, 5 stars needs a ${pct(s.D)} discount: a ${T("margin_of_safety", "margin of safety")} in case the estimate is wrong.${s.unc === "Extreme" && s.gap > 0.5 ? ` <b>Careful:</b> a price this far below our estimate often means the market expects problems the accounts don't show yet (such as bad loans or debts), so treat these stars with great caution.` : ""}`, "small") : ""}
       ${L.p("Derived only from the models and public data described on this page, without knowledge of the reader's circumstances; not personal advice.", "Based only on the models and public data described on this page. It doesn't know your situation, so it isn't personal advice.", "small muted")}</div>`;
   }
 
   // ------------------------------------------------------------------ a meaning for every equation's result
+  // every method's result: the nightly file's, and the two this site works out itself on the "1 year" tab (Eq 61 and 62, position size)
+  function results(r) {
+    const out = Object.assign({}, r.equations), si = r.sizing_inputs || {}, p = (((r.scorecard || {}).sizing || {}).profiles || {}).balanced || {}, den = si.sigma2 + Math.max(si.param_var || 0, 0);
+    if (out["31"] && out["31"].detail && r.is_etf) {
+      const x = mix(r), d = Object.assign({}, out["31"].detail);
+      if (isNum(x.merged)) { delete d["w_cross-sectional model"]; d.w_prior = x.weights.find(([k]) => k === "prior")[1]; out["31"] = Object.assign({}, out["31"], { detail: d }); }
+    }
+    if (!out["61"]) out["61"] = den > 0 && isNum(si.mu_excess) ? { status: "used", value: si.mu_excess / den } : { status: "not available" };
+    if (!out["62"]) out["62"] = si.es99 > 0 && p.es_budget > 0 ? { status: "used", value: p.es_budget / si.es99, detail: { es_budget: p.es_budget, es_99: si.es99 } } : { status: "not available" };
+    return out;
+  }
+  // the steps from the opinions to the expected return on the 1-year tab: the models mix middle results (log returns); the average is
+  // higher by half of the swings squared. For funds the ranking model has no opinion: the nightly run gives its weight to the required
+  // return itself, so the two are one here. { prior, half, post, total, weights: [[key, weight]], merged }
+  function mix(r) {
+    const f = r.forecast || {}, s = (f.volatility || {}).sigma_1y, w = Object.assign({}, f.view_weights), X = "cross-sectional model";
+    let merged = null;
+    if (r.is_etf && isNum(w[X]) && !f.alpha_cross_sectional) { merged = w[X]; w.prior = (w.prior || 0) + w[X]; delete w[X]; }
+    const half = isNum(s) ? s * s / 2 : null;
+    return { required: f.prior_expected_return, prior: isNum(half) && isNum(f.prior_expected_return) ? Math.log(1 + f.prior_expected_return) - half : null, half, sigma: s, post: f.posterior_log_mean, total: f.expected_total_return, weights: Object.entries(w), merged };
+  }
   function explain(n, e, r) {
+    const off = r.scorecard && r.scorecard.sizing && r.scorecard.sizing.allowed === false ? esc(r.scorecard.rating) : "";      // a rating that allows no purchase
     const W = window.WORDS, v = e.value, d = e.detail || {}, c = r.currency, P = (x, k = 0, s = false) => pct(x, k, s);
     if (e.status === "not applicable" || e.status === "not available") return e.note ? W.show(e.note) : L("No data for this security.", "No data for this stock.");
     if (e.status === "market level") return L("Measured at the market level, not per security: see the Track record page.", "Measured for the whole market, not for one stock: see the Track record page.");
     if (e.status === "portfolio level") return L("Applied when constructing a multi-asset portfolio: see Invest my money.", "Used when building a portfolio of several holdings: see Invest my money.");
     const it = r.is_etf ? "fund" : "stock";
     const vsP = (x) => (isNum(x) && r.price ? (x > r.price ? P(x / r.price - 1, 0, true) + " above" : P(1 - x / r.price) + " below") : null);
-    const fvCmp = (x, plain) => { const t = vsP(x); return t ? (plain ? ` (${t} today's price)` : ` (${t} the current price)`) : ""; };
+    const fvCmp = (x, plain) => { const t = vsP(x); return t ? (plain ? ` (${t} the last closing price)` : ` (${t} the last close)`) : ""; };
     const N = (x, k = 1) => Number(x).toFixed(k);
     switch (n) {
       case 1: return L(`Annualised mean return over the past year ${P(Math.expm1(v), 0, true)}; annualised volatility ${P(d.vol_annual)}.`,
@@ -176,14 +260,15 @@
       case 28: return L(`Simulated 1-year distribution: mean ${P(v, 1, true)}; probability of a higher price ${P(d.prob_price_up)}.`, `Across thousands of simulated years, the average result is ${P(v, 1, true)}; the chance the price ends higher is ${P(d.prob_price_up)}.`);
       case 29: return L(`1-year 99% expected shortfall (mean of the worst 1 in 100 simulated years): about ${P(v)}.`, `In the worst 1 in 100 simulated years, the average loss is about ${P(v)}.`);
       case 30: return L(`3-year Sharpe ratio: ${N(v, 2)} (above 1 excellent, about 0.5 typical, below 0 poor).`, `Over the last 3 years it earned ${N(v, 2)} units of return for each unit of risk (above 1 is excellent, about 0.5 typical, below 0 poor).`);
-      case 31: return L(`Black-Litterman combination of the required return with every tested view: expected return of about ${P(Math.expm1(v), 1, true)} for the year.`, `Combining the normal required return with every tested opinion gives an expected return of about ${P(Math.expm1(v), 1, true)} for the year.`);
+      case 31: { const m = P(Math.expm1(v), 1, true), a = P((r.forecast || {}).expected_total_return, 1, true);
+        return L(`Black-Litterman combination of the required return with every tested view: median return of about ${m} for the year; adding half the variance gives the expected (mean) return of ${a} shown on the 1-year tab.`, `Mixing the normal required return with every tested opinion gives about ${m} in the middle case for the year. The average is higher, ${a}, because a few very good years pull it up: that is the number on the 1-year tab.`); }
       case 34: return L("Price impact per million traded: lower means more liquid.", "How much the price moves per million traded: lower means easier to buy and sell without moving the price.");
       case 35: return L(`Last month's return: ${P(-v, 1, true)}. Very short-horizon moves have tended to partly reverse.`, `Last month it moved ${P(-v, 1, true)}. Very short-term moves have tended to partly reverse.`);
       case 36: return L(`Idiosyncratic volatility (not explained by the market or style factors): about ±${P(v)} annualised.`, `The part of its swings that the market and style factors don't explain: about ±${P(v)} a year.`);
       case 37: return L(`Current ROE ${P(d.roe_now, 1)}, expected to revert toward ${P(v, 1)} (peer norm).`, `Return on shareholders' money is ${P(d.roe_now, 1)} now and is expected to drift toward ${P(v, 1)} (typical for similar companies).`);
       case 38: return L(`Cross-sectional forecast of next year's earnings: about ${big(v, c)}.`, `A model trained on thousands of companies expects next year's profit of about ${big(v, c)}.`);
       case 39: { const s = d.spread_vs_cost_of_equity, gap = isNum(s) ? (s >= 0 ? P(s, 1) + " above" : P(-s, 1) + " below") : null, gapP = isNum(s) ? (s >= 0 ? P(s, 1) + " more" : P(-s, 1) + " less") : null;
-        return L(`Implied cost of capital at the current price: about ${P(v, 1)} a year${gap ? `, ${gap} the cost of equity` : ""}.`, `At today's price, its expected profits imply a return of about ${P(v, 1)} a year${gapP ? `, ${gapP} than investors normally require` : ""}.`); }
+        return L(`Implied cost of capital at the last close: about ${P(v, 1)} a year${gap ? `, ${gap} the cost of equity` : ""}.`, `At the last closing price, its expected profits imply a return of about ${P(v, 1)} a year${gapP ? `, ${gapP} than investors normally require` : ""}.`); }
       case 40: return L(`Equity risk premium of this market over the risk-free rate: about ${P(v, 1)} a year.`, `Shares in this market are expected to beat a bank deposit by about ${P(v, 1)} a year (the market risk premium).`);
       case 41: return v > 0 ? L(`Country risk premium: ${P(v, 1)} a year.`, `Extra yearly return demanded for country risk: ${P(v, 1)}.`) : L("No additional country risk premium relative to the home market.", "No extra country risk compared with the home market.");
       case 42: return L(`Accruals (earnings not backed by cash flow) relative to assets: ${P(v, 1)}${v > 0.05 ? " (high: a warning signal)" : " (unproblematic)"}.`, `Profit not backed by cash, compared with its assets: ${P(v, 1)}${v > 0.05 ? " (high: a warning sign)" : " (fine)"}.`);
@@ -202,6 +287,9 @@
         : L(`Days to cover: about ${N(v)} days of average volume to buy back all short positions.`, `It would take about ${N(v)} days of normal trading to buy back all the shares sold short.`);
       case 55: return Math.abs(v) < 1e-9 ? L("No signal passed the out-of-sample tests in this market, so the cross-sectional model has no view (the forecast rests on the required return).", "No signal passed the honest tests in this market, so the stock-ranking model has no view (the forecast rests on the required return).")
         : L(`Cross-sectional model alpha: ${P(v, 1, true)} relative to a typical stock over a year (partial weight, in line with its tested accuracy).`, `The stock-ranking model's view: ${P(v, 1, true)} versus a typical stock over a year (only partly trusted, as tested).`);
+      case 61: return v > 0 ? L(`Full Kelly weight: ${P(v)} of the portfolio (expected return above cash ÷ variance). ${off ? `Not used while the rating is ${off}: the size is then zero.` : "The 1-year tab uses only a fraction of it."}`, `The Kelly formula would put ${P(v)} of your money into it (expected gain above a deposit, divided by the risk). ${off ? `It is not used while the rating is ${off}: then the suggested size is zero.` : "The 1-year tab uses only a part of that."}`)
+        : L("Full Kelly weight: zero, because the expected return does not exceed cash after transaction costs.", "The Kelly formula says to put nothing into it, because the expected gain does not beat a safe deposit after trading costs.");
+      case 62: return L(`Expected-shortfall budget: at most ${P(v)} of the portfolio in the balanced profile, so that a 1-in-100 year in this security costs the portfolio at most ${P((e.detail || {}).es_budget)}.`, `The very-bad-year limit: at most ${P(v)} of your money for the balanced profile, so that a 1-in-100 bad year in this ${it} costs you at most ${P((e.detail || {}).es_budget)} of all your money.`);
       case 63: return L(`Round-trip transaction cost: about ${P(v, 2)} of the position (spread plus fees${r.market === "HK" && !r.is_etf ? " and stamp duty" : ""}).`, `Buying and later selling once costs about ${P(v, 2)} of the amount (price gap between buyers and sellers, plus fees${r.market === "HK" && !r.is_etf ? " and stamp duty" : ""}).`);
       case 64: return L(`Largest 1-day return of the last month: ${P(v, 1, true)}. Lottery-like stocks have tended to underperform afterwards.`, `Its biggest one-day jump last month: ${P(v, 1, true)}. Stocks with lottery-like jumps have tended to do worse later.`);
       case 65: return L(`Price at ${P(v)} of its 52-week high${v > 0.95 ? " (near the high, historically a positive signal)" : ""}.`, `The price is ${P(v)} of its highest level in the past year${v > 0.95 ? " (near the top, which has tended to be a good sign)" : ""}.`);
@@ -228,7 +316,7 @@
   const STATUS_ICON = { "used": "✅", "not applicable": "➖", "not available": "⚠️", "market level": "🌐", "portfolio level": "🧺" };
   const STATUS_TITLE = { "used": ["Used", "Used"], "not applicable": ["Not applicable", "Doesn't apply"], "not available": ["Not available", "No data"], "market level": ["Market level", "For the whole market"], "portfolio level": ["Portfolio level", "For a whole portfolio"] };
   function coverageLine(r) {
-    const vals = Object.values(r.equations || {});
+    const vals = Object.values(results(r));
     const cnt = (s) => vals.filter((e) => e.status === s).length;
     const u = cnt("used"), na = cnt("not applicable"), nv = cnt("not available"), mp = cnt("market level") + cnt("portfolio level");
     return L.p(`<b>${u}</b> methods computed for this ${r.is_etf ? "fund" : "stock"} ✅, <b>${na}</b> not applicable ➖ (reason shown), <b>${nv}</b> without sufficient data ⚠️, and <b>${mp}</b> applied at market or portfolio level 🌐🧺.`,
@@ -335,5 +423,5 @@
     return L(esc(`${x.rating} rating, ${risk ? risk[0] : ""}, ${kind[0]}`), esc(`${x.rating} rating, ${risk ? risk[1] : ""}, ${kind[1]}`));
   }
 
-  window.SIMPLE = { verdictCard, reportCard, stars, grade, explain, coverageLine, STATUS_ICON, STATUS_TITLE, proGuide, howToBuy, holdingReason };
+  window.SIMPLE = { mix, check, note, field, onWidth, priceNow, fromHeader, lastClose, longDay, results, verdictCard, gradesCard, reportCard, stars, grade, explain, coverageLine, STATUS_ICON, STATUS_TITLE, proGuide, howToBuy, holdingReason };
 })();

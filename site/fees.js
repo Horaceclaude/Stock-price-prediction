@@ -16,6 +16,9 @@
   const exchangeDefault = (r) => (r.market === "HK" ? (stamped(r) ? HK_STAMP : 0) + HK_LEVIES : 0.0000103);
   const stamped = (r) => r.market === "HK" && ((r.short_term || {}).stamp_duty !== false) && !r.is_etf;
   const kindKey = (r) => (r.market === "HK" ? (stamped(r) ? "exchange_stamp" : "exchange_nostamp") : "exchange");
+  // the highest and lowest values that make sense; anything else is refused with a message (and ignored if an older visit saved it)
+  const LIMIT = { position: () => [1, 1e9], minComm: (r) => [0, r.market === "HK" ? 5000 : 500], brokerage: () => [0, 0.05], exchange: () => [0, 0.05] };
+  const fits = (r, k, v) => { const [a, b] = LIMIT[k](r); return isNum(v) && v >= a && v <= b; };
   const KEY = (m) => "fees:" + m;
   let store = null;                                   // the browser's localStorage, or a plain object in tests
   function storage() {
@@ -36,14 +39,14 @@
     const d = defaults(r);
     let saved = {};
     try { saved = JSON.parse(storage().getItem(KEY(r.market)) || "{}") || {}; } catch (e) { saved = {}; }
-    const pick = (k, sk) => (isNum(saved[sk || k]) && saved[sk || k] >= 0 ? saved[sk || k] : d[k]);
+    const pick = (k, sk) => (fits(r, k, saved[sk || k]) ? saved[sk || k] : d[k]);
     return { position: pick("position"), minComm: pick("minComm"), brokerage: pick("brokerage"), exchange: pick("exchange", kindKey(r)) };
   }
   function set(r, s) {
     let saved = {};
     try { saved = JSON.parse(storage().getItem(KEY(r.market)) || "{}") || {}; } catch (e) { saved = {}; }
-    for (const k of ["position", "minComm", "brokerage"]) if (isNum(s[k]) && s[k] >= 0) saved[k] = s[k];
-    if (isNum(s.exchange) && s.exchange >= 0) saved[kindKey(r)] = s.exchange;
+    for (const k of ["position", "minComm", "brokerage"]) if (fits(r, k, s[k])) saved[k] = s[k];
+    if (fits(r, "exchange", s.exchange)) saved[kindKey(r)] = s.exchange;
     storage().setItem(KEY(r.market), JSON.stringify(saved));
   }
   function reset(r) { storage().removeItem(KEY(r.market)); }
@@ -139,38 +142,39 @@
       </div>
       <div class="small fee-sum"></div></div>`;
   }
-  function summary(r, S0) {
+  // from: which price it starts from, SIMPLE.priceNow() or SIMPLE.lastClose()
+  function summary(r, from) {
+    const S0 = from ? from.price : null, [wa, wb] = from ? [`above the ${from.live ? "current price" : "last close"}, `, from.live ? "above the price now, " : "above the last closing price, "] : ["above the current ", "above the price of "];
     const L = window.L, x = get(r), c = r.currency || "", rt = roundTrip(r, x), be = breakeven(r, x, S0);
     const money = (v, d = 2) => (isNum(v) ? c + " " + v.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : "–");
     if (!be.shares) { const lot = `${be.lot.toLocaleString()} shares ≈ ${money(be.lotValue, 0)}`;
       return L(`<b>${money(x.position, 0)} is below one board lot</b> (${lot}), so no shares can be bought.`, `<b>${money(x.position, 0)} is less than one board lot</b> (${lot}), so it can't buy any shares.`); }
     const n = be.shares.toLocaleString(), lots = be.lot > 1 ? ` (${be.shares / be.lot} board lot${be.shares / be.lot === 1 ? "" : "s"})` : "", rc = (100 * be.cost.pct).toFixed(2) + "%", dut = r.market === "HK" && stamped(r);
     const px = M.price(r, be.price), g = (100 * be.gain).toFixed(2) + "%", now = M.price(r, S0 == null ? r.price : S0, { snap: true });
-    return L(`Purchases <b>${n} shares</b>${lots} for about ${money(be.buy, 0)}. Round-trip cost <b>${rc}</b> (${money(be.cost.money)}: spread ${money(be.cost.spread)}, brokerage ${money(be.cost.brokerage)}${be.cost.minBinds ? " (minimum commission binding)" : ""}, fees${dut ? " and stamp duty" : ""} ${money(be.cost.exchange)}). <b>Break-even selling price ${px}</b>: the bid must reach it or higher for a net gain, <b>${g}</b> above the current ${now}.`,
-      `Buys <b>${n} shares</b>${lots} for about ${money(be.buy, 0)}. Buying and later selling once costs <b>${rc}</b> (${money(be.cost.money)}: price gap ${money(be.cost.spread)}, broker's fee ${money(be.cost.brokerage)}${be.cost.minBinds ? " (the smallest fee applies)" : ""}, fees${dut ? " and stamp duty" : ""} ${money(be.cost.exchange)}). <b>Break-even selling price ${px}</b>: you need to sell at this price or higher (the price a buyer pays you) to make anything, <b>${g}</b> above today's ${now}.`);
+    return L(`Purchases <b>${n} shares</b>${lots} for about ${money(be.buy, 0)}. Round-trip cost <b>${rc}</b> (${money(be.cost.money)}: spread ${money(be.cost.spread)}, brokerage ${money(be.cost.brokerage)}${be.cost.minBinds ? " (minimum commission binding)" : ""}, fees${dut ? " and stamp duty" : ""} ${money(be.cost.exchange)}). <b>Break-even selling price ${px}</b>: the bid must reach it or higher for a net gain, <b>${g}</b> ${wa}${now}.`,
+      `Buys <b>${n} shares</b>${lots} for about ${money(be.buy, 0)}. Buying and later selling once costs <b>${rc}</b> (${money(be.cost.money)}: price gap ${money(be.cost.spread)}, broker's fee ${money(be.cost.brokerage)}${be.cost.minBinds ? " (the smallest fee applies)" : ""}, fees${dut ? " and stamp duty" : ""} ${money(be.cost.exchange)}). <b>Break-even selling price ${px}</b>: you need to sell at this price or higher (the price a buyer pays you) to make anything, <b>${g}</b> ${wb}${now}.`);
   }
   // wire a block made by controls(); every block on the page follows the same settings
   function bind(el, r, onChange) {
     const box = el && el.querySelector("[data-fees]");
     if (!box) return () => {};
-    const read = () => {
-      const v = (k) => { const i = box.querySelector(`[data-f="${k}"]`); return i ? parseFloat(i.value) : NaN; };
-      const s = {};
-      if (isNum(v("position"))) s.position = Math.max(0, v("position"));
-      if (isNum(v("minComm"))) s.minComm = Math.max(0, v("minComm"));
-      if (isNum(v("brokerage"))) s.brokerage = Math.max(0, v("brokerage") / 100);
-      if (isNum(v("exchange"))) s.exchange = Math.max(0, v("exchange") / 100);
-      set(r, s);
+    // one box is read at a time: a value outside the limits stays in its box with a message, and the costs stay as they were
+    const read = (e) => {
+      const i = e.target, k = i.dataset.f, share = k === "brokerage" || k === "exchange", [lo, hi] = LIMIT[k](r), c = r.currency || "", now = get(r)[k];
+      const keep = share ? +(now * 100).toFixed(5) + "%" : `${c} ${now.toLocaleString("en-US")}`, S = root && root.SIMPLE;
+      const q = S && S.field ? S.field(i, { min: share ? lo * 100 : lo, max: share ? hi * 100 : hi, unit: share ? "%" : "", keep }) : { ok: isNum(parseFloat(i.value)), v: parseFloat(i.value) };
+      if (!q.ok) return;
+      set(r, { [k]: share ? q.v / 100 : q.v });
       if (typeof document !== "undefined") document.dispatchEvent(new CustomEvent("fees:change", { detail: { market: r.market } }));
     };
     box.querySelectorAll("[data-f]").forEach((i) => { i.onchange = read; });
     const rb = box.querySelector("[data-f-reset]");
-    if (rb) rb.onclick = () => { reset(r); if (typeof document !== "undefined") document.dispatchEvent(new CustomEvent("fees:change", { detail: { market: r.market } })); };
+    if (rb) rb.onclick = () => { reset(r); if (typeof document !== "undefined") document.dispatchEvent(new CustomEvent("fees:change", { detail: { market: r.market, reset: true } })); };
     const sync = (e) => {
       if (!document.body.contains(box)) { document.removeEventListener("fees:change", sync); return; }
       if (e && e.detail && e.detail.market !== r.market) return;
-      const x = get(r);
-      const put = (k, val) => { const i = box.querySelector(`[data-f="${k}"]`); if (i && document.activeElement !== i) i.value = val; };
+      const x = get(r), anew = !!(e && e.detail && e.detail.reset);
+      const put = (k, val) => { const i = box.querySelector(`[data-f="${k}"]`); if (i && document.activeElement !== i && (anew || !i.hasAttribute("aria-invalid"))) { i.value = val; if (root.SIMPLE && root.SIMPLE.note) root.SIMPLE.note(i, null); } };
       put("position", x.position); put("minComm", x.minComm); put("brokerage", p2(x.brokerage, 4)); put("exchange", p2(x.exchange, 5));
       if (onChange) onChange(x);
     };
@@ -178,7 +182,7 @@
     return () => document.removeEventListener("fees:change", sync);
   }
 
-  const API = { defaults, get, set, reset, isDefault, roundTrip, breakeven, tradeValue, afterCosts, cdfAt, controls, summary, bind, useStorage, stamped };
+  const API = { LIMIT, defaults, get, set, reset, isDefault, roundTrip, breakeven, tradeValue, afterCosts, cdfAt, controls, summary, bind, useStorage, stamped };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   if (root) root.FEES = API;
 })(typeof window !== "undefined" ? window : null);

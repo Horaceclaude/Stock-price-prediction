@@ -52,26 +52,12 @@ jobs:
   live:
     needs: gate
     if: needs.gate.outputs.go == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 355
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      SPP_PHASE: ${{ vars.UNIVERSE_PHASE || 'phase1' }}
-      SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL || vars.SEC_CONTACT_EMAIL }}   # the SEC asks automated readers for a contact address
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            engine
-            scripts
-            site
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install
-        run: pip install requests==2.34.2
-      - name: Keep the live prices and scores fresh
-        run: python scripts/live_keeper.py --out live --minutes "${{ inputs.minutes || '345' }}" --after "${{ inputs.after }}"
+    uses: ./.github/workflows/live_run.yml
+    with:
+      after: ${{ inputs.after }}
+      minutes: ${{ inputs.minutes }}
+    secrets:
+      contact: ${{ secrets.SEC_CONTACT_EMAIL || vars.SEC_CONTACT_EMAIL }}   # the SEC asks automated readers for a contact address; hidden in the logs
 
   again:
     needs: live

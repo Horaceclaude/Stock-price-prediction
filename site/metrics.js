@@ -24,12 +24,12 @@
     for (const [up, t] of (etf ? HK_ETP_TICKS : HK_TICKS)) if (price < up) return t;
     return 5;
   }
-  // the step this stock's prices actually move in: the engine's price_step (from the last 40 days' prices, e.g. a US
-  // share whose trades print at half cents), never coarser than the exchange's table at today's price; before the
-  // engine sends it, the table alone
+  // the step a price is shown in, the smallest one that can be ordered. US prices of one dollar and more: whole cents (the price source also
+  // sends half cents and finer, made between buyers and sellers; nobody can order at those). Elsewhere the engine's price_step, from the
+  // prices of the last 40 days, never coarser than the exchange's table at today's price; without it, the table alone
   function step(r) {
     const s = r && r.price_step, t = tableTick(r && r.market, r && r.price, r && r.is_etf);
-    return isNum(s) && s > 0 ? Math.min(s, t) : t;
+    return isNum(s) && s > 0 && !(r.market === "US" && r.price >= 1) ? Math.min(s, t) : t;
   }
   function decimalsOf(x) {
     let d = 0;
@@ -99,6 +99,14 @@
   const HALF_BARS = { HK: 30, US: 42 };                 // and on a half day (Hong Kong 09:30-12:00, New York 09:30-13:00)
   const LOW_TURNOVER = { HK: 5e6, US: 1e6 };            // median daily value traded (local currency)
   // d: daily bars {c, v}; I: intraday bars {t, v, x}; returns the measures and whether trading is thin
+  // the first bar of the past year (365 days up to `end`, a day number; the last bar's day without one), or -1 when the prices don't
+  // reach back that far.
+  // One window for the key numbers and the signals card, so both name the same 52-week high and low
+  function yearFrom(t, end) {
+    const last = end || t[t.length - 1]; let i = t.length;
+    while (i > 0 && t[i - 1] > last - 365) i--;
+    return i < t.length && t[i] <= last - 355 ? i : -1;
+  }
   function liquidity(r, d, I) {
     const out = { turnover: null, empty: null, spread: (((r || {}).short_term) || {}).spread, low: false, why: [] };
     if (d && d.c && d.v) {
@@ -169,7 +177,7 @@
   }
 
   const API = { tableTick, step, decimals, decimalsOf, snap, fmt, price, listPrice, roundToStep, apart, volYear, volFor, volOwn, volPeriod,
-                liquidity, median, rankText, quickGate, signalToNoise, rate, rateHTML, MIN_N, DAYS };
+                liquidity, yearFrom, median, rankText, quickGate, signalToNoise, rate, rateHTML, MIN_N, DAYS };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   if (root) root.METRICS = API;
 })(typeof window !== "undefined" ? window : null);

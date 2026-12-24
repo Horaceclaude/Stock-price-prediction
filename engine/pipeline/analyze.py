@@ -239,6 +239,13 @@ def latest_fy(fund: pd.DataFrame) -> tuple[dict, dict, list[dict]]:
     return cur, prev, recs
 
 
+def traded_days(px: pd.DataFrame) -> int | None:
+    """On how many of the last 60 trading days the security changed hands: a price that nobody trades stands still, and the lists on the
+    website say so (thin() in site/pagecore.js). None: the price source sends no volumes for it."""
+    v = pd.to_numeric(px["volume"], errors="coerce") if "volume" in px else pd.Series(dtype=float)
+    return int((v.iloc[-60:] > 0).sum()) if (v > 0).any() else None
+
+
 def analyze(bundle: dict, ctx: dict) -> dict:
     meta = bundle["meta"]
     px = bundle["prices"]
@@ -259,7 +266,8 @@ def analyze(bundle: dict, ctx: dict) -> dict:
            "stale_days": int(meta.get("stale_days") or 0), "is_etf": is_etf,
            # the step its last 40 days' prices actually use (site/metrics.js shows prices to that many decimals)
            "price_step": MS.observed_step(px[["open", "high", "low", "close"]].iloc[-40:].to_numpy(float).ravel(),
-                                          MS.tick_size(meta["market"], float(price), etp))}
+                                          MS.tick_size(meta["market"], float(price), etp)),
+           "traded_60": traded_days(px)}
     if is_etf:
         out["etf"] = {"category": meta.get("etf_category"), "leverage": lev, "leveraged_inverse": li,
                       "covered_call": bool(meta.get("covered_call"))}
@@ -495,7 +503,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     financial = is_financial(meta, cur) if not is_etf else False
     lessor = (not financial and not is_etf) and is_lessor(meta, cur, bundle.get("report_info"))
     group = peer_group(meta, financial) if not is_etf else "ETF"
-    out.update({"financial": financial, "peer_group": group, "market_cap": _f(mcap),
+    out.update({"financial": financial, "peer_group": group, "market_cap": _f(mcap), "shares_per_receipt": meta.get("shares_per_receipt"),
                 "business_model": "leasing/financing" if lessor else ("financial" if financial else None),
                 "reporting_currency": cur.get("currency"), "fx_reporting_to_trading": _f(fx),
                 "fundamentals_source": cur.get("source"), "fiscal_year_end": str(pd.Timestamp(cur["period_end"]).date()) if cur else None})

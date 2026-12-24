@@ -387,6 +387,21 @@
              stop: isFinite(bS) ? event(0, 1) : null, take: isFinite(bT) ? event(2, 3) : null, up: event(4, 5) };
   }
 
+  // Did the site's own model keep its two promises on the days it was tested on: 80% of the ends inside its range, and 5% below its
+  // bad-case price? x: short_term.range_check[days]; each has the nightly run's Kupiec test (a result this far off by chance alone in
+  // fewer than 1 of 20 cases = not kept). With fewer than 100 tests, less than 5 bad cases are expected: twice as many could still be
+  // chance, so "kept" is not claimed. Returns { off: [names], few (bad cases), fewRange (ends outside the range), seen, due }
+  function promises(x) {
+    if (!x || !(x.n > 0) || typeof x.pass !== "boolean") return null;
+    const b = x.breach_05_rate, known = typeof b === "number" && isFinite(b), k = known ? Math.round(b * x.n) : null, off = [];
+    const ll = (p) => (x.n - k) * LN(1 - Math.min(Math.max(p, 1e-12), 1 - 1e-12)) + k * LN(Math.min(Math.max(p, 1e-12), 1 - 1e-12));
+    const miss = known && (typeof x.kupiec_05_pvalue === "number" ? x.kupiec_05_pvalue <= 0.05 : -2 * (ll(0.05) - ll(k / x.n)) > 3.8415), few = x.n * 0.05 < 5;
+    if (!x.pass) off.push(x.inside_rate < 0.8 ? "narrow" : "wide");
+    if (miss && b > 0.05) off.push("often");
+    if (miss && b < 0.05 && !few) off.push("rarely");
+    return { off, few: few || !known, fewRange: x.n * 0.2 < 5, seen: k, due: 0.05 * x.n };
+  }
+
   // ---------------------------------------------------------------- small helpers for the page
   // the price levels a plan uses, as prices
   function levels(opt) {
@@ -409,7 +424,7 @@
   }
 
   const api = { PLANS, BETA, JUMP, realBars, absBars, worstStretch, newBars, barsFromModel, barsFromReal, barsFromHistory, runPlans,
-                replay, accuracy, usualVar, pathVar, persistence, corrected, levels, sellCost, weekdaysBetween };
+                replay, accuracy, promises, usualVar, pathVar, persistence, corrected, levels, sellCost, weekdaysBetween };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.SELLCORE = api;
 })(typeof window !== "undefined" ? window : globalThis);

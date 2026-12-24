@@ -2,6 +2,7 @@
 
 Run by the "Diagnose data" workflow, which supplies the SEC contact setting:
     python scripts/diagnose_sec.py MA XOM AVGO ITW VRSN TD"""
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -9,7 +10,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from engine.data import fundamentals as F  # noqa: E402
+from engine.data import fundamentals as F, receipts as R  # noqa: E402
 from engine.data.http import Http  # noqa: E402
 
 http = Http()
@@ -41,3 +42,20 @@ for t in sorted(tickers):
     print("   parsed FY rows:\n", fy[["period_end", "revenue", "net_income", "shares_outstanding"]].to_string() if len(fy) else "   none")
     dei = facts.get("facts", {}).get("dei", {}).get("EntityCommonStockSharesOutstanding", {}).get("units", {}).get("shares", [])
     print("   dei shares (last 4):", [(r["end"], r["val"], r.get("form")) for r in dei[-4:]])
+    # US receipts: the words on the cover page and the ratio read from them
+    fl = F.sec_profile(http, cik[t]).get("filings") or {}
+    new = next(((f, a, d) for f, a, d in zip(fl.get("form", []), fl.get("accessionNumber", []), fl.get("primaryDocument", [])) if f in ("10-K", "20-F", "40-F") and d), None)
+    if new:
+        raw = http.get(f"https://www.sec.gov/Archives/edgar/data/{cik[t]}/{new[1].replace('-', '')}/{new[2]}", cache=False, timeout=120)
+        html = (raw or b"").decode("utf-8", errors="replace")
+        text = R.plain(html)
+        value = R.ratio(text) or R.ratio_in_text(R.plain(html, None))
+        at = text.lower().find("american depositary")
+        print(f"   RECEIPT {t} {new[0]} ratio={value if raw else 'NOT READ'} cover: {text[max(0, at - 40):at + 330] if 0 <= at < 12000 else '(no receipts named)'}")
+        if value is None:
+            whole = R.plain(html, None)
+            print("   SAID", t, [whole[max(0, m.start() - 90):m.end() + 60] for m in re.finditer(r"represent\w* [^.]{0,40}(?:shares?|stock)", whole, re.I) if re.search(r"\bAD[SR]s?\b|depositary", whole[max(0, m.start() - 90):m.end()], re.I)][:8])
+        if not len(df):
+            continue
+        fx = R.per_receipt(R.fix_counts(df), value if raw else None)
+        print("   COUNT", t, "filed", df["shares_outstanding"].tail(3).tolist(), "used", fx["shares_outstanding"].tail(3).tolist())

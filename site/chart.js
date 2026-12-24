@@ -33,11 +33,12 @@
     const l = (OVERLAYS.find((x) => x[0] === k) || [k, k])[1], n = (l.match(/\d+/) || [""])[0], cnt = COUNTS.includes(k) && BAR[unit];
     return [cnt ? `${l} (${BAR[unit]})` : l, k === "vwap" ? "average price paid that day (VWAP)" : k === "boll" ? "usual range (Bollinger)" : unit === "5-minute" ? `average of ${n} 5-minute bars` : `${n}-${BARS[unit] || "bar"} average${k === "ema20" ? ", newest count most" : ""}`];
   };
+  const PANE_NAME = { vol: ["Volume", "Volume (shares traded)"], rsi: ["RSI 14", "RSI 14"], rsi12: ["RSI 12", "RSI 12"], macd: ["MACD", "MACD"], stoch: ["Stochastic", "Stochastic"], atr: ["ATR 14", "Typical move (ATR 14)"], obv: ["OBV", "Running volume (OBV)"], cmf: ["CMF 20", "Money flow (CMF 20)"] };      // written into the panel
   const PANES = [["vol", "Volume", "Volume: how many shares were traded"], ["rsi", "RSI 14", "RSI 14: was it bought or sold hard lately?"], ["rsi12", "RSI 12", "RSI 12: the same gauge over 12 bars (used in the Trading Signals Brief)"], ["macd", "MACD 12, 26, 9", "MACD 12, 26, 9: is the trend speeding up or slowing down?"],
     ["stoch", "Stochastic 14, 3, 3", "Stochastic 14, 3, 3: where the price sits in its recent range"], ["atr", "ATR 14 (average true range per bar)", "ATR 14: how much the price moves in a typical bar"], ["obv", "On-balance volume", "On-balance volume: shares traded on rising bars minus falling bars, added up"],
     ["cmf", "Chaikin Money Flow 20", "Chaikin Money Flow 20: do prices end near the day's high (buyers, above 0) or near the low (sellers, below 0)?"]];
   // the site's colours (style.css), read again whenever the page turns light or dark: a canvas can't use CSS variables itself
-  const VARS = { sma5: "--s-pink", sma10: "--s-sky", sma60: "--s-brown", sma20: "--s-blue", sma50: "--s-amber", sma200: "--s-violet", ema20: "--s-green", boll: "--s-gray", vwap: "--s-brick", cmp: "--s-amber",
+  const VARS = { sma5: "--s-pink", sma10: "--s-sky", sma60: "--s-brown", sma20: "--s-blue", sma50: "--s-amber", sma200: "--s-violet", ema20: "--s-green", boll: "--s-gray", vwap: "--s-brick", cmp: "--s-orange",
                  blue: "--s-blue", amber: "--s-amber", violet: "--s-violet", brick: "--s-brick", green: "--s-green", orange: "--s-orange", gray: "--s-gray", ref: "--ref-line",
                  bg: "--surface-1", grid: "--grid", text: "--text-secondary", border: "--axis", line: "--line", up: "--up", down: "--down" };
   const COL = {};
@@ -137,6 +138,21 @@
     return { all: daily.map((b) => ({ ...b, time: b.t * DAY })), from: fromDay * DAY, unit: "daily", intraday: false };
   }
 
+  // the name of each panel below the price, in its top left corner
+  function paneNames(chart, box, panes) {
+    const put = () => {
+      box.querySelectorAll(".pc-pane").forEach((x) => x.remove());
+      let ps = []; try { ps = chart.panes(); } catch (e) { return; }                  // the chart is gone
+      let y = ps.length ? ps[0].getHeight() + 1 : 0;
+      panes.forEach((k, i) => {
+        if (!ps[i + 1]) return;
+        const t = document.createElement("div"); t.className = "pc-pane"; t.style.top = `${y + 2}px`; t.innerHTML = L(...PANE_NAME[k]);
+        box.appendChild(t); y += ps[i + 1].getHeight() + 1;
+      });
+    };
+    requestAnimationFrame(put);
+    if (window.ResizeObserver) { const o = new ResizeObserver(() => { if (!document.body.contains(box)) { o.disconnect(); return; } put(); }); o.observe(box); if (box._names) box._names.disconnect(); box._names = o; }
+  }
   function closeBefore(daily, day) {                // close of the last daily bar before a given day (or null)
     let c = null;
     for (const b of daily) { if (b.t < day) c = b.c; else break; }
@@ -165,13 +181,15 @@
     // extend the latest session; the chart redraws itself when new ones arrive
     let live = null;
     if (P && P.d && window.LIVE) {
-      live = window.LIVE.merge(P0, I0, await window.LIVE.bars(r), r.market);
+      const bf = await window.LIVE.bars(r);
+      live = window.LIVE.merge(P0, I0, bf, r.market, await window.LIVE.quote(r));
       if (live) { P = live.P; I = live.I; }
     }
     if (!P || !P.d) {
       const failed = P0 === undefined;
       el.innerHTML = `<div class="card pchart"><h2>Price chart</h2>${failed ? `<p>⚠ ${L("The price history could not be loaded. Check the connection and try again.", "We couldn't load the prices for this chart. Check your internet connection and try again.")}</p><button type="button" class="btn" data-again>Try again</button>`
         : `<p class="small muted">${L("The chart becomes available after the next nightly update.", "The chart appears after the next nightly update.")}</p>`}</div>`;
+      document.dispatchEvent(new CustomEvent("pchart:none", { detail: { id: r.id, failed } }));                                      // the signals card says so too
       if (failed) el.querySelector("[data-again]").onclick = () => render(el, r);
       return;
     }
@@ -197,13 +215,14 @@
       </div>
       <div class="pc-legend small" aria-live="polite"></div>
       <div class="pc-wrap"><div class="pc-chart"></div></div>
+      <p class="small muted pc-told" hidden></p>
       <p class="small pc-measure" hidden></p>
       <div class="pc-stats small"></div>
       <div class="pc-status small"></div>
       <details class="small pc-about"><summary>${L("About this chart", "About this chart")}</summary><p class="pc-note"></p>
       <p><span class="pc-adj">${L("Prices are split-adjusted but not dividend-adjusted, as on most charting platforms.", "Old prices are corrected for share splits (when one share becomes several), but not for dividends, as on most charting sites.")}</span> Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView Lightweight Charts™</a>, © 2026 TradingView, Inc. (Apache License 2.0).</p></details></div>`;
     const box = el.querySelector(".pc-chart"), legend = el.querySelector(".pc-legend"), stats = el.querySelector(".pc-stats"), note = el.querySelector(".pc-note");
-    const statusEl = el.querySelector(".pc-status");
+    const statusEl = el.querySelector(".pc-status"), told = el.querySelector(".pc-told");
     const measureOut = el.querySelector(".pc-measure"), measureBtn = el.querySelector("[data-measure]");
     let measuring = false;
     let focus = null, drawnLines = [];                    // what the Trading Signals Brief asked to see (site/brief.js), and its price lines
@@ -240,7 +259,8 @@
       const up = L.redUp() ? COL.down : COL.up, dn = L.redUp() ? COL.up : COL.down;
       // the volume pane only when the bars shown have volumes (today's live bars have none until the full update)
       const volOK = (s.intraday ? s.bars : s.all.filter((b) => b.time >= s.from)).some((b) => b.v > 0);
-      const panes = PANES.map((x) => x[0]).filter((p) => st.panes.includes(p) && (p !== "vol" || volOK));
+      const known = live && I0 && I0.t && I0.t.length ? I0.t[I0.t.length - 1] : Infinity;      // the live 5-minute bars after this one have no volume
+      const panes = PANES.map((x) => x[0]).filter((p) => st.panes.includes(p) && (!["vol", "cmf", "obv"].includes(p) || volOK));
       const ph = { vol: 70, rsi: 90, rsi12: 90, cmf: 80, macd: 100, stoch: 90, atr: 80, obv: 80 };
       const mainH = window.innerWidth < 640 ? 260 : 320;
       const height = mainH + panes.reduce((a, p) => a + (ph[p] || 0), 0);
@@ -262,7 +282,7 @@
                   panes: { separatorColor: COL.border, enableResize: true } },
         grid: { vertLines: { color: COL.grid }, horzLines: { color: COL.grid } },
         rightPriceScale: { borderColor: COL.border },
-        timeScale: { borderColor: COL.border, timeVisible: s.intraday, secondsVisible: false, rightOffset: focus && focus.lines.length ? 14 : 2 },
+        timeScale: { borderColor: COL.border, timeVisible: s.intraday, secondsVisible: false, rightOffset: 2 },
         crosshair: { mode: 0 },
       });
       // price format of the price pane (the volume pane keeps its own K / M format)
@@ -322,7 +342,7 @@
       }
       if (st.overlays.includes("vwap") && s.intraday) {
         const sess = all.map((b) => Math.floor(b.t / DAY));
-        addLine("vwap", I2.vwap(all.map((b) => b.h), all.map((b) => b.l), closes, all.map((b) => b.v), sess), { lineWidth: 2 });
+        addLine("vwap", I2.vwap(all.map((b) => b.h), all.map((b) => b.l), closes, all.map((b) => (b.t > known ? null : b.v)), sess), { lineWidth: 2 });
       }
       // comparison with the index: both drawn as % change from the first bar shown
       let cmpAt = null;
@@ -418,7 +438,9 @@
       if (panes.includes("cmf")) {
         pane++;
         const cm = I2.cmf(all.map((b) => b.h), all.map((b) => b.l), closes, all.map((b) => b.v), 20);
-        if (!s.intraday && live && live.daily) cm[cm.length - 1] = null;      // today's bar has no volume yet
+        // the live bars have no volume yet: no money flow is worked out for them
+        if (!s.intraday && live && live.daily && !(all[all.length - 1].v > 0)) cm[cm.length - 1] = null;
+        if (s.intraday) all.forEach((b, i) => { if (b.t > known) cm[i] = null; });
         const cs = chart.addSeries(LC.HistogramSeries, { priceLineVisible: false, lastValueVisible: false, priceFormat: { type: "price", precision: 2, minMove: 0.01 } }, pane);
         cs.setData(all.map((b, i) => ({ time: b.time, value: cm[i], color: veil(cm[i] >= 0 ? up : dn, 0.5) })).filter((q, i) => isNum(q.value) && inRange(all[i])));
         paneSeries.cmf = cm;
@@ -435,7 +457,12 @@
         let k = 1;
         for (const p of panes) { if (ps[k]) ps[k].setStretchFactor(ph[p]); k++; }
       }
+      if (drawnLines.length) {       // the names of the levels stand to the right of the newest bar, not on top of it: room for them, in bars
+        const wide = 8 * Math.max(...drawnLines.map(([, t]) => L.pick(t[0], t[1]).length)) + 14, room = Math.max(120, box.clientWidth - 70);
+        chart.timeScale().applyOptions({ rightOffset: Math.max(4, Math.ceil(Math.min(wide, room / 2) * shown.length / (room - Math.min(wide, room / 2)))) });
+      }
       chart.timeScale().fitContent();
+      paneNames(chart, box, panes);
       if (zNow) {   // TradingView-style: the time zone in the corner under the price scale
         const tz = document.createElement("div");
         tz.className = "pc-tz";
@@ -464,7 +491,8 @@
           : kk === "boll" ? `<span class="pc-ov">${dot("boll")}${L(...overlayLabel("boll", s.unit))} ${num(overlaySeries.bollLo.vals[i])} – ${num(o.vals[i])}</span>`
           : `<span class="pc-ov">${dot(kk)}${L(...overlayLabel(kk, s.unit))} ${num(o.vals[i])}</span>`).join(" ");
         const rsiV = [["rsi", 14], ["rsi12", 12]].map(([key, n]) => (paneSeries[key] && isNum(paneSeries[key].vals[i]) ? ` · RSI ${n}: ${num(paneSeries[key].vals[i], 1)}` : "")).join("");
-        const cmfV = paneSeries.cmf && isNum(paneSeries.cmf[i]) ? ` · ${L("CMF 20", "money flow (CMF 20)")}: ${num(paneSeries.cmf[i], 2)}` : "";
+        let ci = i; while (paneSeries.cmf && ci >= 0 && ci > i - 3 && !isNum(paneSeries.cmf[ci])) ci--;                  // today has no volume yet: the last day that has one, named
+        const cmfV = paneSeries.cmf && isNum(paneSeries.cmf[ci]) ? ` · ${L("CMF 20", "money flow (CMF 20)")}: ${num(paneSeries.cmf[ci], 2)}${ci < i ? ` (${esc(fmtT(all[ci].time))})` : ""}` : "";
         const macdV = paneSeries.macd && isNum(paneSeries.macd.line[i]) ? ` · MACD ${num(paneSeries.macd.line[i], 3)} / ${L("signal", "its average")} ${num(paneSeries.macd.signal[i], 3)}` : "";
         const stoV = paneSeries.stoch && isNum(paneSeries.stoch.k[i]) ? ` · ${L("Stochastic %K", "Stochastic")} ${num(paneSeries.stoch.k[i], 1)} / ${L("%D", "its average")} ${num(paneSeries.stoch.d[i], 1)}` : "";
         const atrV = paneSeries.atr && isNum(paneSeries.atr[i]) ? ` · ${L("ATR", "typical move per bar")} ${num(paneSeries.atr[i], prec)} (${num(100 * paneSeries.atr[i] / b.c, 1)}%)` : "";
@@ -523,7 +551,7 @@
       const lastB = shown[shown.length - 1];
       const hi = Math.max(...shown.map((b) => b.h)), lo = Math.min(...shown.map((b) => b.l));
       const chg = lastB.c / ref - 1;
-      const yearAgo = s.intraday ? null : all.filter((b) => b.time >= lastB.time - 365 * DAY);
+      const yearAgo = s.intraday ? null : all.filter((b) => b.time > lastB.time - 365 * DAY);
       stats.innerHTML = `<span><b>${esc((RANGES.find((x) => x[0] === st.range) || [0, ""])[1])}:</b> <span class="${chg >= 0 ? "up" : "dn"}">${chg >= 0 ? "+" : ""}${(chg * 100).toFixed(2)}%</span></span>
         <span><b>${L("High", "Highest")}</b> ${num(hi)} · <b>${L("Low", "Lowest")}</b> ${num(lo)} ${esc(ccy)}</span>
         ${yearAgo && yearAgo.length && s.unit === "daily" ? `<span><b>${L("52-week range", "Lowest and highest in 52 weeks")}</b> ${num(Math.min(...yearAgo.map((b) => b.l)))} – ${num(Math.max(...yearAgo.map((b) => b.h)))}</span>` : ""}
@@ -544,6 +572,14 @@
             `Today's newest prices are included up to ${upTo} (refreshed every 5 minutes while the market is open${us ? ", every 10 before the opening and after the close" : ""}, a little late${hk ? ", at least 15 minutes" : ""}; these bars are built from 1-minute prices, and the number of shares traded is added by the full update after the close).`);
         if (live.extended && s.intraday) add("Faded bars: pre-market (04:00-09:30) and after-hours (16:00-20:00) trading, which is thin; the daily bar uses the regular session only.", "The pale bars are trades before the opening (04:00-09:30) or after the close (16:00-20:00), when few people trade; the daily bar uses only normal trading hours.");
       }
+      const vw = overlaySeries.vwap;
+      told.innerHTML = [
+        st.overlays.includes("vwap") && !s.intraday ? L("VWAP is an intraday line: it shows on 1D, 3D and 5D.", "The average price of the day (VWAP) only shows on the short charts: 1D, 3D and 5D.") : "",
+        vw && !isNum(vw.vals[vw.vals.length - 1]) ? L("No VWAP for today yet: the live bars carry no volume; it comes with the full update after the close.", "The average price of today (VWAP) can't be shown yet: today's trading volume comes with the full update after the close.") : "",
+        !volOK && ["vol", "cmf", "obv"].some((p) => st.panes.includes(p)) ? L("The volume panels are left out: today's live bars carry no volume until the full update after the close.", "The panels about shares traded are left out: today's numbers come with the full update after the close.") : "",
+        focus && st.totalReturn ? L("Shown with dividends taken off earlier prices, like the figures in the Trading Signals Brief; older highs and lows are therefore a little lower than usual.", "While this is shown, dividends are taken off older prices, as in the Trading Signals Brief. So old highs and lows are a little lower than usual.") : "",
+      ].filter(Boolean).join(" ");
+      told.hidden = !told.innerHTML;
       if (st.type === "ha") add("Heikin Ashi candles are averages that smooth the trend: they do not show the actual open and close (the read-out above does).", "Heikin Ashi candles are averages that make the direction easier to see: they don't show the real first and last prices (the line above the chart does).");
       if (st.type === "baseline") add("Baseline: green above, red below the range's starting price.", "Baseline: green when the price is above where this period started, red when it is below.");
       if (st.totalReturn && !s.intraday) add("Total return: prices before each ex-dividend date are scaled down by the dividend yield, so changes include reinvested dividends (the benchmark line, if shown, does not).", "Dividends included: prices before each dividend are lowered by that dividend's share of the price, so the changes include dividends used to buy more shares (the market's line, if shown, does not).");
@@ -564,7 +600,7 @@
     async function refreshLive(changed) {
       if (!document.body.contains(el)) { stopWatch(); return; }
       if (changed && !changed[r.market]) { showStatus(); return; }
-      const lv = window.LIVE.merge(P0, I0, await window.LIVE.bars(r, true), r.market);
+      const bf = await window.LIVE.bars(r, true), lv = window.LIVE.merge(P0, I0, bf, r.market, await window.LIVE.quote(r));
       const same = (lv && live && lv.upTo === live.upTo && lv.bars === live.bars) || (!lv && !live);
       showStatus();
       if (same) return;

@@ -93,15 +93,17 @@
     return out;
   }
 
-  // session = a key per bar (e.g. the local date); VWAP restarts when it changes
+  // session = a key per bar (e.g. the local date); VWAP restarts when it changes. A bar whose volume isn't known (null) ends it for that
+  // session: an average "by volume" without the volumes would only be the bar's own price. A bar in which nobody traded has volume 0
   function vwap(h, l, c, v, session) {
     const out = new Array(c.length).fill(null);
-    let pv = 0, vv = 0, cur = null;
+    let pv = 0, vv = 0, cur = null, known = true;
     for (let i = 0; i < c.length; i++) {
-      if (session[i] !== cur) { pv = 0; vv = 0; cur = session[i]; }
-      const tp = (h[i] + l[i] + c[i]) / 3;
-      pv += tp * (v[i] || 0); vv += v[i] || 0;
-      out[i] = vv > 0 ? pv / vv : tp;
+      if (session[i] !== cur) { pv = 0; vv = 0; known = true; cur = session[i]; }
+      if (v[i] === null || v[i] === undefined) known = false;
+      if (!known) continue;
+      pv += (h[i] + l[i] + c[i]) / 3 * v[i]; vv += v[i];
+      if (vv > 0) out[i] = pv / vv;
     }
     return out;
   }

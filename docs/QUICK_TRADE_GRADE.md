@@ -30,7 +30,7 @@ Every part only adds points. The most possible is 30 + 20 + 25 + 10 + 15 = **100
 | News | 0 to 10 | 5 is neutral; see "News points" |
 | How safe is it if things go wrong? | 0 to 15 | chance of touching -8% within 5 days (7: none at 30%, all at 2%), support below the price (2), no results due within the week (3), turnover (3: none at US$200,000 a day, all at US$5 million) |
 
-`score = moment + strength + odds + news + safety`, each part with two decimals, then rounded.
+`score = moment + strength + odds + news + safety`, each part with two decimals, then rounded to a whole number (a half goes up: 46.50 becomes 47).
 
 **The label comes only from the score:** Buy 70-100, Watch 60-69, Avoid 0-59. A higher score can never carry a worse label
 (the build stops if it would). "Avoid" means *no quick trade now*; it says nothing about keeping a stock for years. The page also
@@ -52,6 +52,22 @@ shows the place in its market (for example "US no. 1 of 584"), as most ranking s
   articles, so this limit is a judgement, not a measured rule.
 - **49 at most (so Avoid)** when it can't be traded sensibly: old price, turnover under US$200,000 a day, a typical day's move
   above 10% or below 0.1% of the price, a leveraged or inverse fund, or a price pinned to a takeover offer (typical day under 1%).
+
+### How "how low is it" is counted
+
+Five measures give 0 to 30 low-price points; the score uses a sixth of them, so at most 5 points of "a good moment".
+
+| Measure | Points | None at | All at |
+|---|---|---|---|
+| Fall in 5 trading days | 0 to 10 | 0% | -10% |
+| Fall in 20 trading days | 0 to 5 | 0% | -20% |
+| Price below its 20-day average | 0 to 5 | 0% | -10% |
+| RSI(14) | 0 to 5 | 50 | 25 |
+| Distance to the support below, in typical days (ATR) | 0 to 5 | 3 | 1 |
+
+Between "none" and "all" the points grow in a straight line. Example: a stock that fell 5% in 5 days (5.0 points) and 8% in 20 days
+(2.0), stands 4% below its 20-day average (2.0), has an RSI of 40 (2.0) and support 2 typical days below (2.5) has 13.5 of 30, which
+adds 5 x 13.5 / 30 = 2.25 points to the ordinary day's 10. If the "dip" points are higher than that, they count instead.
 
 ### Why the older version was replaced
 
@@ -136,7 +152,10 @@ What goes in:
 
 - **Headlines** (P, N): at most the 100 newest stories of the last 5 trading days whose headline is about the company, from newsrooms, the company itself and official bodies.
   Videos, stories that only mention it, and automatic or law-firm notices don't count. Bad news that `engine/headlines.py` finds in its two feeds is added. Only the part of a headline that
-  names the company counts: "Nvidia falls as AMD jumps" is bad for one and good for the other. A headline that denies something ("denies layoffs", 謠言) doesn't count at all. The lists are in `site/news_words.json`, one phrase per line; anyone can read and the owner can edit them.
+  names the company counts: "Nvidia falls as AMD jumps" is bad for one and good for the other. These count for nothing: a headline that denies something or
+  says that a court turned a claim down ("denies layoffs", 謠言, 駁回), a sentence that ends with a question mark ("Can Boeing recover?"), and lines that a program writes and that only
+  repeat a price (微軟2倍做多ETF收漲0.53%，成交額2102.8萬美元). Several headlines about one story count once: they are one story when they share at least 3 words of 4 letters or more (in Chinese 4 pairs
+  of characters; the company's name and very common words left out) and at least 40% of the shorter one. One phrase of the lists counts at most 3 times. The lists are in `site/news_words.json`, one phrase per line; anyone can read and the owner can edit them.
   How the headlines are collected: `docs/NEWS_AND_VIDEOS.md`.
 - **V** counts only when at least 90% of the last 30 days have been read.
 - **A results date** comes from the company, an article, or past dates. When none of them gives one, the law's last day is used: in the US 40 days after a quarter and 60 after a

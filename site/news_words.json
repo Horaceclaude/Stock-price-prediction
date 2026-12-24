@@ -6,7 +6,9 @@
     "A | means one or the other: rose|rises. Inside ( ) it means the same for a part of the phrase: (cut*|lower*) .. guidance.",
     ".. means up to 3 other words in between. In Chinese, .{0,6} means up to 6 characters in between.",
     "Capital letters make no difference. The longest phrase is looked for first, each piece of a headline counts once, and a phrase counts once per headline.",
-    "neutral: these are taken out first and count for nothing (\"best buy\", \"rate cut\", \"this fall\"). turned_off_by: right after one of these words a phrase counts for nothing (\"not strong\"). cancels_headline: a headline with one of these counts for nothing at all, because it says that something did not happen (\"denies layoffs\", 謠言).",
+    "neutral: these are taken out first and count for nothing (\"best buy\", \"rate cut\", \"this fall\"). turned_off_by: right after one of these words a phrase counts for nothing (\"not strong\"). cancels_headline: a headline with one of these counts for nothing at all, because it says that something did not happen or a judge turned a claim down, and nobody can tell from the words alone who gains (\"denies layoffs\", 謠言, 駁回). only_a_price: lines that a robot writes and that only repeat a price count for nothing.",
+    "NAME stands for the stock's or fund's own name: \"outperform* NAME\" means that something else did better than it.",
+    "A question counts for nothing (\"Can Boeing recover?\"), and several headlines about one story count once.",
     "To change a list: add or take out a line, keep the quotes and commas as they are, and save. The site checks the file, then works all scores out again with it."
   ],
   "en": {
@@ -222,7 +224,12 @@
       "weak (dollar|yen|euro|pound)",
       "strong (dollar|yen|euro|pound)",
       "(dismiss*|settle*|drop*) .. (lawsuit*|suit|case)",
-      "accelerator*"
+      "accelerator*",
+      "(beat*|outperform*|top|tops|topped|surpass*|outpac*) NAME",
+      "to win",
+      "win over",
+      "declin* (to|a|an|the|comment*)",
+      "(ward* off|prevent*|fight*|combat*|against|stop*|detect*) .. (hack*|fraud*|breach*|cyberattack*|crash*|default*)"
     ],
     "turned_off_by": [
       "not",
@@ -256,6 +263,10 @@
       "false (rumor*|rumour*|claim*|report*)",
       "not true",
       "untrue"
+    ],
+    "only_a_price": [
+      "(stock|shares) (quote|price today)",
+      "stock price (today|live)"
     ]
   },
   "zh": {
@@ -401,7 +412,17 @@
       "否認",
       "闢謠",
       "子虛烏有",
-      "與事實不符"
+      "與事實不符",
+      "誤讀|誤傳",
+      "駁回"
+    ],
+    "only_a_price": [
+      "成交額.{0,3}[\\d.,]+.{0,2}(億|萬|元)",
+      "報[\\d.,]+(美元|港元|港幣|元|點)$",
+      "重倉股",
+      "申贖清單",
+      "主力資金.{0,6}(元|萬|億)",
+      "ETF.{0,14}(開盤|收盤|收漲|收跌|收平|盤中)"
     ]
   }
 }

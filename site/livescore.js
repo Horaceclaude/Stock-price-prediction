@@ -69,7 +69,7 @@
   // d: its live file when that is the current one, else null; close: the day of the closing scores; st: the live job's status
   function stateOf(m, d, close, st, now) {
     const s = LV.session(m, new Date(now)), hours = CAL.hours(s.date, m), today = !!d && d.day === s.date;
-    const o = { market: m, now, ses: s.name, min: s.mins, date: s.date, hours, d, day: d ? d.day : close, today, kind: "close", upd: null, asof: null, delay: null, next: null, age: null, old: false, missing: false };
+    const o = { market: m, now, ses: s.name, min: s.mins, date: s.date, hours, d, day: d ? d.day : close, today, kind: "close", upd: null, asof: null, delay: null, next: null, age: null, old: false, missing: false, stopped: false };
     if (d) {
       o.kind = d.n.done ? "done" : d.off || (!d.n.live && d.n.off > d.n.wait) ? "off" : d.over ? "over" : d.n.live ? "live" : "wait";
       o.upd = Date.parse(d.generated) / 1000;
@@ -84,6 +84,8 @@
       o.old = !(today && (o.kind === "done" || o.kind === "over")) && o.age > LIMIT[m];
       o.missing = !today && o.old;
     }
+    // no trading now, and the last update came before the end of the morning or of its day: these are no closing prices
+    if (o.kind === "live" && s.name !== "regular" && !o.missing) o.old = o.stopped = o.old || !!(LV.isOld && LV.isOld(m, o.upd, new Date(now)));
     const x = ((st && st.markets) || {})[m], n = x && x.session !== "closed" ? Date.parse(x.next) : NaN;
     if (n > now - 30000) o.next = n / 1000;
     return o;
@@ -110,6 +112,9 @@
     if (o.missing) return pair(`<b>${n}: ${NOT}.</b> No update has arrived today. Shown: scores at the close of ${last}.`, `<b>${n}: ${NOT}.</b> No update has come in today. You see the scores from the closing prices of ${last}.`);
     if (o.kind === "off") { const w = WHY[d.off] || WHY.source, g = d.last ? [` Shown: the last good scores, updated ${hm(d.last[0])} ${c}.`, ` You see the last good scores, from ${hm(d.last[0])} ${c}.`] : [` Shown: scores at the close of ${last}.`, ` You see the scores from the closing prices of ${last}.`];
       return j(pair(`<b>${n}: ${NOT}</b> at ${esc(at)}: ${w[0]}.`, `<b>${n}: ${NOT}</b> at ${esc(at)}: ${w[1]}.`), g, nxt); }
+    if (o.stopped) { const upTo = `${o.today ? "" : dayText(o.day) + ", "}${newest || "–"} ${c}`, lunch = o.today && o.ses === "lunch";
+      return j(lunch ? pair(`<b>${n}: lunch break (12:00–13:00 ${c}).</b>`, `<b>${n}: the market is on its lunch break (12:00–13:00 ${c}).</b>`) : pair(`<b>${n}: trading has ended.</b>`, `<b>${n}: trading has ended${o.today ? " for today" : ""}.</b>`),
+        pair(` The updates stopped before that: the scores use prices up to ${upTo}, not the ${lunch ? "morning's" : "day's"} last ones. Last updated ${esc(at)}.`, ` The updates stopped before that, so the scores use prices up to ${upTo}, not the last ones of the ${lunch ? "morning" : "day"}. Last updated ${esc(at)}.`), o.today ? cnt : pair("")); }
     if (o.kind === "live") {
       if (o.ses === "lunch") return j(pair(`<b>${n}: lunch break (12:00–13:00 ${c}).</b> The scores use the morning's last prices.`, `<b>${n}: the market is on its lunch break (12:00–13:00 ${c}).</b> The scores use the last prices of the morning.`), pair(` Last updated ${esc(at)}: newest trade ${newest}. Trading resumes at ${hm(LUNCH[1])}; the first afternoon prices arrive about 13:20.`, ` Last updated ${esc(at)}, with prices up to ${newest}. Trading starts again at ${hm(LUNCH[1])}, and the first afternoon prices reach us at about 13:20.`), cnt);
       if (o.ses === "regular" && o.hours.lunch && o.min >= LUNCH[1] && o.min < LUNCH[1] + 20 && o.asof && minuteOf(o.asof, m) <= LUNCH[0]) return j(pair(`<b>${n}: trading has resumed, first afternoon prices awaited.</b> The scores use the morning's last prices.`, `<b>${n}: the lunch break is over, and we are waiting for the first prices of the afternoon.</b> The scores use the last prices of the morning.`), pair(` Last updated ${esc(at)}: newest trade ${newest}. The first afternoon prices arrive about 13:20.`, ` Last updated ${esc(at)}, with prices up to ${newest}. The first afternoon prices reach us at about 13:20.`), nxt, cnt);
@@ -128,7 +133,8 @@
   // the warnings that belong to a market: old prices, news that couldn't be read
   function warnings(o) {
     const c = LV.CITY[o.market], out = [];
-    if (o.old && !o.missing) out.push(o.asof && o.today ? pair(`Prices are old: the newest trade is from ${hm(minuteOf(o.asof, o.market))} ${c}, ${o.age} trading minutes ago (limit: ${LIMIT[o.market]}). The scores may be out of date.`, `These prices are old: the newest one is from ${hm(minuteOf(o.asof, o.market))} ${c}, ${o.age} trading minutes ago (the limit is ${LIMIT[o.market]}). The scores may be out of date.`)
+    if (o.stopped) out.push(pair("No update has arrived since then. The scores may be out of date.", "No update has come in since then. The scores may be out of date."));
+    else if (o.old && !o.missing) out.push(o.asof && o.today ? pair(`Prices are old: the newest trade is from ${hm(minuteOf(o.asof, o.market))} ${c}, ${o.age} trading minutes ago (limit: ${LIMIT[o.market]}). The scores may be out of date.`, `These prices are old: the newest one is from ${hm(minuteOf(o.asof, o.market))} ${c}, ${o.age} trading minutes ago (the limit is ${LIMIT[o.market]}). The scores may be out of date.`)
       : pair(`No price of today has arrived, ${o.age} minutes after the opening (limit: ${LIMIT[o.market]}). The scores are those of the last close.`, `No price of today has come in, ${o.age} minutes after the opening (the limit is ${LIMIT[o.market]}). The scores are still those of the last closing prices.`));
     if (o.d && (o.kind === "live" || o.kind === "over")) { const n = o.d.n, k = n.live + n.wait + n.off;          // a large part of the market without fresh prices
       if (n.off >= 0.1 * k) out.push(pair(`${n.off.toLocaleString("en-US")} of ${k.toLocaleString("en-US")} securities: ${NOT}. The price source delivered no usable price for them at the last update; they keep their last good scores.`, `${n.off.toLocaleString("en-US")} of ${k.toLocaleString("en-US")} were ${NOT}. The price source gave no usable price for them at the last update, so they keep their last good scores.`)); }

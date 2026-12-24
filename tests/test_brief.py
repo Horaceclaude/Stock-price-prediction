@@ -28,7 +28,7 @@ def card(c, h=None, lo=None, v=None, market="US", **kw):
     d = {"t": [DAY0 + k for k in range(n)], "o": c, "h": [float(x) for x in (h if h is not None else [x * 1.01 for x in c])],
          "l": [float(x) for x in (lo if lo is not None else [x * 0.99 for x in c])], "c": c, "v": [float(x) for x in (v if v is not None else [1e6] * n)]}
     x = {"r": {"market": market, "price": c[-1], "short_term": {}}, "market": market, "fund": False, "P": {"d": d, "div": kw.pop("div", [])}, "live": False, "full": d, "thin": False,
-         "plan": None, "filings": {"rows": [], "checked": True}, "newsPts": 5, "newsWhy": None, "due": None}
+         "plan": None, "filings": {"rows": [], "checked": True}, "news": {"at": 5, "pts": []}, "due": None}
     x.update(kw)
     return x
 
@@ -177,11 +177,43 @@ def test_official_papers(tmp_path):
     rows = [{"d": iso(2), "t": "16:05", "k": "results", "f": "8-K", "u": "https://www.sec.gov/x"}, {"d": iso(1), "t": "09:00", "k": "buyback"}]
     old = [{"d": iso(9), "t": "16:05", "k": "people"}]
     cut = "2024-12-20: A bank cut its price target from $10 to $9\u20632024-12-20: A bank cut the price it expects in about a year from $10 to $9"
-    b = js({"cards": [card(c, filings={"rows": rows, "checked": True}), card(c, filings={"rows": old, "checked": True}, newsPts=3, newsWhy=cut), card(c, filings={"rows": [], "checked": False, "asked": "2026-12-20"}), card(c, fund=True)]}, tmp_path)["cards"]
+    b = js({"cards": [card(c, filings={"rows": rows, "checked": True}), card(c, filings={"rows": old, "checked": True}, news={"at": 3, "pts": [["words in 12 headlines: 1 good one, 0 bad ones\u2063the same", 0.5, None], [cut, -2.5, None]]}), card(c, filings={"rows": [], "checked": False, "asked": "2026-12-20"}), card(c, fund=True)]}, tmp_path)["cards"]
     t = [row(x, "news") for x in b]
     assert "financial results (8-K), filed with the SEC." in t[0]["text"][0] and "buyback" not in t[0]["text"][0] and "https://www.sec.gov/x" in b[0]["html"]
-    assert t[1]["text"][0].startswith("No material filing found in the last 5 trading days (latest: management or board change") and t[1]["stance"] == "Bearish" and "Dec 20: A bank cut" in t[1]["text"][0]
+    assert t[1]["stance"] == "Bearish" and t[1]["text"][0].startswith("Dec 20: A bank cut its price target from $10 to $9. No material filing found in the last 5 trading days (latest: management or board change")
     assert t[2]["none"] and "last checked 2026-12-20" in t[2]["text"][0] and "holdings" in t[3]["text"][0]
+
+
+def test_the_news_label_needs_clear_points_and_names_the_reason(tmp_path):
+    c, due = np.linspace(50, 51, 100), ["results due by 2024-12-20\u2063its results come out", -1, None, "due"]
+    good, bad = ["headline tone: P 6, N 0\u2063six good words, no bad one", 2, None], ["price targets: 0 raised, 2 cut\u20632 target prices lowered", -0.67, "https://x.example/a"]
+    N = [{"at": 7, "pts": [good]}, {"at": 6.4, "pts": [good]}, {"at": 6.33, "pts": [bad, good]}, {"at": 4, "pts": [due]}, {"at": 5.5, "pts": [due, good]}, {"at": 3.5, "pts": [good, bad]}, None]
+    b = js({"cards": [card(c, news=x) for x in N]}, tmp_path)["cards"]
+    t = [row(x, "news") for x in b]
+    assert [x["stance"] for x in t] == ["Bullish", "Neutral", "Neutral", "Neutral", "Bullish", "Bearish", "Neutral"]
+    assert t[0]["text"][0].startswith("Headline tone: P 6, N 0. ") and t[0]["text"][1].startswith("Six good words, no bad one. ")
+    assert t[2]["text"][0].startswith("Headlines and analysts give 6.3 of 10 news points: too close to the middle for a label. ")
+    assert t[3]["text"][0].startswith("No material filing")                          # a results date alone is neither good nor bad news
+    assert t[5]["text"][0].startswith("Price targets: 0 raised, 2 cut. ") and "https://x.example/a" in b[5]["html"]
+    word = lambda p, n: {"at": 7, "p": p, "n": n, "pts": [["headline tone: P 1\u2063words: 1 good one", 1, None, "words"], ["the price confirms\u2063the price agrees", 1, None]]}      # noqa: E731
+    one, two = (row(q, "news") for q in js({"cards": [card(c, news=word(1, 0)), card(c, news=word(3, 1))]}, tmp_path)["cards"])
+    assert one["stance"] == "Neutral" and one["text"][0].startswith("Headline tone: P 1: one word alone gives no label. ") and two["stance"] == "Bullish"
+    fund = js({"cards": [card(c, fund=True, news=N[0])]}, tmp_path)["cards"][0]
+    assert row(fund, "news")["stance"] == "Bullish" and row(fund, "news")["text"][0] == "Headline tone: P 6, N 0. A fund files no company news; its price follows the holdings it tracks."
+
+
+def test_the_year_is_365_days_and_old_dates_carry_their_year(tmp_path):
+    days = [t for t in range(DAY0, DAY0 + 600) if (t + 3) % 7 < 5]                    # weekdays
+    c = np.full(len(days), 50.0)
+    h, lo = c.copy(), c.copy()
+    k = next(i for i, t in enumerate(days) if t > days[-1] - 365)
+    h[k - 1], h[k], lo[k + 5] = 90, 80, 40                                            # one day too old; the first day of the year
+    x = card(c, h, lo)
+    x["P"]["d"]["t"] = days
+    t = row(js({"cards": [x]}, tmp_path)["cards"][0], "lvl")
+    assert t["res"]["p"] == 80 and "80.00 (52-week high, " in t["text"][0] and t["sup"]["p"] == 40
+    iso = lambda d: __import__("datetime").date(1970, 1, 1) + __import__("datetime").timedelta(days=int(d))      # noqa: E731
+    assert iso(days[k]).year != iso(days[-1]).year and f", {iso(days[k]).year})" in t["text"][0]
 
 
 def test_the_time_line(tmp_path):

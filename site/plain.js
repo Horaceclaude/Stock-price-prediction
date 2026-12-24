@@ -34,8 +34,8 @@
       "1-in-20 loss (value at risk)", "A loss that should only be exceeded in about 1 year out of 20. Example: if it says 30%, about 19 years out of 20 lose less than 30 of every 100 dollars, or gain."],
     score: ["Score", "The weighted total of all scorecard criteria, 0–100. Above 60 is favourable; below 45 is weak.",
       "Score", "A 0-100 summary of all the checks on the page. Above 60 is good; below 45 is weak."],
-    rating: ["Rating", "The recommendation implied by the score and the 1-year forecast: Strong Buy, Buy, Hold, Reduce or Avoid.",
-      "Rating", "What the score and the forecast suggest: Strong Buy, Buy, Hold, Reduce or Avoid."],
+    rating: ["Rating", "The recommendation implied by the 1-year score alone: Strong Buy 75–100, Buy 60–74, Hold 45–59, Reduce 30–44, Avoid 0–29.",
+      "Rating", "What the score for keeping it a year says: Strong Buy 75–100, Buy 60–74, Hold 45–59, Reduce 30–44, Avoid 0–29."],
     confidence: ["Confidence", "How reliable this page's estimates are, given data completeness and the model's own out-of-sample accuracy.",
       "Confidence", "How much to trust this page. It depends on how much data was available and how well the model did in its own past tests."],
     coverage: ["Data coverage", "The fraction of the equations with sufficient data for this security. Missing inputs are excluded, never imputed.",
@@ -120,6 +120,9 @@
     if (!g) return lab;
     return `<span class="term" tabindex="0" data-lp-tip="${esc(g[1])}" data-ln-tip="${esc(g[3])}">${lab}</span>`;
   }
+
+  // the meaning alone, for places that show it without a bubble
+  const meaning = (key) => { const g = GLOSSARY[key]; return g ? L(esc(g[1]), esc(g[3])) : ""; };
 
   // scorecard section: [Pro question, Plain question]
   const SECTION_PLAIN = {
@@ -262,6 +265,8 @@
         `This is a statistical estimate from public data, not a promise and not personal advice. Never put money into one ${fund} that you can't afford to lose${r.is_etf ? "" : ", and never borrow to buy what you can't afford to lose twice over"}.`, "small muted")}`)}`;
   }
 
+  // minutes to read the guide and its glossary, at 200 words a minute (tests/test_reading.py counts the words)
+  const MINUTES = { guide: 14, glossary: 7 };
   function guide(extra = "") {
     const g = Object.values(GLOSSARY);
     const sorted = (k) => g.slice().sort((a, b) => a[k].localeCompare(b[k]));
@@ -269,7 +274,19 @@
     return `
       <div class="card"><h2>${L("What this site does", "What this site does")}</h2>
         ${L.p(`This site covers large US and Hong Kong equities and the most actively traded ETFs. Every night it estimates the distribution of returns over the next day, week, month and year for each, using 90 methods taught in university finance courses and used in research and by banks. You don't need to know them to use the site: every page explains its numbers.`,
-          `This site looks at large US and Hong Kong companies and the most traded ETFs every night and, for each one, estimates what might happen to its price over the next day, week, month and year. It uses 90 methods taught in university finance courses and research and used by banks, but you don't need to understand them to use it. Each page explains its numbers in plain words.`)}</div>
+          `This site looks at large US and Hong Kong companies and the most traded ETFs every night and, for each one, estimates what might happen to its price over the next day, week, month and year. It uses 90 methods taught in university finance courses and research and used by banks, but you don't need to understand them to use it. Each page explains its numbers in plain words.`)}
+        ${L.p(`Reading time: about ${MINUTES.guide} minutes at 200 words a minute. The glossary at the end (another ${MINUTES.glossary} minutes) is for reference.`,
+          `Reading this page takes about ${MINUTES.guide} minutes (200 words a minute). The glossary at the end would take another ${MINUTES.glossary}: use it to look up a word when you need it.`, "small muted")}</div>
+      <div class="card"><h2>${L("A security's page, tab by tab", "The page of a stock, tab by tab")}</h2>
+        ${L.p(`Search a ticker or a name, or select any name in a list. The header shows the latest price and two scores: one for a horizon of about 1 year, one for a quick trade of up to 1 week. The star ☆ keeps the security on your <a href="#/watch">Watchlist</a>, in this browser. Below are six tabs:`,
+          `Type a code or a name in the search box, or tap any name in a list. The top of the page shows the latest price and two scores: one for keeping it about 1 year, one for a quick trade of up to 1 week. The star ☆ saves it on your <a href="#/watch">Watchlist</a>, in this browser only. Below are six tabs:`)}<ul>
+        ${L.li("<b>Overview</b>: the price chart, the <b>Trading Signals Brief</b> (trend, momentum, volume, key levels and the latest filing, one line each), key numbers and a summary.", "<b>Overview</b>: the price chart, the <b>Trading Signals Brief</b> (one line each on what the price trend, the trading and the latest news point to), the key numbers and a summary in plain words.")}
+        ${L.li("<b>Trade</b>: horizons from 1 day to 1 month. The quick-trade check, exit rules, a price simulator and a leverage check.", "<b>Trade</b>: for holding from 1 day to 1 month. Is now a good moment, when to sell, a price simulator, and what borrowed money would do.")}
+        ${L.li("<b>1 year</b>: expected return with its intervals, and a position size that limits the impact of a single holding. In the fan chart, darker bands contain the more probable paths.", "<b>1 year</b>: how high or low the price could be after a year, and how much to buy so that one stock can't hurt you too much. In the fan chart, a darker band means a more likely price.")}
+        ${L.li("<b>News</b>: headlines and videos of the last 30 days, and what experts said.", "<b>News</b>: headlines and videos of the last 30 days, and what experts said.")}
+        ${L.li("<b>Company</b> (<b>Fund</b> for an ETF): financial reports, fair value and a professional's checklist.", "<b>Company</b> (<b>Fund</b> for an ETF): its yearly reports, what the shares may be worth, and the questions a professional asks.")}
+        ${L.li("<b>Score</b>: the 1-year score out of 100, group by group, and every method with its formula.", "<b>Score</b>: how the 1-year score out of 100 was added up, and every method behind it in plain words.")}</ul>
+        ${L.p("Start with the Overview tab; the others are there when a decision needs them.", "New here? The Overview tab is enough to start with. Open the others when you want to know more.")}</div>
       <div class="card"><h2>${L("Core concepts", "The basics in five points")}</h2><ol>
         ${L.li("<b>A share is an ownership interest in a company.</b> Over the long run, share prices tend to follow earnings growth.", "<b>A share is a small piece of a company.</b> If the company makes more money over time, its shares usually become worth more.")}
         ${L.li("<b>Prices change every day</b> with news, interest rates and risk appetite. Exact prices can't be forecast, so the site reports <i>intervals</i> and <i>probabilities</i>, not a single promised target.", "<b>Prices move every day</b> with news, interest rates and investors' moods. Nobody can predict exactly where a price will go, so the site gives <i>ranges</i> and <i>odds</i>, not a single promise.")}
@@ -293,13 +310,6 @@
           `With ${term("leverage", "leverage")} (a "margin account") the broker lends you money to buy more. At 2x, a 10% fall costs you 20%. Worse, if prices fall far enough the broker makes a ${term("margin_call", "margin call")}: pay in more money or it sells for you at the low. At 2x with a 25% ${term("maintenance_margin", "maintenance margin")} that happens after a 33% fall, and by then you have lost two thirds of your own money.${eg("you put in 100 and borrow 100 to buy 200 of a share. If it falls 33% to 134, you owe 100, so only 34 of your 100 is left.")}`)}
         ${L.p(`The site's short-horizon forecasts are most reliable about <b>volatility</b> (the ranges) and least reliable about <b>direction</b>, which is close to random from day to day. Every stock page therefore includes a <b>leverage check</b>: for a chosen leverage ratio it reports the probability of a margin call and of total loss over 1 day, 1 week and 1 month, the interest cost, and the largest overnight gaps, against which no margin call can protect.`,
           `The short-term forecasts on this site are most reliable about <b>how much prices swing</b> (the ranges), and least reliable about <b>which way</b> they go: day-to-day direction is close to a coin flip. So every stock page has a <b>leverage check</b>: for the leverage you choose, it shows the chance of a margin call and of losing everything over a day, a week and a month, the interest cost, and the biggest overnight price jumps, which no margin call can protect you from.`)}</div>
-      <div class="card"><h2>${L("Reading a stock page", "How to read a stock page")}</h2><ul>
-        ${L.li("<b>Summary</b>: the key results of every section below.", "<b>In plain words</b>: a summary of everything below, in everyday language.")}
-        ${L.li("<b>1-year forecast</b>: expected return, median price and prediction intervals such as the 80% interval.", "<b>1-year forecast</b>: the average expected return, the middle (\"median\") price, and ranges such as \"80% likely\".")}
-        ${L.li("<b>Position size</b>: enter your total portfolio value; the site suggests a position that limits the impact of this single holding.", "<b>How much to buy?</b>: enter how much money you invest in total. It suggests a position size that limits how much this one stock could hurt you.")}
-        ${L.li("<b>Fan chart</b>: darker bands contain the more probable price paths; the wide light band the less probable but possible extremes.", "<b>Fan chart</b>: the darker the band, the more likely the price path. The wide light band shows the less likely but possible extremes.")}
-        ${L.li("<b>Scorecard</b>: six groups of criteria (valuation, quality, profitability, momentum, risk and forecast), 100 points in total.", "<b>Scorecard</b>: six groups of checks (valuation, quality, profitability, momentum, risk and forecast) adding up to 100.")}
-        ${L.li("<b>All equations</b>: every method with its result, and the formula behind \"show the maths\".", "<b>All equations</b>: every method, explained in one sentence, with the maths hidden behind \"show the maths\".")}</ul></div>
       <div class="card"><h2>${L("Principles", "Golden rules")}</h2><ul>
         ${L.li("<b>Diversify.</b> Hold no more than about 5–10% in any single stock, and diversify across sectors (banks, technology, utilities...) and both markets.", "<b>Spread your money (diversify).</b> Don't put more than about 5-10% in any one stock, and spread across different kinds of business (banks, technology, utilities...) and both markets.")}
         ${L.li("<b>Invest only capital you won't need for several years.</b> Equities can fall 30–50% in a bad year.", "<b>Only invest money you won't need for several years.</b> Shares can fall 30-50% in a bad year.")}
@@ -389,5 +399,5 @@
         `From ${esc(F.source || "company reports")}${F.last_results ? `; latest results ${esc(F.last_results)}` : ""}. Amounts in the reporting currency (${esc(c)}).`, "small muted")}</div>`;
   }
 
-  window.PLAIN = { term, summary, guide, financialCard, etfIntro, strengthsWeaknesses, both, SECTION_PLAIN, CRITERIA, RATING_PLAIN, CONFIDENCE_PLAIN, GLOSSARY };
+  window.PLAIN = { meaning, term, summary, guide, MINUTES, financialCard, etfIntro, strengthsWeaknesses, both, SECTION_PLAIN, CRITERIA, RATING_PLAIN, CONFIDENCE_PLAIN, GLOSSARY };
 })();

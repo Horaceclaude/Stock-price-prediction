@@ -262,7 +262,7 @@ def test_the_days_own_numbers_come_from_the_exchange(tmp_path):
     hours = {"currentTradingPeriod": {"regular": {"start": et(9, 30), "end": et(16, 0)}}}
     meta = {"regularMarketTime": et(9, 42, 31), "regularMarketPrice": 101.7, "regularMarketDayHigh": 103.9, "regularMarketDayLow": 99.1, "regularMarketVolume": 1234567, **hours}
     rows = [{"id": "US:ACN", "m": "US", "s": "ACN"}, {"id": "US:TME", "m": "US", "s": "TME"}]
-    late = {**meta, "regularMarketTime": et(9, 42) - 86400}                                 # its last trade was yesterday
+    late = {**meta, "regularMarketTime": et(9, 42) - 86400, "regularMarketPrice": 8.0}       # its last trade was yesterday
     http = UrlHttp({"ACN,TME,^GSPC": {"spark": {"result": [v7("ACN", [et(9, 30), et(9, 40)], [100.0, 101.0], -18000, 98.0, meta), v7("TME", [et(9, 30) - 86400], [8.0], -18000, 7.9, late)]}}})
     now = datetime.fromtimestamp(et(9, 43), timezone.utc)
     LP.run(tmp_path, "US", rows, http, now=now, sess="regular")
@@ -327,6 +327,9 @@ def test_refusals_slow_the_job_down_step_by_step_and_the_opening_does_not():
     hk = lambda h, m: datetime(2026, 12, 14, h - 8, m, 20, tzinfo=timezone.utc)   # noqa: E731
     assert LK.pace("HK", hk(9, 40), "regular", 300, 0, old) == (0, False) and LK.pace("HK", hk(10, 31), "regular", 300, 0, old) == (1800, True)
     assert LK.pace("US", ny(8, 0), "pre", 600, 0, {**old, "day": None}) == (0, False)
+    # nothing answered at all, or hardly anything: nobody knows, so it is no holiday (the page said "closed today" and the alarm kept silent)
+    for res in ({"ok": 0, "kept": 0, "failed": 585, "day": None}, {"ok": 0, "kept": 585, "failed": 0, "day": "2026-12-11"}, {"ok": 40, "kept": 0, "failed": 545, "day": "2026-12-11"}):
+        assert LK.pace("US", ny(11, 0), "regular", 300, 0, res) == (300, False) and LK.pace("HK", hk(14, 0), "regular", 300, 1200, res) == (1800, False)
     # from the last refresh before the opening to the first one after it
     assert datetime.fromtimestamp(LK.next_fetch(ny(9, 20).timestamp(), 600, 600), timezone.utc) == ny(9, 30)
 
@@ -584,6 +587,34 @@ def test_a_round_that_fails_does_not_end_the_run(tmp_path, monkeypatch):
     assert len(feeds) == 2                                             # 15:00 and 15:10: the news feeds are read every 10 minutes at most
 
 
+def test_updates_that_cannot_be_saved_and_scores_that_fail_for_an_hour_open_the_alarm(tmp_path, monkeypatch):
+    clock, told, bad = [0.0], [], {"push": True}
+
+    class Now(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.fromtimestamp(clock[0], tz)
+    monkeypatch.setattr(LK, "time", SimpleNamespace(time=lambda: clock[0], sleep=lambda x: clock.__setitem__(0, clock[0] + x)))
+    monkeypatch.setattr(LK, "datetime", Now)
+    monkeypatch.setattr(LK, "Branch", lambda folder, repo, token: SimpleNamespace(open=lambda: folder.mkdir(exist_ok=True), publish=lambda *a: not bad["push"]))
+    monkeypatch.setattr(LK, "gh", lambda *a, **k: {"workflow_runs": []})
+    monkeypatch.setattr(LK, "alarm", lambda repo, token, x, who="live": told.append((f"{Now.now(timezone.utc):%H:%M}", x)))
+    monkeypatch.setattr(LK, "read_news", lambda *a: None)
+    monkeypatch.setattr(LK, "read_feeds", lambda *a: None)
+    monkeypatch.setattr(LK, "score", lambda *a: {"ok": bad["push"], "why": "failed", "from": "2026-12-22"})
+    monkeypatch.setattr(LK.LP, "load_index", lambda src: [])
+    monkeypatch.setattr(LK.LP, "run", lambda *a, **k: {"ok": 585, "kept": 0, "failed": 0, "day": "2026-12-23", "by": [585, 0], "refused": False, "share": 1, "asked_backup": 0})
+    for k, v in (("GITHUB_REPOSITORY", "o/r"), ("GH_TOKEN", "x"), ("GITHUB_RUN_ID", "77"), ("RUNNER_TEMP", str(tmp_path))):
+        monkeypatch.setenv(k, v)
+    for what in ("could not be saved for", "scores could not be worked out for"):
+        clock[0], bad["push"] = datetime(2026, 12, 23, 15, 0, tzinfo=timezone.utc).timestamp(), what.startswith("could")
+        shutil.rmtree(tmp_path / "live", ignore_errors=True)
+        told.clear()
+        LK.main(["--out", str(tmp_path / "live"), "--minutes", "150"])
+        heard = [t for t, x in told if any(what in y for y in x)]
+        assert heard and all(len(x) <= 1 for _, x in told) and "15:30" < heard[0] <= "16:35", (what, told)
+
+
 def test_the_news_feeds_are_kept_with_the_time_of_their_last_reading(tmp_path, monkeypatch):
     rows = [{"id": "US:KKR", "s": "KKR", "m": "US", "n": "KKR & Co. Inc.", "t": "S"}]
     say = "UBS Group cut their target price on KKR & Co. Inc. from $130.00 to $110.00 and set a “buy” rating on the stock in a report on Tuesday, December 22nd."
@@ -632,6 +663,15 @@ def test_the_owner_hears_once_when_no_fresh_data_comes_in_and_again_when_it_does
     assert len(lost) == 1 and "left out 2026-12-22 for 583 names" in lost[0]
     assert LK.trouble(datetime(2026, 12, 23, 15, 0, tzinfo=timezone.utc), {}, {}) == []               # half an hour after the opening it is too early to say
     assert LK.trouble(datetime(2026, 12, 28, 17, 0, tzinfo=timezone.utc), {"US": {"good": "2026-12-28T16:59:00Z"}}, {"US": "2026-12-24"}) == []   # Christmas and a weekend between
+    # nothing can be saved, or no scores: the prices look fine, and still the page is old
+    assert LK.trouble(now, fine, {}, unsaved=59) == [] and "could not be saved for 75 minutes" in LK.trouble(now, fine, {}, unsaved=75)[0]
+    s = lambda **x: {**fine, "US": {**fine["US"], "scores": x}}                              # noqa: E731
+    assert LK.trouble(now, s(ok=True), {}) == [] == LK.trouble(now, s(ok=False, why="failed", failing_since="2026-12-23T16:10:00Z"), {})
+    told = LK.trouble(now, s(ok=False, why="failed", failing_since="2026-12-23T15:50:00Z"), {})
+    assert len(told) == 1 and "scores could not be worked out for 70 minutes: the program that works them out stopped with an error" in told[0]
+    assert "more than 60 minutes: too many securities" in LK.trouble(now, s(ok=False, why="source", failing_since="2026-12-22T15:50:00Z"), {})[0]
+    # an exchange that was closed yesterday though the calendar doesn't know it: no closing price is missing
+    assert LK.trouble(now, {"US": {**fine["US"], "days_off": ["2026-12-22"]}}, {"US": "2026-12-21"}) == []
     issues, sent = [], []
 
     def github(method, path, token, body=None, timeout=30):
@@ -649,6 +689,50 @@ def test_the_owner_hears_once_when_no_fresh_data_comes_in_and_again_when_it_does
     assert "issues: write" in text and f't="{LK.ALARM}"' in text        # the last job of the workflow writes the same alarm
 
 
+def test_the_contact_address_is_always_passed_as_a_secret():
+    """Job logs of this repository are public, and a plain variable is printed in them; a secret of a called workflow is not."""
+    for f in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        for line in f.read_text().split("\n"):
+            if "SEC_CONTACT_EMAIL" in line and not line.strip().startswith("#"):
+                name, value = [x.strip() for x in line.split(":", 1)]
+                assert (name == "contact") if "vars." in value else ("secrets.contact" in value), f"{f.name}: {line.strip()}"
+
+
+def test_two_checks_share_one_alarm_and_never_close_it_against_each_other(monkeypatch):
+    issues, told = {}, []
+
+    def github(method, path, token, body=None, timeout=30):
+        if method == "GET":
+            return [dict(x) for x in issues.values() if x["state"] == "open"]
+        if path.endswith("/issues"):
+            n = len(issues) + 1
+            issues[n] = {"number": n, "title": body["title"], "body": body["body"], "state": "open"}
+        elif path.endswith("/comments"):
+            told.append(body["body"])
+        else:
+            issues[int(path.split("/")[-1])].update(body)
+        return {}
+    monkeypatch.setattr(LK, "gh", github)
+    say = lambda who, *bad: LK.alarm("o/r", "x", list(bad), who)                              # noqa: E731
+    assert say("check", "the news update is old") == "opened" and say("live") == "open" and issues[1]["state"] == "open"           # all well there is not all well here
+    assert say("live", "no prices for 65 minutes") == "open" and len(issues) == 1 and len(told) == 1 and "no prices for 65" in told[0]
+    assert say("live", "no prices for 95 minutes") == "open" and len(told) == 1 and "95 minutes" in issues[1]["body"] and "the news update is old" in issues[1]["body"]
+    assert say("check") == "open" and "news update" not in issues[1]["body"] and "95 minutes" in issues[1]["body"] and issues[1]["state"] == "open"
+    assert say("check") == "open" and say("live") == "closed" and issues[1]["state"] == "closed" and say("live") == "none"
+    # the workflow's own message, without a mark, belongs to the live job
+    github("POST", "/repos/o/r/issues", "x", {"title": LK.ALARM, "body": "The job stopped three times."})
+    assert say("check") == "open" and issues[2]["state"] == "open" and say("live") == "closed"
+    # an issue with this title from an older version, and the page of pull requests, don't confuse it
+    monkeypatch.setattr(LK, "gh", lambda *a, **k: [{"title": LK.ALARM, "number": 9, "body": None, "pull_request": {}}] if a[0] == "GET" else {})
+    assert say("live") == "none"
+
+
+def test_a_full_update_that_could_not_be_started_does_not_stop_the_next_run():
+    now = datetime(2026, 12, 24, 3, 0, tzinfo=timezone.utc)
+    seen = {"update-HK-2026-12-23": "failed", "data-HK-2026-12-23": "2026-12-23T08:42:00Z", "update-US-2026-12-19": "2026-12-19T21:25:00Z"}
+    assert LK.still_known(seen, now) == {k: v for k, v in seen.items() if "US" not in k} and LK.still_known(None, now) == {}
+
+
 def test_a_crashed_run_starts_the_next_one():
     text = (ROOT / ".github" / "workflows" / "live.yml").read_text().split("\n  again:\n")[1]       # the last job of the workflow
     assert "    needs: live\n    if: failure() || " in text and "secrets.GITHUB_TOKEN" in text
@@ -659,7 +743,8 @@ def test_a_crashed_run_starts_the_next_one():
 def test_the_live_job_starts_with_only_what_it_installs():
     """On 23 December 2026 the job stopped at its first line: it installs requests only, and a new part asked for numpy."""
     root = Path(__file__).resolve().parents[1]
-    line = [re.split(r"[><=]", x)[0] for x in re.search(r"run: pip install (.+)", (root / ".github/workflows/live.yml").read_text())[1].split()]
+    line = [re.split(r"[><=]", x)[0] for x in re.search(r"run: pip install (.+)", (root / ".github/workflows/live_run.yml").read_text())[1].split()]
+    assert "/live_run.yml)" in (root / ".github/workflows/tests.yml").read_text()        # where the tests on GitHub read this very line
     names = {"scikit-learn": "sklearn"}
     pins = [x.strip() for x in (root / "requirements.txt").read_text().split("\n") if x.strip()]
     assert all(re.fullmatch(r"[\w\-]+==[\d.]+", x) for x in pins)       # exact versions: an outside upgrade can't stop the site one day
