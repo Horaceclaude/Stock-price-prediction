@@ -537,6 +537,7 @@
       <details class="hd-more small"><summary><span>${L("Confidence", "Confidence")} <b>${esc(sc.confidence)}</b></span>${u ? ` <span>Uncertainty <b>${esc(sc.uncertainty.level)}</b></span>` : ""} <span>Data coverage <b>${pct(sc.coverage, 0)}</b></span></summary>
         <p><b>Confidence:</b> ${window.PLAIN.meaning("confidence")}</p>${u ? `<p><b>Uncertainty:</b> ${L(esc(u[0]), esc(u[1]))}</p>` : ""}<p><b>Data coverage:</b> ${window.PLAIN.meaning("coverage")}</p>
         ${r.is_etf || !o ? "" : `<p>${L(`<b>Valuation method:</b> ${VM(growthOn())}. Under ${VM(!growthOn())}: <b>${esc(o.rating)}</b> (${num(o.score, 0)}/100)${o.rating === sc.rating ? ", the same rating" : ""}.`, `<b>Value method:</b> ${VM(growthOn())}. With ${VM(!growthOn())} it would get <b>${esc(o.rating)}</b> (${num(o.score, 0)}/100)${o.rating === sc.rating ? ", the same rating" : ""}.`)} <a href="#vm-card">${L("Change", "Change")}</a></p>`}</details>
+      ${C.limited(sc) ? L.p(...C.limited(sc), "small") : ""}
       ${sc.red_flags.map((f) => `<p class="flag">⚠ ${window.WORDS ? window.WORDS.show(f) : esc(f)}</p>`).join("")}
       <div id="liq-badge" class="small"></div>
     </div>`;
@@ -922,6 +923,7 @@
       const { r, raw } = me, sc = r.scorecard, ccy = r.currency, mm = await loadMarket(r.market);
       el.innerHTML = `
       <div class="card" id="score-card"><h2>${L("Scorecard", "Score, point by point")}: ${num(sc.score, 1)} / 100</h2>
+        ${C.limited(sc) ? L.p(...C.limited(sc)) : ""}
         ${sc.sections.map((s) => `<h3>${esc(s.section)} <span class="grade g-${window.SIMPLE.grade(s.score / s.max)}"><b>${window.SIMPLE.grade(s.score / s.max)}</b></span> <span class="muted small">${num(s.score, 1)} / ${s.max}${s.data_available < 1 ? L(` · data for ${pct(s.data_available, 0)} of points (rescaled)`, ` · we had data for ${pct(s.data_available, 0)} of these points (the rest is scaled up)`) : ""}</span></h3>
           <div class="small muted">${window.PLAIN.both(window.PLAIN.SECTION_PLAIN[s.section])}</div>
           <div class="bar"><span style="width:${(s.score / s.max * 100).toFixed(1)}%"></span></div>
@@ -930,8 +932,8 @@
             return `<tr><td>${k ? L(esc(k[0]), esc(k[1])) : esc(c.description)}<div class="muted" style="font-size:12px">${L(esc(d[0]), esc(d[1].replace(/\s*\(Eq [^)]*\)/g, "")))}</div></td><td class="num" style="white-space:nowrap">${c.points === null ? `<span class="muted">${L("no data", "no data")}</span>` : num(c.points, 1) + " / " + c.max}</td></tr>`;
           }).join("")}</tbody></table>`).join("")}
         <p class="small">${Object.entries(window.PLAIN.RATING_PLAIN).map(([k, v]) => `<b>${esc(k)}</b>: ${window.PLAIN.both(v)}`).join("<br>")}</p>
-        ${L.p("Rating rules: Strong Buy ≥ 75 with positive expected excess return, ≥ 55% probability of outperforming cash and no red flags; Buy ≥ 60 with positive expected excess return; Hold 45–60; Reduce 30–45; Avoid below 30 (or both distress and manipulation flags).",
-          "How the rating is set: Strong Buy needs a score of 75 or more, an expected result better than a safe deposit, a 55% or better chance of beating it, and no red flags. Buy needs 60 or more and an expected result better than a safe deposit. Hold is 45–60, Reduce 30–45, and Avoid is below 30 (or when both the bankruptcy and the dressed-up-profits warnings are on).", "small muted")}
+        ${L.p("The label is a function of the score alone, as the whole number shown: Strong Buy 75–100, Buy 60–74, Hold 45–59, Reduce 30–44, Avoid 0–29. What the points cannot show limits the score itself: at most 74 when the probability of outperforming cash is below 55% or a red flag is raised; at most 59 when the expected return does not exceed cash, for leveraged and inverse funds, and when it traded on fewer than 30 of the last 60 days; at most 29 when it traded on fewer than 6 of them, or when both the distress and the manipulation flags are raised.",
+          "The label comes only from the score, as the whole number shown: Strong Buy 75–100, Buy 60–74, Hold 45–59, Reduce 30–44, Avoid 0–29. A higher score never gets a worse label. Some things the points can't show put a limit on the score itself. At most 74: the chance of beating a safe deposit is below 55%, or there is a warning. At most 59: a safe deposit is expected to earn as much, or it is a fund with built-in borrowing or one that bets on falls, or it was traded on fewer than 30 of the last 60 days. At most 29: it was traded on fewer than 6 of them, or both the bankruptcy and the dressed-up-profits warnings are on.", "small muted")}
       </div>
         ${r.is_etf ? "" : `<div class="card" id="vm-card"><h2>${L("Valuation method", "Which value method?")}</h2>${valueSwitch(!!raw.scorecard_growth)}</div>`}
       <div class="card" id="methods-card"><h2>${L(`All ${window.EQUATIONS.length} methods: results for ${esc(r.symbol)}`, `All ${window.EQUATIONS.length} methods for ${esc(r.symbol)}, in plain words`)}</h2>

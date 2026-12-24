@@ -117,6 +117,7 @@
     return G[G.length - 1];
   }
   const LIGHT = { good: "🟢", ok: "🟡", warn: "🟠", bad: "🔴", info: "🔵" };
+  const limited = window.PAGECORE.limited;
   function verdictCard(r) {
     const sc = r.scorecard, fc = r.forecast, st = r.short_term || {}, H = st.horizons || {}, c = r.currency;
     const amt = r.market === "HK" ? 10000 : 1000, e = r.etf || {};
@@ -130,9 +131,11 @@
       "Avoid": ["bad", ["No: multiple warning signals", "No: too many warning signs"]],
     }[sc.rating] || ["info", [sc.rating, sc.rating]];
     const er = money(amt * fc.expected_total_return, c, 0), pb = pct(fc.prob_beat_cash), v95 = money(amt * fc.var_95, c, 0), am = money(amt, c, 0);
+    const lim = limited(sc) || ["", ""], dead = (sc.limits || []).some((x) => x.at_most === sc.score && x.at_most < 30) && r.traded_60 < 6;
+    if (dead) RA[1] = ["No: it hardly trades, so its price and this score say little", "No: almost nobody trades it, so its price says little and you could hardly sell it again"];
     rows.push([RA[0], ["Suitable to buy and hold for about one year?", "Should I buy it to keep for about a year?"], RA[1],
-      [`On ${am}: mean total return ${er} after one year; probability of outperforming cash ${pb}. 1-year 95% VaR (loss in a 1-in-20 bad year): about ${v95}.`,
-       `On ${am}, the average expectation is ${er} after a year (a ${pb} chance of beating a bank deposit). In a bad year (1 in 20) it could lose about ${v95}.`]]);
+      [`${lim[0] ? lim[0] + " " : ""}On ${am}: mean total return ${er} after one year; probability of outperforming cash ${pb}. 1-year 95% VaR (loss in a 1-in-20 bad year): about ${v95}.`,
+       `${lim[1] ? lim[1] + " " : ""}On ${am}, the average expectation is ${er} after a year (a ${pb} chance of beating a bank deposit). In a bad year (1 in 20) it could lose about ${v95}.`]]);
     // 2. quick trade
     const w = H["5"];
     if (w) {

@@ -223,6 +223,43 @@ def np_std_log(vals) -> float:
     return math.sqrt(sum((x - m) ** 2 for x in lv) / len(lv))
 
 
+LABELS = ((75, "Strong Buy"), (60, "Buy"), (45, "Hold"), (30, "Reduce"), (0, "Avoid"))
+THIN_DAYS, DEAD_DAYS = 30, 6          # of the last 60 trading days
+
+
+def label(score: float) -> str:
+    """The label comes from the score alone, as the whole number the website shows (a half goes up), so a higher score never has a worse label."""
+    whole = math.floor(score + 0.5)
+    return next(name for low, name in LABELS if whole >= low)
+
+
+def score_limits(res: dict, excess: float, flags: list[str]) -> list[dict]:
+    """What the points can't show: each of these is a highest possible score, with its reason [Pro, Plain]. The lowest one counts."""
+    out, days, etf = [], res.get("traded_60"), res.get("etf") or {}
+
+    def at_most(v: int, pro: str, plain: str):
+        out.append({"at_most": v, "why": [pro, plain]})
+    if sum("Altman" in f or "Beneish" in f for f in flags) == 2:
+        at_most(29, "both the distress (Altman Z) and the manipulation (Beneish M) flags are raised", "both warnings are on: risk of bankruptcy and signs of dressed-up profits")
+    if days is not None and days < THIN_DAYS:
+        if not days:
+            at_most(29, "no trade in the last 60 trading days: the price is not a market price and the points can't be relied on", "nobody has bought or sold it in the last 60 trading days, so its price says nothing and you could hardly sell it again")
+        elif days < DEAD_DAYS:
+            at_most(29, f"it traded on only {days} of the last 60 trading days: the price is hardly a market price and the points can't be relied on", f"it was bought or sold on only {days} of the last 60 trading days, so its price says little and you could hardly sell it again")
+        else:
+            at_most(59, f"it traded on only {days} of the last 60 trading days", f"it was bought or sold on only {days} of the last 60 trading days, so it is hard to sell again")
+    if etf.get("leveraged_inverse"):
+        at_most(59, "a leveraged or inverse fund is a short-term trading tool by its issuer's own description", "a fund with built-in borrowing, or one that bets on falls, is made for days, not for a year")
+    if not excess > 0:
+        at_most(59, "the expected return over a year does not exceed cash", "a safe deposit is expected to earn as much or more in a year")
+    odds = res["forecast"].get("prob_beat_cash")
+    if not (odds is not None and odds >= 0.55):
+        at_most(74, "the probability of outperforming cash is below 55%", "the chance of beating a safe deposit is below 55%")
+    if flags:
+        at_most(74, "at least one red flag is raised", "it has at least one warning")
+    return out
+
+
 def scorecard(res: dict, market_model: dict, fv_key: str = "fair_value") -> dict:
     is_etf = bool(res.get("is_etf"))
     # Eq 89 first: it sets the margin of safety for the value points and, below, the confidence
@@ -266,20 +303,10 @@ def scorecard(res: dict, market_model: dict, fv_key: str = "fair_value") -> dict
         flags.append("Covered-call fund: it sells options on its holdings for income, so it keeps most of a fall but gives "
                      "away most of a big rise; the site's models assume ups and downs of similar size, so read its numbers "
                      "with caution. Not suggested by Invest my money")
-    if total >= 75 and excess > 0 and fc["prob_beat_cash"] >= 0.55 and not flags:
-        rating = "Strong Buy"
-    elif total >= 60 and excess > 0:
-        rating = "Buy"
-    elif total >= 45:
-        rating = "Hold"
-    elif total >= 30:
-        rating = "Reduce"
-    else:
-        rating = "Avoid"
-    if len([f for f in flags if "Altman" in f or "Beneish" in f]) == 2:
-        rating = "Avoid"
-    if etf.get("leveraged_inverse") and rating in ("Strong Buy", "Buy"):
-        rating = "Hold"  # the issuers themselves describe these as short-term trading tools
+    raw = round(total, 1)
+    limits = [x for x in score_limits(res, excess, flags) if x["at_most"] < raw]
+    score = float(min([raw] + [x["at_most"] for x in limits]))
+    rating = label(score)
     # confidence comes from this security's own uncertainty (Eq 89) and data coverage; it used to depend only on
     # market-wide tests, which gave every security the same label
     if coverage < 0.6 or unc["level"] in ("Very high", "Extreme"):
@@ -296,7 +323,7 @@ def scorecard(res: dict, market_model: dict, fv_key: str = "fair_value") -> dict
     allowed = rating_factor > 0
     example = sizing.position_size(si["mu_excess"], si["sigma2"], si["param_var"], si["es99"], si["price"],
                                    si["lot_size"], 100_000.0, si["adv_value"], "balanced", conf_mult * rating_factor, allowed)
-    return {"score": round(total, 1), "rating": rating, "confidence": confidence, "confidence_multiplier": conf_mult,
+    return {"score": score, "points": raw, "limits": limits, "rating": rating, "confidence": confidence, "confidence_multiplier": conf_mult,
             "uncertainty": unc,
             "coverage": round(coverage, 2), "red_flags": flags, "sections": sections,
             "sizing": {"allowed": allowed, "rating_factor": rating_factor, "profiles": sizing.PROFILES,

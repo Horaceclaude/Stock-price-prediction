@@ -169,6 +169,15 @@
     return shown({ price: x.p, price_date: x.pd }, q, h, q.date === x.pd ? q.prev : null, ses);
   }
 
-  const API = { TABS, PLACE, address, stockHref, normalise, search, twin, near, thin, ago, age, ownTime, marketWarning, shown, rowPrice };
+  // the one-year score is lower than its points when a limit applies (score_limits() in engine/pipeline/score.py): why, as [Pro, Plain], or null
+  const safe = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  function limited(sc) {
+    const xs = (sc.limits || []).filter((x) => x.at_most === sc.score);
+    if (!xs.length) return null;
+    const why = (k) => xs.map((x) => safe(x.why[k])).join("; ");
+    return [`Score limited to ${sc.score.toFixed(0)} (the points add up to ${sc.points.toFixed(1)}): ${why(0)}.`, `The points add up to ${sc.points.toFixed(1)}, but the score stops at ${sc.score.toFixed(0)}: ${why(1)}.`];
+  }
+
+  const API = { limited, TABS, PLACE, address, stockHref, normalise, search, twin, near, thin, ago, age, ownTime, marketWarning, shown, rowPrice };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else window.PAGECORE = API;
 })();
