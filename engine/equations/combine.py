@@ -31,7 +31,7 @@ def ic_series(panel: pd.DataFrame, feature: str, target: str, date_col: str = "d
     code, days = pd.factorize(panel[date_col].to_numpy()[keep] if not isinstance(panel[date_col].dtype, pd.CategoricalDtype) else panel[date_col][keep].astype(object), sort=True)
     n = np.bincount(code)
 
-    def centred(v):
+    def centered(v):
         """The average rank within each date, minus the mean rank."""
         o = np.lexsort((v, code))
         c, w = code[o], v[o]
@@ -44,7 +44,7 @@ def ic_series(panel: pd.DataFrame, feature: str, target: str, date_col: str = "d
         r[o] = (first[run] + last[run]) / 2 - start + 1 - (n[c] + 1) / 2
         return r
 
-    a, b = centred(x), centred(y)
+    a, b = centered(x), centered(y)
     aa, bb, ab = (np.bincount(code, q) for q in (a * a, b * b, a * b))
     ok = (n >= min_n) & (aa > 0)                                                # enough stocks, and not all the same value
     with np.errstate(invalid="ignore", divide="ignore"):
@@ -108,7 +108,7 @@ def fit_gbt(X: np.ndarray, y: np.ndarray, seed: int = 0):
 
 def fit_mlp(X: np.ndarray, y: np.ndarray, seed: int = 0, max_rows: int = 100_000):
     """Eq 66: feed-forward network with ReLU layers of 32, 16 and 8 units, L2 penalty and early stopping.
-    Missing inputs are set to 0 (the cross-sectional median after rank-normalisation)."""
+    Missing inputs are set to 0 (the cross-sectional median after rank-normalization)."""
     from sklearn.neural_network import MLPRegressor
 
     X = np.nan_to_num(np.asarray(X, float))

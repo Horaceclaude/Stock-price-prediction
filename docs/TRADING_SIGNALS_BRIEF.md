@@ -20,6 +20,21 @@ CMF = sum over 20 days of `((close - low) - (high - close)) / (high - low) x vol
 The headline names the bullish and the bearish rows, and weak volume, by a fixed table of words. It is at most 95 characters long and
 never cut off.
 
+## The tag of each row: "Tested: no clear effect", "Tested: small effect", "Not tested"
+
+The tag says what our own test found for the label shown now; a tap opens the numbers. The test was run once, on Dec 23, 2026, with the
+plan written down first. All its numbers are in one table, `TEST` in `site/brief.js`; they stand still until the test is run again.
+
+* **What was tested:** the labels Bullish and Bearish of rows 1 to 4, on US and Hong Kong stocks, Jan 2020 to Dec 2026. Label at the
+  close, bought at the next open, sold at the close of the 5th day, compared with the average stock of the same market and days.
+* **The bar, fixed before the test:** a t-value (the result divided by its uncertainty) of 3 or more and the same direction in 2015-2019
+  = "small effect"; 2 or more = a weak hint, also tagged "small effect" with that remark; else "no clear effect".
+* **Result:** 13 of 16 labels had no clear effect. Hong Kong's moving averages did (Bullish +0.21%, Bearish -0.12% in 5 days), Hong Kong's
+  Bearish volume label was a weak hint (-0.07%). All three are smaller than the cost of a trade there (about 0.40%).
+* **Not tested:** Neutral (it claims nothing), funds, stocks with under about US$200,000 traded a day or under 50 days of prices, and the
+  news row. There is no archive of old headlines; the site has been keeping its own record since Dec 23, 2026 (`scripts/news_log.py`).
+* **Limit:** only companies that are still listed are in the price files, so patterns of strong stocks may look a little too good.
+
 ## Not shown, and why
 
 * **Which brokers bought or sold**: no public source gives it for automatic use. The card says "unavailable" in its "Not shown" list.
@@ -32,7 +47,7 @@ never cut off.
 * A price that did not move for 20 days: no bands and no RSI ("No data"), because they have no meaning there.
 * A dividend does not make a "death cross": averages, bands and RSI use closes with dividends taken into account. The buttons switch the
   chart to the same prices, so the numbers agree.
-* The time line gives the market's own time zone, plus Hong Kong time for US names, and says when the market is closed, on a half day or
+* The time line gives New York time for US names and Hong Kong time for Hong Kong names, and says when the market is closed, on a half day or
   when no newer price has arrived.
 
 ## Buttons

@@ -2,12 +2,12 @@
    browser so a visitor can rerun them, change the horizon and test a target or a stop price. No server, no AI.
 
    Short horizons (1, 3, 5, 21 trading days) follow engine/pipeline/shortterm.py `_simulate` (Eq 82, filtered historical
-   simulation): each day's shock is drawn from the stock's own past standardised daily shocks (512 order statistics,
-   interpolated) and scaled by a GJR-GARCH variance that reacts to the shocks; the paths are then centred and scaled so
+   simulation): each day's shock is drawn from the stock's own past standardized daily shocks (512 order statistics,
+   interpolated) and scaled by a GJR-GARCH variance that reacts to the shocks; the paths are then centered and scaled so
    their end has exactly the mean and variance of the site's short-term forecast (the most extreme 0.1% on each side
    pulled in first, as in the engine).
    One year follows engine/equations/simulation.py `monte_carlo_1y`: GJR-GARCH with Student-t shocks (at least 4
-   degrees of freedom), Merton jumps and calm/stressed regimes, centred and scaled the same way, dividends taken out.
+   degrees of freedom), Merton jumps and calm/stressed regimes, centered and scaled the same way, dividends taken out.
 
    Touching a price between two daily closes is counted with the Brownian-bridge probability
    exp(-2 (b - x0)(b - x1) / v) (the standard correction in barrier-option Monte Carlo), so a 1-day "touch" includes

@@ -7,7 +7,7 @@
   const L = window.L;      // both wordings of every text (site/lang.js); quotes, headlines and names stay word for word
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const isNum = (x) => typeof x === "number" && isFinite(x);
-  const pct = (x, d = 1, sign = false) => isNum(x) ? (sign && x > 0 ? "+" : "") + (x * 100).toFixed(d) + "%" : "–";
+  const pct = (x, d = 1, sign = false) => window.METRICS.pct(x, d, sign);      // the site's one rule for percentages (site/metrics.js)
   const TONE = { positive: ["👍", "positive", "sounds positive"], negative: ["👎", "negative", "sounds negative"], question: ["❓", "question", "asks a question"], mixed: ["↔️", "mixed", "mixed"], neutral: ["💬", "mention only, no call", "mentioned, no call"] };
   const toneTag = (t) => { const x = TONE[t] || ["•", t, t]; return `<span class="tone tone-${esc(t)}">${x[0]} ${L(esc(x[1]), esc(x[2]))}</span>`; };
   // video links are rebuilt from the video id; news links must be https on one of the newsroom domains in the feed list
@@ -59,7 +59,7 @@
     return limited(ids.map((id) => {
       const s = d.securities[id] || {}, v = (s.videos || [])[0] || {};
       return `<article class="item"><div class="item-h"><span>${stockLink(id, s)}</span>${siteSays(s)}</div>
-        <div class="small">${s.positive ? `👍 ${s.positive}` : ""} ${s.negative ? `👎 ${s.negative}` : ""} ${s.other ? `<span class="muted">💬 ${s.other} ${L("other", "other")}</span>` : ""} <span class="muted">· ${s.n_videos} video${s.n_videos === 1 ? "" : "s"}, ${s.n_channels} channel${s.n_channels === 1 ? "" : "s"}</span></div>
+        <div class="small">${s.positive ? `👍 ${s.positive}` : ""} ${s.negative ? `👎 ${s.negative}` : ""} ${s.other ? `<span class="muted">💬 ${s.other} ${L("other", "other")}</span>` : ""} <span class="muted">· ${s.n_videos} ${s.n_videos === 1 ? "video or article" : "videos and articles"} from ${s.n_channels} source${s.n_channels === 1 ? "" : "s"}</span></div>
         <details class="small"><summary>${L("Key source", "Main video or article")}</summary>${srcIcon(v)} ${esc(v.channel || "")}, ${esc(v.published || "")}: ${vlink(v)}${isNum(v.upside) ? ` <span class="muted">(${L("stated value", "the value they give is")} ${pct(v.upside, 0, true)} ${vsPrice(v)})</span>` : ""}${exactQuote(v)}</details></article>`;
     }), 4);
   }
@@ -67,11 +67,13 @@
   function recordTable(rec) {
     const chans = Object.keys(rec || {});
     if (!chans.length) return "";
-    const cell = (e) => e ? `${pct(e.mean_excess, 1, true)} <span class="muted">(${L(`hit rate ${pct(e.hit_rate, 0)}, n = ${e.n}`, `${pct(e.hit_rate, 0)} right out of ${e.n}`)})</span>` : `<span class="muted">–</span>`;
+    // under 20 finished cases only their number: a rate or an average of so few says nothing about skill
+    const few = (e) => !(e && e.n >= window.METRICS.MIN_N);
+    const cell = (e) => few(e) ? `<span class="muted">too few cases yet (${e && isNum(e.n) ? e.n : 0} of ${window.METRICS.MIN_N})</span>` : `${pct(e.mean_excess, 1, true)} <span class="muted">(${L(`hit rate ${pct(e.hit_rate, 0)}, n = ${e.n}`, `${pct(e.hit_rate, 0)} right out of ${e.n}`)})</span>`;
     chans.sort((a, b) => (a === "All channels" ? -1 : b === "All channels" ? 1 : a.localeCompare(b)));
     return `<div style="overflow:auto"><table class="small"><thead><tr><th>${L("Source", "Channel or newspaper")}</th><th>${L("Excess return after positive calls: 1 month", "After sounding positive: 1 month")}</th><th>3 months</th><th>${L("Excess return after negative calls: 1 month", "After sounding negative: 1 month")}</th><th>3 months</th></tr></thead><tbody>
       ${chans.map((c) => { const p = rec[c].positive || {}, n = rec[c].negative || {}; return `<tr><td>${c === "All channels" ? "<b>All channels</b>" : esc(c)}</td><td>${cell(p["1m"])}</td><td>${cell(p["3m"])}</td><td>${cell(n["1m"])}</td><td>${cell(n["3m"])}</td></tr>`; }).join("")}
-      </tbody></table></div>${L.p("Excess return: the stock's return minus the market's over the same period, entry at the first close after publication. Hit: outperformance after a positive call, or underperformance after a negative one. A handful of observations is not statistically meaningful; dozens are needed.", "The stock's result minus the whole market's over the same time, buying at the first closing price after the video or article. \"Right\" means it did better than the market after they sounded positive, or worse after they sounded negative. A few mentions prove nothing; wait for dozens.", "small muted")}`;
+      </tbody></table></div>${L.p("Excess return: the stock's return minus the market's over the same period, entry at the first close after publication. Hit: outperformance after a positive call, or underperformance after a negative one. No hit rate or average is shown below 20 finished cases: with so few, skill can't be told from luck.", "The stock's result minus the whole market's over the same time, buying at the first closing price after the video or article. \"Right\" means it did better than the market after they sounded positive, or worse after they sounded negative. With fewer than 20 finished cases we show no result: so few can't show whether it was skill or luck.", "small muted")}`;
   }
 
 
@@ -180,7 +182,7 @@
       ${oneCall(vids[0])}
       <details class="small"><summary>${siteSays(s)}. ${L("Why", "Why?")}${vids.length > 1 ? L(`, and ${vids.length - 1} more source${vids.length > 2 ? "s" : ""}`, ` And ${vids.length - 1} more source${vids.length > 2 ? "s" : ""}`) : ""}</summary><div data-why="${esc(id)}" data-tone="${tone}"><p class="muted">${L("Loading…", "Loading…")}</p></div>${vids.slice(1, 3).map(oneCall).join("")}${topics(s)}</details></article>`), n);
   }
-  // a plain explanation of why the experts' favourites so often score low here, with tonight's numbers
+  // a plain explanation of why the experts' favorites so often score low here, with tonight's numbers
   function whyBox(buys) {
     const rs = buys.map((b) => V(STOCKS[b.id])).filter(Boolean);
     if (!rs.length) return "";
@@ -227,7 +229,7 @@
     const hasGrowth = Object.values(d.securities || {}).some((x) => x.rating_growth);
     const buys = callsOf(d, "positive"), sells = callsOf(d, "negative");
     const names = esc([...new Set(nw.map((c) => c.name.replace(/ (Markets|Technology|Companies|Business|Finance|財經)$/, "")))].join(", ")), nr = L("None at present.", "None right now.");
-    const upd = esc(window.PAGECORE.ownTime(d.generated)), since = esc(d.archive_since || "–");
+    const upd = esc(window.PAGECORE.siteTime(d.generated)), since = esc(d.archive_since || "–");
     app.innerHTML = `${L.p(`The calls of ${yt.length} YouTube channels and ${nw.length} newsrooms in their verbatim wording, next to this site's own rating.`, `What ${yt.length} YouTube channels and ${nw.length} newsrooms said, in their exact words, next to what this site says.`, "lead")}
       <div class="card" id="recommend"><h2>👍 ${L(`Buy calls by experts (last ${days} days)`, `What the experts recommend buying (last ${days} days)`)}</h2>${callCards(buys, "positive", d, 10)}
         ${L.p("A buy call is an explicit rating or plain advice on this very share (the decisive words are in <b>bold</b>), or a price target at least 10% above the current price. In doubt a mention is left out. Read or watch the source before acting: the keyword rules can misclassify.", "A \"buy call\" is a clear rating or plain advice about this very share (the words that decided it are in <b>bold</b>), or a price target at least 10% above today's price. When it is not clear, we leave it out. Read or watch the source before you act: our word rules can misread it.", "small muted")}</div>
@@ -238,7 +240,7 @@
       <div class="card"><h2>⚠️ ${L("Caution: positive expert tone, but rated Reduce or Avoid here", "Careful: experts sound positive, but this site's numbers say Reduce or Avoid")}</h2>${listCards(LS.experts_positive_model_negative, d, nr)}${L.p("A disagreement is a reason for deeper analysis, not for following either side: the stock page shows which components (valuation, risk, momentum, forecast) drive the site's rating.", "A disagreement is a reason to look deeper, not to follow either side blindly: open the stock's page to see which numbers (value, risk, trend, forecast) drive this site's rating.", "small muted")}</div>
       <div class="card"><h2>${L("Negative expert tone, but rated Buy here", "Experts sound negative, but this site rates it Buy")}</h2>${listCards(LS.experts_negative_model_positive, d, nr)}</div>
       <div class="card"><h2>${L(`Most mentioned in the last ${days} days`, `Most discussed in the last ${days} days`)}</h2>${listCards(LS.most_discussed, d, L("No mentions yet.", "No mentions yet."))}</div>
-      <div class="card"><h2>${L("Track record: returns after expert calls", "Track record: what happened after they spoke")}</h2>${recordTable(d.track_record) || L.p(`Data collection since ${esc(d.archive_since || "today")}. Results are reported once mentions are at least one month old and become statistically meaningful after dozens of observations.`, `Collecting since ${esc(d.archive_since || "today")}. Results appear once mentions are at least a month old, and only mean something after dozens of them.`, "small muted")}</div>
+      <div class="card"><h2>${L("Track record: returns after expert calls", "Track record: what happened after they spoke")}</h2>${recordTable(d.track_record) || L.p(`Data collection since ${esc(d.archive_since || "today")}. A call can be evaluated one month after publication; hit rates and averages are shown from 20 finished cases.`, `Collecting since ${esc(d.archive_since || "today")}. A call can be checked once it is a month old. We show results only after 20 finished cases.`, "small muted")}</div>
       <details class="card tool"><summary><span class="tool-t"><h2>${L("Methodology", "How this page works")}</h2><span class="small muted">${L("Source selection, classification rules, limitations.", "How the sources were chosen, how the words are read, and what can go wrong.")}</span></span><span class="btn" aria-hidden="true"><span class="t-open">Open</span><span class="t-close">Close</span></span></summary><div class="card">
         ${L.p(`Every night the site processes the public feeds of ${yt.length} professional YouTube channels 📺 (investment banks, asset managers, an independent research firm, a finance professor, CFA charterholders, financial TV) and ${nw.length} financial-news feeds 📰 (${names}). It reads each video's <b>title and description</b> and each article's <b>headline and editorial summary</b>, identifies the stocks and ETFs mentioned, and displays the <b>verbatim wording</b> in quotation marks with a link to the source. It then compares these views with the site's own analysis and records the subsequent returns.`,
           `Every night the site reads the public feeds of ${yt.length} professional YouTube channels 📺 (investment banks, firms that manage money for others, an independent research firm, a finance professor, people with the CFA exam, financial TV) and ${nw.length} financial-news feeds 📰 (${names}). It reads each video's <b>title and description</b> and each article's <b>headline and the newsroom's own summary</b>, finds the stocks and ETFs they talk about, and shows their <b>exact words</b> in quotation marks, word for word, with a link to the source. It then compares what they said with this site's own analysis, and keeps score of what happened to those prices afterwards.`)}
@@ -304,5 +306,5 @@
       <p class="small muted">${nb} and ${ns} from professional YouTube channels and newsrooms. <a href="#/experts">${L("All calls verbatim, and why this site often rates the picks lower →", "See every call in their exact words, and why this site often rates the experts' picks lower →")}</a></p></div>`;
   }
 
-  window.EXPERTS = { page, stockCard, homeCard, load, vlink, exactQuote, srcIcon };
+  window.EXPERTS = { page, stockCard, homeCard, load, vlink, exactQuote, srcIcon, recordTable };
 })();

@@ -10,7 +10,7 @@
   "use strict";
   const node = typeof module !== "undefined" && module.exports;
   const W = typeof window !== "undefined" ? window : {};
-  const CAL = node ? require("./calendar.js") : W.CALENDAR;
+  const CAL = node ? require("./calendar.js") : W.CALENDAR, L = node ? require("./lang.js") : W.L;
   const ZONE = { HK: "Asia/Hong_Kong", US: "America/New_York" };
   const CITY = { HK: "HKT", US: "New York time" };
   const NAME = { HK: "Hong Kong", US: "US" };
@@ -128,24 +128,20 @@
     }
     return null;
   }
-  const myZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return ""; } };
-  const exClock = (date, market) => date.toLocaleTimeString("en-GB", { timeZone: ZONE[market], hour: "2-digit", minute: "2-digit" });
-  const myClock = (date) => date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  // " (22:30 your time)", only when the reader is not in the exchange's time zone; with the weekday when the
-  // reader's date is not the exchange's (" (Wed 05:25 your time)")
-  const yours = (date, market) => {
-    if (!myZone() || myZone() === ZONE[market]) return "";
-    const other = date.toLocaleDateString("en-CA") !== date.toLocaleDateString("en-CA", { timeZone: ZONE[market] });
-    return ` (${other ? date.toLocaleDateString("en-GB", { weekday: "short" }) + " " : ""}${myClock(date)} your time)`;
-  };
+  const exClock = (date, market) => L.clock(date, market);
+  // The site's one rule for times: a Hong Kong security has Hong Kong time, everything else New York time, wherever the reader is.
+  // So the Hong Kong market's timetable gets New York time behind it (" (03:40 New York time)", with the weekday when it is another
+  // day there), except on the page of a Hong Kong security
+  const hkPage = () => typeof location !== "undefined" && /^#\/stock\/HK(:|%3A)/i.test(location.hash);
+  const inNY = (date, market) => (market !== "HK" || hkPage() ? "" : ` (${day(date / 1000, "HK") !== day(date / 1000, "US") ? L.date(date, { weekday: 1, only: 1 }) + " " : ""}${exClock(date, "US")} New York time)`);
   const day = (sec, market) => new Date(sec * 1000).toLocaleDateString("en-CA", { timeZone: ZONE[market] });   // YYYY-MM-DD
-  const clock = (sec, market) => exClock(new Date(sec * 1000), market) + " " + CITY[market] + yours(new Date(sec * 1000), market);
+  const clock = (sec, market) => exClock(new Date(sec * 1000), market) + " " + CITY[market];
   // some 1,000 rows ask for the same few answers, and Intl is slow on a phone: the last ones are remembered
   const once = (f, key) => { const m = new Map(); return (...a) => { const k = key(...a); if (!m.has(k)) { if (m.size > 500) m.clear(); m.set(k, f(...a)); } return m.get(k); }; };
   const minute = (d) => Math.floor((d ? d.getTime() : Date.now()) / 60000);
   const today = once((market, d) => day((d ? d.getTime() : Date.now()) / 1000, market), (market, d) => market + minute(d));
-  // the time of a price: "10:40 HKT", and with its day when that isn't today on the exchange's calendar: "Thu 24 Dec, 10:40 HKT"
-  const when = once((sec, market, d) => (day(sec, market) === today(market, d) ? "" : new Date(sec * 1000).toLocaleDateString("en-GB", { timeZone: ZONE[market], weekday: "short", day: "numeric", month: "short" }).replace(",", "") + ", ")
+  // the time of a price: "10:40 HKT", and with its day when that isn't today on the exchange's calendar: "Thu Dec 24, 10:40 HKT"
+  const when = once((sec, market, d) => (day(sec, market) === today(market, d) ? "" : L.date(sec * 1000, { weekday: 1, market }).replace(",", "") + ", ")
     + clock(sec, market), (sec, market, d) => sec + market + minute(d));
   const regularEnd = (market, tLocal) => CAL.hours(isoOf(tLocal * 1000), market).end;
   const sessionOfBar = (market, tLocal) => { const m = Math.floor((((tLocal % 86400) + 86400) % 86400) / 60); return m < 570 ? "pre" : m >= regularEnd(market, tLocal) ? "post" : "regular"; };
@@ -167,43 +163,38 @@
     const g = offsetMin(market, new Date(tLocal * 1000));
     return tLocal - offsetMin(market, new Date((tLocal - g * 60) * 1000)) * 60;
   }
-  // "Tue 01:20 your time" for a bar, when the reader is not in the exchange's time zone (else "")
-  function yourTimeOfBar(market, tLocal) {
-    const z = myZone();
-    if (!z || z === ZONE[market]) return "";
-    const d = new Date(barUTC(market, tLocal) * 1000);
-    const same = d.toLocaleDateString("en-CA") === new Date(tLocal * 1000).toISOString().slice(0, 10);
-    return `${same ? "" : d.toLocaleDateString("en-GB", { weekday: "short" }) + " "}${myClock(d)} your time`;
-  }
-  // when the full update for a market next starts (16:40 HKT, 16:25 New York time, trading days), as a Date
-  function nextUpdate(market, d) {
-    const now = d || new Date(), off = offsetMin(market, now), loc = now.getTime() + off * 60000, base = new Date(loc);
-    const [h, m] = market === "HK" ? [16, 40] : [16, 25];
-    for (let k = 0; k < 8; k++) {
-      const t = Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate() + k, h, m);
-      if (t <= loc || CAL.closed(isoOf(t), market)) continue;
-      return new Date(t - off * 60000);
+  // when the full update for a market next starts, as a Date. The live job writes it into status.json (st, next_update); only without
+  // that, or when that moment is over, it is worked out here: 16:40 HKT and 16:25 New York time on trading days, 12:40 and 13:25 on half days
+  function nextUpdate(market, d, st) {
+    const now = d || new Date(), told = Date.parse(((st && st.next_update) || {})[market]);
+    if (told > now.getTime() && told - now.getTime() < 14 * 864e5) return new Date(told);
+    const base = new Date(now.getTime() + offsetMin(market, now) * 60000);
+    for (let k = 0; k < 15; k++) {
+      const t0 = Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate() + k), day = isoOf(t0), t = barUTC(market, t0 / 1000 + CAL.updateAt(day, market) * 60) * 1000;
+      if (t > now.getTime() && !CAL.closed(day, market)) return new Date(t);
     }
     return null;
   }
-  // "today at 16:40 HKT" / "on Wednesday at 16:25 New York time (05:25 your time)"
+  // the words for a half day, while its market is still to close too (site/calendar.js); null on any other day
+  function halfText(date, market, d) { const s = session(market, d); return CAL.halfText(date, market, s.date === date && ["before", "pre", "regular"].includes(s.name)); }
+  // "today at 16:40 HKT" / "on Wednesday at 16:25 New York time"
   function whenText(market, date, d) {
     if (!date) return "";
     const s = session(market, d), p = parts(market, date);
-    const dayTxt = p.date === s.date ? "today" : "on " + date.toLocaleDateString("en-GB", { timeZone: ZONE[market], weekday: "long" });
-    return `${dayTxt} at ${exClock(date, market)} ${CITY[market]}${yours(date, market)}`;
+    const dayTxt = p.date === s.date ? "today" : "on " + date.toLocaleDateString("en-US", { timeZone: ZONE[market], weekday: "long" });
+    return `${dayTxt} at ${exClock(date, market)} ${CITY[market]}${inNY(date, market)}`;
   }
 
   // "on Monday at 09:30 HKT (…)": the next opening
   function opens(market, s, now) {
     const open = nextOpen(market, now), od = open ? parts(market, open) : null;
-    return open ? `${od.date === s.date ? "today" : "on " + open.toLocaleDateString("en-GB", { timeZone: ZONE[market], weekday: "long" })} at 09:30 ${CITY[market]}${yours(open, market)}` : "";
+    return open ? `${od.date === s.date ? "today" : "on " + open.toLocaleDateString("en-US", { timeZone: ZONE[market], weekday: "long" })} at 09:30 ${CITY[market]}${inNY(open, market)}` : "";
   }
   // nobody trades today though the calendar says so (a storm, a day of mourning): the live job has seen it today, from a source
   // that answered (without an answer nobody knows)
   const noTrading = (market, st, d) => !!(st && st.no_trading_today && !(st.failed > (st.ok || 0)) && st.updated && day(Date.parse(st.updated) / 1000, market) === today(market, d));
   // one line on the state of a market, e.g. "US pre-market trading (thin, from 04:00); the regular session opens
-  // today at 09:30 New York time (22:30 your time)."
+  // today at 09:30 New York time."
   function marketLine(market, st, d) {
     const now = d || new Date(), s = session(market, now), n = NAME[market];
     if (s.name === "holiday" || (noTrading(market, st, now) && s.name !== "weekend")) return `${n} market: no trading today (a holiday); prices are from the last trading day. It opens ${opens(market, s, now)}.`;
@@ -343,7 +334,7 @@
   async function grades(market, fresh) {
     const p = market + "/grades.json", d = await get(p, fresh ? 0 : undefined, 25000);
     if (d && lastSeen[p] === undefined) lastSeen[p] = d.generated;
-    return d && d.live && d.version >= 4 && d.rows ? d : null;
+    return d && d.live && d.version >= 5 && d.rows ? d : null;       // 5: the label rule per market (older scores are not mixed in)
   }
   // today's 5-minute bars of one security: {day, prev, bars: [[exchange-clock seconds, o, h, l, c], ...]}; asked for
   // only when the quotes file lists the security (it lists exactly those with bars), so no request ends in "not found"
@@ -358,6 +349,8 @@
   // pre-market and after hours (flagged in I.x). The daily file gets a provisional bar for a newer day, built from
   // the regular session only. Returns null when the live data adds nothing.
   // q: quote(), whose high, low and volume of the day belong to the same regular session: a 5-minute bar of the feed can miss a short peak
+  // A volume that the feed doesn't have (its 5-minute bars have none) is null, never 0
+  const known = (v) => (typeof v === "number" && isFinite(v) ? v : null);
   function merge(P, I, L, market, q) {
     const B = (L && L.bars) || [];
     if (!P || !P.d || !B.length) return null;
@@ -370,8 +363,8 @@
     const nightDone = src.t.length > 0 && Math.floor((((lastNight % 86400) + 86400) % 86400) / 60) >= regularEnd(mk, lastNight) - 10;
     const liveFrom = nightDone ? lastNight + 1 : lastNight;
     const rows = new Map();
-    src.t.forEach((t, k) => rows.set(t, [t, src.o[k], src.h[k], src.l[k], src.c[k], (src.v || [])[k] || 0, 0]));
-    for (const b of B) if (b[0] >= liveFrom || !rows.has(b[0])) rows.set(b[0], [b[0], b[1], b[2], b[3], b[4], 0, sessionOfBar(mk, b[0]) === "regular" ? 0 : 1]);
+    src.t.forEach((t, k) => rows.set(t, [t, src.o[k], src.h[k], src.l[k], src.c[k], known((src.v || [])[k]), 0]));
+    for (const b of B) if (b[0] >= liveFrom || !rows.has(b[0])) rows.set(b[0], [b[0], b[1], b[2], b[3], b[4], null, sessionOfBar(mk, b[0]) === "regular" ? 0 : 1]);
     const all = [...rows.values()].sort((a, b) => a[0] - b[0]);
     const col = (k) => all.map((x) => x[k]);
     const I2 = Object.assign({}, src.interval ? src : { interval: "5m" }, { t: col(0), o: col(1), h: col(2), l: col(3), c: col(4), v: col(5), x: col(6) });
@@ -383,7 +376,7 @@
     if (regRows.length) {
       const dnum = Math.floor(regRows[regRows.length - 1][0] / 86400);
       const dayRows = regRows.filter((x) => Math.floor(x[0] / 86400) === dnum);
-      const bar = { t: dnum, o: dayRows[0][1], h: Math.max(...dayRows.map((x) => x[2])), l: Math.min(...dayRows.map((x) => x[3])), c: dayRows[dayRows.length - 1][4], v: 0 };
+      const bar = { t: dnum, o: dayRows[0][1], h: Math.max(...dayRows.map((x) => x[2])), l: Math.min(...dayRows.map((x) => x[3])), c: dayRows[dayRows.length - 1][4], v: null };
       if (q && q.session !== "pre" && q.date === new Date(dnum * 864e5).toISOString().slice(0, 10)) {
         if (q.high > bar.h) bar.h = q.high;
         if (q.low > 0 && q.low < bar.l) bar.l = q.low;
@@ -393,7 +386,7 @@
       const fresh = dayRows[dayRows.length - 1][0] > lastNight || !nightDone;
       if (d.t[n - 1] < dnum || (d.t[n - 1] === dnum && fresh && dayRows[dayRows.length - 1][0] >= liveFrom)) {
         P2.d = { t: d.t.slice(), o: d.o.slice(), h: d.h.slice(), l: d.l.slice(), c: d.c.slice(), v: d.v.slice() };
-        if (d.t[n - 1] === dnum) { P2.d.h[n - 1] = Math.max(d.h[n - 1], bar.h); P2.d.l[n - 1] = Math.min(d.l[n - 1], bar.l); P2.d.c[n - 1] = bar.c; if (bar.v > (d.v[n - 1] || 0)) P2.d.v[n - 1] = bar.v; }
+        if (d.t[n - 1] === dnum) { P2.d.h[n - 1] = Math.max(d.h[n - 1], bar.h); P2.d.l[n - 1] = Math.min(d.l[n - 1], bar.l); P2.d.c[n - 1] = bar.c; if (bar.v !== null && !(d.v[n - 1] >= bar.v)) P2.d.v[n - 1] = bar.v; }
         else for (const k of ["t", "o", "h", "l", "c", "v"]) P2.d[k].push(bar[k]);
         daily = true;
       }
@@ -461,7 +454,7 @@
   }
   file.why = {}; file.asked = {};
   W.LIVE = { file, EVERY, SOURCES, STALE_MIN, health, unread, isOld, sourceNote, quote, quotes, bars, status, grades, merge, watch, beat, refresh, day, clock, when, repo, session, parts, nextOpen, marketLine, marketLineHTML, sessionOfBar, offsetMin,
-             zone, barUTC, yourTimeOfBar, nextUpdate, whenText, CITY, _poll: poll, _tick: tick, _follow: follow, _beat: beatAll };
+             zone, barUTC, nextUpdate, whenText, halfText, CITY, _poll: poll, _tick: tick, _follow: follow, _beat: beatAll };
   if (node) module.exports = { EVERY, SOURCES, STALE_MIN, unread, isOld, when, origin, sourceNote, merge, session, clock, day, CITY, nextOpen, marketLine, sessionOfBar, offsetMin, parts, withBars, patchBars,
-                                                         zone, barUTC, yourTimeOfBar, nextUpdate, whenText };
+                                                         zone, barUTC, nextUpdate, whenText, halfText };
 })();

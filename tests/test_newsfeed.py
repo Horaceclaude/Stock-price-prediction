@@ -107,7 +107,7 @@ def real():
     return NN.Names([{"id": i, "s": i[3:], "n": n, "m": i[:2], "etf": i == "US:SPY", "zh": z, "sec": ""} for i, n, z in REAL])
 
 
-# all of them headlines that stood in the lists of 24 Dec 2026
+# all of them headlines that stood in the lists of Dec 24, 2026
 @pytest.mark.parametrize("sid,title", [
     ("HK:0293", "国泰创业板人工智能ETF净值上涨1.45%"), ("HK:0293", "国泰产险获三项发明专利 自主研发技术横跨核保与理赔领域"), ("HK:0293", "通膨连7月逾2%、货币供给增幅超标 国泰台大团队估央行本周升息半码"),
     ("HK:0008", "家电盈利压力缓和 红利+格局优化双主线启动"), ("HK:0008", "火电盈利反转确认 红利新生三重驱动"), ("HK:0002", "利好！金杯电工预中标中电装集团集采项目，预计含税中标金额合计约32亿元"),

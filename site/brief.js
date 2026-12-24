@@ -12,18 +12,21 @@
      2 bands and RSI    close above the upper Bollinger Band (20, 2) and RSI(12) above 70 = Bearish (overbought). Close below the lower band
                         and RSI(12) below 30 today or the day before, and RSI(12) rising = Bullish (recovery from oversold). Else Neutral.
      3 volume           last full day against the 20 days before it, and Chaikin Money Flow over 20 days. CMF from +0.05 = Bullish, to -0.05 =
-                        Bearish; Neutral when the volume is under 0.7 of usual or the stock is hardly traded.
+                        Bearish; Neutral when the volume is under 0.7 of usual or the stock is hardly traded. A half day is not compared:
+                        its volume is only shown, it is left out of the 20 days, and the last full day before it counts instead.
      4 key levels       the nearest low and high of the last 10, 20 and 60 trading days and of the last 365 days. Close above every high of the 60 days before = Bullish; below every low (dividends taken off) = Bearish;
                         else Neutral.
      5 news             the news points of the quick-trade score without the point it takes off for a results date: from 6.5 of 10 =
                         Bullish, up to 3.5 = Bearish, else Neutral; one single word gives no label. First the largest reason for the label, then the newest official paper.
+   Each row also carries a small tag, "Tested: no clear effect", "Tested: small effect" or "Not tested": what our own test (TEST, below)
+   found in the 5 trading days after the label shown now. The tag changes no label.
    Not shown, because no public source gives it for automatic use: which brokers bought or sold, large and small orders, and the open
    contracts of options (the key levels take that place). The card says so. */
 (function () {
   "use strict";
   const node = typeof module !== "undefined" && module.exports;
   const L = node ? require("./lang.js") : window.L, IND = node ? require("./indicators.js") : window.IND, M = node ? require("./metrics.js") : window.METRICS;
-  const QG = node ? require("./quickgrade.js") : window.QUICKGRADE;
+  const QG = node ? require("./quickgrade.js") : window.QUICKGRADE, CAL = node ? require("./calendar.js") : window.CALENDAR;
   const isNum = (x) => typeof x === "number" && isFinite(x), esc = L.esc;
   const BULL = "Bullish", BEAR = "Bearish", FLAT = "Neutral";
   const PAIRS = [[5, 20], [10, 60], [50, 200]], FRESH = 5, CMF_ON = 0.05, WEAK = 0.7, HEAVY = 1.5, CAP = 95;
@@ -33,7 +36,7 @@
   const md = (t) => { const d = new Date(t * 86400000); return `${MON[d.getUTCMonth()]} ${d.getUTCDate()}`; };          // day number -> "Dec 23"
   const mdy = (iso) => { const t = QG.dayOf(iso); return t === null ? iso : `${md(t)}, ${iso.slice(0, 4)}`; };
   const pct = QG.pct, f1 = (x) => x.toFixed(1), f2 = (x) => x.toFixed(2);
-  const signed = (x, d) => (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x).toFixed(d);
+  const signed = (x, d) => { const a = Math.abs(x).toFixed(d); return (+a === 0 ? "" : x > 0 ? "+" : "−") + a; };
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   const list = (xs) => (xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]);
   function count(n) {                                     // 232567085 -> "232.6 million"
@@ -109,25 +112,36 @@
   }
 
   // ------------------------------------------------------------------ 3. volume (a proxy for who is buying and selling)
+  // A half day has fewer hours, so it is neither compared with full days nor part of their average. A volume the source has not sent
+  // (null; in files from before December 2026 also a 0 on a half day) is not known: such a day is left out, and never called a day without trading
+  const halfDay = (t, market) => (CAL ? CAL.halfText(new Date(t * 864e5).toISOString().slice(0, 10), market) : null);
   function volume(x) {
-    const { full, thin } = x, v = full.v || [], n = v.length;
+    const { full, thin } = x, half = (i) => halfDay(full.t[i], x.market), v = (full.v || []).map((q, i) => (isNum(q) && !(q === 0 && half(i)) ? q : null)), n = v.length;
     let k = n - 1;
     while (k >= 0 && !(v[k] > 0)) k--;
-    const before = k >= 20 ? v.slice(k - 20, k) : [], avg = before.length === 20 && before.every(isNum) ? before.reduce((p, q) => p + q, 0) / 20 : null;
+    // the average of the 20 full days before day j, among the last 30; null without them
+    const usual = (j) => { const b = []; for (let i = j - 1; i >= Math.max(0, j - 30) && b.length < 20; i--) if (v[i] !== null && !half(i)) b.push(v[i]); return b.length === 20 ? b.reduce((p, q) => p + q, 0) / 20 : null; };
+    const avg = usual(k), short = k >= 0 ? half(k) : null;
     if (!(avg > 0) || k < 0) return { key: "vol", stance: FLAT, tags: ["volume proxy"], none: true, text: ["Volume data unavailable: at least 21 trading days with volume are needed.", "We have no volume (number of shares traded) for at least 21 trading days, so this can't be said."] };
     const cut = (q) => q.slice(0, k + 1), ratio = v[k] / avg, C = IND.cmf(cut(full.h), cut(full.l), cut(full.c), cut(v), 20)[k];
-    const ch20 = full.c[k - 20] > 0 ? full.c[k] / full.c[k - 20] - 1 : null, weak = ratio < WEAK;
-    const dir = isNum(C) ? (C >= CMF_ON ? 1 : C <= -CMF_ON ? -1 : 0) : 0, stance = weak || thin || !dir ? FLAT : dir > 0 ? BULL : BEAR;
-    const quiet = n - 1 - k, how = weak ? "weak" : ratio >= HEAVY ? "heavy" : "about usual";
-    const pro = [`Volume on ${md(full.t[k])} was ${count(v[k])} shares, ${f2(ratio)}× the 20-day average (${how})${quiet ? `; no shares traded in the ${quiet} session${quiet === 1 ? "" : "s"} since` : ""}.`];
-    const plain = [`On ${md(full.t[k])}, ${count(v[k])} shares were traded, ${f2(ratio)} times the 20-day average (${how})${quiet ? `; in the ${quiet} trading day${quiet === 1 ? "" : "s"} since, nobody traded it` : ""}.`];
+    const ch20 = full.c[k - 20] > 0 ? full.c[k] / full.c[k - 20] - 1 : null, last = k - 1 - v.slice(0, Math.max(k, 0)).reverse().findIndex((q, i) => q !== null && !half(k - 1 - i));
+    // the check for weak volume needs a full day: on a half day it is the last full day before it (not known: the label stays Neutral)
+    const was = short ? (usual(last) > 0 ? v[last] / usual(last) : null) : ratio, weak = was !== null && was < WEAK, held = weak || was === null;
+    const dir = isNum(C) ? (C >= CMF_ON ? 1 : C <= -CMF_ON ? -1 : 0) : 0, stance = held || thin || !dir ? FLAT : dir > 0 ? BULL : BEAR;
+    const since = v.slice(k + 1), quiet = since.filter((q) => q === 0).length, unsaid = since.length - quiet, how = weak ? "weak" : was >= HEAVY ? "heavy" : "about usual";
+    const tail = [(quiet ? `; no shares traded in the ${quiet} session${quiet === 1 ? "" : "s"} since` : "") + (unsaid ? `; volume of the ${unsaid === 1 ? "" : unsaid + " "}${quiet ? "other " : ""}session${unsaid === 1 ? "" : "s"} since not reported yet` : ""),
+      (quiet ? `; in the ${quiet} trading day${quiet === 1 ? "" : "s"} since, nobody traded it` : "") + (unsaid ? `; for the ${unsaid === 1 ? "" : unsaid + " "}${quiet ? "other " : ""}trading day${unsaid === 1 ? "" : "s"} since, we don't know the number yet` : "")];
+    const pro = [short ? `Volume on ${md(full.t[k])} was ${count(v[k])} shares. ${short[0]}, so it isn't compared with the 20-day average of full days (${count(avg)})${tail[0]}.${was === null ? "" : ` The last full day, ${md(full.t[last])}, had ${f2(was)}× its average (${how}).`}`
+      : `Volume on ${md(full.t[k])} was ${count(v[k])} shares, ${f2(ratio)}× the 20-day average (${how})${tail[0]}.`];
+    const plain = [short ? `On ${md(full.t[k])}, ${count(v[k])} shares were traded. ${short[1]}, so we don't compare it with full days (${count(avg)} shares on average over 20 days)${tail[1]}.${was === null ? "" : ` The last full day, ${md(full.t[last])}, had ${f2(was)} times its average (${how}).`}`
+      : `On ${md(full.t[k])}, ${count(v[k])} shares were traded, ${f2(ratio)} times the 20-day average (${how})${tail[1]}.`];
     if (isNum(C)) {
       const c2 = signed(+C.toFixed(2), 2), split = isNum(ch20) && Math.abs(ch20) >= 0.02 && dir && Math.sign(ch20) !== dir;
       const div = split ? [`, a divergence from the price (${pct(ch20, 1, true)} in 20 days)`, `, although the price ${ch20 > 0 ? "rose" : "fell"} (${pct(ch20, 1, true)} in 20 days)`] : ["", ""];
       pro.push(`CMF-20 is ${c2}: ${dir > 0 ? "buying pressure" : dir < 0 ? "selling pressure" : "no clear pressure"}${div[0]}${thin ? "; hardly traded, so treat it with caution" : ""}.`);
       plain.push(`Money flow (CMF-20) is ${c2}: ${dir > 0 ? "buyers look stronger" : dir < 0 ? "sellers look stronger" : "neither buyers nor sellers look stronger"}${div[1]}${thin ? "; hardly traded, so be careful with this" : ""}.`);
     }
-    return { key: "vol", stance, tags: ["daily", "volume proxy"].concat(thin ? ["hardly traded"] : []), text: [pro.join(" "), plain.join(" ")], day: full.t[k], v: v[k], avg, ratio, cmf: C, weak, dir, ch20 };
+    return { key: "vol", stance, tags: ["daily", "volume proxy"].concat(thin ? ["hardly traded"] : []), text: [pro.join(" "), plain.join(" ")], day: full.t[k], v: v[k], avg, ratio: short ? null : ratio, half: !!short, cmf: C, weak, dir, ch20 };
   }
 
   // ------------------------------------------------------------------ 4. key levels
@@ -204,6 +218,46 @@
     return done(false, src);
   }
 
+  // ------------------------------------------------------------------ the tag of each row: did this label mean anything in the past?
+  // One test, run once on Dec 23, 2026; the numbers stand still until somebody runs it again. Stocks only, label at the close, bought at the
+  // next open, sold at the close of the 5th day. from, to: first and last day of a label. cost: of buying and selling, in %. For each label:
+  // [cases, result against the average stock of the market on the same days in %, its t-value, the same against stocks of the same days that
+  //  move about as much, its t-value, the first result in the years 2015 to 2019]
+  const TEST = { run: "2026-12-23", bar: 3, hint: 2, turnover: 2e5, usd: { US: 1, HK: 7.8 }, move: [0.001, 0.1], days: 50, news: "2026-12-23",      // left out: under US$200,000 a day (HK$7.8 each), a typical day of under 0.1% or over 10%, under 50 days of prices
+    US: { name: "US", from: "2020-01-02", to: "2026-12-14", cost: 0.05,
+      ma: { Bullish: [513744, 0.009, 0.31, 0.030, 1.24, -0.021], Bearish: [289222, 0.003, 0.06, -0.031, -0.89, 0.024] },
+      boll: { Bullish: [14951, -0.121, -0.96, -0.120, -1.02, -0.104], Bearish: [44439, -0.038, -0.43, -0.035, -0.47, -0.109] },
+      vol: { Bullish: [419646, 0.036, 1.46, 0.047, 2.29, -0.027], Bearish: [345113, -0.024, -0.81, -0.032, -1.31, 0.042] },
+      lvl: { Bullish: [64672, -0.077, -1.18, -0.057, -1.00, -0.080], Bearish: [34164, 0.120, 0.97, 0.023, 0.24, 0.107] } },
+    HK: { name: "Hong Kong", from: "2020-01-02", to: "2026-12-15", cost: 0.40,
+      ma: { Bullish: [255529, 0.210, 4.90, 0.181, 5.11, 0.119], Bearish: [283204, -0.119, -3.22, -0.098, -3.16, -0.049] },
+      boll: { Bullish: [10675, -0.103, -1.18, -0.090, -1.06, -0.114], Bearish: [29721, 0.256, 1.64, 0.240, 1.58, 0.031] },
+      vol: { Bullish: [201052, 0.033, 0.98, 0.009, 0.31, 0.011], Bearish: [190520, -0.074, -2.17, -0.064, -2.22, 0.009] },
+      lvl: { Bullish: [26051, 0.158, 1.19, 0.155, 1.16, -0.015], Bearish: [30088, -0.106, -1.29, -0.060, -0.84, 0.001] } } };
+  const NONE = "Tested: no clear effect", SMALL = "Tested: small effect", NOT = "Not tested";
+  // decided before the test: a t-value of 3 or more and the same direction in 2015-2019 = an effect; 2 or more = a weak hint; else nothing
+  const verdict = ([, d, t, , , was]) => (Math.abs(t) >= TEST.bar && d * was > 0 ? "effect" : Math.abs(t) >= TEST.hint ? "hint" : "");
+  function proof(row, x) {
+    const no = (p, q) => ({ tag: NOT, text: [p, q] }), T = TEST[x.market], cell = T && T[row.key] && T[row.key][row.stance];
+    if (row.none) return no("This row has no data, so there is no label to test.", "This row has no data, so there is nothing to test.");
+    if (row.key === "news") return no(`Not tested yet: there is no archive of old headlines to test this label on. This site has been collecting its own since ${mdy(TEST.news)}; a first test makes sense after about a year.`,
+      `Not tested yet: we have no archive of old headlines. We have been collecting them since ${mdy(TEST.news)}, and need about a year of them for a first test.`);
+    if (x.fund) return no("The test covered stocks only, not funds.", "We tested these labels on stocks only, not on funds.");
+    if (!cell) return no("Only the labels Bullish and Bearish were tested. Neutral makes no claim about the next days.", "We tested only the labels Bullish and Bearish. Neutral says nothing about the next days, so there is nothing to test.");
+    const tv = M.liquidity({ market: x.market }, x.full).turnover, day = (IND.atr(x.a.h, x.a.l, x.a.c, 14)[x.k] || 0) / x.a.c[x.k];
+    if (x.n < TEST.days || !(tv >= TEST.turnover * TEST.usd[x.market]) || !(day >= TEST.move[0] && day <= TEST.move[1])) return no("The test left out stocks like this one: under about US$200,000 traded a day, fewer than 50 days of prices, or a typical day's move below 0.1% or above 10%.",
+      "Our test left out stocks like this one: hardly traded (under about US$200,000 a day), very new (fewer than 50 days of prices), or with a usual day's move below 0.1% or above 10%.");
+    const [n, d, t, d2, t2, was] = cell, v = verdict(cell), P = (q) => pct(q / 100, 2, true), sgn = (q) => signed(q, 1), W = (q) => `${Math.abs(q).toFixed(2)}% ${q < 0 ? "worse" : "better"}`, my = (iso) => { const q = mdy(iso); return `${q.slice(0, 3)} ${q.slice(-4)}`; };
+    const cost = T.cost.toFixed(2), span = `${my(T.from)} to ${my(T.to)}`, cases = n.toLocaleString("en-US");
+    const pro = [`${T.name} stocks, ${span}: in the 5 trading days after a ${row.stance} label in this row, the return was ${P(d)} against the average ${T.name} stock of the same days (t = ${sgn(t)}, ${cases} cases) and ${P(d2)} against stocks of similar volatility (t = ${sgn(t2)}).`];
+    const plain = [`We tested this label on ${T.name} stocks, ${span}. In the 5 trading days after ${row.stance} in this row, they did ${W(d)} than the average ${T.name} stock (t-value ${sgn(t)}, ${cases} cases) and ${W(d2)} than stocks that move about as much (t-value ${sgn(t2)}).`];
+    if (v === "effect") { pro.push(`Clearer than chance, but smaller than the cost of a trade (about ${cost}%).`); plain.push(`That is probably not luck, but it is less than buying and selling costs (about ${cost}%).`); }
+    else if (v) { pro.push(`Only a weak hint that may be luck (an effect needs a t-value of ${TEST.bar})${d * was > 0 ? "" : ", and in 2015–2019 the sign was the other way"}. It is smaller than the cost of a trade (about ${cost}%).`); plain.push(`This is only a weak hint and may be luck (we ask for a t-value of ${TEST.bar})${d * was > 0 ? "" : "; from 2015 to 2019 it went the other way"}. It is less than buying and selling costs (about ${cost}%).`); }
+    else { pro.push(`Not distinguishable from luck (an effect needs a t-value of ${TEST.bar}).`); plain.push(`That can easily be luck (we ask for a t-value of ${TEST.bar}), so this label alone says little about the next days.`); }
+    if (row.key === "lvl") { pro.push("Tested was only the 60-day breakout or breakdown, not the support, resistance, target and stop-loss prices."); plain.push("We tested only the break of the 60-day high or low, not the floor, ceiling, target and stop-loss prices."); }
+    return { tag: v ? SMALL : NONE, text: [pro.join(" "), plain.join(" ")] };
+  }
+
   // ------------------------------------------------------------------ the one-sentence headline (never longer than 95 characters)
   // [Pro noun phrase, is it plural, Plain clause]
   const SAY = {
@@ -254,6 +308,7 @@
     const a = QG.adjust(d, x.P.div), n = a.c.length, k = n - 1, px = (v) => M.price(x.r, v), av = (v) => (a.c[k] >= 5 ? M.fmt(v, 2) : px(v));      // averages: two decimals from a price of 5 up
     const ctx = Object.assign({}, x, { a, raw: d, n, k, px, av, price: a.c[k], full: x.full || d, word: x.live ? ["Price", "price now"] : ["Close", "closing price"] });
     const ma = averages(ctx), rows = [ma, bands(ctx, ma.stance), volume(ctx), levels(ctx), catalyst(ctx)];
+    rows.forEach((r) => { r.proof = proof(r, ctx); });
     const count2 = (s) => rows.filter((r) => r.stance === s && !r.none).length;
     return { rows, headline: headline(rows), counts: { Bullish: count2(BULL), Bearish: count2(BEAR), Neutral: count2(FLAT) }, price: a.c[k], day: a.t[k], n };
   }
@@ -263,9 +318,9 @@
     const kind = "Daily signals (separate from 5m chart)";
     const state = { regular: sess.half ? "market open, half day" : "market open", lunch: "lunch break", pre: "pre-market", before: "market closed", post: sess.half ? "market closed (half day)" : "market closed", after: sess.half ? "market closed (half day)" : "market closed", weekend: "market closed (weekend)", holiday: "market closed (holiday)" }[sess.name] || "";
     if (live) {
-      const f = (tz) => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(live).map((q) => [q.type, q.value])); return [`${MON[+p.month - 1]} ${+p.day}`, `${p.hour}:${p.minute}`]; };
-      const hk = f("Asia/Hong_Kong"), us = f("America/New_York");
-      return `Updated: ${market === "HK" ? `${hk.join(" ")} HKT` : `${us.join(" ")} ${zoneOf ? zoneOf(live) : "ET"} (${hk[0] === us[0] ? hk[1] : hk.join(" ")} HKT)`} · ${kind} · ${state}`;
+      const q = { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: market === "HK" ? "Asia/Hong_Kong" : "America/New_York" };
+      const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", q).formatToParts(live).map((x) => [x.type, x.value]));      // a Hong Kong share: Hong Kong time; a US one: New York time
+      return `Updated: ${MON[+p.month - 1]} ${+p.day} ${p.hour}:${p.minute} ${market === "HK" ? "HKT" : zoneOf ? zoneOf(live) : "ET"} · ${kind} · ${state}`;
     }
     const wait = sess.name === "regular" || sess.name === "lunch" ? "market open, no newer price has reached this page yet" : state;
     return `Official close: ${QG.iso(day)} · ${kind} · ${wait}`;
@@ -281,12 +336,13 @@
     ["CMF", "Chaikin Money Flow: volume-weighted position of the close within each day's range over 20 days (−1 to +1).", "Shows whether the price tends to end the day near its high (above 0, buyers stronger) or near its low (below 0, sellers stronger)."],
     ["Volume proxy", "An estimate of buying or selling pressure from price and volume only; it is not a record of who traded.", "A guess about buyers and sellers from prices and share counts; nobody tells this site who bought or sold."],
     ["Support / resistance", "An earlier low below the price, or an earlier high above it, where trading turned before.", "A price below where a fall stopped before (floor), or above where a rise stopped before (ceiling)."],
+    ["Tested / Not tested", "What our own test found in the 5 trading days after the label shown. It used closing prices; while the market is open the label can still change. An effect counts from a t-value of 3 (the size of a result divided by its uncertainty). Tap the tag for the numbers.", "We checked what past prices did in the 5 trading days after this label. The t-value says how clearly a result differs from luck; we ask for 3 or more. The test used closing prices, and while the market is open a label can still change. Tap the tag to see the numbers."],
     ["Open interest", "The number of option contracts that are open, that is, not yet closed or expired.", "How many option contracts are still running at the end of the day."],
   ];
   const RULES = [
     ["Moving averages: all pairs in the same order gives the label; two of three only with a cross in the last 5 trading days; else Neutral.", "Averages: when all pairs agree, that is the label. When only two of three agree, one of them must have crossed in the last 5 trading days. Else Neutral."],
     ["Bands and RSI: close above the upper band and RSI(12) above 70 = Bearish; below the lower band with RSI(12) below 30 and rising = Bullish; else Neutral.", "Range and RSI: above the range with RSI(12) over 70 = Bearish (it rose very fast). Below the range with RSI(12) under 30 and turning up = Bullish. Else Neutral."],
-    ["Volume: CMF-20 of at least +0.05 = Bullish, −0.05 or lower = Bearish; Neutral when volume is under 0.7× usual or the stock is hardly traded.", "Volume: CMF-20 of +0.05 or more = Bullish, −0.05 or less = Bearish. Neutral when fewer than 0.7 times the usual shares traded, or when it is hardly traded at all."],
+    ["Volume: CMF-20 of at least +0.05 = Bullish, −0.05 or lower = Bearish; Neutral when volume is under 0.7× usual (on a half day: that of the last full day) or the stock is hardly traded.", "Volume: CMF-20 of +0.05 or more = Bullish, −0.05 or less = Bearish. Neutral when fewer than 0.7 times the usual shares traded (on a half day, the last full day counts), or when it is hardly traded at all."],
     ["Key levels: above every high of the previous 60 days = Bullish; below every low = Bearish; else Neutral.", "Key levels: higher than every price of the 60 days before = Bullish, lower than every one = Bearish. Else Neutral."],
     ["News: the news points of the quick-trade score, without the point it takes off when results are due: 6.5 of 10 or more = Bullish, 3.5 or less = Bearish, else Neutral. One word alone in the headlines gives no label.", "News: the news points of the quick-trade score (without the point it takes off when results are due). 6.5 of 10 or more = Bullish, 3.5 or less = Bearish. Else Neutral. One good or bad word alone gives no label."],
   ];
@@ -308,7 +364,7 @@
     const [a, b] = row.text.map((t) => esc(t).replace("{qt}", `<a href="#qt-card" data-go="qt-card">Quick-trade check</a>`));
     const tags = row.tags.map((t) => `<span class="tb-tag">${esc((TAG[t] || [t])[0])}</span>`).join("");
     const links = (row.link || []).filter(([u]) => /^https:\/\//.test(u)).map(([u, p, q]) => ` <a href="${esc(u)}" target="_blank" rel="noopener">${L(p, q)} ↗</a>`).join("");
-    return `<div class="tb-row" data-row="${row.key}"><span class="tb-st tb-${row.none ? "none" : row.stance}">${row.none ? L("No data", "No data") : row.stance}</span> <span class="tb-tags">${tags}</span> ${L(a, b)}${links} <button type="button" class="tb-pill" data-act="${row.key}" aria-pressed="false"${L.attr("title", TIP[row.key][0], TIP[row.key][1])}>${PILL[row.key][0]}<span aria-hidden="true"> ›</span></button></div>`;
+    return `<div class="tb-row" data-row="${row.key}"><span class="tb-st tb-${row.none ? "none" : row.stance}">${row.none ? L("No data", "No data") : row.stance}</span> <span class="tb-tags">${tags}<button type="button" class="tb-tag tb-proof" data-proof="${row.key}" aria-expanded="false" aria-controls="tb-why-${row.key}">${row.proof.tag}</button></span> ${L(a, b)}${links} <button type="button" class="tb-pill" data-act="${row.key}" aria-pressed="false"${L.attr("title", TIP[row.key][0], TIP[row.key][1])}>${PILL[row.key][0]}<span aria-hidden="true"> ›</span></button><div class="tb-why" id="tb-why-${row.key}" hidden>${L(esc(row.proof.text[0]), esc(row.proof.text[1]))}</div></div>`;
   }
   const ICON = `<svg class="tb-ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 14l4-5 3 3 4-7 5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="13" cy="5" r="1.8" fill="currentColor"/></svg>`;
   function cardHTML(B, line, x) {
@@ -360,14 +416,18 @@
           at = new Date(1000 * (q && q.session === "regular" && q.time >= bar && q.time < bar + 600 ? q.time : Math.min(bar + 300, now / 1000)));
         }
         const opened = el.querySelectorAll("details"), was = [...opened].map((d) => d.open), on = (el.querySelector(".tb-pill[aria-pressed=true]") || { dataset: {} }).dataset.act;
+        const why = [...el.querySelectorAll("[data-proof][aria-expanded=true]")].map((b) => b.dataset.proof);
         el.innerHTML = cardHTML(B, stamp(r0.market, B.day, at, S, (d) => LV.zone(r0.market, d).abbr), X);
         el.querySelectorAll("details").forEach((d, i) => { if (was[i]) d.open = true; });
         if (on) press(on, true);
+        why.forEach((k) => explain(k, true));
       } finally { busy = false; if (again) { again = false; draw(); } }
     }
     const press = (key, on) => el.querySelectorAll(".tb-pill").forEach((b) => { const me = on && b.dataset.act === key; b.classList.toggle("on", me); if (b.dataset.act !== "news") b.setAttribute("aria-pressed", me ? "true" : "false"); });
+    const explain = (key, open) => { const b = el.querySelector(`[data-proof="${key}"]`), t = el.querySelector(`#tb-why-${key}`); if (b && t) { b.setAttribute("aria-expanded", open ? "true" : "false"); t.hidden = !open; } };      // the numbers behind a tag
     el.onclick = (e) => {
-      const a = e.target.closest("[data-go]"), b = e.target.closest("[data-act]");
+      const a = e.target.closest("[data-go]"), b = e.target.closest("[data-act]"), t = e.target.closest("[data-proof]");
+      if (t) { explain(t.dataset.proof, t.getAttribute("aria-expanded") !== "true"); return; }
       if (a) { e.preventDefault(); go(a.dataset.go); return; }
       if (!b || !B) return;
       const key = b.dataset.act;
@@ -397,6 +457,6 @@
     el._stop = LV ? LV.watch((ch) => { if (!document.body.contains(el)) { el._stop(); return; } if (ch[r0.market] && P0) draw(); }) : null;
   }
 
-  const API = { build, headline, stamp, render, view, TERMS, RULES, CAP, cardHTML };
+  const API = { build, headline, stamp, render, view, TERMS, RULES, CAP, cardHTML, TEST, verdict };
   if (node) module.exports = API; else window.BRIEF = API;
 })();

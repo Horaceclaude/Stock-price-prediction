@@ -52,7 +52,7 @@ def implied_vol(price, s, k, t, r, q=0.0, call=True):
 
 # ---------------------------------------------------------------- Eq 26
 def merton_jump_estimate(std_resid, daily_returns, cond_vol, threshold: float = 3.5) -> dict:
-    """Identify jumps as days where the GARCH-standardised return exceeds `threshold`;
+    """Identify jumps as days where the GARCH-standardized return exceeds `threshold`;
     lambda = jumps per year, ln J ~ N(mu_J, sigma_J)."""
     z = np.asarray(std_resid, float)
     r = np.asarray(daily_returns, float)[-len(z):]
@@ -83,7 +83,7 @@ def monte_carlo_1y(
     seed: int = 7,
 ) -> dict:
     """Simulate daily log returns with GJR-GARCH-t dynamics, Merton jumps and Markov regimes,
-    then centre and scale the horizon distribution so that its mean equals the Bayesian
+    then center and scale the horizon distribution so that its mean equals the Bayesian
     posterior log return and its variance equals the combined volatility forecast.
 
     Price = S_0 exp(R_t - q t): the forecast is for the share price, so expected dividends
@@ -155,7 +155,7 @@ def monte_carlo_1y(
     # Robust centring and scaling: the most extreme 0.1% of paths on each side are pulled in to the 0.1% / 99.9%
     # levels before the spread is matched to the volatility forecast. A few astronomically large simulated paths
     # (very fat-tailed shocks compounding for a year) would otherwise squeeze every normal path toward the
-    # centre, or dominate an average.
+    # center, or dominate an average.
     final = tame(checkpoints[T])
     m, sd = final.mean(), final.std()
     scale = np.sqrt(target_var) / sd if sd > 0 else 1.0

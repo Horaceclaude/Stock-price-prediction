@@ -14,7 +14,7 @@ from scipy import optimize
 
 
 def ledoit_wolf_corr(returns: np.ndarray) -> np.ndarray:
-    """Sample correlation of standardised returns shrunk toward the identity with the Ledoit-Wolf optimal
+    """Sample correlation of standardized returns shrunk toward the identity with the Ledoit-Wolf optimal
     intensity: fewer spurious extreme correlations when there are many stocks and limited history."""
     from sklearn.covariance import LedoitWolf
 
@@ -81,7 +81,7 @@ def risk_contributions(w, cov) -> dict:
 
 
 def herfindahl(weights) -> float:
-    """Eq 71. HHI of (sector) weights, normalised to the invested part: 1 = everything in one group."""
+    """Eq 71. HHI of (sector) weights, normalized to the invested part: 1 = everything in one group."""
     w = np.asarray([x for x in weights if x > 0], float)
     if w.sum() <= 0:
         return 0.0

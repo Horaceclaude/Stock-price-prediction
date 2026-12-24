@@ -1,5 +1,6 @@
 """News in the score by fixed formulas (site/newsmath.js, site/news_words.json): the counting is written a second time here, in Python and
 from the rules on the page, and both must agree; the same input always gives the same points; the word lists stay readable."""
+import datetime as dt
 import json
 import re
 from pathlib import Path
@@ -69,11 +70,12 @@ def phrases(title, names, w=WORDS):
     names = [n.translate(SIMPLE) for n in names] if zh else names
     parts = re.split("[;；|｜，　 ]+", t) if zh else re.split(r"\s*(?:[;|:,]|\s[-–—]\s|\b(?:as|amid|despite|after|while|but|though)\b)\s*", t, flags=re.I)
     same = re.compile(r"^(?:its|the|their)?\s*(?:shares?|stock|its)\b|^(?:股价|股票|股份|盘前|盘后|市值)", re.I)
-    mine = [bool(p) and any(n.lower() in p.lower() for n in names) for p in parts]
+    called = [re.compile((r"(?<![A-Za-z0-9])" if re.match(r"\w", n, re.A) else "") + re.escape(n) + (r"(?![A-Za-z0-9])" if re.search(r"\w$", n, re.A) else ""), 0 if re.fullmatch("[A-Za-z]{1,3}", n) else re.I) for n in sorted(names, key=len, reverse=True)]
+    mine = [bool(p) and any(n.search(p) for n in called) for p in parts]
     keep = [p for i, p in enumerate(parts) if mine[i] or (i and mine[i - 1] and same.match(p))]
     t = " ; ".join(keep) if keep else t
-    for n in sorted(names, key=len, reverse=True):
-        t = re.sub(re.escape(n), lambda m: "\x02" * len(m[0]), t, flags=re.I)
+    for n in called:
+        t = n.sub(lambda m: "\x02" * len(m[0]), t)
     rows = [(0, p) for p in sorted(lang["neutral"], key=lambda p: (-length(p), p))]
     rows += sorted([(1, p) for p in lang["positive"]] + [(-1, p) for p in lang["negative"]], key=lambda q: (-length(q[1]), -q[0], q[1]))
     off = sorted(lang["turned_off_by"], key=len, reverse=True)
@@ -206,3 +208,42 @@ def test_only_the_newest_hundred_headlines_about_it_count(tmp_path):
     now, since = 1_797_811_200, 20_000
     a, b, c = js("newsmath", {"heads": [[items, ["Acme"], since, now], [[item(0), item(0), item(1, w=0), item(2, k="v"), item(3, k="m"), item(4, k="r"), item(5, d="2027-06-01T00:00Z")], ["Acme"], since, now], [items, ["Acme"], 20_804, now]]}, tmp_path)["heads"]
     assert (a["of"], a["p"], len(a["list"])) == (100, 3, 100) and (b["of"], b["p"], b["n"]) == (2, 2, 0) and [x["d"][:10] for x in c["list"]] == ["2026-12-20"] * 10 + ["2026-12-19"] * 10 + ["2026-12-18"] * 10
+
+
+def test_headlines_about_a_new_rating(tmp_path):
+    """who was rated up or down, and the target only as the headline states it"""
+    N = {"T": ["Tesla", "特斯拉"], "J": ["JPMorgan", "摩根大通"], "H": ["宁德时代", "CATL"], "V": ["Nvidia", "英伟达"], "C": ["中国银行"], "M": ["Micron", "美光"]}
+    yes = [("Tesla stock upgraded to outperform as CLSA raises price target to $520 on possible merger", "T", "US", "up", "US$520"), ("KBW downgrades Tesla, sees demand under pressure", "T", "US", "down", ""),
+           ("Micron downgraded by Bernstein on expected DRAM chip pricing peak", "M", "US", "down", ""), ("巴黎银行下调特斯拉评级至跑输大市 目标价从420美元降至268美元", "T", "US", "down", "US$268"),
+           ("大行評級｜高盛：上調美光評級至“買入”，目標價則降至1100美元", "M", "US", "up", "US$1100"), ("美银证券：宁德时代下调至“中性”评级 目标价330港元", "H", "HK", "down", "HK$330"),
+           ("大行评级｜美银：降宁德时代评级至\"中性\"，A股目标价砍半至240元", "H", "HK", "down", "RMB 240 (A share)"), ("升宇树目标价至1060元人民币 宁德时代升至“增持”", "H", "HK", "up", "")]
+    no = [("Tesla's AI4.5 downgrade exposes the memory bottleneck", "T"), ("JPMorgan upgrades this lawn stock on cheap valuation", "J"), ("S&P downgrades Nvidia credit rating over governance", "V"), ("标普下调英伟达评级至AA- 展望负面", "V"),
+          ("高盛：维持特斯拉\"买入\"评级 上调目标价至500美元", "T"), ("高盛预计中国银行股明年提供约5%股息率 工商银行评级上调至“买入”", "C"), ("摩根大通将惠普评级从买入下调至持有", "J"), ("Nvidia stock falls as Micron is downgraded to Neutral", "V"),
+          ("大和：给予特斯拉\"买入\"评级 有望提升准确度降低成本", "T")]
+    got = js("newsmath", {"graded": [[t, N[n], m] for t, n, m, _, _ in yes] + [[t, N[n], "US"] for t, n in no]}, tmp_path)["graded"]
+    assert [(g["k"], g["aim"]) if g else None for g in got[:len(yes)]] == [(k, a) for *_, k, a in yes]
+    assert got[len(yes):] == [None] * len(no)
+    # the line under a headline: the day is the exchange's own; without prices the return is not known, and before they are loaded nothing is said
+    t = [20790 + i for i in range(30)]
+    P, at = {"t": t, "c": [100 + i for i in range(30)]}, "2026-12-30T01:00Z"                  # 9:00 in Hong Kong on Dec 30, still Dec 29 in New York
+    head = lambda q: {"t": q, "d": at, "k": "a", "w": 1}      # noqa: E731
+    a, b, c, e = js("newsmath", {"notes": [[head(yes[1][0]), N["T"], "US", P], [head(yes[5][0]), N["H"], "HK", P], [head(yes[1][0]), N["T"], "US", None], [head(yes[1][0]), N["T"], "US"]]}, tmp_path)["notes"]
+    day = lambda n: (dt.date(1970, 1, 1) + dt.timedelta(n))      # noqa: E731
+    i, k = (dt.date(2026, 12, 29) - dt.date(1970, 1, 1)).days - t[0] - 1, (dt.date(2026, 12, 30) - dt.date(1970, 1, 1)).days - t[0] - 1
+    assert "gives no target;" in a[0] and "gives no target price;" in a[1] and all(f"+{(100 + i) / (80 + i) * 100 - 100:.1f}%" in q and f"close of {day(t[i]):%b %-d, %Y})" in q for q in a)
+    assert all("HK$330" in q and f"close of {day(t[k]):%b %-d, %Y})" in q for q in b) and all("not known" in q for q in c) and not any("20 trading" in q for q in e)
+
+
+def test_words_that_are_not_about_the_company(tmp_path):
+    """general patterns found by reading 480 counted words by hand (Dec 24, 2026): the company speaks about others, acts on others, or only its name is hidden in a word"""
+    H, C, F, J, V, X = ["HSBC", "汇丰", "匯豐"], ["Citi", "花旗", "C"], ["Ford", "福特", "F"], ["华泰证券"], ["Nvidia", "英伟达"], ["Li Auto", "理想汽车", "蔚来"]
+    rows = [  # headline, names, good, bad
+        ("美国银行调查：12月全球基金经理情绪仍偏乐观", ["美国银行"], 0, 0), ("汇丰调查：逾九成内地企业看好未来两年贸易", H, 0, 0), ("Why HSBC is overweight on India", H, 0, 0), ("Kalyan jumps 2% on HSBC's 'Buy' call", H, 0, 0),
+        ("GAIL shares plunge as Citi downgrades stock to Neutral", C, 0, 0), ("华泰证券：看好全球海工需求增长", J, 0, 0), ("HSBC shares jump after profit beats forecasts", H, 1, 0), ("Citi downgraded by HSBC as profit falls", C, 0, 1),
+        ("HSBC investigated over fees", H, 0, 1), ("汇丰遭调查", H, 0, 1), ("华泰证券净利润增长", J, 1, 0),                      # a bank's own news still counts
+        ("旭辉遭汇丰提出清盘呈请", H, 0, 0), ("Start-up sued by Ford over patents", F, 0, 0), ("Ford sued by families over leak", F, 0, 1),
+        ("Cerebras Stock Surges on Nvidia Deal", V, 0, 0), ("Nvidia Stock Surges on Meta Deal", V, 1, 0), ("Nvidia rejects claims of a slowdown", V, 0, 1), ("Court rejects Nvidia appeal", V, 0, 1),
+        ("Ford falls to a new low", F, 0, 1), ("国内首个智驾险落地，首批覆盖小米、理想、蔚来等车企", X, 0, 0), ("蔚来销售表现理想", X, 1, 0), ("蔚来第三季亏损大幅收窄", X, 1, 0), ("蔚来原材料成本持续上涨", X, 0, 0),
+        ("华泰证券某高管获批出任总裁", J, 0, 0), ("Nvidia CEO warns AI could change work", V, 0, 0), ("Nvidia warns of lower sales", V, 0, 1), ("Approval for solid tumor drug of Nvidia", V, 1, 0)]
+    got = js("newsmath", {"count": [[t, n] for t, n, *_ in rows]}, tmp_path)["count"]
+    assert [(t, x["p"], x["n"]) for (t, *_), x in zip(rows, got)] == [(t, p, n) for t, _, p, n in rows]

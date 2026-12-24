@@ -4,14 +4,45 @@
      share of it (beyond the market);
    - liquidity (daily turnover, 5-minute slots without trades, estimated spread);
    - the short-term model rank's old gate and rank words (kept for the track-record tests; no longer shown as a rating);
-   - the small-sample rule for win rates (fewer than 20 results: no percentage).
+   - the small-sample rule for win rates (fewer than 20 results: no percentage);
+   - facts that may be missing: debt, the company's value, the change of the profit, ROE, the financial-health tests and dividends. What
+     isn't known is said in words, never shown as 0, "none" or a tick;
+   - the one rule for writing a percentage.
    Pure functions; the tests load this file too (module.exports). */
 (function (root) {
   "use strict";
   const isNum = (x) => typeof x === "number" && isFinite(x);
 
+  // ------------------------------------------------------------------ percentages
+  // How every percentage of the site is written: d decimals, "+" before a gain when asked for (sign).
+  // What is not zero never looks like zero: it gets the decimals its first digit needs (a cost of 0.005% is not "0.00%", a fall of 0.004% is
+  // not "-0.00%"), and a chance or cost too small for that is "less than 0.0001%". A true zero is "0.00%" without a sign. So is a change
+  // below 0.00002%: prices come as 4-byte numbers, which are only exact to that point.
+  function pct(x, d = 1, sign = false) {
+    if (!isNum(x)) return "–";
+    const v = x * 100, a = Math.abs(v), t = v.toFixed(d), change = sign || x < 0, most = Math.max(4, d + 2);
+    if (+t !== 0) return (sign && x > 0 ? "+" : "") + t + "%";
+    if (a < (change ? 2e-5 : 1e-9)) return (0).toFixed(d) + "%";
+    let k = d + 1;
+    while (+a.toFixed(k) === 0) k++;
+    if (k > most && !change) return `less than ${Math.pow(10, -most).toFixed(most)}%`;
+    return (x < 0 ? "-" : sign ? "+" : "") + a.toFixed(k) + "%";
+  }
+
+  // ------------------------------------------------------------------ where the volatility of Eq 27 comes from
+  // kind "options": read from the stock's own option prices; "vix": only an estimate (the VIX times the stock's beta, plus its own swings),
+  // because we have no option prices for it; null: neither
+  function optionVol(r) {
+    const e = ((r || {}).equations || {})["27"] || {}, d = e.detail || {}, note = String(e.note || "");
+    const m = note.match(/: ([A-Za-z]+) ([\d.]+) \([^)]*\) x this stock's beta (-?[\d.]+), plus its own [a-z-]+ volatility (\d+)%/);
+    if (!isNum(e.value)) return { kind: null };
+    if (isNum(d.bsm_atm_call) || isNum(d.iv_reinverted) || (!m && /implied volatility/.test(note))) return { kind: "options", value: e.value };
+    const level = m ? m[2] / 100 : null, beta = m ? +m[3] : null, said = m ? m[4] / 100 : null, own = m ? Math.sqrt(Math.max(e.value * e.value - Math.pow(beta * level, 2), 0)) : null;
+    return { kind: "vix", value: e.value, index: m ? m[1] : "VIX", level, beta, own: m && Math.abs(own - said) > 0.0051 ? said : own };      // the note gives whole percents; where the beta's two decimals are too few to be finer, the note counts
+  }
+
   // ------------------------------------------------------------------ price steps
-  // Hong Kong shares and REITs after HKEX's minimum-spread reduction (phase 1, 4 Aug 2025; phase 2, 3 Aug 2026:
+  // Hong Kong shares and REITs after HKEX's minimum-spread reduction (phase 1: Aug 4, 2025; phase 2: Aug 3, 2026:
   // HK$0.50-10 in 0.005 steps); exchange traded products have their own finer table. US: one cent, 0.01 cent below $1.
   // The same tables as engine/equations/microstructure.py.
   const HK_TICKS = [[0.25, 0.001], [0.5, 0.005], [10, 0.005], [20, 0.01], [50, 0.02], [100, 0.05], [200, 0.1], [500, 0.2],
@@ -118,12 +149,12 @@
       // the last complete session: regular-session bars of the last day with bars (pre/after-hours left out)
       const day = (t) => Math.floor(t / 86400), last = day(I.t[I.t.length - 1]);
       const inSession = (t) => { const m = (t % 86400) / 60; return (r || {}).market === "HK" ? (m >= 570 && m < 720) || (m >= 780 && m < 960) : m >= 570 && m < 960; };
-      let bars = 0;
-      for (let i = 0; i < I.t.length; i++) if (day(I.t[i]) === last && !(I.x && I.x[i]) && inSession(I.t[i]) && (I.v[i] || 0) > 0) bars++;
+      let bars = 0, unknown = 0;                          // a bar whose volume the source did not send says nothing: its slot isn't counted
+      for (let i = 0; i < I.t.length; i++) if (day(I.t[i]) === last && !(I.x && I.x[i]) && inSession(I.t[i])) { if (!isNum(I.v[i])) unknown++; else if (I.v[i] > 0) bars++; }
       // a half day (Christmas Eve, for example) has fewer slots, so they are counted from the exchange's own hours of that day
       const C = typeof window !== "undefined" && window.CALENDAR ? window.CALENDAR : typeof require === "function" ? require("./calendar.js") : null, mk = (r || {}).market;
       const half = C && (mk === "HK" || mk === "US") && C.half(new Date(last * 86400000).toISOString().slice(0, 10), mk), slots = half ? HALF_BARS[mk] : SESSION_BARS[mk] || 78;
-      if (bars > 0) out.empty = Math.max(0, Math.min(1, 1 - bars / slots));
+      if (bars > 0) out.empty = Math.max(0, Math.min(1, 1 - bars / Math.max(bars, slots - unknown)));
     }
     const m = (r || {}).market, low = LOW_TURNOVER[m] || 1e6;
     if (isNum(out.turnover) && out.turnover < low) out.why.push("turnover");
@@ -176,8 +207,158 @@
     return rate(p, n, d);
   }
 
-  const API = { tableTick, step, decimals, decimalsOf, snap, fmt, price, listPrice, roundToStep, apart, volYear, volFor, volOwn, volPeriod,
-                liquidity, yearFrom, median, rankText, quickGate, signalToNoise, rate, rateHTML, MIN_N, DAYS };
+
+  // ------------------------------------------------------------------ facts that may be missing
+  // every text here is a pair [Pro, Plain]; say() makes the page's text of it
+  const say = (x) => (root && root.L ? root.L(x[0], x[1]) : x[0]);
+  const lastYear = (r) => (((r || {}).financials || {}).years || []).slice(-1)[0] || {};
+  const eqOf = (r, n) => (((r || {}).equations || {})[n]) || {};
+  const pc = pct;
+
+  // Is there a debt figure? null for a fund or without accounts. Files from before December 2026 don't say (debt_known): there it shows in
+  // the figures that need one
+  function debtKnown(r) {
+    if (!r || r.is_etf) return null;
+    if (typeof r.debt_known === "boolean") return r.debt_known;
+    const kmv = eqOf(r, 83).detail || {}, w = eqOf(r, 5).detail || {}, y = lastYear(r);
+    return isNum(kmv.debt) || w.debt_to_value > 0 || isNum(y.debt_to_equity) ? true : isNum(y.net_income) || isNum(y.revenue) ? false : null;
+  }
+  // the value methods count an unknown debt as zero (a bank's don't use it, except for the comparison on cash profit)
+  const debtAsZero = (r) => debtKnown(r) === false && (!r.financial || isNum((eqOf(r, 10).detail || {}).ev_ebitda));
+  const NO_DEBT = "no debt figure on file for this company, so this can't be worked out";          // the engine's note at Eq 83
+  const DEBT = {
+    unknown: ["no debt figure on file, so this can't be worked out", "our data has no debt figure for this company, so this can't be worked out"],
+    value: ["Debt is not known and counted as zero here, so the value may be too high.", "Our data has no figure for its debt. We count it as zero here, so the value may be too high."],
+    roic: ["Debt is not known and counted as zero here, so the return may look too high.", "Our data has no figure for its debt. We count it as zero here, so what it earns on its money may look too high."],
+    growth: ["Debt is not known and counted as zero here, so the implied growth may look too low.", "Our data has no figure for its debt. We count it as zero here, so the growth that the price needs may look too low."],
+  };
+
+  // The company's value (price x number of shares): why it isn't known, or null when it is. The engine decides it (engine/pipeline/facts.py)
+  // and publishes the reason as value_unknown; files from before that rule go through the same tests here
+  const MAX_VALUE = { USD: 10e12, HKD: 78e12 }, MAX_PE = 1000, MAX_PB = 100, MAX_PER_ASSETS = 100, HUGE_PE = 200, HUGE_PER_ASSETS = 60;       // the engine's limits, with the reasons there
+  const NO_VALUE = {
+    receipt: "company value not known: how many ordinary shares one US-traded share (receipt, ADS) stands for is not known",
+    absurd: "company value not known: the share count on file gives an impossible company value, so it must be wrong",
+    shares: "market value unavailable (shares outstanding missing)",
+  };
+  // a foreign company listed in the US: it files 20-F, 40-F or 6-K forms, or its accounts are in another currency than its price
+  const foreign = (r) => r.market === "US" && ((r.reporting_currency || r.currency) !== r.currency || /^foreign company listed in the US/.test(eqOf(r, 77).note || ""));
+  function impossible(r) {
+    const v = r.market_cap, y = lastYear(r), F = r.financials || {}, fx = isNum(F.fx_to_trading) ? F.fx_to_trading : isNum(r.fx_reporting_to_trading) ? r.fx_reporting_to_trading : 1;
+    const ni = isNum(y.net_income) ? y.net_income * fx : null, over = (x, k) => isNum(x) && x > 0 && v > k * x, fits = (x, k) => isNum(x) && x > 0 && v <= k * x;
+    return (v > (MAX_VALUE[r.currency] || MAX_VALUE.USD) && !(fits(ni, HUGE_PE) && y.roa > 0 && fits(ni / y.roa, HUGE_PER_ASSETS))) || (over(ni, MAX_PE) && y.roe > 0 && over(ni / y.roe, MAX_PB)) || (y.roa > 0 && over(ni / y.roa, MAX_PER_ASSETS));
+  }
+  function valueUnknown(r) {
+    if (!r || r.is_etf) return null;
+    if (r.value_unknown) return NO_VALUE[r.value_unknown] ? r.value_unknown : "shares";
+    if (!isNum(r.market_cap)) return "shares";
+    if (r.value_unknown === undefined && !isNum(r.shares_per_receipt) && foreign(r)) return "receipt";
+    return impossible(r) ? "absurd" : null;
+  }
+  // the reason in words (site/words.js has the wording, because the methods' notes say the same)
+  function valueWhy(r) {
+    const n = NO_VALUE[valueUnknown(r)], w = root && root.WORDS;
+    return n ? (w ? w.show(n) : n) : "";
+  }
+  const SHORT = ["Not available: the company's value is not known", "Can't be worked out: we don't know what the whole company costs"];
+  // A stock file whose company value can't be trusted, without everything that was worked out with it, and with "almost no debt" only where
+  // a debt figure says so: just as the engine writes it now. For the files made before those rules; every other file comes back as it is
+  function honest(r) {
+    const z = eqOf(r, 12);
+    if ((z.detail || {}).zone === "grey") r = Object.assign({}, r, { equations: Object.assign({}, r.equations, { 12: Object.assign({}, z, { detail: Object.assign({}, z.detail, { zone: "gray" }) }) }) });      // us-ok
+    if (debtKnown(r) === false && /^almost no debt/.test(eqOf(r, 83).note || "")) r = Object.assign({}, r, { equations: Object.assign({}, r.equations, { 83: { status: "not available", value: null, note: NO_DEBT } }) });
+    const why = valueUnknown(r);
+    if (!why || r.value_unknown) return r;
+    const note = NO_VALUE[why], eq = Object.assign({}, r.equations);
+    for (const n of ["5", "6", "7", "8", "10", "12", "38", "39", "83"]) {
+      const e = eq[n];
+      // a method that doesn't fit the company at all keeps its own reason; so do the Altman formula without the market's price and unknown debt
+      if (!e || (n === "12" && !/^Z \(/.test(e.note || "")) || (n === "83" && debtKnown(r) === false)) continue;
+      if (e.status === "used" || (n === "83" && /no debt/.test(e.note || ""))) eq[n] = { status: "not available", value: null, note };
+    }
+    const out = Object.assign({}, r, { market_cap: null, value_unknown: why, equations: eq, fair_value: null, dcf_steps: null, old_score: isNum(r.market_cap) });
+    if ("fair_value_growth" in r) out.fair_value_growth = null;
+    return out;
+  }
+  // points that were worked out with a company value nobody should trust (only until the next update of the data)
+  const VALUE_POINTS = ["fair_value_upside", "icc_spread", "earnings_yield"], ROE_POINTS = ["roe_vs_cost", "sustainable_growth"];
+
+  // Profit against a year earlier. A percentage only makes sense when the earlier figure was a profit; the engine cuts it at 300%.
+  // Returns null when it isn't known, else { up: did it get better, loss: is it a loss now (null: not known), say: [Pro, Plain] }. Without the two profits themselves (files from
+  // before December 2026) the last yearly accounts have to do, and where they can't tell, the text says so
+  function profitChange(r) {
+    const F = (r || {}).financials || {}, lc = F.latest_change || {}, ys = F.years || [], g = lc.earn_growth;
+    let now = lc.earn_now, was = lc.earn_before;
+    if (!isNum(g)) return null;
+    if (!isNum(now) || !isNum(was)) {
+      const [b, a] = [ys[ys.length - 2] || {}, ys[ys.length - 1] || {}], fy = lc.type === "full year" && a.year === lc.period_end;
+      now = fy ? a.net_income : null; was = fy ? b.net_income : null;
+      if (!isNum(now) || !isNum(was)) {
+        if (g < -1) return { up: false, loss: true, say: ["net loss, and a worse result than a year earlier", "it made a loss, and did worse than a year earlier"] };
+        if (g >= 3) return { up: true, loss: false, say: ["net profit either up more than 300% year on year or back from a loss", "its profit either grew more than 300% compared with a year earlier, or came back from a loss"] };
+        if (!(b.net_income > 0 && a.net_income > 0)) return { up: g > 0, loss: null, say: g === 0 ? ["net result unchanged year on year", "its result was the same as a year earlier"]
+          : g > 0 ? ["net result better than a year earlier (no percentage: the earlier figure may be a loss)", "its result was better than a year earlier (no percentage here, because the earlier number may be a loss)"]
+          : ["net result worse than a year earlier (no percentage: the earlier figure may be a loss)", "its result was worse than a year earlier (no percentage here, because the earlier number may be a loss)"] };
+        was = 1; now = 1 + g;                                         // both years had a profit: the percentage stands
+      }
+    }
+    if (was === 0) return null;
+    const x = was > 0 ? now / was - 1 : null;
+    if (was > 0 && now < 0) return { up: false, loss: true, say: ["from a net profit to a net loss year on year", "it went from a profit to a loss compared with a year earlier"] };
+    if (was < 0 && now >= 0) return { up: true, loss: false, say: ["from a net loss to a net profit year on year", "it went from a loss to a profit compared with a year earlier"] };
+    if (was < 0) return now === was ? { up: false, loss: true, say: ["net loss unchanged year on year", "its loss was as big as a year earlier"] }
+      : now > was ? { up: true, loss: true, say: ["net loss smaller than a year earlier", "it still made a loss, but a smaller one than a year earlier"] }
+      : { up: false, loss: true, say: ["net loss larger than a year earlier", "it made a bigger loss than a year earlier"] };
+    if (x >= 3) return { up: true, loss: false, say: ["net profit up more than 300% year on year (over 4 times the earlier figure)", "its profit grew more than 300% compared with a year earlier (it is over 4 times as big)"] };
+    return { up: x > 0, loss: false, say: [`net profit ${x > 0 ? "+" : x < 0 ? "−" : ""}${pc(Math.abs(x))} year on year`, x === 0 ? `its profit was the same as a year earlier (${pc(0)})` : `its profit ${x > 0 ? "rose" : "fell"} ${pc(Math.abs(x))} compared with a year earlier`] };
+  }
+
+  // Return on equity of one year (a row of financials.years). It has no meaning when the shareholders' money on the books is below zero or
+  // almost zero: under 5% of everything the company owns, the ROE is more than 20 times what it earns on that. Banks and insurers work with
+  // little money of their own (3% to 10%), so for them the limit is 2%. Returns { ok, share, say: why not [Pro, Plain] }
+  const MIN_EQUITY = 0.05, MIN_EQUITY_BANK = 0.02;
+  function roe(r, y) {
+    y = y || lastYear(r);
+    const share = isNum(y.equity_to_assets) ? y.equity_to_assets : isNum(y.roe) && isNum(y.roa) && y.roe !== 0 && y.roa !== 0 ? y.roa / y.roe : null;
+    if (!isNum(y.roe)) return { ok: false, share, value: null, say: ["not known", "not known"] };
+    if (isNum(share) && share < 0) return { ok: false, share, value: y.roe, say: ["not meaningful: shareholders' equity is below zero", "not meaningful: on paper it owes more than it owns, so the owners' money is below zero"] };
+    if (isNum(share) && share < ((r || {}).financial ? MIN_EQUITY_BANK : MIN_EQUITY)) return { ok: false, share, value: y.roe,
+      say: ["not meaningful: shareholders' equity on the books is almost zero", "not meaningful: the owners' money on the books is almost zero"] };
+    return { ok: true, share, value: y.roe, say: [pc(y.roe), pc(y.roe)] };
+  }
+
+  // The Piotroski tests: only those whose figures are there can be run, so the base is that number, not 9. share: for a verdict, and only
+  // from 5 tests on (as in the score)
+  function healthTests(r) {
+    const e = eqOf(r, 11), run = Object.values(e.detail || {}).filter(isNum).length, of = 9, out = of - run;
+    if (!isNum(e.value) || !run) return { passed: null, run: 0, of, share: null, say: ["could not be run (figures are missing)", "could not be done (figures are missing)"] };
+    const p = `${e.value} of ${run}`, few = out ? [` tests that could be run (${out} could not, because figures are missing)`, ` tests that could be run (${out} could not, because figures are missing)`] : [" tests", " tests"];
+    return { passed: e.value, run, of, share: run >= 5 ? e.value / run : null, say: [p + few[0], p + few[1]] };
+  }
+
+  // Dividends of the last 12 months. status (engine/pipeline/facts.py): paid; none: no payment in the data at all; stopped: some, but none
+  // lately; unknown: the price source has gone silent. p: the price file, for the last payment when the stock file doesn't have it
+  const MONTH = (d) => new Date(d + "T00:00:00Z").toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+  function dividends(r, p) {
+    const y = ((r || {}).forecast || {}).dividend_yield, D = (r || {}).dividends || {}, a = lastYear(r), old = !D.status;
+    const lp = ((p || {}).div || []).slice(-1)[0], last = D.last || (lp ? new Date(lp[0] * 86400000).toISOString().slice(0, 10) : null);
+    const m = last ? MONTH(last) : "";
+    // an older file and a source that has gone silent (the rule of engine/pipeline/facts.py, without the accounts): regular payments, then none for 400 to 730 days
+    const now = Date.parse(r && r.price_date) / 86400000, gone = lp ? now - lp[0] : NaN, quiet = old && gone >= 400 && gone <= 730 && p.div.filter((q) => q[1] > 0 && lp[0] - q[0] <= 400).length >= 3;
+    if (y > 0) return { status: "paid", yield: y, say: [pc(y), pc(y)], note: ["of the price", "of the price"] };
+    // an older file says 0 when the source sent nothing: the accounts may know better
+    if (!isNum(y) || D.status === "unknown" || quiet || (old && a.payout > 0 && a.net_income > 0 && !(lp && Date.now() / 86400000 - lp[0] > 730))) return { status: "unknown", yield: null, say: ["not known", "not known"],
+      note: D.status === "unknown" || quiet ? [`our source stopped reporting its dividends${m ? ` (last one on file: ${m})` : ""}`, `our source stopped reporting its dividends${m ? ` (the last one we have: ${m})` : ""}`] : ["our source reports no dividends for the last 12 months, but the accounts show that it pays them", "our source shows no dividends for the last 12 months, but its accounts say that it pays them"].map((x) => (isNum(y) ? x : "")) };
+    return { status: D.status || "none", yield: 0, say: last || old ? ["none in 12 months", "none in 12 months"] : ["none", "none"],
+      note: m ? [`last payment in our data: ${m}`, `last payment in our data: ${m}`] : old ? ["", ""] : ["no payment in our data", "no payment in our data"] };
+  }
+
+  // "Feb 24, 2027" for 2027-02-24; anything that is no day stays as it is
+  const day = (iso) => (isFinite(Date.parse(iso + "T12:00:00Z")) ? window.L.date(iso, { year: 1 }) : String(iso || ""));
+
+  const API = { pct, day, optionVol, tableTick, step, decimals, decimalsOf, snap, fmt, price, listPrice, roundToStep, apart, volYear, volFor, volOwn, volPeriod,
+                liquidity, yearFrom, median, rankText, quickGate, signalToNoise, rate, rateHTML, MIN_N, DAYS,
+                say, debtKnown, debtAsZero, DEBT, NO_VALUE, valueUnknown, valueWhy, SHORT, NO_DEBT, honest, VALUE_POINTS, ROE_POINTS, profitChange, roe, healthTests, dividends };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   if (root) root.METRICS = API;
 })(typeof window !== "undefined" ? window : null);

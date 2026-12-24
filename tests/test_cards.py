@@ -1,4 +1,4 @@
-"""The tabs Trade, 1 year, Company and Score, the Invest page and the maths page: typed values, the price a calculation
+"""The tabs Trade, 1 year, Company and Score, the Invest page and the math page: typed values, the price a calculation
 starts from, the direct answers and the sentences beside the numbers. They run in Node.js (skipped where it is missing)."""
 import json
 import math
@@ -59,7 +59,7 @@ def test_the_starting_price_is_the_headers_or_the_dated_close(tmp_path):
                    ["SIMPLE", "fromHeader", [r, {"price": 360.6, "kind": "close", "date": "2026-12-23"}]], ["SIMPLE", "fromHeader", [r, None]])
     assert a["price"] == 357.6 and a["live"] and all("10:40 HKT" in x for x in a["when"])
     for x in (b, c):
-        assert x["price"] == 360.6 and not x["live"] and all("23 Dec 2026" in w for w in x["when"])
+        assert x["price"] == 360.6 and not x["live"] and all("Dec 23, 2026" in w for w in x["when"])
 
 
 # ------------------------------------------------------------------ "as promised" needs both promises
@@ -208,7 +208,7 @@ def test_the_amount_for_every_holding_really_buys_every_holding(tmp_path):
     assert any(x["shares"] == 0 for x in now) and all(x["shares"] > 0 for x in then) and a > 2000      # never less than what the reader typed
 
 
-# ------------------------------------------------------------------ the maths page
+# ------------------------------------------------------------------ the math page
 def test_one_point_less_growth_also_lowers_next_years_dividend(tmp_path):
     out = call(tmp_path, ["SCHOOL.CALCS", "gordon", [{"d": 2, "r": 9, "g": 2}]])[0]
     assert f"{2 * 1.02 / .07:.2f}" in out and f"{2 * 1.01 / .08:.2f}" in out and f"{2 * 1.02 / .08:.2f}" not in out
@@ -233,11 +233,11 @@ def test_every_box_of_every_calculator_has_limits(tmp_path):
     assert not any(x["ok"] for x in r)
 
 
-def test_the_maths_page_counts_its_lessons_and_equations_from_the_lists():
+def test_the_math_page_counts_its_lessons_and_equations_from_the_lists():
     src = (SITE / "school.js").read_text()
     covered = {int(n) for x in re.findall(r"eqs: \[([\d, ]*)\]", src) for n in x.split(",") if n.strip()}
     total = {int(n) for n in re.findall(r"\{n:(\d+), c:", (SITE / "equations.js").read_text())}
-    assert covered == set(range(1, 87)) and total == set(range(1, 91))
+    assert covered == set(range(1, 91)) and total == set(range(1, 91))
     assert "every one of the site" not in src and "cover all ${nEq}" not in src and "|| 86" not in src
 
 

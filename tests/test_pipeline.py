@@ -204,7 +204,7 @@ def test_etf_analysis_and_leverage_outputs(world):
     assert abs(sum(st["vol_weights"].values()) - 1) < 1e-9
 
 
-def test_margin_call_maths():
+def test_margin_call_math():
     from engine.pipeline.shortterm import barrier_probability, margin_call_level
     assert margin_call_level(1.0, 0.25) == 0.0
     assert margin_call_level(2.0, 0.25) == pytest.approx(2 / 3)      # a 33% fall triggers the call at 2x
@@ -264,7 +264,7 @@ def test_short_features_are_shared_by_the_nightly_model_and_the_backtest(world):
     f = M.short_features(sp, {bundles[0]["meta"]["id"]: 0.004})
     one = f[f["date"] == f["date"].iloc[100]]
     z = one["z_rev_1w"].dropna()
-    assert z.between(-0.5, 0.5).all() and abs(z.mean()) < 0.05           # ranks centred on zero
+    assert z.between(-0.5, 0.5).all() and abs(z.mean()) < 0.05           # ranks centered on zero
     assert f.loc[f["id"] == bundles[0]["meta"]["id"], "cost"].eq(0.004).all()
     assert f.loc[f["id"] != bundles[0]["meta"]["id"], "cost"].eq(0.004).all()   # unknown costs: the median
 

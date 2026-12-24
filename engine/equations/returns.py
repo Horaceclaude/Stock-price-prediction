@@ -95,7 +95,7 @@ def amihud_illiquidity(returns, dollar_volume) -> float:
 
 
 def sharpe_sortino(returns, rf_per_period=0.0, periods_per_year: int = 12) -> dict:
-    """Eq 30: Sharpe = (E[R]-Rf)/sigma ; Sortino uses downside deviation only (annualised)."""
+    """Eq 30: Sharpe = (E[R]-Rf)/sigma ; Sortino uses downside deviation only (annualized)."""
     r = np.asarray(returns, dtype=float)
     rf = np.asarray(rf_per_period, dtype=float)
     ex = r - rf

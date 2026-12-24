@@ -11,6 +11,7 @@ read, the answer is None: the company's value is then unknown, never guessed. Li
 from __future__ import annotations
 
 import json
+import math
 import re
 from bisect import bisect_right
 from collections import Counter
@@ -116,19 +117,29 @@ def of_company(http, cik: int, filings: dict, words=None) -> float | None:
     return 1.0
 
 
+def _far(x: float) -> float:
+    """How far a ratio is from 1, the same for 2 and 1/2."""
+    return abs(math.log(x)) if x == x else math.inf
+
+
 def per_receipt(fund, value: float | None):
     """The statements with the share count in receipts, so that price x count and value / count are right: 20 shares per receipt
-    make the count 20 times smaller and the profit per share 20 times larger. Unknown ratio: no share count at all."""
+    make the count 20 times smaller and the profit per share 20 times larger. Unknown ratio: no share count at all. A profit per
+    share that already is one per receipt (total profit / it = the number of receipts) stays."""
     if fund is None or not len(fund) or value == 1.0:
         return fund
     fund = fund.copy()
     if value is None:
         fund["shares_outstanding"] = float("nan")
         return fund
-    fund["shares_outstanding"] = fund["shares_outstanding"] / value
+    ordinary = fund["shares_outstanding"]
+    fund["shares_outstanding"] = ordinary / value
     for c in ("eps_diluted", "eps_basic"):
         if c in fund:
-            fund[c] = fund[c] * value
+            count = (fund["net_income"] / fund[c]).where(fund[c] != 0) if "net_income" in fund else ordinary * float("nan")
+            off = (count / ordinary).where(lambda x: x > 0)
+            done = (off * value).apply(_far) < off.apply(_far)       # nearer to the number of receipts than to the ordinary shares
+            fund[c] = fund[c].where(done, fund[c] * value)
     return fund
 
 

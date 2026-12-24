@@ -4,7 +4,7 @@
   const L = window.L;      // both wordings of every text (site/lang.js)
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const isNum = (x) => typeof x === "number" && isFinite(x);
-  const pct = (x, d = 1, sign = false) => isNum(x) ? (sign && x > 0 ? "+" : "") + (x * 100).toFixed(d) + "%" : "–";
+  const pct = (x, d = 1, sign = false) => window.METRICS.pct(x, d, sign);      // the site's one rule for percentages (site/metrics.js)
   const money = (x, c, d) => {
     if (!isNum(x)) return "–";
     const dd = d === undefined ? (Math.abs(x) < 1000 ? 2 : 0) : d;
@@ -78,8 +78,8 @@
         `📅 The company's next results are expected around <b>${esc(st.next_results_date)}</b>${jump ? `; when it reported results in the past, the price moved about <b>${jump}</b> as much as in a normal 2-day stretch` : ""}. If you hold it over that date, you carry that extra risk.`, "small") : ""}
       <details><summary>${L("Outcomes for a full position in this stock", "If you spend your position size on this stock")}</summary><div id="st-budget-out"></div></details>
       <details><summary>${L("Reliability and method", "Can I trust these numbers? How they are made")}</summary>${rangeCheck(st)}
-      ${L.p(`Volatility: total (all price moves), per period and annualised; the Price simulator starts from the same figures.
-          Short-term volatility forecast: ${vw.length ? mix + " (weights from the out-of-sample test, Eq 78)" : "average of GJR-GARCH, GARCH, HAR and EWMA (Eq 20-22, 48)"}${iv ? `, blended 50/50 with option-implied volatility (${iv} annualised) for the 1-week and 1-month horizons` : ""}.
+      ${L.p(`Volatility: total (all price moves), per period and annualized; the Price simulator starts from the same figures.
+          Short-term volatility forecast: ${vw.length ? mix + " (weights from the out-of-sample test, Eq 78)" : "average of GJR-GARCH, GARCH, HAR and EWMA (Eq 20-22, 48)"}${iv ? `, blended 50/50 with option-implied volatility (${iv} annualized) for the 1-week and 1-month horizons` : ""}.
           The short-term expected return blends the required return with the weekly model, weighted by its validated accuracy (Eq 31). The Quick-trade check uses another estimate, the measured average after similar falls and at this time of the year, so the two can differ, even in sign. Default costs: estimated spread ${pct(st.spread, 2)} plus fees ${pct(2 * st.fees_per_side, 3)} per round trip${hk ? (st.stamp_duty !== false ? ", including 0.1% stamp duty per side" : ", no stamp duty") : ""}.`,
         `The typical move counts every price move. It is shown for each period and also as a yearly rate; the Price simulator starts from the same numbers.
           How the short-term move is forecast: ${vw.length ? `a mix of volatility models, ${mix}, where the ones that did better on days they had not seen count more (Eq 78)` : "the average of four volatility models, GJR-GARCH, GARCH, HAR and EWMA (Eq 20-22, 48)"}${iv ? `; for 1 week and 1 month it is mixed 50/50 with what the options market expects (${iv} a year)` : ""}.
@@ -375,7 +375,7 @@
     rerender();
   }
 
-  // ---- maths for the portfolio you can actually buy (after rounding to whole shares / board lots)
+  // ---- math for the portfolio you can actually buy (after rounding to whole shares / board lots)
   function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   function cholesky(M) {
     const n = M.length, L = M.map(() => new Array(n).fill(0));
@@ -434,7 +434,7 @@
     });
     if (fill) {
       // must buy: spend what is left one lot at a time, each time on the lot that is best for the SAME
-      // objective the optimiser uses (Eq 68): expected return after costs minus (1 / 2f) x portfolio variance.
+      // objective the optimizer uses (Eq 68): expected return after costs minus (1 / 2f) x portfolio variance.
       // Adding to a position that is already large or moves with the others costs more variance, so the
       // money spreads out instead of piling into one stock.
       const lam = 1 / ({ conservative: 0.25, balanced: 0.5, aggressive: 0.75 }[state.profile] || 0.5);
@@ -608,7 +608,7 @@
         <td class="num"><b>${pct(x.inside_rate, 1)}</b></td><td class="num">${pct(x.breach_05_rate, 1)}</td><td class="num">${pct(x.breach_01_rate, 2)}</td></tr>`);
     }));
     return `<h3>${L("Calibration of the short-horizon prediction intervals", "How accurate are the short-term ranges?")}</h3>
-      ${L.p("For every stock and ETF, the volatility models were estimated on earlier prices and then produced 1-day and 1-week prediction intervals for the last year of unseen days. Pooled over the whole market: a well-calibrated 80% interval contains the realised move about 80% of the time, and the 95% and 99% VaR (the 1-in-20 and 1-in-100 loss levels) are breached about 5% and 1% of the time. Rates above 5% / 1% would mean risk is understated, which matters most for leveraged positions.",
+      ${L.p("For every stock and ETF, the volatility models were estimated on earlier prices and then produced 1-day and 1-week prediction intervals for the last year of unseen days. Pooled over the whole market: a well-calibrated 80% interval contains the realized move about 80% of the time, and the 95% and 99% VaR (the 1-in-20 and 1-in-100 loss levels) are breached about 5% and 1% of the time. Rates above 5% / 1% would mean risk is understated, which matters most for leveraged positions.",
         "For every stock and ETF, the models that forecast price moves learned from older prices, and then drew next-day and 1-week ranges for the last year of days they had never seen. All results together: a good \"80% likely\" range contains the real move about 80% of the time, and the 1-in-20 and 1-in-100 loss levels are passed about 5% and 1% of the time. Higher than 5% / 1% would mean the risk is bigger than we say, which matters most if you borrow to invest.", "small")}
       <div style="overflow:auto"><table class="small"><thead><tr>${TH("Interval", "Range", false)}${TH("Test periods (securities)", "Number of tests (stocks or funds)")}${TH("Coverage of the 80% interval", "Inside the 80% range")}${TH("Breaches of the 95% VaR (target 5%)", "Past the 1-in-20 loss (aim 5%)")}${TH("Breaches of the 99% VaR (target 1%)", "Past the 1-in-100 loss (aim 1%)")}</tr></thead>
       <tbody>${rows.join("")}</tbody></table></div>

@@ -17,7 +17,7 @@ def iso(t):
 
 
 def test_last_final_close_both_markets_and_daylight_saving():
-    # Monday 14 Dec 2026, 10:00 UTC (18:00 HKT, 05:00 New York)
+    # Monday Dec 14, 2026, 10:00 UTC (18:00 HKT, 05:00 New York)
     assert iso(PR.last_final_close("HK", ts("2026-12-14T10:00"))) == "2026-12-14 08:30"
     assert iso(PR.last_final_close("US", ts("2026-12-14T10:00"))) == "2026-12-11 21:20"   # Friday, winter time
     # before the Hong Kong close on Monday: Friday's close
@@ -30,7 +30,7 @@ def test_last_final_close_both_markets_and_daylight_saving():
 
 
 def test_is_current_measures_from_the_close_not_by_age():
-    # the bug of 14 Dec: prices fetched at 04:18 UTC (Hong Kong mid-session) were reused at 08:51 UTC
+    # the bug of Dec 14: prices fetched at 04:18 UTC (Hong Kong mid-session) were reused at 08:51 UTC
     assert not PR.is_current(ts("2026-12-14T04:18"), "0700.HK", ts("2026-12-14T08:51"))
     assert PR.is_current(ts("2026-12-14T04:18"), "AAPL", ts("2026-12-14T08:51"))          # no US close since
     assert PR.is_current(ts("2026-12-14T08:45"), "0700.HK", ts("2026-12-14T21:30"))
@@ -115,7 +115,7 @@ class FakeHttp:
 
 
 def test_a_closed_day_is_built_from_the_quote_and_the_five_minute_bars():
-    """Yahoo's daily row for Monday 14 Dec was empty at 18:30 UTC while the quote had the 16:08 HKT close."""
+    """Yahoo's daily row for Monday Dec 14 was empty at 18:30 UTC while the quote had the 16:08 HKT close."""
     df = _px("2026-12-11")
     off = 8 * 3600
     mon_open = int(ts("2026-12-14T01:30"))

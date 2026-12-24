@@ -19,6 +19,9 @@
     [/^no options are listed on this stock in Hong Kong, so there is no option price to read the market's own volatility forecast from$/, () => ["No options are listed on this stock in Hong Kong, so its implied volatility is not available", "No options are traded on this stock in Hong Kong, so we can't read the market's own forecast of how much the price will swing"]],
     [/^options on this stock are listed in Hong Kong, but the exchange's option prices could not be read tonight$/, () => ["Options on this stock are listed in Hong Kong, but the exchange's settlement prices could not be read, so its implied volatility is not available", "Options on this stock are traded in Hong Kong, but we couldn't read the exchange's option prices, so we can't show the market's own forecast of how much the price will swing"]],
     [/^HKEX at-the-money implied volatility, (\d+) days(?:, settlement prices of (\d{4}-\d\d-\d\d))?$/, (m) => [`HKEX at-the-money implied volatility, ${m[1]} days to expiry${m[2] ? `, settlement prices of ${m[2]}` : ""}`, `The Hong Kong exchange's option prices${m[2] ? ` of ${m[2]}` : ""}, for options that run ${m[1]} more days`]],
+    [/^forward-looking volatility from the options market: (\S+) ([\d.]+) \(its 30-day forecast for the whole market\) x this stock's beta (-?[\d.]+), plus its own non-market volatility (\d+)%$/,
+      (m) => [`${m[1]}-based proxy, not an option price of its own: ${m[1]} ${m[2]} (30-day forecast for the whole market) × its beta ${m[3]} (last year of daily returns), plus its own non-market volatility of ${m[4]}%`,
+        `An estimate from the ${m[1]}, not the market's own option price for it: the ${m[1]} is ${m[2]} (a 30-day forecast for the whole market), times its beta ${m[3]} (from the last year of daily moves), plus swings of its own of ${m[4]}%`]],
     [/^the market volatility index \(VIX\) could not be downloaded tonight$/, () => ["The market volatility index (VIX) could not be downloaded at the last update, so no option-based forecast is available", "We couldn't download the market's fear index (VIX) at the last update, so there is no forecast from option prices"]],
     [/^fewer than (\d+) years of earnings per share$/, (m) => [`Fewer than ${m[1]} years of earnings-per-share history`, `We have fewer than ${m[1]} years of its profit per share`]],
     [/^per share; not used for banks\/insurers or negative free cash flow$/, () => ["Per share; not used for banks and insurers or when free cash flow is negative", "Per share. Not used for banks and insurers, or when the company spends more cash than it brings in"]],
@@ -51,7 +54,10 @@
     [/^no financial statements available$/, () => ["No financial statements available", "We have no company accounts for it"]],
     [/^no report text available$/, () => ["No report text available", "We have no report text to read"]],
     [/^no return on equity or too few financials to fit$/, () => ["No return on equity, or too few financial companies to estimate the relation", "We don't have its return on shareholders' money, or too few banks and insurers to compare it with"]],
-    [/^market value unavailable \(shares outstanding missing\)$/, () => ["Market capitalisation unavailable (shares outstanding missing)", "We can't work out its total market value, because we don't know how many shares it has"]],
+    [/^market value unavailable \(shares outstanding missing\)$/, () => ["Market capitalization unavailable (shares outstanding missing)", "We can't work out its total market value, because we don't know how many shares it has"]],
+    [/^company value not known: how many ordinary shares one US-traded share \(receipt, ADS\) stands for is not known$/, () => ["Not known: a US-traded share of a foreign company can be a depositary receipt (ADS), and the number of ordinary shares behind one is not on file yet. Market value, P/E and fair value stay hidden until it is", "Not known: what you buy in the US can stand for several of its shares at home, or for part of one, and we don't know yet how many. Until we do, we don't show what the company costs or what a share is worth"]],
+    [/^company value not known: the share count on file gives an impossible company value, so it must be wrong$/, () => ["Not known: the share count on file gives an impossible market value, so it must be wrong. Market value, P/E and fair value stay hidden until it is right", "Not known: by the number of shares in our data, the company would cost an impossible amount, so that number must be wrong. Until it is right, we don't show what the company costs or what a share is worth"]],
+    [/^no debt figure on file for this company, so this can't be worked out$/, () => ["No debt figure on file for this company, so this can't be worked out", "Our data has no debt figure for this company, so this can't be worked out"]],
     [/^the regime model found no stable calm\/stressed split in this price history$/, () => ["The regime model found no stable calm/stressed separation in this price history", "Its past prices don't split clearly into calm and nervous times, so this method isn't used"]],
     [/^no results-announcement dates available$/, () => ["No results-announcement dates available", "We don't know the dates when it announced its results"]],
     [/^designed for manufacturers: a leasing or financing business owns ships, aircraft or loans paid for with borrowed money, which this formula misreads, so it is not used$/, () => ["Designed for manufacturers: a leasing or financing business holds ships, aircraft or loans financed with debt, which this formula misreads, so it is not applied", "Made for companies that manufacture things. A leasing or lending business owns ships, planes or loans paid for with borrowed money, which this formula would read wrongly, so it isn't used"]],
@@ -108,7 +114,7 @@
       return [`Price data cleaned: ${a.join("; ")}`, `Mistakes in the price data fixed: ${b.join("; ")}`];
     }],
     [/^distributions in the last year add up to (\d+%) of the price\. Covered-call funds and some high-yield funds really pay this much; otherwise the dividend data may be wrong, and the 1-year price range \(which takes payouts out of the price\) would then be too low\. Expected total return is not affected\.$/, (m) => [`Trailing 12-month distributions equal ${m[1]} of the price. Covered-call and some high-yield funds do pay this much; otherwise the dividend data may be wrong, in which case the 1-year price interval (which deducts distributions from the price) would be biased low. Expected total return is unaffected.`, `It paid out ${m[1]} of its price in the last year. Covered-call funds and some high-income funds really pay that much; if not, the dividend data may be wrong, and then our 1-year price range (which takes payments out of the price) is too low. The expected total return isn't affected.`]],
-    [/^short-term: math range error$/, () => ["Short-horizon model: numerical range error (no short-horizon figures for this security tonight)", "The short-term maths produced a number too big for the computer, so there may be no short-term figures for it tonight"]],
+    [/^short-term: math range error$/, () => ["Short-horizon model: numerical range error (no short-horizon figures for this security tonight)", "The short-term math produced a number too big for the computer, so there may be no short-term figures for it tonight"]],
 
     // ------------------------------------------------ market level
     [/^Damodaran's published estimate \(own implied ERP out of plausible range\)$/, () => ["Damodaran's published estimate (the site's own implied premium was outside the plausible range)", "The published estimate of Professor Aswath Damodaran, used because our own estimate gave an unlikely number"]],
@@ -129,8 +135,8 @@
     fair_value_upside: "The price compared with our value estimate, after allowing for the usual gap in this market. Full points when the price is far enough below the value: how far depends on how unsure the estimate is (Low 20%, Medium 30%, High 40%, Very high 50%, Extreme 75%). No points when it is that far above (Eq 4-10, 89)",
     icc_spread: "The yearly return that today's price seems to promise, minus what investors normally require: 3 points less (-3%) = no points, 5 points more (+5%) = full (Eq 39)",
     earnings_yield: "Profit for the price paid, ranked against all stocks in this market",
-    piotroski: "How many of 9 simple financial-health tests it passes (Eq 11)",
-    altman: "A bankruptcy test: safe = 4 points, grey zone (unclear) = 2, danger zone = 0 (Eq 12)",
+    piotroski: "How many of the 9 simple financial-health tests it passes, counting only those we could do (Eq 11)",
+    altman: "A bankruptcy test: safe = 4 points, gray zone (unclear) = 2, danger zone = 0 (Eq 12)",
     beneish: "A test for dressed-up profits: no warning = 3 points (Eq 13)",
     accruals: "How well its profit is backed by real cash, ranked against all stocks in this market (Eq 42)",
     gross_profitability: "How much gross profit it makes for its size, ranked against all stocks in this market (Eq 43)",
@@ -168,8 +174,8 @@
     mom_12_1: (t, v) => [`12-month momentum excluding the last month: ${sig(v)}`, `the price moved ${sig(v)} over the 12 months before last month`],
     high_52w: (t, v) => (/^at /.test(t) ? ["At the 52-week high", "the price is at its highest of the past year"] : [`${abs(v)} below the 52-week high`, `the price is ${abs(v)} below its highest of the past year`]),
     max_1m: (t, v) => [`Largest 1-day return of the last month: ${sig(v)}`, `its biggest one-day move last month was ${sig(v)}`],
-    vol_1m: (t, v) => [`1-month realised volatility: ${v} annualised`, `last month its price swung at a pace of ${v} a year`],
-    ivol_1m: (t, v) => [`1-month idiosyncratic volatility: ${v} annualised`, `last month its own swings, beyond the whole market's, ran at ${v} a year`],
+    vol_1m: (t, v) => [`1-month realized volatility: ${v} annualized`, `last month its price swung at a pace of ${v} a year`],
+    ivol_1m: (t, v) => [`1-month idiosyncratic volatility: ${v} annualized`, `last month its own swings, beyond the whole market's, ran at ${v} a year`],
     amihud_1m: () => ["Amihud illiquidity (thin trading)", "how thinly it trades: the price moves a lot when little is traded"],
     abn_volume: (t, v) => [`Trading volume this week: ${v}× its usual level`, `trading this week was ${v} times as busy as usual`],
     sue_recent: (t) => (/beat/.test(t) ? ["Latest earnings above their trend", "its latest results were better than its usual trend"] : ["Latest earnings below their trend", "its latest results were worse than its usual trend"]),
@@ -186,10 +192,10 @@
     ind_rev_1w: (t, v) => [`1-week return relative to its sector: ${sig(v)}`, v.startsWith("-") ? `it did ${abs(v)} worse than its industry over the last week` : `it did ${abs(v)} better than its industry over the last week`],
   };
 
-  // labels of the technical details behind "show the maths" (the names of the engine's variables)
+  // labels of the technical details behind "show the math" (the names of the engine's variables)
   const KEYS = {
     "0.1": ["10th percentile", "Low case (only 1 in 10 ends below this)"], "0.9": ["90th percentile", "High case (only 1 in 10 ends above this)"],
-    vol_annual: ["Annualised volatility", "Swing in a typical year"], n_days: ["Number of daily observations", "Number of days used"], stat: ["Test statistic", "Result of the test"], unit_root: ["Unit root (random walk)", "Wanders like a random walk"],
+    vol_annual: ["Annualized volatility", "Swing in a typical year"], n_days: ["Number of daily observations", "Number of days used"], stat: ["Test statistic", "Result of the test"], unit_root: ["Unit root (random walk)", "Wanders like a random walk"],
     vr5: ["Variance ratio, 5 days", "Swings over 5 days, compared with 1 day (1 = random)"], vr63: ["Variance ratio, 63 days", "Swings over 63 days, compared with 1 day (1 = random)"], z21: ["z-statistic, 21 days", "How sure the 21-day result is (about 2 or more = quite sure)"], p21: ["p-value, 21 days", "Chance of this 21-day result by luck alone"],
     years_used: ["Years used", "Years of figures used"], cost_equity: ["Cost of equity", "Yearly return shareholders require"], cost_debt: ["Cost of debt", "Yearly interest its lenders charge"], tax_rate: ["Tax rate", "Tax rate"], debt_to_value: ["Debt ÷ (debt + market value)", "Share of its value that is debt"], before_floor: ["Before the floor", "Before our minimum was applied"],
     model: ["Model", "Method used"], nopat_start: ["Starting NOPAT", "Operating profit after tax at the start"], roic: ["Return on invested capital (ROIC)", "Yearly return on the money invested in the business"], parent_share: ["Share attributable to the parent", "Part belonging to this company's shareholders"], roic_used: ["ROIC used", "Yearly return on invested money used in the sum"], return_on_new_capital_long_run: ["Long-run return on new capital", "Long-run yearly return on new money invested"],
@@ -220,8 +226,8 @@
       "The people speaking are professionals, and you can check who they are: research teams of big investment banks and of firms that manage other people's money, an independent research firm, a finance professor, people with the CFA (a hard professional exam for analysts) and a former hedge-fund manager.",
     "Or the channel is a major financial newsroom with editorial standards, which interviews fund managers, strategists and chief executives.":
       "Or the channel is a big financial news company whose editors check what is published, and which interviews fund managers, market experts and company bosses.",
-    "Excluded: channels that sell trading signals or courses as their main business, promise quick riches, or base calls on rumours and hype.":
-      "Left out: channels that mainly sell trading tips or courses, promise quick money, or follow rumours and hype.",
+    "Excluded: channels that sell trading signals or courses as their main business, promise quick riches, or base calls on rumors and hype.":
+      "Left out: channels that mainly sell trading tips or courses, promise quick money, or follow rumors and hype.",
     "Major professional newsrooms with editors and correction policies (no blogs, forums or anonymous tip sites).":
       "Big professional news companies with editors, who correct their mistakes (no blogs, forums or nameless tip sites).",
     "A public RSS or Atom feed meant for feed readers, so nothing has to be scraped.":
@@ -230,11 +236,11 @@
       "We read only the headlines and summaries. The site quotes their exact words, with a link to the full article.",
     "A newsroom's own parent company is never counted (e.g. Dow Jones titles on News Corp).":
       "What a newsroom says about its own owner is never counted (for example, Dow Jones papers writing about News Corp).",
-    "Checked from GitHub's servers on 11 December 2026: feeds that refused the request (CNBC, Yahoo Finance, Nasdaq) or had not been updated for months were left out; CNBC is still read through its YouTube channel.":
-      "Checked on 11 December 2026 from GitHub's computers (where this site runs): feeds that refused us (CNBC, Yahoo Finance, Nasdaq) or had nothing new for months were left out. We still read CNBC through its YouTube channel.",
+    "Checked from GitHub's servers on December 11, 2026: feeds that refused the request (CNBC, Yahoo Finance, Nasdaq) or had not been updated for months were left out; CNBC is still read through its YouTube channel.":
+      "Checked on December 11, 2026 from GitHub's computers (where this site runs): feeds that refused us (CNBC, Yahoo Finance, Nasdaq) or had nothing new for months were left out. We still read CNBC through its YouTube channel.",
     "Asset manager": "Manages other people's money", "Portfolio manager (CFA)": "Money manager (CFA)", "Financial newsroom": "Financial news", "Public broadcaster": "Public radio and TV",
     "Goldman Sachs' own strategists, economists and bankers (Exchanges at Goldman Sachs, market outlooks).": "Goldman Sachs' own market experts, economists and bankers (their show Exchanges at Goldman Sachs, and their views on the markets).",
-    "One of the largest investment banks; its research desks advise institutions worldwide.": "One of the biggest investment banks; its research teams advise large organisations around the world.",
+    "One of the largest investment banks; its research desks advise institutions worldwide.": "One of the biggest investment banks; its research teams advise large organizations around the world.",
     "Morgan Stanley's research team, for example its chief US equity strategist and its chief Asia economist.": "Morgan Stanley's research team, for example its top expert on US shares and its top economist for Asia.",
     "A leading investment bank; its strategists' views are followed by professional investors.": "A leading investment bank; professional investors follow what its experts think.",
     "The team behind J.P. Morgan's Guide to the Markets and Long-Term Capital Market Assumptions.": "The team that writes J.P. Morgan's Guide to the Markets and its estimates of long-term returns (Long-Term Capital Market Assumptions).",
@@ -244,16 +250,16 @@
     "Professor of Finance at NYU Stern, author of the standard valuation textbooks.": "Finance professor at New York University (NYU Stern); he wrote the best-known textbooks on working out what companies are worth.",
     "Values companies in public with his full spreadsheets, and says when his own past calls were wrong.": "Works out what companies are worth in public, shares the full spreadsheets, and says so when his own past calls were wrong.",
     "Former hedge-fund manager, finance lecturer and author of books on trading and derivatives.": "Used to run a hedge fund (a private fund for large investors), teaches finance, and wrote books on trading and derivatives (contracts whose value follows another price).",
-    "Explains markets and scandals with evidence, often sceptical of hype.": "Explains markets and scandals with evidence, and often doubts the hype.",
+    "Explains markets and scandals with evidence, often skeptical of hype.": "Explains markets and scandals with evidence, and often doubts the hype.",
     "Portfolio manager at PWL Capital, CFA and CFP charterholder.": "Manages clients' money at PWL Capital, with two professional qualifications (CFA and CFP).",
     "Evidence-based investing built on academic research; useful for ETFs and long-term portfolios.": "Investing based on evidence from university research; useful for ETFs and for investing over many years.",
     "Richard Coffin, CFA charterholder and investment analyst.": "Richard Coffin, an investment analyst who passed the CFA exams.",
     "Plain explanations of markets and company numbers, without hype.": "Easy explanations of markets and company numbers, without hype.",
-    "Bloomberg's markets programmes: interviews with fund managers, strategists and chief executives.": "Bloomberg's shows about markets: interviews with fund managers, market experts and company bosses.",
+    "Bloomberg's markets programs: interviews with fund managers, strategists and chief executives.": "Bloomberg's shows about markets: interviews with fund managers, market experts and company bosses.",
     "Major financial newsroom with editorial standards; covers Asia and Hong Kong as well as the US.": "A big financial news company whose editors check what is published; covers Asia and Hong Kong as well as the US.",
     "CNBC's US business news: interviews with investors, analysts and chief executives.": "CNBC's US business news: interviews with investors, analysts and company bosses.",
     "Major financial newsroom; guests are named professionals.": "A big financial news company; its guests are professionals, shown with their names.",
-    "CNBC's international programmes, including China and Hong Kong companies.": "CNBC's shows from around the world, including companies from China and Hong Kong.",
+    "CNBC's international programs, including China and Hong Kong companies.": "CNBC's shows from around the world, including companies from China and Hong Kong.",
     "Major financial newsroom with Asia coverage.": "A big financial news company that also covers Asia.",
     "Yahoo Finance's market shows: interviews with strategists, economists and fund managers.": "Yahoo Finance's shows about markets: interviews with market experts, economists and fund managers.",
     "Large financial newsroom; guests are named professionals.": "A large financial news company; its guests are professionals, shown with their names.",
@@ -273,17 +279,21 @@
     "Hong Kong's public broadcaster.": "Hong Kong's public radio and TV.", "Hong Kong's public broadcaster, in Chinese.": "Hong Kong's public radio and TV, in Chinese.",
     "SCMP's business desk.": "The business journalists of the South China Morning Post (SCMP).", "Hong Kong's main English newspaper.": "The best-known English newspaper in Hong Kong.",
   };
-  const source = (t) => { const x = String(t == null ? "" : t); return L(esc(x), esc(SOURCES[x] || x)); };
+  const source = (t) => { const x = us(t); return L(esc(x), esc(SOURCES[x] || x)); };
 
+  // Data files made before the end of December 2026 have some words in British spelling: read as American
+  const OLD = [[/(annual|standard)ised/gi, "$1ized"], [/modelled/g, "modeled"], [/programmes/g, "programs"], [/rumours/g, "rumors"], [/sceptical/g, "skeptical"], [/\bgrey\b/g, "gray"],      // us-ok
+    [/\b(\d{1,2}) (January|February|March|April|May|June|July|August|September|October|November|December) (\d{4})/g, "$2 $1, $3"]];
+  const us = (x) => OLD.reduce((t, [a, b]) => t.replace(a, b), String(x == null ? "" : x));
   function tr(text) {
-    const t = String(text == null ? "" : text);
+    const t = us(text);
     if (!t) return ["", ""];
     for (const [re, f] of RULES) { const m = t.match(re); if (m) return f(m); }
     missing.add(t);
     return [t, t];
   }
   const show = (text) => { const [a, b] = tr(text); return L(esc(a), esc(b)); };
-  const crit = (key, desc) => { const b = CRIT[key]; if (!b) missing.add(key + ": " + desc); return [String(desc || ""), b || String(desc || "")]; };
+  const crit = (key, desc) => { const b = CRIT[key]; if (!b) missing.add(key + ": " + desc); return [us(desc), b || us(desc)]; };
   const driver = (d) => { const f = DRV[(d || {}).f]; if (!f) { missing.add((d || {}).f + ": " + (d || {}).text); return [String((d || {}).text || ""), String((d || {}).text || "")]; } return f(String(d.text || ""), num1(String(d.text || ""))); };
   const key = (k) => { const v = KEYS[k] || (SCEN[k] ? SCEN[k] : null); if (!v) missing.add("detail: " + k); return v || [String(k).replace(/_/g, " "), String(k).replace(/_/g, " ")]; };
 

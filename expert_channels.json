@@ -3,7 +3,7 @@
   "criteria": [
     "The people speaking are professionals with verifiable credentials: investment banks' and asset managers' own research teams, an independent research firm, a finance professor, CFA charterholders, a former hedge-fund manager.",
     "Or the channel is a major financial newsroom with editorial standards, which interviews fund managers, strategists and chief executives.",
-    "Excluded: channels that sell trading signals or courses as their main business, promise quick riches, or base calls on rumours and hype."
+    "Excluded: channels that sell trading signals or courses as their main business, promise quick riches, or base calls on rumors and hype."
   ],
   "channels": [
     {"name": "Goldman Sachs", "id": "UCyz6-taovlaOkPsPtK4KNEg", "kind": "Investment bank", "focus": "Global",
@@ -23,7 +23,7 @@
      "why": "Values companies in public with his full spreadsheets, and says when his own past calls were wrong.", "self": []},
     {"name": "Patrick Boyle", "id": "UCASM0cgfkJxQ1ICmRilfHLw", "kind": "Former hedge-fund manager", "focus": "Global",
      "who": "Former hedge-fund manager, finance lecturer and author of books on trading and derivatives.",
-     "why": "Explains markets and scandals with evidence, often sceptical of hype.", "self": []},
+     "why": "Explains markets and scandals with evidence, often skeptical of hype.", "self": []},
     {"name": "Ben Felix", "id": "UCDXTQ8nWmx_EhZ2v-kp7QxA", "kind": "Portfolio manager (CFA)", "focus": "Global",
      "who": "Portfolio manager at PWL Capital, CFA and CFP charterholder.",
      "why": "Evidence-based investing built on academic research; useful for ETFs and long-term portfolios.", "self": []},
@@ -31,13 +31,13 @@
      "who": "Richard Coffin, CFA charterholder and investment analyst.",
      "why": "Plain explanations of markets and company numbers, without hype.", "self": []},
     {"name": "Bloomberg Television", "id": "UCIALMKvObZNtJ6AmdCLP7Lg", "kind": "Financial news", "focus": "Global",
-     "who": "Bloomberg's markets programmes: interviews with fund managers, strategists and chief executives.",
+     "who": "Bloomberg's markets programs: interviews with fund managers, strategists and chief executives.",
      "why": "Major financial newsroom with editorial standards; covers Asia and Hong Kong as well as the US.", "self": []},
     {"name": "CNBC Television", "id": "UCrp_UI8XtuYfpiqluWLD7Lw", "kind": "Financial news", "focus": "US",
      "who": "CNBC's US business news: interviews with investors, analysts and chief executives.",
      "why": "Major financial newsroom; guests are named professionals.", "self": ["CMCSA"]},
     {"name": "CNBC International", "id": "UCo7a6riBFJ3tkeHjvkXPn1g", "kind": "Financial news", "focus": "Asia",
-     "who": "CNBC's international programmes, including China and Hong Kong companies.",
+     "who": "CNBC's international programs, including China and Hong Kong companies.",
      "why": "Major financial newsroom with Asia coverage.", "self": ["CMCSA"]},
     {"name": "Yahoo Finance", "id": "UCEAZeUIeJs0IjQiqTCdVSIg", "kind": "Financial news", "focus": "US",
      "who": "Yahoo Finance's market shows: interviews with strategists, economists and fund managers.",

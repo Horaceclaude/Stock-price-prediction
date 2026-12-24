@@ -1,6 +1,6 @@
 """The layout of the site: which page and tab an address means, that every block of a share's page has its place on exactly one
 tab, that all pages can be reached from the menus, that an old price is never shown as the current one, and that the text
-colours can be read in light and in dark. No browser: site/pagecore.js runs in Node, the rest reads the source files."""
+colors can be read in light and in dark. No browser: site/pagecore.js runs in Node, the rest reads the source files."""
 import json
 import re
 import shutil
@@ -12,7 +12,7 @@ import pytest
 SITE = Path(__file__).parent.parent / "site"
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="Node.js not installed")
-PAGES = ["", "quick", "experts", "watch", "invest", "learn", "pro", "maths", "method", "track"]
+PAGES = ["", "quick", "experts", "watch", "invest", "learn", "pro", "math", "method", "track"]
 TABS = ["overview", "trade", "year", "news", "company", "score"]
 
 
@@ -31,14 +31,14 @@ def core(expression):
 @needs_node
 def test_old_and_new_addresses():
     got = core("""["#/stock/HK:0939", "#/stock/HK%3A0939", "#/stock/HK:0939/trade", "#/stock/HK:0939/Trade/", "#/stock/US:ADBE/nothing",
-                   "#/quick", "", "#", "#/", "#/maths/3", "#/nonsense", "#qt-card", "#/watch", "#/watchlist"].map(C.address)""")
+                   "#/quick", "", "#", "#/", "#/math/3", "#/nonsense", "#qt-card", "#/watch", "#/watchlist"].map(C.address)""")
     share = {"page": "stock", "id": "HK:0939", "tab": "overview"}
     assert got[0] == got[1] == share
     assert got[2] == got[3] == {**share, "tab": "trade"}
     assert got[4] == {"page": "stock", "id": "US:ADBE", "tab": "overview"}      # an unknown tab opens the first one
     assert got[5] == {"page": "quick"}
     assert got[6] == got[7] == got[8] == {"page": "home"}
-    assert got[9] == {"page": "maths", "arg": "3"}
+    assert got[9] == {"page": "math", "arg": "3"}
     assert got[10] == {"page": "unknown", "text": "nonsense"}
     assert got[11] is None                                                      # a block of the page, not a page
     assert got[12] == got[13] == {"page": "watch"}
@@ -113,7 +113,7 @@ def test_all_pages_are_in_the_menus_of_the_phone_and_of_the_computer():
     links = lambda t: set(re.findall(r'href="#/([a-z]*)"', t))
     assert links(top) == set(PAGES)
     assert links(sheet) | links(bar) == set(PAGES)
-    assert core("['quick','experts','watch','invest','learn','pro','maths','method','track'].map((p) => C.address('#/' + p).page)") == PAGES[1:]
+    assert core("['quick','experts','watch','invest','learn','pro','math','method','track'].map((p) => C.address('#/' + p).page)") == PAGES[1:]
 
 
 def test_scripts_named_in_the_pages_exist():
@@ -145,7 +145,7 @@ def quote(**kw):
 @needs_node
 def test_a_fresh_price_is_live_and_names_its_source():
     x = core(f"C.shown({R}, {quote()}, {{ open: true }}, 99, {REGULAR})")
-    assert (x["price"], x["ch"], x["kind"], x["source"], x["warn"]) == (104.0, 0.04, "live", "Yahoo Finance", None)
+    assert (x["price"], round(x["ch"], 9), x["kind"], x["source"], x["warn"]) == (104.0, 0.04, "live", "Yahoo Finance", None)
 
 
 @needs_node
@@ -171,7 +171,25 @@ def test_trades_before_and_after_hours_stand_beside_the_close():
     assert post["price"] == 100 and post["kind"] == "close" and post["extra"]["kind"] == "post"
     assert post["extra"]["price"] == 104.0 and post["extra"]["ch"] == pytest.approx(0.04)
     pre = core(f"C.shown({R}, {quote(session='pre')}, {{ open: false }}, 80, null)")
-    assert pre["price"] == 100 and pre["extra"]["kind"] == "pre" and pre["extra"]["ch"] == 0.04
+    assert pre["price"] == 100 and pre["extra"]["kind"] == "pre" and pre["extra"]["ch"] == pytest.approx(0.04)
+
+
+@needs_node
+def test_the_change_of_a_us_stock_starts_at_the_official_close():
+    # JPM on Dec 24, 2026: official close 308.99 on Dec 23; the live source gave 308.855, its last 5-minute trade
+    r = '{ price: 308.99, price_date: "2026-12-23", market: "%s" }'
+    q = dict(price=311.93, reg=311.50, prev=308.855, date="2026-12-24", session="post")
+    x = core(f"C.shown({r % 'US'}, {quote(**q)}, {{ open: false }}, 300, null)")
+    assert x["ch"] == pytest.approx(311.50 / 308.99 - 1) and x["extra"]["ch"] == pytest.approx(311.93 / 311.50 - 1)
+    assert core(f"C.shown({r % 'US'}, {quote(**{**q, 'session': 'regular'})}, {{ open: true }}, 300, null)")["ch"] == pytest.approx(311.93 / 308.99 - 1)
+    assert core(f"C.rowPrice({{ m: 'US', p: 308.99, pd: '2026-12-23' }}, {quote(**q)}, {{ open: false }}, null)")["ch"] == pytest.approx(311.50 / 308.99 - 1)
+    day = lambda ours, last, m="US", **kw: core(f"C.dayBefore({quote(**{**q, **kw})}, {ours}, '{last}', '{m}')")
+    assert day(308.99, "2026-12-23") == 308.99
+    assert day(308.99, "2026-12-22") == 308.855                      # our close is one trading day too old
+    assert day(308.99, "2026-12-24", date="2026-12-28") == 308.99    # Christmas and the weekend lie between
+    assert day(77.25, "2026-12-23") == 308.855                       # a split: too far apart to be the same close
+    assert day(310.49, "2026-12-23") == 308.855                      # a dividend of 1.50
+    assert day(308.99, "2026-12-23", "HK") == 308.855                # Hong Kong's source gives the official one itself
 
 
 @needs_node
@@ -180,6 +198,11 @@ def test_the_lists_follow_the_same_rule():
     assert core(f"C.rowPrice({x}, {quote()}, {{ open: true }}, {REGULAR})")["kind"] == "live"
     assert core(f"C.rowPrice({x}, {quote(stale=True)}, {{ open: true }}, {REGULAR})")["kind"] == "last"
     assert core(f"C.rowPrice({x}, {quote(date='2026-12-21')}, {{ open: true }}, {REGULAR})")["price"] == 100      # older than the close
+    # after the full update: from official close to official close, like the stock's own page (TBT, Dec 24, 2026: 39.37 after 39.16; the live source says 39.25)
+    tbt = quote(price=39.40, reg=39.37, prev=39.25, date="2026-12-24", session="post")
+    for q in (tbt, quote(price=39.37, prev=39.25, date="2026-12-24")):
+        assert core(f"C.rowPrice({{ m: 'US', p: 39.37, pc: 39.16, pd: '2026-12-24' }}, {q}, {{ open: false }}, null)")["ch"] == pytest.approx(39.37 / 39.16 - 1)
+        assert core(f"C.rowPrice({{ m: 'US', p: 39.37, pd: '2026-12-24' }}, {q}, {{ open: false }}, null)")["ch"] == pytest.approx(39.37 / 39.25 - 1)
     warn = core("""[{ open: true, missing: true }, { open: true, stale: true, readAt: "10:20 Hong Kong" }, { open: true }, { open: false, missing: true }, null]
                    .map((h) => C.marketWarning(h, "2026-12-22"))""")
     assert all("Last good prices" in t and "2026-12-22" in t for t in warn[0]) and all("10:20 Hong Kong" in t for t in warn[1])
@@ -204,7 +227,7 @@ def test_time_is_never_given_in_long_minutes():
     assert got == ["just now", "5 min ago", "59 min ago", "1 hour ago", "10 hours ago", "2 days ago", "3 days ago"]
 
 
-# ---------------------------------------------------------------------- colours
+# ---------------------------------------------------------------------- colors
 def palettes():
     css = read("style.css")
     grab = lambda head: dict(re.findall(r"(--[\w-]+):\s*([^;]+);", css[css.index(head):css.index("\n}", css.index(head))]))
@@ -220,8 +243,8 @@ def contrast(a, b):
     return (x + 0.05) / (y + 0.05)
 
 
-def test_dark_sets_every_colour_again():
-    """All but the four colours of the ratings' circles and edges: they are the same in both, and no text may use them."""
+def test_dark_sets_every_color_again():
+    """All but the four colors of the ratings' circles and edges: they are the same in both, and no text may use them."""
     light, dark = palettes()
     same = {"--good", "--warning", "--serious", "--critical"}
     assert set(light) - set(dark) == same and set(dark) <= set(light) and len(dark) > 30
@@ -238,3 +261,20 @@ def test_text_can_be_read(text, ground):
     for name, p in zip(("light", "dark"), palettes()):
         c = contrast(p["--" + text].strip(), p["--" + ground].strip())
         assert c >= 4.5, f"{name}: {text} on {ground} has {c:.2f}:1, at least 4.5:1 is needed"
+
+
+def test_a_buy_below_its_stop_after_hours_is_named():
+    """KKR, Dec 24, 2026: a Watch with the stop at 89.89 whose last trade after the closing was at 89.06."""
+    g = "{ label: '%s', plan: { stop: 89.89 } }"
+    at = lambda q, label="Watch", day="2026-12-24": core(f"C.belowStop({q}, {g % label}, '{day}')")  # noqa: E731
+    low = quote(price=89.06, reg=94.18, date="2026-12-24", session="post")
+    assert at(low) is True and at(low, "Buy") is True and at(low, "Avoid") is False and at("null") is False
+    assert at(quote(price=90.0, date="2026-12-24", session="post")) is False and at(quote(price=89.06, date="2026-12-24")) is False       # above it; in trading hours the score uses that price itself
+    assert at(quote(price=89.06, date="2026-12-24", session="pre")) is False and at(quote(price=89.06, date="2026-12-28", session="pre")) is True
+    assert core(f"C.belowStop({low}, {{ label: 'Buy', plan: {{ s: 89.89 }} }}, '2026-12-24')") is True                                   # the short names of the list
+
+
+def test_the_page_says_half_day_closing_times_and_the_plain_value_gap():
+    app, simple = read("app.js"), read("simple.js")
+    assert 'window.CALENDAR.half(r.price_date, r.market)) ? (hk ? "12:08–12:10" : "13:00")' in app
+    assert "r.price / fv.value - 1" in simple and "our estimate of what a share is worth" in simple and "compared with the typical gap in this market" not in simple

@@ -1,5 +1,5 @@
 """The estimated sector of a Hong Kong company (engine/data/sectors.py): words that stand in every results announcement must not
-make it a bank. With the data of 24 December 2026, 37 makers, shops and software houses were labelled "Financials"."""
+make it a bank. With the data of December 24, 2026, 37 makers, shops and software houses were labeled "Financials"."""
 import pytest
 
 from engine.data.sectors import hk_sector
@@ -7,7 +7,7 @@ from engine.data.sectors import hk_sector
 # wording that every announcement has: its cash, its loans, its staff's insurance, the listing rules
 EVERY = """HONG KONG EXCHANGES AND CLEARING LIMITED and The Stock Exchange of Hong Kong Limited take no responsibility for the contents of this
 announcement. Cash at bank and bank balances. Bank deposits with a maturity of over three months. Bank borrowings and bank loans are secured by
-bank acceptance notes. Unutilised banking facilities granted by banks. The Group bought wealth management products from commercial banks and
+bank acceptance notes. Unutilized banking facilities granted by banks. The Group bought wealth management products from commercial banks and
 financial assets under asset management plans issued by securities companies. Social insurance and medical insurance of employees.
 Purchase, sale or redemption of the Company's listed securities. Model Code for Securities Transactions by Directors. Securities and Futures
 Ordinance. The Chief Executive Officer and the Chief Financial Officer; our head office and representative offices. Construction in progress.
@@ -20,7 +20,7 @@ SHOPS = {
 }
 MONEY = {
     "HTSC": "Wealth management business and brokerage business. Margin financing and securities lending. Investment banking and underwriting. Fee and commission income. Assets under management. ",
-    "FWD": "Annualised new premiums and new business value. Policyholders. Insurance contract liabilities. Reinsurance contracts. Solvency ratio. ",
+    "FWD": "Annualized new premiums and new business value. Policyholders. Insurance contract liabilities. Reinsurance contracts. Solvency ratio. ",
     "CCB": "Net interest income and net interest margin. Loans and advances to customers. Deposits from customers. Non-performing loans. Capital adequacy ratio. ",
     "BRIGHT SMART": "Interest income from margin loans. Brokerage commission. Futures brokerage. Margin financing for initial public offerings. ",
 }

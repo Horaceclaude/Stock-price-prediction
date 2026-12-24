@@ -113,7 +113,7 @@ KEYS = list(FIRMS)
 def firm_key(name: str) -> str:
     """One name per firm, however an article writes it, so that nothing is counted twice."""
     name = name.strip()
-    if name == "TD":                                               # how TD Securities was kept until 23 December 2026
+    if name == "TD":                                               # how TD Securities was kept until December 23, 2026
         return "TD Cowen"
     short = re.sub(r"(?:,? (?:& Co\.?|Co\.?|Inc\.?|LLC|L\.?P\.?|Ltd\.?|plc|Group|Securities|Research|Partners))+$", "", name)
     if name in FIRMS or short in FIRMS:

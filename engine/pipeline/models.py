@@ -24,7 +24,7 @@ MIN_TRAIN_MONTHS = 60
 
 
 def prepare(panel: pd.DataFrame) -> pd.DataFrame:
-    """Rank-normalise each feature within each month to [-0.5, 0.5]; demean targets within each month."""
+    """Rank-normalize each feature within each month to [-0.5, 0.5]; demean targets within each month."""
     p = panel.copy()
     p["excess_12m"] = p["fwd_12m"] - np.log1p(p["rf"].fillna(0))
     for f in FEATURES:
@@ -93,7 +93,7 @@ def _fit_predict(train: pd.DataFrame, test: pd.DataFrame, feats: list[str], targ
 
 
 def _calibration_slope(df: pd.DataFrame, col: str) -> tuple[float, dict]:
-    """Monthly slope of realised on predicted (both demeaned within the month), averaged over time.
+    """Monthly slope of realized on predicted (both demeaned within the month), averaged over time.
     The weight used is the conservative lower bound: mean - 2 Newey-West standard errors, clipped to [0, 1]."""
     slopes = []
     for _, g in df.dropna(subset=[col, "y"]).groupby("date"):
@@ -202,7 +202,7 @@ def run_market(panel: pd.DataFrame, market: str, erp: float) -> dict:
                          for tau, z in [(0.1, -1.2816), (0.5, 0.0), (0.9, 1.2816)]}
     out["evaluation"] = ev
     out["selection_by_year"] = {str(k): v for k, v in selections.items()}
-    # ---------------- live model: train on everything labelled, predict the latest month
+    # ---------------- live model: train on everything labeled, predict the latest month
     latest = p["date"].max()
     train = p[p["y"].notna()]
     feats, table = select_signals(train)
@@ -298,7 +298,7 @@ def edge_stats(arr, dates=None, universe=None, per_year: float = 52.0) -> dict:
 def decile_tables(o: pd.DataFrame, tcol: str) -> dict:
     """The out-of-sample test of a ranking, one period per test date (weekly): the top 10% minus the bottom 10%, and a
     buyer of the top 10% against the average security (no short selling), before and after one round trip of each
-    security's trading costs. Needs more than 20 periods; each summarised by edge_stats (52 periods a year)."""
+    security's trading costs. Needs more than 20 periods; each summarized by edge_stats (52 periods a year)."""
     rows, buy, days_used, univ = [], [], [], []
     for d, g in o.dropna(subset=["combo", tcol]).groupby("date"):
         if len(g) < 30 or g["combo"].nunique() < 10:   # no view that day: nothing to rank
@@ -375,7 +375,7 @@ def run_short_market(sp: pd.DataFrame, market: str, costs: dict) -> dict:
                 res.update(decile_tables(o, tcol))
         else:
             res.update({"calibration_slope": 0.0, "bates_granger_weights": {}})
-        # live model on all labelled weeks
+        # live model on all labeled weeks
         train = q[q["y"].notna() & ~q["is_live"]]
         feats, table = select_signals(train, SHORT_FEATURES, "y", lags, min_dates=100)
         live = q[q["is_live"]]

@@ -14,7 +14,7 @@ import matplotlib.dates as mdates  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
-# categorical slots 1-3 of the validated reference palette (light); text in text inks, never the series colour
+# categorical slots 1-3 of the validated reference palette (light); text in text inks, never the series color
 COL = {"strategy": "#257de0", "equal": "#f47230", "index": "#00b894"}
 TEXT, TEXT2, GRID = "#191919", "#666666", "#e6e6e6"
 
@@ -54,7 +54,7 @@ def main(src: str, dst: str, horizon: str = "5") -> None:
         ax.yaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
         ax.xaxis.set_major_locator(mdates.YearLocator(2))
         ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
-        # direct labels at the line ends (text in text ink, a short colour key beside it), nudged apart if close
+        # direct labels at the line ends (text in text ink, a short color key beside it), nudged apart if close
         ends = sorted(((s.iloc[-1], key, label) for key, label, s in series), reverse=True)
         last_y = None
         for v, key, label in ends:

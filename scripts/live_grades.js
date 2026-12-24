@@ -76,7 +76,7 @@ function addToday(P, r, bar, today, partial, dv) {
   const d = P.d;
   d.t.push(today); d.c.push(bar.c); d.h.push(bar.h); d.l.push(bar.l);
   if (d.o) d.o.push(bar.o);
-  if (d.v) d.v.push(bar.v || 0);
+  if (d.v) d.v.push(isNum(bar.v) ? bar.v : null);
   P.partial = partial;
   if (dv > 0) P.div = (P.div || []).concat([[today, dv]]);
   if (!r) return;
@@ -126,7 +126,7 @@ function live(items, market, quotes, news, old, now) {
   const ix = items.ix[market], base = ix && ix.d ? ix.d.t[ix.d.t.length - 1] : null;
   const same = old && old.day === at.date, was = (same && old.rows) || {}, paid = (items.filings || {}).dividends || {};
   const close = rowsOf(items);                                     // the score at the last close, with the same rules and data
-  const doc = { version: 4, live: 1, market, generated: new Date(now * 1000).toISOString().slice(0, 19) + "Z", day: at.date, base: base === null ? null : QG.iso(base), min: at.min,
+  const doc = { version: 5, live: 1, market, generated: new Date(now * 1000).toISOString().slice(0, 19) + "Z", day: at.date, base: base === null ? null : QG.iso(base), min: at.min,
                 half: hours.half, from: (same && old.from) || (base === null ? null : QG.iso(base)), asof: null, over: false, off: null };
   const done = base !== null && base >= today;                     // today's closing prices are in the site's data already
   const session = !done && !CAL.closed(at.date, market) && at.min >= hours.open;            // trading has begun, or has ended today
@@ -159,7 +159,7 @@ function live(items, market, quotes, news, old, now) {
     if (pc.why) { state[id] = { s: "off", why: pc.why, pc: q[1], ours: P.d.c[n - 1] }; continue; }
     const o = q[5] > 0 ? q[5] : q[3];
     state[id] = { s: "live", dv: pc.dv };
-    bars[id] = { o, h: Math.max(o, q[3], q[6] || 0), l: Math.min(o, q[3], q[7] || Infinity), c: q[3], v: q[8] || 0 };
+    bars[id] = { o, h: Math.max(o, q[3], q[6] || 0), l: Math.min(o, q[3], q[7] || Infinity), c: q[3], v: q[8] > 0 ? q[8] : null };         // it has traded today: a volume of 0 is one the source doesn't have
   }
   // the whole market can't be worked out: no prices, our daily prices don't end on the day before, or no price for the index fund
   const some = Object.keys(bars).length, all = Object.values(state), silent = all.filter((z) => z.why === "source").length;
@@ -190,7 +190,7 @@ function live(items, market, quotes, news, old, now) {
   if (!doc.off && some) addToday(ix, null, bars[FUND[market]], today, partial, state[FUND[market]].dv);
   A.compare(items);
 
-  const rows = rowsOf(items), counts = { Buy: 0, Watch: 0, Avoid: 0 }, then = { Buy: 0, Watch: 0, Avoid: 0 }, n = { live: 0, wait: 0, done: 0, off: 0 };
+  const rows = rowsOf(items), none = () => Object.fromEntries(QG.LABELS.map((k) => [k, 0])), counts = none(), then = none(), n = { live: 0, wait: 0, done: 0, off: 0 };
   const moves = (same && old.moves) || [], out = {};
   for (const { it } of items) {
     const id = it.id, z = state[id], q = Q[id], c0 = close[id], w = was[id];
@@ -220,14 +220,14 @@ function live(items, market, quotes, news, old, now) {
     }
     g.lv = lv;
     out[id] = g;
-    n[z.s]++; counts[g.v]++; then[QG.label(lv.cl)]++;
+    n[z.s]++; counts[g.v]++; then[QG.label(lv.cl, g.no)]++;
   }
   A.places(out);
   const upd = (same && old.updates) || [], best = Object.entries(out).sort(([, a], [, b]) => b.g + b.raw / 1000 - (a.g + a.raw / 1000));
   if (n.live && partial) upd.push([at.min, n.live, n.off, counts.Buy, counts.Watch]);
   // the two fixed updates of the day: the lunch break in Hong Kong (the last update before 13:00, with the prices of 12:00) and
   // noon in New York (the first one from 12:00 on)
-  const snaps = (same && old.snaps) || {}, snap = () => ({ min: at.min, asof: doc.asof, counts, live: n.live, moved: Object.values(out).filter((g) => g.lv.s === "live" && QG.label(g.lv.cl) !== g.v).length, top: best.slice(0, 10).map(([id, g]) => [id, g.g, g.v]) });
+  const snaps = (same && old.snaps) || {}, snap = () => ({ min: at.min, asof: doc.asof, counts, live: n.live, moved: Object.values(out).filter((g) => g.lv.s === "live" && QG.label(g.lv.cl, g.no) !== g.v).length, top: best.slice(0, 10).map(([id, g]) => [id, g.g, g.v]) });
   if (n.live && partial && hours.lunch && at.min >= LUNCH[0] && at.min < LUNCH[1]) snaps.lunch = snap();
   if (n.live && partial && market === "US" && at.min >= NOON && !snaps.noon) snaps.noon = snap();
   // the last update with fresh prices: [minute, newest trade, when it was made]

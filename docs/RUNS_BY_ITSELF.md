@@ -1,7 +1,7 @@
 # What runs by itself, and what does not
 
 The website needs no AI, no chat and no computer of yours. The programs run on GitHub's free machines, and your browser only shows
-the result. You can close the page at any time; the next time you open it, the newest numbers are there. (Checked on 23 December 2026.)
+the result. You can close the page at any time; the next time you open it, the newest numbers are there. (Checked on December 23, 2026.)
 
 ## What happens without anybody
 
@@ -11,8 +11,11 @@ the result. You can close the page at any time; the next time you open it, the n
 | With each of these updates | The newest official company papers (SEC, HKEXnews) | `scripts/live_news.py` |
 | Every 10 minutes | Analysts' actions and bad company news, judged by fixed rules | `engine/headlines.py`, `scripts/news_rules.js` |
 | 12:00 to 13:00 in Hong Kong, and 12:00 in New York | A fixed snapshot of the scores ("at lunch", "at noon") | `scripts/live_grades.js` |
-| 16:40 Hong Kong time and 16:25 New York time | The full update: closing prices, all models, charts, then that market's company accounts and papers | `.github/workflows/nightly.yml` |
+| 16:40 Hong Kong time and 16:25 New York time; on half days 12:40 and 13:25 | The full update: closing prices, all models, charts, then that market's company accounts and papers | `.github/workflows/nightly.yml` |
 | Three times a day, weekends too | News feeds and YouTube channels (titles and descriptions) | `.github/workflows/news.yml` |
+
+On a half day in Hong Kong the full update starts at 12:40 with the closing prices. The exchange's own daily file comes out late in the evening, so
+the next full update (the one after the US close) adds what Yahoo does not have: volume, high and low. Until then the page says "not reported yet".
 
 An open page looks for a new update by itself and shows it, usually within a minute. A closed page misses nothing: the work is done on GitHub.
 
@@ -20,9 +23,9 @@ An open page looks for a new update by itself and shows it, usually within a min
 
 | Work | Time | When measured |
 |---|---|---|
-| One round of live prices and scores | 22 seconds from start to publishing (18 s prices, 1.3 s scores) | US session, 23 December 2026, every round from 20:25 to 21:05 UTC |
-| Full update after the US close | 43 min 49 s from start to the new website. Before the changes of 23 December: 53 minutes. The slowest parts wait for the price source on purpose (a pause between requests): closing prices 15 min 28 s, charts' bars 11 min 47 s | 23 December 2026, 21:25:03 to 22:08:52 UTC |
-| The company-data update after it | 16 min 55 s | 23 December 2026, 22:09:01 to 22:25:56 UTC |
+| One round of live prices and scores | 22 seconds from start to publishing (18 s prices, 1.3 s scores) | US session, December 23, 2026, every round from 20:25 to 21:05 UTC |
+| Full update after the US close | 43 min 49 s from start to the new website. Before the changes of December 23: 53 minutes. The slowest parts wait for the price source on purpose (a pause between requests): closing prices 15 min 28 s, charts' bars 11 min 47 s | December 23, 2026, 21:25:03 to 22:08:52 UTC |
+| The company-data update after it | 16 min 55 s | December 23, 2026, 22:09:01 to 22:25:56 UTC |
 
 The live job of that night ran from 20:20 to 02:05 UTC with no refusal by the price source and started its successor by itself. From 21:20 UTC its machine
 could not reach the SEC, Defense World and Investing.com (requests timed out; prices were not affected). The machine of the next run could. While that lasted, each
@@ -32,9 +35,9 @@ after-hours round took 66 to 94 seconds, because the scores waited for the SEC's
 
 | Data | Source | Delay |
 |---|---|---|
-| US prices | Yahoo Finance (free, no key) | practically none: the last trade was 6 seconds old at the median when read (US session of 23 December 2026), plus up to 5 minutes until the next update and about 30 to 60 seconds to reach the page |
+| US prices | Yahoo Finance (free, no key) | practically none: the last trade was 6 seconds old at the median when read (US session of December 23, 2026), plus up to 5 minutes until the next update and about 30 to 60 seconds to reach the page |
 | Hong Kong prices | Yahoo Finance (free, no key) | at least 15 minutes, by the exchange's rule for free data |
-| Prices that Yahoo refuses or leaves out, in regular trading | Tencent's public quote address (free, no key) | US: the last trade was 21 seconds old at the median, 103 at most (all 584 US securities, 23 December 2026). Hong Kong: about 15 minutes late, like Yahoo (24 December 2026, 10:11 Hong Kong time: newest trades 929 seconds old at the median; all 561 names asked for were answered; the price differed from Yahoo's, read a minute earlier, by 0.08% at the median and 2.3% at most) |
+| Prices that Yahoo refuses or leaves out, in regular trading | Tencent's public quote address (free, no key) | US: the last trade was 21 seconds old at the median, 103 at most (all 584 US securities, December 23, 2026). Hong Kong: about 15 minutes late, like Yahoo (December 24, 2026, 10:11 Hong Kong time: newest trades 929 seconds old at the median; all 561 names asked for were answered; the price differed from Yahoo's, read a minute earlier, by 0.08% at the median and 2.3% at most) |
 | Company papers | SEC EDGAR, HKEXnews | minutes |
 | Analysts' actions, bad company news (US) | feeds of Defense World and Investing.com | minutes to hours: whenever they write about it |
 | Accounts, dividends, results dates | SEC, Yahoo Finance, HKEXnews | once a day |
@@ -82,9 +85,9 @@ same time. `diagnose.yml` with `what: backup` tests the backup by hand and chang
   weekends, holidays, half days and late starts are no alarm. It writes into the same issue, and the issue closes when both checks find nothing.
 - The packages the programs use are pinned to fixed versions, so a new version of someone else's program can't change a number overnight.
 
-This was written after a real failure: on 23 December 2026 the live job stopped at 11:51 UTC because a program part was missing on GitHub's machine, and
+This was written after a real failure: on December 23, 2026 the live job stopped at 11:51 UTC because a program part was missing on GitHub's machine, and
 prices stood still until 13:57 UTC. That fault is repaired; the restart and the alarm were added the same day. They were tested with simulated
-failures, not yet by a real one. The checks of 24 December 2026 (wrong prices, both sources silent, updates that can't be saved, the check from outside) were tested in the same way.
+failures, not yet by a real one. The checks of December 24, 2026 (wrong prices, both sources silent, updates that can't be saved, the check from outside) were tested in the same way.
 
 A second one the same day: for two hours the job asked for prices every 2 minutes (about 1,950 requests), and from 17:08 UTC Yahoo refused every request (HTTP 429, "too many
 requests"). The website said "data unavailable" and kept the time of the last good prices, 17:06 UTC. At 17:28 UTC the author stopped that run and started a new one by hand,
@@ -96,7 +99,7 @@ These parts keep working, but slowly get older until a person changes them:
 
 | Part | How it ages | How serious |
 |---|---|---|
-| The test results behind "odds" and the label rules (`scripts/quick_stats.json`, `scripts/quick_midday.json`) | They contain prices until 22 December 2026. The page says so. Markets change; a yearly re-run is sensible. | Medium: the scores still work, but the odds describe an older market |
+| The test results behind "odds" and the label rules (`scripts/quick_stats.json`, `scripts/quick_midday.json`) | They contain prices until December 22, 2026. The page says so. Markets change; a yearly re-run is sensible. | Medium: the scores still work, but the odds describe an older market |
 | Fees and taxes (`site/fees.js`) | New rates must be typed in. You can type your own broker's fees on the page. | Small |
 | The key words that judge news | New ways of writing are missed | Small to medium |
 | List of US funds, YouTube channels, news feeds | New funds are not added; a feed can close | Small |
@@ -109,5 +112,16 @@ prices safer; the program would need a small change to use one.
 
 ## Accuracy
 
-Self-running does not mean always right. The scores are estimates from past prices and fixed rules: of the trades they would have called "Buy" in the US in 2020-2026,
-56% made money after costs. The limits, and what is lost without an AI reading the news, are in `docs/QUICK_TRADE_GRADE.md`.
+Self-running does not mean always right. The scores are estimates from past prices and fixed rules: of the US trades with 70 points or more in 2020-2026,
+56% made money after costs: 64% of the year's losers bought in the last 5 trading days of a year (the only ones called "Buy" now), 50% of all others. The limits, and what is lost without an AI reading the news, are in `docs/QUICK_TRADE_GRADE.md`.
+
+## The archive of the whole Hong Kong market
+
+Each full update saves the exchange's daily file (HKEX, "Daily Quotations", main board) that it has read anyway, so nothing more is downloaded:
+`store/hk_market/YYYY-MM.csv.gz` in the branch `data`, one line per security and day (date, code, name, currency, previous close, open, high, low,
+close, volume, turnover, suspended). An empty field means that the exchange gave no number. Days are only added, so the files of past months stay as
+they are. Not in it: GEM shares (the exchange has a separate file for them), warrants and the 5-digit yuan counters.
+
+- Size: about 78 KB a day, 1.6 MB a month, 19 MB a year (measured on Dec 18, 21 and 22, 2026, with about 3,500 securities a day).
+- Days read before Dec 24, 2026 have no name and no turnover.
+- `scripts/hk_market_log.py` writes it. If it fails, the update goes on without it, and the next one adds the missing days that are still in the cache.

@@ -29,7 +29,7 @@ def capm(rf, beta, erp):
 
 def factor_regression(excess_returns: pd.Series, factors: pd.DataFrame, periods_per_year: int) -> dict:
     """Eq 17: R_i - R_f = a + b MKT + s SMB + h HML + r RMW + c CMA + m WML + e.
-    Also returns Eq 36 IVOL = std(e) annualised, and OLS t-statistics."""
+    Also returns Eq 36 IVOL = std(e) annualized, and OLS t-statistics."""
     df = pd.concat([excess_returns.rename("y"), factors], axis=1).dropna()
     k = factors.shape[1]
     if len(df) < max(36, 3 * (k + 1)):

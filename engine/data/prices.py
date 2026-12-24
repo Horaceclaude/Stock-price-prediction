@@ -21,6 +21,7 @@ CLOSE_TIME = {"America/New_York": (16, 0), "Asia/Hong_Kong": (16, 10)}  # local 
 # When a day's closing prices are final on Yahoo's free data, in the exchange's local time: Hong Kong after the
 # 16:00-16:10 closing auction plus the 15-minute delay of free data, the US a little after the 16:00 close.
 FINAL_CLOSE = {"HK": ("Asia/Hong_Kong", 16, 30), "US": ("America/New_York", 16, 20)}
+EARLIER = {"HK": 4, "US": 3}            # hours earlier on a half day (Hong Kong closes at 12:00, New York at 13:00)
 HK_INDEXES = {"^HSI", "^VHSI", "^HSCE", "^HSTECH"}
 
 
@@ -34,13 +35,13 @@ def symbol_market(symbol: str) -> str | None:
 
 def last_final_close(market: str, now: float | None = None) -> float:
     """UTC seconds of the latest weekday moment, at or before `now`, at which the market's closing prices are final
-    (FINAL_CLOSE). Exchange holidays are not known here: on a holiday they only cost one extra download."""
+    (FINAL_CLOSE; half days end EARLIER). Holidays are not looked up: on one they only cost one extra download."""
     zone, h, m = FINAL_CLOSE[market]
     tz = ZoneInfo(zone)
     local = datetime.fromtimestamp(time.time() if now is None else now, tz)
     day = local.date()
     for _ in range(8):
-        cand = datetime(day.year, day.month, day.day, h, m, tzinfo=tz)
+        cand = datetime(day.year, day.month, day.day, h - (EARLIER[market] if is_half(day, market) else 0), m, tzinfo=tz)
         if cand <= local and cand.weekday() < 5:
             break
         day -= timedelta(days=1)
@@ -58,16 +59,29 @@ def expected_last_day(symbol: str, now: float | None = None):
 CALENDAR_FROM = date(2026, 12, 1)       # from here on the site's list of holidays (site/calendar.js) is complete
 
 
-@lru_cache(maxsize=1)
-def holidays() -> dict[str, frozenset[str]]:
-    """The days without trading of both exchanges, from the site's own list. Empty when it can't be read: then no day is
-    ever called missing."""
+@lru_cache(maxsize=2)
+def _calendar(name: str) -> dict[str, frozenset[str]]:
     try:
         text = (config.SITE_SRC / "calendar.js").read_text(encoding="utf-8")
     except OSError:
         return {}
-    block = re.search(r"const HOLIDAYS = \{(.*?)\};", text, re.S)
+    block = re.search(rf"const {name} = \{{(.*?)\}};", text, re.S)
     return {m: frozenset(re.findall(r"\d{4}-\d\d-\d\d", days)) for m, days in re.findall(r"(HK|US): days\((.*?)\)", block[1] if block else "", re.S)}
+
+
+def holidays() -> dict[str, frozenset[str]]:
+    """The days without trading of both exchanges, from the site's own list. Empty when it can't be read: then no day is
+    ever called missing."""
+    return _calendar("HOLIDAYS")
+
+
+def half_days(market: str | None) -> list[date]:
+    """The days on which the market closes early (site/calendar.js: those of the charts' five years, and all to come)."""
+    return sorted(date.fromisoformat(d) for d in _calendar("HALF").get(market or "", ()))
+
+
+def is_half(day: date, market: str | None) -> bool:
+    return day.isoformat() in _calendar("HALF").get(market or "", ())
 
 
 def lost_days(index, market: str | None, back: int = 10) -> list[date]:
@@ -89,8 +103,8 @@ def lost_days(index, market: str | None, back: int = 10) -> list[date]:
 
 def complete_to(index, symbol: str):
     """The last day up to which a price history is complete: its last day, or the day before a gap in the 4 trading days
-    before that. Yahoo sometimes loses the day before the last one for some hours after a close (23 Dec 2026, 21:30 UTC:
-    22 Dec was missing in 583 of 584 US histories and back by 03:00 UTC), so such a copy is asked for again next run."""
+    before that. Yahoo sometimes loses the day before the last one for some hours after a close (Dec 23, 2026, 21:30 UTC:
+    Dec 22 was missing in 583 of 584 US histories and back by 03:00 UTC), so such a copy is asked for again next run."""
     if not len(index):
         return None
     gap = lost_days(index, symbol_market(symbol), 4)
@@ -148,6 +162,8 @@ def _parse_chart(j: dict, now: float | None = None) -> pd.DataFrame | None:
 
         local = pd.Timestamp(now, unit="s", tz="UTC").tz_convert(ZoneInfo(meta["exchangeTimezoneName"]))
         h, m = CLOSE_TIME[meta["exchangeTimezoneName"]]
+        mk = "HK" if meta["exchangeTimezoneName"] == "Asia/Hong_Kong" else "US"
+        h -= EARLIER[mk] if is_half(local.date(), mk) else 0
         partial = df.index[-1] >= local.normalize().tz_localize(None) and (local.hour, local.minute) < (h, m)
     if partial:
         ccy = df.attrs.get("currency")
@@ -194,9 +210,24 @@ def _pos(x):
     return x if np.isfinite(x) and x > 0 else None
 
 
+def trading_days(a, b, market: str) -> int:
+    """The trading days after day a, up to and with day b (weekends and the market's holidays don't count)."""
+    return int(np.busday_count(a + pd.Timedelta(days=1), b + pd.Timedelta(days=1), holidays=sorted(holidays().get(market, frozenset()))))
+
+
+def close_before(df: pd.DataFrame, market: str) -> float | None:
+    """The official close of the trading day before the last one; None when that very day is missing in the data."""
+    if len(df) < 2:
+        return None
+    day = df.index[-1] - pd.Timedelta(days=1)
+    while day.weekday() >= 5 or str(day.date()) in holidays().get(market, frozenset()):
+        day -= pd.Timedelta(days=1)
+    return float(df["close"].iloc[-2]) if df.index[-2].date() == day.date() and df["close"].iloc[-2] > 0 else None
+
+
 def fill_closed_day(df: pd.DataFrame | None, res: dict, http: Http | None, symbol: str, now: float | None = None):
     """Yahoo fills a Hong Kong share's daily bar hours after the close: until then the day's row has no prices (seen
-    on 14 Dec 2026 at 18:30 UTC, ten hours after the close), while the quote in the answer's meta already has the
+    on Dec 14, 2026 at 18:30 UTC, ten hours after the close), while the quote in the answer's meta already has the
     closing price and time. When that day has closed (its final close is the market's latest), build its bar from
     the quote (close, day high and low, volume) and the day's 5-minute bars (open; the same request the charts make,
     so it is downloaded only once)."""
@@ -229,7 +260,7 @@ def fill_closed_day(df: pd.DataFrame | None, res: dict, http: Http | None, symbo
             o = bo if o is None else o
             hi = bh if hi is None or (bh and bh > hi) else hi
             lo = bl if lo is None or (bl and bl < lo) else lo
-            vol += _pos(q["volume"][i]) or 0.0
+            vol += np.nan if q["volume"][i] is None else float(q["volume"][i])
     except (KeyError, IndexError, TypeError):
         return df
     if o is None:
@@ -240,7 +271,8 @@ def fill_closed_day(df: pd.DataFrame | None, res: dict, http: Http | None, symbo
     for ev in ((res.get("events") or {}).get("dividends") or {}).values():
         if datetime.fromtimestamp(int(ev["date"]) + (meta.get("gmtoffset", 0) or 0), timezone.utc).date() == day:
             div += float(ev["amount"])
-    row = pd.DataFrame({"open": [o], "high": [hi], "low": [lo], "close": [price], "volume": [_pos(meta.get("regularMarketVolume")) or vol],
+    # there were trades (5-minute bars), so 0 or nothing for the day only means that the source doesn't have their volume
+    row = pd.DataFrame({"open": [o], "high": [hi], "low": [lo], "close": [price], "volume": [_pos(meta.get("regularMarketVolume")) or _pos(vol) or np.nan],
                         "adjclose": [price], "dividend": [div]}, index=[pd.Timestamp(day)])
     out = pd.concat([df, row[df.columns]]) if set(df.columns) <= set(row.columns) else pd.concat([df, row])
     out.attrs.update(df.attrs)
@@ -295,9 +327,9 @@ def price_history(http: Http, symbol: str, max_age_hours: float | None = None) -
 
 def keep_known_days(new: pd.DataFrame, old: pd.DataFrame | None, days: int = 45) -> tuple[pd.DataFrame, int]:
     """Days the price source had and lost again. Yahoo's daily history of Hong Kong funds runs days behind: the last
-    day comes from the closing quote (fill_closed_day), and a day later that day is missing (21 Dec 2026: all 60 funds)
-    or replaced by a made-up bar without volume (18 Dec: 21 funds). In US histories the day before the last one can be
-    missing for some hours (22 Dec, in 583 of 584). Every day of the last `days` days that the previous
+    day comes from the closing quote (fill_closed_day), and a day later that day is missing (Dec 21, 2026: all 60 funds)
+    or replaced by a made-up bar without volume (Dec 18: 21 funds). In US histories the day before the last one can be
+    missing for some hours (Dec 22, in 583 of 584). Every day of the last `days` days that the previous
     copy has with volume, and the new one lacks or has without volume, is taken from the previous copy. Nothing is kept
     when the two copies differ by more than 2% on a day both have (a share split). Returns (prices, days kept)."""
     if old is None or not len(old) or not {"close", "high", "low", "open", "volume"} <= set(old.columns):
@@ -312,9 +344,9 @@ def repair_from_exchange(df: pd.DataFrame, rows: dict, tol: float = 2e-4, gaps_o
     """Check the last days of a Hong Kong price history against the exchange's own daily quotations and repair it.
 
     rows: {date: {"c" close, "h" high, "l" low, "v" shares traded, "o" first trade} or None} (hkex.daily_quotations).
-    Seen on 22 Dec 2026: 21 of 60 funds had a made-up bar for 18 Dec (no volume, a price between two price steps, some
-    15% too low) and none had 21 Dec. A day the exchange traded is added when it is missing and corrected when its close
-    differs; days without a trade are left alone. When a day with volume differs by more than 2%, the two sources don't
+    Seen on Dec 22, 2026: 21 of 60 funds had a made-up bar for Dec 18 (no volume, a price between two price steps, some
+    15% too low) and none had Dec 21. A day the exchange traded is added when it is missing and corrected when its close
+    differs; a day on which it shows no trade is left alone, but a volume that wasn't known there (volume_check) is then a real 0. When a day with volume differs by more than 2%, the two sources don't
     show the same thing (a share split, another counter): then nothing is changed. gaps_only: `rows` is no better than
     the history itself (keep_known_days), so only missing days and days without volume are filled from it."""
     info = {"equal": 0, "corrected": 0, "added": 0, "unclear": 0}
@@ -342,7 +374,8 @@ def repair_from_exchange(df: pd.DataFrame, rows: dict, tol: float = 2e-4, gaps_o
                 continue
             info["equal" if same else "corrected"] += 1
             f, div = r["adjclose"] / r["close"], r.get("dividend", 0.0)
-            start = r["open"] if same and r["open"] > 0 else (o.get("o") or o["c"])
+            # a bar without volume is a stand-in (open = high = low = close on past half days): the exchange's first trade counts
+            start = r["open"] if same and r["open"] > 0 and r["volume"] > 0 else (o.get("o") or o["c"])
             vol = r["volume"] if same and r["volume"] > 0 else o["v"]
         else:
             info["added"] += 1
@@ -353,15 +386,85 @@ def repair_from_exchange(df: pd.DataFrame, rows: dict, tol: float = 2e-4, gaps_o
                 f = n["adjclose"] / n["close"] * (1 - (n.get("dividend", 0.0) or 0.0) / o["c"])
             div, start, vol = lost.get(d.date().isoformat(), 0.0), o.get("o") or o["c"], o["v"]
         fixes[d] = {"open": min(max(start, lo), hi), "high": hi, "low": lo, "close": o["c"], "volume": vol, "adjclose": o["c"] * f, "dividend": div}
-    if not fixes:
+    quiet = [] if gaps_only else [d for d in map(pd.Timestamp, [d for d, o in rows.items() if o and o.get("c") and not o.get("v")]) if d in df.index and np.isnan(df.loc[d, "volume"])]
+    if not fixes and not quiet:
         return df, info
     out = df.copy()
+    out.loc[quiet, "volume"] = 0.0
     for d, row in fixes.items():
         for k, v in row.items():
             if k in out.columns:
                 out.loc[d, k] = float(v)
     out = out.sort_index()
     out.attrs.update(df.attrs)
+    return out, info
+
+
+MIN_NAMES = 20                          # with fewer names on a day nothing is said about the whole market
+BUSY = {"HK": 5e6, "US": 1e6}           # usual turnover a day (local currency) from which a day without one trade is not credible
+
+
+def volume_check(c: np.ndarray, h: np.ndarray, l: np.ndarray, v: np.ndarray, market: str, shut=None) -> tuple[np.ndarray, np.ndarray]:
+    """Which volumes of 0 are not real? One market's daily closes, highs, lows and volumes (days x names, NaN: no price that day).
+    Returns (days on which the exchange was closed, volumes that are not known).
+
+    Yahoo sends 0 for nearly every Hong Kong name on past half days, with open = high = low = close (Dec 24 and 31, 2025, Feb 16
+    2026), and on four closed days (Aug 14, 2013, Aug 2 and Oct 21, 2016, Aug 23, 2017) it repeats the day before with volume 0.
+      closed   most names have no volume and the price of (nearly) all of them stands still, or the calendar (`shut`) says so
+      unknown  a 0 on any other day on which most names have one; a 0 although the high is above the low; and a 0 with another
+               price than the day before in a busy security that traded on every one of the 20 days before
+    Every other 0 is real and stays. That the price moved proves nothing by itself: without a trade the exchange's own closing
+    price follows the bid and ask prices (122 of 477 Hong Kong securities without a trade on Dec 18, 2026, by its daily file)."""
+    has = np.isfinite(c)
+    n, none = has.sum(1), has & ~(v > 0)
+    last, row = np.full(c.shape, np.nan, c.dtype), np.full(c.shape[1], np.nan, c.dtype)      # each name's close before
+    for t in range(len(c)):
+        last[t] = row
+        row = np.where(has[t], c[t], row)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        moved = has & (np.abs(c / last - 1) > 1e-6)
+    both, lost = (has & np.isfinite(last)).sum(1), (n >= MIN_NAMES) & (none.sum(1) > 0.5 * n)
+    closed = lost & (both >= MIN_NAMES) & (moved.sum(1) <= 0.05 * both)
+    if shut is not None:
+        closed |= lost & np.asarray(shut, bool)
+    unknown = has & ((none & lost[:, None]) | ~np.isfinite(v) | ((v == 0) & (h > l * (1 + 1e-6))))
+    seen = lambda x: np.vstack([np.zeros((1, x.shape[1]), np.int32), np.cumsum(x, 0, dtype=np.int32)])       # noqa: E731
+    zeros, some, back = seen((v == 0) & ~unknown), seen(v > 0), np.maximum(np.arange(len(c)) - 20, 0)
+    odd = (v == 0) & moved & ~unknown & (zeros[:-1] == zeros[back]) & (some[:-1] - some[back] >= 15)
+    for t, j in np.argwhere(odd):
+        tv = c[back[t]:t, j] * v[back[t]:t, j]
+        unknown[t, j] = np.median(tv[tv > 0]) >= BUSY[market]
+    return closed, unknown
+
+
+def settle_volumes(frames: list[pd.DataFrame], market: str) -> tuple[list[pd.DataFrame], dict]:
+    """The price histories of one market with volume_check applied: days without trading at the exchange are taken out, and a volume
+    that isn't known is NaN, never 0. Returns (histories, {"closed": [days], "unknown": {day: names}})."""
+    info: dict = {"closed": [], "unknown": {}}
+    if len(frames) < MIN_NAMES:
+        return frames, info
+    days = np.unique(np.concatenate([f.index.values for f in frames]))
+    at = [np.searchsorted(days, f.index.values) for f in frames]
+
+    def table(k):
+        out = np.full((len(days), len(frames)), np.nan, np.float32)
+        for j, f in enumerate(frames):
+            out[at[j], j] = f[k].to_numpy(float)
+        return out
+    iso = [str(d)[:10] for d in days]
+    shut = np.isin(iso, list(holidays().get(market, ())))
+    closed, unknown = volume_check(*(table(k) for k in ("close", "high", "low", "volume")), market, shut)
+    out = []
+    for j, f in enumerate(frames):
+        gone, lost = closed[at[j]], unknown[at[j], j]
+        if gone.any() or (lost & f["volume"].notna().to_numpy()).any():
+            attrs = f.attrs
+            f = f.assign(volume=f["volume"].where(~lost))[~gone]
+            f.attrs.update(attrs)
+        out.append(f)
+    info["closed"] = [d for d, x in zip(iso, closed) if x]
+    k = (unknown & ~closed[:, None]).sum(1)
+    info["unknown"] = {iso[t]: int(k[t]) for t in np.flatnonzero(k)}
     return out, info
 
 

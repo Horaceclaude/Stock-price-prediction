@@ -200,6 +200,12 @@
   ],
   [ "market value unavailable (shares outstanding missing)"
   ],
+  [ "company value not known: how many ordinary shares one US-traded share (receipt, ADS) stands for is not known"
+  ],
+  [ "company value not known: the share count on file gives an impossible company value, so it must be wrong"
+  ],
+  [ "no debt figure on file for this company, so this can't be worked out"
+  ],
   [ "next results expected around 2027-07-30 (SEC 8-K item 2.02)"
   ],
   [ "implied from 499 covered companies: cash yield 5.86%, growth 3.2% for 5 years then 3.0%"
@@ -538,7 +544,7 @@
   ],
   [ "piotroski", "Piotroski F-score: share of the 9 tests passed (Eq 11)"
   ],
-  [ "altman", "Altman Z zone: safe = 4, grey = 2, distress = 0 (Eq 12)"
+  [ "altman", "Altman Z zone: safe = 4, gray = 2, distress = 0 (Eq 12)"
   ],
   [ "beneish", "Beneish M-score: no manipulation flag = 3 (Eq 13)"
   ],

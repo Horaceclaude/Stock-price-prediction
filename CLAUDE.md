@@ -1,6 +1,6 @@
 # Working rules for Claude in this project
 
-## Supervisor review before every answer (owner's standing instruction, 21 Dec 2026)
+## Supervisor review before every answer (owner's standing instruction, Dec 21, 2026)
 
 Every answer to the owner, from now on, is reviewed by an independent supervisor before it is shown, and every
 problem the supervisor finds is fixed first.

@@ -82,7 +82,9 @@ def event_variance(log_returns: pd.Series, dates, window: int = 2) -> dict:
 
 def growth_table(fund: pd.DataFrame) -> pd.DataFrame:
     """Eq 76 + Eq 75 per reported period: YoY revenue growth, earnings growth, gross (or operating)
-    margin change and net share issuance, each available from the period's `available` date."""
+    margin change and net share issuance, each available from the period's `available` date.
+    The growth of the profit is cut at 300% either way, which is what the models learn from. For the page there are the two
+    profits themselves (earn_before, earn_now): after a loss, or at the cut, a percentage would say something wrong."""
     if fund is None or not len(fund):
         return pd.DataFrame()
     f = fund.dropna(subset=["period_end", "available"]).sort_values("period_end").copy()
@@ -104,11 +106,13 @@ def growth_table(fund: pd.DataFrame) -> pd.DataFrame:
             rv = x.get("revenue", np.nan)
             return base / rv if np.isfinite(base) and np.isfinite(rv) and rv > 0 else np.nan
 
+        both = np.isfinite(ni) and np.isfinite(ni0) and ni0 != 0
         sh, sh0 = r.get("shares_outstanding", np.nan), p.get("shares_outstanding", np.nan)
         rows.append({
             "period_end": r["period_end"], "available": pd.Timestamp(r["available"]), "ptype": r["ptype"],
             "rev_growth": rev / rev0 - 1 if np.isfinite(rev) and np.isfinite(rev0) and rev0 > 0 else np.nan,
-            "earn_growth": float(np.clip((ni - ni0) / abs(ni0), -3, 3)) if np.isfinite(ni) and np.isfinite(ni0) and ni0 != 0 else np.nan,
+            "earn_growth": float(np.clip((ni - ni0) / abs(ni0), -3, 3)) if both else np.nan,
+            "earn_now": ni if both else np.nan, "earn_before": ni0 if both else np.nan,        # set together, so they belong together
             "margin_chg": margin(r) - margin(p),
             "net_issuance": float(np.log(sh / sh0)) if np.isfinite(sh) and np.isfinite(sh0) and sh0 > 0 and sh > 0 else np.nan,
         })

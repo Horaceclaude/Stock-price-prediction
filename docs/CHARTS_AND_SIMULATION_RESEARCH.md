@@ -7,7 +7,7 @@ and why.
 
 ## How this study was done, and its limits
 
-- Sources: the platforms' own product pages, help centres and feature lists, plus reviews and comparison articles
+- Sources: the platforms' own product pages, help centers and feature lists, plus reviews and comparison articles
   (listed at the end). No paid subscriptions, logins or hands-on tests of paid software were used.
 - Each row says what those public pages describe, at the level of detail that could be confirmed. Where a detail could
   not be confirmed, it is left out rather than guessed. Example: no evidence was found of a built-in Monte Carlo tool
@@ -27,22 +27,22 @@ and why.
 |---|---|---|
 | 1 | TradingView | Web, desktop and phone charts used by many brokers. Candles, hollow candles, bars, line, area, baseline, Heikin Ashi, Renko, Kagi, point and figure, line break and range bars; over 100 built-in indicators plus a very large library of community scripts (Pine Script); drawing tools; multi-chart layouts on paid plans; compare symbols; log and percentage scales; bar replay; alerts; paper trading; earnings, dividends and splits on the chart. |
 | 2 | thinkorswim (Charles Schwab) | Desktop, web and phone. Hundreds of studies and custom thinkScript studies, drawing tools, flexible grids of charts, earnings and dividend markers, OnDemand replay of past trading days, volume profile and Monkey Bars, Active Trader ladder; options tools in Part 2. |
-| 3 | TradeStation | Desktop and web. EasyLanguage indicators and strategies, backtesting and optimisation, many bar types (tick, volume, range, Renko, Kagi, point and figure), RadarScreen and Matrix, OptionStation Pro. |
-| 4 | NinjaTrader | Desktop, futures first. NinjaScript indicators, chart trading, volumetric (order flow) bars and volume profile, Market Replay, Strategy Analyzer with optimisation and Monte Carlo (Part 2). |
+| 3 | TradeStation | Desktop and web. EasyLanguage indicators and strategies, backtesting and optimization, many bar types (tick, volume, range, Renko, Kagi, point and figure), RadarScreen and Matrix, OptionStation Pro. |
+| 4 | NinjaTrader | Desktop, futures first. NinjaScript indicators, chart trading, volumetric (order flow) bars and volume profile, Market Replay, Strategy Analyzer with optimization and Monte Carlo (Part 2). |
 | 5 | MetaTrader 4 (MetaQuotes) | 9 timeframes, about 30 built-in indicators, drawing objects, Expert Advisors and custom indicators in MQL4, strategy tester. |
 | 6 | MetaTrader 5 (MetaQuotes) | 21 timeframes, 38 built-in indicators and 44 analytical objects, depth of market, economic calendar, MQL5 and a multi-threaded strategy tester. |
 | 7 | cTrader (Spotware) | Charts with dozens of indicators and drawing tools, several chart modes, detachable charts, cBots and custom indicators in C#, backtesting. |
-| 8 | MultiCharts | PowerLanguage (EasyLanguage-compatible) and .NET scripting, Heikin Ashi, Renko, Kagi, point and figure, volume profile, DOM trading, Portfolio Trader backtests, genetic optimisation. |
+| 8 | MultiCharts | PowerLanguage (EasyLanguage-compatible) and .NET scripting, Heikin Ashi, Renko, Kagi, point and figure, volume profile, DOM trading, Portfolio Trader backtests, genetic optimization. |
 | 9 | Sierra Chart | Very configurable charts: number bars (footprint), market depth history, many bar types, replay, custom studies in C++ (ACSIL). |
-| 10 | MotiveWave | Elliott wave, Fibonacci, Gann and harmonic pattern tools, strategy backtesting and optimisation, Java SDK. |
+| 10 | MotiveWave | Elliott wave, Fibonacci, Gann and harmonic pattern tools, strategy backtesting and optimization, Java SDK. |
 | 11 | eSignal | Real-time charts, EFS scripting, backtesting, many studies; the Advanced GET edition adds Elliott wave studies. |
 | 12 | Optuma | Gann and Fibonacci tools, relative rotation graphs, point and figure, scripting and signal testing. |
 | 13 | Investor/RT (Linn Software) | Charts, RTL scripting, scans, backtesting, market profile. |
 | 14 | WealthLab | Strategy design in C# or building blocks, portfolio backtests, charts with indicators; Monte Carlo Lab extension (Part 2). |
-| 15 | AmiBroker | AFL formula language for indicators, fast backtesting and optimisation, walk-forward testing, Monte Carlo (Part 2). |
+| 15 | AmiBroker | AFL formula language for indicators, fast backtesting and optimization, walk-forward testing, Monte Carlo (Part 2). |
 | 16 | ProRealTime | Web and desktop charts down to tick level, ProBuilder indicators, ProBacktest, ProScreener, volume by price. |
 | 17 | Bookmap | Order-book heatmap (where resting orders sat over time), traded-volume dots, order flow, replay. |
-| 18 | Jigsaw Trading | Order-flow DOM, reconstructed tape, replay for practising. |
+| 18 | Jigsaw Trading | Order-flow DOM, reconstructed tape, replay for practicing. |
 | 19 | ATAS | Footprint (cluster) charts, volume profile, DOM, market replay. |
 | 20 | Quantower | Multi-broker platform: footprint, VWAP and volume profile tools, DOM Surface, C# plug-ins. |
 | 21 | TrendSpider | Automatic trendline and pattern detection, multi-timeframe analysis, Raindrop charts, seasonality, heatmaps, no-code strategy tester, alerts. |
@@ -103,7 +103,7 @@ and why.
 | 66 | Vanguard | Basic price charts with ranges. |
 | 67 | Robinhood (app and Robinhood Legend) | App: line or candle charts with ranges and extended hours. Legend (desktop): multi-chart layouts with many indicators. |
 | 68 | Webull | Candles with many indicators, drawing tools, multi-chart layouts, extended hours, Level 2; options probability tools in Part 2. |
-| 69 | moomoo / Futu NiuNiu (富途牛牛) | Dozens of indicators and drawing tools, capital-flow charts, broker queue for Hong Kong stocks, a choice of red-up/green-down or green-up/red-down colours. |
+| 69 | moomoo / Futu NiuNiu (富途牛牛) | Dozens of indicators and drawing tools, capital-flow charts, broker queue for Hong Kong stocks, a choice of red-up/green-down or green-up/red-down colors. |
 | 70 | Tiger Brokers (Tiger Trade) | Charts for US, Hong Kong and Singapore stocks with indicators and drawing tools. |
 | 71 | tastytrade | Charts with studies inside an options-first platform; probability tools in Part 2. |
 | 72 | Firstrade | Charts with studies; OptionsPlay ideas in Part 2. |
@@ -127,7 +127,7 @@ and why.
 | 90 | HSBC Hong Kong (HSBC HK app) | Stock pages with price charts over several ranges. |
 | 91 | Hang Seng Bank (Hang Seng Invest Express) | Stock price charts over several ranges. |
 | 92 | Bank of China (Hong Kong) mobile banking | Stock price charts over several ranges. |
-| 93 | Tencent self-selected stocks (腾讯自选股) | K-line charts with indicators and red-up colours. |
+| 93 | Tencent self-selected stocks (腾讯自选股) | K-line charts with indicators and red-up colors. |
 | 94 | Tonghuashun (同花顺) | K-line charts with indicators (including KDJ), capital-flow charts, iFinD terminal. |
 | 95 | AAStocks (阿斯達克) | Hong Kong quotes with intraday and historical technical charts (moving averages, Bollinger, RSI, MACD and more). |
 
@@ -146,7 +146,7 @@ and why.
 | # | Library | What it draws |
 |---|---|---|
 | 101 | TradingView Lightweight Charts (used on this site) | Open source (Apache-2.0), small. Candlestick, bar, line, area, baseline and histogram series, several panes (version 5), normal, log, percentage and indexed price scales, markers, price lines, crosshair, time scale. |
-| 102 | TradingView Advanced Charts (Charting Library) | The full TradingView chart for websites (licence on request): 100+ indicators, drawing tools, many chart types; the site supplies the data feed. |
+| 102 | TradingView Advanced Charts (Charting Library) | The full TradingView chart for websites (license on request): 100+ indicators, drawing tools, many chart types; the site supplies the data feed. |
 | 103 | ChartIQ | Commercial HTML5 library used by many brokers and quote sites: studies, drawings, many chart types, comparison, add-ons for options and term structures. |
 | 104 | Highcharts Stock | Range-selector buttons (1m, 3m, 6m, YTD, 1y, All), navigator, flags for events, compare mode in percent, automatic data grouping, technical-indicator module, stock-tools toolbar. |
 | 105 | amCharts 5 Stock Chart | Stock toolbar with indicators, drawing tools, period selector, comparison, series-type switcher. |
@@ -176,7 +176,7 @@ Almost every platform above offers the same core. That core is what this site's 
 | Candles, bars, line, area | nearly all | yes |
 | Baseline (above/below a starting price) | TradingView, Lightweight Charts | yes: green above, red below the range's starting price |
 | Heikin Ashi | TradingView, thinkorswim, MultiCharts, Webull | yes, computed over the whole history; the scale shows the real last price |
-| Volume under the price | nearly all | yes (up/down coloured) |
+| Volume under the price | nearly all | yes (up/down colored) |
 | Moving averages (SMA, EMA) | nearly all | SMA 20, 50, 200 and EMA 20 |
 | Bollinger bands, RSI, MACD, Stochastic, ATR, OBV, VWAP | the indicator menus of TradingView, thinkorswim, StockCharts, MetaTrader, Webull, moomoo, Chinese apps (KDJ is a stochastic variant) | all seven, with the textbook settings, tested against independent code |
 | Compare with an index, in percent | Yahoo, Google, TradingView, Highcharts, StockCharts PerfCharts | yes, S&P 500 or Hang Seng Index, both measured from the same starting close |
@@ -234,7 +234,7 @@ tools), a portfolio or retirement plan (planners), a bank's risk (institutional 
 | 15 | IVolatility Probability Calculator | Chance of finishing above, below or between two prices and of touching them, using implied or historical volatility (at-the-money implied volatility by default); a Price Band Calculator gives the price range for a chosen probability. |
 | 16 | Optionistics Probability Calculator | Splits the probability into below a lower bound, between two bounds and above an upper bound, from option prices; free. |
 | 17 | McMillan's Probability Calculator (The Option Strategist) | Software that estimates the chance of a stock reaching a price at any time during a period (not only at the end), used in Lawrence McMillan's option strategy work. |
-| 18 | OptionStrat | Strategy visualiser with profit-and-loss over price and time, chance of profit, and an Optimizer that suggests strategies for a target price and date. |
+| 18 | OptionStrat | Strategy visualizer with profit-and-loss over price and time, chance of profit, and an Optimizer that suggests strategies for a target price and date. |
 | 19 | Option Alpha | Probability-of-profit teaching, options backtester and automated trading bots. |
 | 20 | Market Chameleon | Implied earnings moves compared with past earnings moves, implied volatility rankings, option volume. |
 | 21 | OptionCharts | Expected move for each expiration, profit-and-loss charts for strategies, max pain. |
@@ -252,7 +252,7 @@ tools), a portfolio or retirement plan (planners), a bank's risk (institutional 
 |---|---|---|
 | 29 | NinjaTrader Strategy Analyzer | Monte Carlo simulation: reshuffles a backtest's trades many times to show the spread of profits and drawdowns. |
 | 30 | AmiBroker | Monte Carlo on backtest trades: distributions of final equity and of drawdowns, by percentile. |
-| 31 | WealthLab Monte Carlo Lab | Trade scramble, equity-curve scramble and synthesised returns from the raw trades; probability of reaching profit targets; drawdown graph. |
+| 31 | WealthLab Monte Carlo Lab | Trade scramble, equity-curve scramble and synthesized returns from the raw trades; probability of reaching profit targets; drawdown graph. |
 | 32 | Build Alpha | Robustness tests: Monte Carlo reshuffle and resample, noise tests, out-of-sample tests, comparison with random strategies. |
 | 33 | StrategyQuant X | Strategy generator with Monte Carlo robustness tests (very many runs) and walk-forward matrix. |
 | 34 | QuantAnalyzer | Analysis of strategy portfolios with Monte Carlo and what-if tests. |
@@ -262,9 +262,9 @@ tools), a portfolio or retirement plan (planners), a bank's risk (institutional 
 | 38 | TradeZella | Trading journal with a Monte Carlo equity-curve simulator. |
 | 39 | Pineify | Browser Monte Carlo simulation tool for strategies and an equity-curve simulator. |
 | 40 | TradingView community scripts | Open source Monte Carlo scripts, for example "Monte Carlo Simulation - Your Strategy" (normal-distribution and bootstrap methods), "Monte Carlo Simulation Builder", "Strategy Forecast Engine"; random-walk price scripts. |
-| 41 | MetaTrader 5 Strategy Tester | Multi-threaded backtests, genetic optimisation, random execution delays, forward tests; Monte Carlo through MQL5 Market add-ons such as "Monte Carlo Equity Projection". |
+| 41 | MetaTrader 5 Strategy Tester | Multi-threaded backtests, genetic optimization, random execution delays, forward tests; Monte Carlo through MQL5 Market add-ons such as "Monte Carlo Equity Projection". |
 | 42 | TradeStation Walk-Forward Optimizer and Portfolio Maestro | Walk-forward analysis and portfolio-level backtests. |
-| 43 | MultiCharts Portfolio Trader | Portfolio-level backtests and optimisation. |
+| 43 | MultiCharts Portfolio Trader | Portfolio-level backtests and optimization. |
 | 44 | QuantConnect | Cloud backtests with the open source LEAN engine and research notebooks where users code their own simulations. |
 | 45 | Portfolio123 | Simulated strategies: backtests of ranking systems with rebalancing and costs. |
 | 46 | Composer | No-code strategy backtests. |
@@ -318,14 +318,14 @@ tools), a portfolio or retirement plan (planners), a bank's risk (institutional 
 | 84 | SAS risk management | Simulation-based market and credit risk. |
 | 85 | Murex MX.3 | Banks' trading and risk platform: value at risk, expected shortfall, simulations and stress tests. |
 
-### 2.6 Spreadsheet, maths and programming tools (14)
+### 2.6 Spreadsheet, math and programming tools (14)
 
 | # | Platform | What it simulates |
 |---|---|---|
 | 86 | @RISK (Lumivero, formerly Palisade) | Excel add-in for Monte Carlo simulation with fitted distributions, correlations and tornado charts. |
 | 87 | Oracle Crystal Ball | Excel add-in for Monte Carlo simulation and forecasting. |
 | 88 | ModelRisk (Vose Software) | Excel add-in for Monte Carlo with copulas and time-series models such as geometric Brownian motion. |
-| 89 | Analytic Solver (Frontline Systems) | Excel simulation and optimisation. |
+| 89 | Analytic Solver (Frontline Systems) | Excel simulation and optimization. |
 | 90 | RiskAMP | Low-cost Excel add-in for Monte Carlo simulation. |
 | 91 | Microsoft Excel | Monte Carlo with RAND, NORM.INV and data tables (Microsoft's own guide). |
 | 92 | MATLAB Financial and Econometrics Toolboxes | Simulation of stochastic differential equations (geometric Brownian motion and others) and of GARCH models. |
@@ -333,7 +333,7 @@ tools), a portfolio or retirement plan (planners), a bank's risk (institutional 
 | 94 | Python arch package | GARCH estimation, simulation and bootstrap forecasts (filtered historical simulation), the method this site's short-horizon simulator follows. |
 | 95 | R rugarch | GARCH simulation, path forecasts and bootstrap forecasts. |
 | 96 | Wolfram Mathematica | Random processes such as geometric Brownian motion simulated with RandomFunction. |
-| 97 | Lumina Analytica | Visual modelling software with Monte Carlo simulation. |
+| 97 | Lumina Analytica | Visual modeling software with Monte Carlo simulation. |
 | 98 | Minitab | Monte Carlo simulation for forecasts and processes. |
 | 99 | GoldSim | General Monte Carlo simulation software for systems that change over time. |
 
@@ -350,7 +350,7 @@ tools), a portfolio or retirement plan (planners), a bank's risk (institutional 
 | 106 | MarketWatch Virtual Stock Exchange | Virtual trading games. |
 | 107 | Wall Street Survivor | Courses with a stock market simulator. |
 | 108 | HowTheMarketWorks | Free stock market game for schools. |
-| 109 | Tradingsim | Replay of historical trading days for practising day trading. |
+| 109 | Tradingsim | Replay of historical trading days for practicing day trading. |
 | 110 | Forex Tester | Desktop trading simulator on historical data. |
 | 111 | FX Replay | Browser replay of past markets for practice. |
 | 112 | Soft4FX | Simulator plug-in for MetaTrader. |
@@ -407,7 +407,7 @@ Left out on purpose, and why:
 | Simulator inputs (GARCH parameters, 512 shock quantiles, mean and variance per horizon, one-year jumps and regimes) | `engine/pipeline/shortterm.py`, `engine/pipeline/analyze.py` | `tests/test_charts.py` |
 | Chart card | `site/chart.js` (TradingView Lightweight Charts 5.4) | `tests/test_site_js.py`: weekly bars equal the engine's, range start dates equal pandas month offsets, 1-day change measured from the official previous close; browser check of every range, chart type and panel |
 | Indicators: SMA, EMA, Bollinger, RSI, MACD, Stochastic, ATR, OBV, VWAP, Heikin Ashi | `site/indicators.js` | `tests/test_site_js.py`: equal to independent numpy/pandas code to 1e-9 or better |
-| Simulator maths | `site/simcore.js` | `tests/test_site_js.py`: random numbers pass Kolmogorov-Smirnov tests; 1, 5 and 21-day results match the engine's simulator within 0.035 standard deviations; the one-year result matches the engine's Monte Carlo; touch chances match the reflection principle; above + below + between = 1 |
+| Simulator math | `site/simcore.js` | `tests/test_site_js.py`: random numbers pass Kolmogorov-Smirnov tests; 1, 5 and 21-day results match the engine's simulator within 0.035 standard deviations; the one-year result matches the engine's Monte Carlo; touch chances match the reflection principle; above + below + between = 1 |
 | Simulator card | `site/sim.js` | browser check of every horizon, target, stop and volatility setting |
 
 Everything above runs by itself: the nightly GitHub Actions job writes the data, and the browser draws and simulates.

@@ -24,7 +24,7 @@ intuitive natural nature quest republic sempra southern ventas welltower zoetis 
 champion corning mosaic ferguson ally bath brown camden century charter mobile mobility catalyst cardinal compass
 harbor beacon anchor stellar signet regal royal noble pioneer vertex""".split())
 COMMON -= {"apple", "amazon", "visa", "oracle", "meta", "alphabet", "booking", "zoetis", "sempra", "welltower", "ventas",
-           "fortive", "keysight", "elevance"}  # distinctive enough on their own when capitalised
+           "fortive", "keysight", "elevance"}  # distinctive enough on their own when capitalized
 # well-known everyday names that differ from the legal name (only used when the ticker is in the universe)
 MANUAL = {
     "US:GOOGL": ["Google", "Alphabet"], "US:META": ["Meta", "Facebook", "Meta Platforms"], "US:AMZN": ["Amazon"],
@@ -77,7 +77,7 @@ ROLE = re.compile(r"\b(ceo|cfo|cio|coo|cto|chief|head|co-head|strategist|economi
 # ---------------------------------------------------------------------------------------------- Chinese (Hong Kong)
 CJK = "\u4e00-\u9fff"
 HAS_CJK = re.compile(f"[{CJK}]")
-ZH_SUFFIX = re.compile(r"(?:-[A-Z]{1,3}|[A-Z])$")                 # 小米集團-W, 太古股份公司A (after normalising)
+ZH_SUFFIX = re.compile(r"(?:-[A-Z]{1,3}|[A-Z])$")                 # 小米集團-W, 太古股份公司A (after normalizing)
 ZH_GENERIC = ("控股有限公司", "股份有限公司", "有限公司", "股份公司", "控股", "集團", "股份")
 # short forms that are everyday words, places, or shared by several companies: never used on their own
 ZH_COMMON = set("""美的 北京 上海 中信 上美 聯想 中國 香港 國際 環球 亞洲 東方 時代 世界 未來 創新 中華 平安 華夏 南方 光大
@@ -209,7 +209,7 @@ def build_aliases(securities: list[dict]) -> dict:
     return {"patterns": pats, "us": tick_us, "hk": tick_hk, "etf": etf, "brokers": brokers}
 
 
-# names whose capitalisation matters (short names that are everyday words in lower case)
+# names whose capitalization matters (short names that are everyday words in lower case)
 MANUAL_CASED = {"ford": "Ford", "dell": "Dell", "visa": "Visa", "nike": "Nike", "uber": "Uber", "citi": "Citi", "meta": "Meta",
                 "apple": "Apple", "amazon": "Amazon", "oracle": "Oracle", "anta": "Anta", "nio": "NIO", "amd": "AMD",
                 "ibm": "IBM", "aia": "AIA", "byd": "BYD", "hsbc": "HSBC", "catl": "CATL", "smic": "SMIC", "icbc": "ICBC",

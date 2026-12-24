@@ -39,15 +39,16 @@ const simple = (w) => (SELL.test(w) ? "sell" : HOLD.test(w) ? "hold" : "buy");
 const money = (x, m) => (m === "HK" ? "HK$" : "$") + x.toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: x % 1 ? 2 : 0 });
 const rated = (w) => { const a = `“${w}”`; return simple(w) === w ? a : `${a} (a “${simple(w)}”)`; };
 
-// one analyst's action in words
-function told(e, m) {
-  const both = isNum(e.from) && isNum(e.to) && e.from !== e.to, up = both && e.to > e.from;
-  const aim = both ? `, price target ${money(e.from, m)} to ${money(e.to, m)}` : isNum(e.to) ? `, price target ${money(e.to, m)}` : "";
-  const goal = both ? `; its target price went ${up ? "up" : "down"} from ${money(e.from, m)} to ${money(e.to, m)}` : isNum(e.to) ? `; its target price is ${money(e.to, m)}` : "";
+// one analyst's action in words. An upgrade or downgrade always says whether a target price was given, and run (NEWSMATH.ran) what the
+// price had done before it; both are only told, they give no points
+const aimOf = (e, m) => { const usd = (x) => money(x, m).replace(/^\$/, "US$"), was = isNum(e.from) && e.from !== e.to ? ` (before: ${usd(e.from)})` : ""; return isNum(e.to) ? [`target given: ${usd(e.to)}${was}`, `target price given: ${usd(e.to)}${was}`] : ["no target given", "no target price given"]; };
+function told(e, m, run) {
+  const both = isNum(e.from) && isNum(e.to) && e.from !== e.to;
   if (e.k === "down" || e.k === "up") {
     const w = e.k === "down" ? ["downgraded the stock", "now thinks less of the share"] : ["upgraded the stock", "now thinks better of the share"];
     const a = e.was && e.now ? ` from “${e.was}” to “${e.now}”` : e.now ? ` to “${e.now}”` : "", b = e.was && e.now ? `: from ${rated(e.was)} to ${rated(e.now)}` : e.now ? `: ${rated(e.now)}` : "";
-    return J(`${e.firm} ${w[0]}${a}${aim}`, `${e.firm} ${w[1]}${b}${goal}`);
+    const [p, q] = [0, 1].map((i) => `; ${aimOf(e, m)[i]}${run ? `; ${run[i]}` : ""}`);
+    return J(`${e.firm} ${w[0]}${a}${p}`, `${e.firm} ${w[1]}${b}${q}`);
   }
   if (e.k === "start") return J(`${e.firm} started coverage${e.now ? ` with “${e.now}”` : ""}${isNum(e.to) ? `, price target ${money(e.to, m)}` : ""}`, `${e.firm} gave its first opinion${e.now ? `: ${rated(e.now)}` : ""}${isNum(e.to) ? `; its target price is ${money(e.to, m)}` : ""}`);
   const v = e.k === "cut" ? "cut" : "raised", from = both ? ` from ${money(e.from, m)} to ${money(e.to, m)}` : isNum(e.to) ? ` to ${money(e.to, m)}` : "", kept = e.now ? [`, rating “${e.now}”`, `; its opinion is ${rated(e.now)}`] : ["", ""];
@@ -88,12 +89,15 @@ function one(it, events, P, ix, results, N) {
   const fresh = (events || []).filter((e) => QG.dayOf(e.d) > from && (KINDS[e.k] || (e.firm && ACTS.has(e.k))));
   const big = (e) => isNum(e.from) && isNum(e.to) && e.from > 0 && Math.abs(e.to / e.from - 1) >= R.size - 1e-9, many = (k) => fresh.filter((e) => e.firm && e.k === k && (k === "up" || k === "down" || big(e))).length;
   const q = { up: many("up"), down: many("down"), raised: many("raise"), cut: many("cut"), p: 0, n: 0, of: 0, v: null, last: null, month: null, k: 0, at: null, since: QG.iso(from) };
+  const adj = QG.adjust(P.d, P.div);
   for (const e of fresh.slice().sort((a, b) => (a.d < b.d ? 1 : -1))) {                         // newest first
     const row = { date: e.d, source: SOURCE(e.u), url: e.u || null, title: "" };
     if (e.firm) {
-      row.title = told(e, m);
+      const run = e.k === "up" || e.k === "down" ? NM.ran(NM.before(P.d.t, adj.c, QG.dayOf(e.d))) : null, [ta, tb] = run ? [0, 1].map((i) => `${aimOf(e, m)[i]}; ${run[i]}`) : [];
+      row.title = told(e, m, run);
+      if (run) { web.act = web.act || {}; web.act[e.k] = web.act[e.k] || J(`${e.firm}, ${e.d}: ${ta}`, `${e.firm}, ${e.d}: ${tb}`); }                      // the newest of each kind
       if ((e.k === "cut" || e.k === "raise") && !big(e)) row.why = isNum(e.from) ? J("less than 5%: not counted", "less than 5%, so it doesn't count") : J("size not stated: not counted", "we don't know by how much, so it doesn't count");
-      if (e.k === "down" && !web.cause) web.cause = ["mixed", J(`partly fundamental: analyst downgrade (${e.firm}, ${e.d})`, `partly lasting: a bank now thinks less of the share (${e.firm}, ${e.d})`), e.u || null];
+      if (e.k === "down" && !web.cause) web.cause = ["mixed", J(`partly fundamental: analyst downgrade (${e.firm}, ${e.d}); ${ta}`, `partly lasting: a bank now thinks less of the share (${e.firm}, ${e.d}); ${tb}`), e.u || null];
     } else {
       const [a, b] = KINDS[e.k], sure = x && confirmed(P, ix, atr, QG.dayOf(e.d)), day = sure && QG.iso(sure.day);
       row.title = J(`${a} (key words): ${e.t || ""}`, `${b} (found by key words): ${e.t || ""}`);

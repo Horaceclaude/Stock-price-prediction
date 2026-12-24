@@ -152,6 +152,9 @@ def test_the_calendar_rules_give_every_official_day():
     """The days after 2027 are worked out: the same rules must give every official holiday and half day of 2022 to 2027."""
     js = """const C = require('./scripts/make_calendar.js'), S = require('./site/calendar.js'), bad = C.check();
     for (const m of ['HK', 'US']) for (let y = 2028; y <= 2045; y++) { const [a, b] = C.both(m, y); a.forEach((d) => S.holiday(d, m) || bad.push(m + d)); b.forEach((d) => S.half(d, m) || bad.push(m + d)); }
+    // the past half days of the charts' five years
+    for (const m of ['HK', 'US']) for (let y = 2021; y <= 2026; y++) for (let t = Math.max(Date.UTC(y, 0, 1), Date.UTC(2021, 11, 1)); t < Date.UTC(y + 1, 0, 1); t += 864e5) {
+      const d = new Date(t).toISOString().slice(0, 10); if (S.half(d, m) !== C.both(m, y)[1].includes(d)) bad.push(m + d); }
     console.log(JSON.stringify(bad))"""
     assert json.loads(subprocess.run(["node", "-e", js], cwd=ROOT, capture_output=True, text=True, check=True).stdout) == []
 
@@ -161,14 +164,14 @@ def test_trading_days_left_in_the_year(tmp_path):
          ("2027-12-22", "US", 6), ("2022-12-23", "US", 4), ("2022-12-23", "HK", 3)]             # Christmas on a Saturday (2027) and on a Sunday (2022)
     assert call(tmp_path, *[("leftInYear", [day(a), m]) for a, m, _ in q]) == [w for *_, w in q]
     a, b = call(tmp_path, ("tradingDay", [day("2026-12-22"), 6, "US"]), ("tradingDay", [day("2026-12-24"), 1, "HK"]))
-    assert iso(a) == "2026-12-31" and iso(b) == "2026-12-28"          # exit day of a trade signalled on 22 Dec; HK skips the holiday
+    assert iso(a) == "2026-12-31" and iso(b) == "2026-12-28"          # exit day of a trade signalled on Dec 22; HK skips the holiday
     w = [(-.05, 3, "fall5"), (-.049, 3, "fall3"), (-.03, 20, "fall3"), (-.029, 9, "yearend"), (.01, 10, "normal")]
     assert call(tmp_path, *[("stateOf", [r, n]) for r, n, _ in w]) == [x for *_, x in w]
 
 
 # ------------------------------------------------------------------ official news
 def test_only_the_last_five_trading_days_of_official_news_count(tmp_path):
-    t = trading_days("2026-12-22", 40)                              # 15, 16, 17, 18, 21, 22 December: news counts after the close of the 15th
+    t = trading_days("2026-12-22", 40)                              # December 15, 16, 17, 18, 21, 22: news counts after the close of the 15th
     f = lambda d, k, h="10:00": {"d": d, "t": h, "k": k, "u": "x"}
     a, b, c, e, g, z = call(
         tmp_path,
@@ -182,7 +185,7 @@ def test_only_the_last_five_trading_days_of_official_news_count(tmp_path):
     assert e["results"] is None and e["pending"]["d"] == "2026-12-22"    # after the last close: not in the price yet
     assert g["shares"]["k"] == "dilute" and g["bad"]["k"] == "legal" and g["other"][0]["k"] == "people" and g["takeover"]["k"] == "takeover" and not g["checked"]
     assert z["results"]["d"] == "2026-12-17" and z["older"]["d"] == "2026-12-02"        # results known only from the calendar
-    # 24 December is a half day: 13:00 in New York, 12:00 in Hong Kong. A paper after that is not in that day's price yet
+    # December 24 is a half day: 13:00 in New York, 12:00 in Hong Kong. A paper after that is not in that day's price yet
     half = [*trading_days("2026-12-23", 30), day("2026-12-24")]
     at = lambda h, m: ("official", [[f("2026-12-24", "results", h)], half, True, [], m])
     us1, us2, hk1, hk2 = call(tmp_path, at("12:50", "US"), at("13:10", "US"), at("11:50", "HK"), at("12:40", "HK"))
@@ -381,7 +384,7 @@ def test_score_labels_and_caps(tmp_path):
     c = {"moment": 26.0, "strength": 17.5, "news": 5.0, "safety": 13.0, "gross": .0035, "se": .001, "usual": None, "gain": [.52 - 4 * q for q in GRID], "up": .08, "hard": [], "gates": []}
     good, danger, both, gated, hard, unsure, season, loses, dear = call(
         tmp_path, ("finish", [c, {"roundTrip": .001}]), ("finish", [{**c, "danger": ["bad"], "gates": ["x"]}, {"roundTrip": .001}]), ("finish", [{**c, "danger": ["bad"], "hard": ["x"]}, {"roundTrip": .001}]), ("finish", [{**c, "gates": ["x"]}, {"roundTrip": .001}]), ("finish", [{**c, "hard": ["x"]}, {"roundTrip": .001}]), ("finish", [{**c, "se": .003}, {"roundTrip": .001}]),
-        ("finish", [{**c, "se": .003, "usual": [.0025, .0005]}, {"roundTrip": .001}]), ("finish", [{**c, "gross": .0005}, {"roundTrip": .001}]), ("finish", [c, {"roundTrip": .003}]))
+        ("finish", [{**c, "usual": [.0025, .003]}, {"roundTrip": .001}]), ("finish", [{**c, "gross": .0005}, {"roundTrip": .001}]), ("finish", [c, {"roundTrip": .003}]))
     win = .52 - 4 * .001
     odds = 10 * clip01((win - .44) / .12) + 10 * clip01((.0025 + .003) / .007) + 5 * clip01((.08 - .03) / .22)
     assert good["points"]["odds"] == pytest.approx(odds, abs=.00501) and good["score"] == math.floor(26 + 17.5 + odds + 5 + 13 + .5) and good["label"] == "Buy" and good["cap"] is None and not good["gates"]
@@ -390,9 +393,60 @@ def test_score_labels_and_caps(tmp_path):
     assert danger["score"] == 59 == danger["cap"] and danger["label"] == "Avoid" and danger["raw"] == good["raw"] and danger["gates"] == ["bad", "x"] and both["score"] == 49     # real bad news; the strictest limit counts
     assert hard["score"] == 49 and hard["label"] == "Avoid" and hard["cap"] == 49                                              # can't be traded sensibly
     assert unsure["score"] == 69 and unsure["conf"] < .95 and len(unsure["gates"]) == 1                                        # fewer than 95 in 100
-    assert season["label"] == "Buy" and season["seasonal"] and season["conf"] == pytest.approx(NormalDist().cdf(.0015 / .0005), abs=1e-6)       # sure with an ordinary week's odds
+    # at the turn of the year we must be sure with an ordinary week's average too: the lower certainty counts, and the page can show both
+    assert season["score"] == 69 and season["seasonal"] and season["conf"] == pytest.approx(NormalDist().cdf(.0015 / .003), abs=1e-6) and season["usual"] == pytest.approx(.0015) and good["usual"] is None
+    # the page names what an ordinary week would give without the losers' rebound; the label doesn't use it. Under 1% is never "0%"
+    loser, sure0 = call(tmp_path, ("finish", [{**c, "usual": [.0025, .003, .0012]}, {"roundTrip": .001}]), ("finish", [{**c, "usual": [-.009, .003]}, {"roundTrip": .001}]))
+    assert loser["plain"] == pytest.approx(.0002) and season["plain"] is None and {k: v for k, v in loser.items() if k != "plain"} == {k: v for k, v in season.items() if k != "plain"}
+    assert "less than 1% sure" in sure0["gates"][-1] and "counted with an ordinary week for the whole market" in sure0["gates"][-1] and "ordinary week" not in unsure["gates"][0]
     assert loses["score"] <= 69 and loses["label"] != "Buy" and "−0.05%" in loses["gates"][-1]                                # loses money on average: never a Buy
     assert dear["net"] == pytest.approx(.0005) and dear["win"] == pytest.approx(.52 - 4 * .003) and dear["raw"] < good["raw"]
+
+
+NO_GAIN = "No tested gain after costs"
+
+
+def test_each_market_must_earn_the_words(tmp_path):
+    """Buy and Watch are used only where such scores made money after costs in years the score had not seen; the points stay."""
+    t = lambda label, n, net, extra=.004, sure=3.0: {"label": label, "n": n, "net": net, "extra": extra, "extra_t": sure}      # noqa: E731
+    all_ok = [t("Buy", 3900, .0101), t("Watch", 70_000, .0022, .0005, 1.0)]
+    got = call(tmp_path, *[("unearned", [s]) for s in (
+        {"test_oos": all_ok}, {"test_oos": [t("Buy", 301, -.0033), t("Watch", 28_097, -.0020)]}, {"test_oos": [t("Buy", 3900, .0101, sure=1.9), all_ok[1]]},
+        {"test_oos": [t("Buy", 299, .0101), all_ok[1]]}, {"test_oos": [all_ok[0], t("Watch", 299, .01)]}, {"test_oos": []}, {}, "@US", "@HK")])
+    assert got[:7] == [[], ["Buy", "Watch"], ["Buy"], ["Buy"], ["Watch"], ["Buy", "Watch"], ["Buy", "Watch"]]
+    # the real tables: the rule gives what their own numbers say
+    for m, no in (("US", got[7]), ("HK", got[8])):
+        for x in STATS["markets"][m]["test_oos"]:
+            if x["label"] in ("Buy", "Watch"):
+                assert (x["label"] in no) == (x["n"] < 300 or x["net"] <= 0 or (x["label"] == "Buy" and x["extra_t"] < 2)), (m, x)
+    names = call(tmp_path, *[("label", [s, no]) for no in ([], ["Buy", "Watch"], ["Buy"], None) for s in (59, 60, 69, 70, None)])
+    assert names == ["Avoid", "Watch", "Watch", "Buy", None, "Avoid", NO_GAIN, NO_GAIN, NO_GAIN, None, "Avoid", "Watch", "Watch", NO_GAIN, None, "Avoid", "Watch", "Watch", "Buy", None]
+    c = {"moment": 26.0, "strength": 17.5, "news": 5.0, "safety": 13.0, "gross": .0035, "se": .001, "usual": None, "gain": [.52 - 4 * q for q in GRID], "up": .08, "hard": [], "gates": []}
+    a, b = call(tmp_path, ("finish", [c, {"roundTrip": .001}]), ("finish", [{**c, "no": ["Buy", "Watch"]}, {"roundTrip": .001}]))
+    assert a["label"] == "Buy" and b["label"] == NO_GAIN and {**a, "label": 0} == {**b, "label": 0}
+
+
+def test_the_card_says_what_a_label_is_worth(tmp_path):
+    H = {m: {x["label"]: x for x in STATS["markets"][m]["test_oos"]} for m in ("US", "HK")}
+    pc = lambda x, d=2: f"{x * 100:+.{d}f}%".replace("-", "−")      # noqa: E731
+    g = {"score": 69, "raw": 82, "cap": 69, "gates": ["x"], "hard": [], "points": {}, "label": NO_GAIN, "net": .00843, "usual": .0005}
+    row = {"state": "yearend", "lift": None, "ev": {"st": [["market", .00836]]}, "kind": None}
+    hk, us, low, buy = js("audit", {"card": [
+        {"m": "HK", "g": g, "row": row}, {"m": "US", "g": {**g, "score": 64, "raw": 64, "cap": None, "gates": [], "label": "Watch"}, "row": {**row, "state": "other"}},
+        {"m": "HK", "g": {**g, "score": 40, "raw": 40, "cap": None, "gates": [], "label": "Avoid"}, "row": row}, {"m": "US", "g": {**g, "score": 72, "raw": 72, "cap": None, "gates": [], "label": "Buy"}, "row": row}]}, tmp_path)["card"]
+    assert all(x["known"] for x in (hk, us, low, buy))
+    # Hong Kong: the reason for the limit first, then the record of the range, then how much of the result is the time of year
+    seven = STATS["markets"]["HK"]["kinds"]["other"]["oos"]
+    assert "82" in hk["head"] and "69" in hk["head"] and pc(abs(seven["net"]))[1:] in hk["head"] and f"{seven['n']:,}" in hk["head"] and ("lost" in hk["head"]) == (seven["net"] < 0)
+    assert pc(H["HK"]["60-69"]["net"]) in hk["record"] and f"{H['HK']['60-69']['n']:,}" in hk["record"] and pc(H["HK"]["all"]["net"]) in hk["record"] and pc(abs(H["HK"]["60-69"]["extra"]))[1:] in hk["record"]
+    assert "+0.84%" in hk["year"] and "+0.05%" in hk["year"] and "28 of 39 years" in hk["year"]
+    assert pc(H["US"]["60-69"]["net"]) in us["record"] and pc(H["US"]["all"]["net"]) in us["record"] and "luck" in us["record"] and us["year"] == ""
+    assert low["record"] == buy["record"] == "" and "No tested gain" in hk["pill"] and "Watch" in us["pill"]
+
+
+# the rules of a Buy are tested as if ordinary US moments had a reliable record; whether they have one is up to the real tables
+EARNED = json.loads(json.dumps(STATS))
+EARNED["markets"]["US"]["kinds"]["other"]["ok"] = True
 
 
 def buyable(mk="US", **kw):
@@ -401,7 +455,7 @@ def buyable(mk="US", **kw):
     for k, q in enumerate((.988, .973, .960)):
         for z in "ohlc":
             d[z][-3 + k] = round(d["c"][-4] * (q + {"o": .008, "h": .012, "l": -.004, "c": 0}[z]), 2)
-    return d, stock(d, mk, **kw), {"market": market(54, .01, "2026-10-14"), "checked": True, "filings": [], "rs": .95}
+    return d, stock(d, mk, **kw), {"market": market(54, .01, "2026-10-14"), "checked": True, "filings": [], "rs": .95, "stats": EARNED}
 
 
 def test_a_buy_and_everything_that_stops_one(tmp_path):
@@ -427,6 +481,9 @@ def test_a_buy_and_everything_that_stops_one(tmp_path):
     assert b["conf"] >= .95 and b["net"] > 0 and b["points"]["moment"] > 25 and b["points"]["strength"] == pytest.approx(14 * .95 + 6)
     for k in ("market falls", "filings unread", "results due", "results date unknown", "fell on results", "results after the close", "investigation", "new shares", "takeover", "Hong Kong"):
         assert G[k]["score"] <= 69 and G[k]["label"] != "Buy" and G[k]["gates"], k
+    real = grade(tmp_path, (r, P, {**ctx, "stats": STATS}))[0]["g"]                                  # with the real tables: a Buy only if this kind of moment has earned it
+    ok = STATS["markets"]["US"]["kinds"]["other"]["ok"]
+    assert real["raw"] == b["raw"] and (real["label"] == "Buy") == ok and (ok or real["score"] == 69 and any("no Buy label for this kind of moment" in t for t in real["gates"]))
     k = G["bad news"]                                                                                # found by key words and confirmed by the price: not even a Watch
     assert k["score"] == 59 == k["cap"] and k["raw"] >= 70 and k["label"] == "Avoid" and k["gates"][0] == k["core"]["danger"][0] == f"pro{SEP}plain"
     for k in ("old price", "leveraged", "thin", "no trading", "rare trades", "pinned"):
@@ -540,7 +597,7 @@ def test_levels_sit_on_prices_the_exchange_accepts(mk, start, etf, tmp_path):
 
 
 def test_a_dividend_the_next_buyer_misses_lowers_the_levels(tmp_path):
-    """1112.HK, 22 Dec 2026: ex-dividend on 23 Dec (HK$0.44). The price opens lower by about that much, so the targets and
+    """1112.HK, Dec 22, 2026: ex-dividend on Dec 23 (HK$0.44). The price opens lower by about that much, so the targets and
     the stop are measured from the last close less the dividend; a later ex-date changes nothing but is reported."""
     P = {"d": path(start=19.0, week=-0.05, noise=0.01, spread=0.02, step=0.01), "div": []}
     r = stock(P["d"], "HK", sid="1112", spread=0.002, fees=0.0014)
@@ -559,7 +616,7 @@ def test_a_dividend_the_next_buyer_misses_lowers_the_levels(tmp_path):
     assert g2["plan"] == p0 and g2["core"]["ex"]["later"][0]["x"] == "2026-12-29"      # held over the ex-date: the dividend is received
     assert g3["core"]["ex"] is None and g3["plan"] == p0                               # already gone, or after the trade
     assert g4["plan"] == p0 and any("amount not announced" in x for x in g4["gates"])  # levels not reliable: no Buy
-    # Christmas in between: after Thursday 24 December the next trading day in Hong Kong is Monday 28 December
+    # Christmas in between: after Thursday December 24 the next trading day in Hong Kong is Monday December 28
     e = call(tmp_path, ("exDividend", [[q("2026-12-28", 0.2), q("2026-12-29", 0.1)], day("2026-12-24"), "HK"]))[0]
     assert [x["x"] for x in e["next"]] == ["2026-12-28"] and [x["x"] for x in e["later"]] == ["2026-12-29"] and e["off"] == 0.2
 
@@ -615,7 +672,8 @@ def test_build_stores_rows_that_give_the_same_score(tmp_path):
     assert out["market"]["US"]["left"] == 6 and out["market"]["US"]["state"] in ("yearend", "fall3", "fall5")
     for x in rows.values():
         w = x["row"]
-        assert w["v"] == ("Buy" if w["g"] >= 70 else "Watch" if w["g"] >= 60 else "Avoid")
+        word = "Buy" if w["g"] >= 70 else "Watch" if w["g"] >= 60 else "Avoid"
+        assert w["v"] == (NO_GAIN if word in w.get("no", []) else word)
         assert x["again"] == {"score": w["g"], "label": w["v"]} and abs(x["direct"] - w["g"]) <= 1          # a page gets exactly the stored score
         # the points shown add up to exactly the score shown (halves are rounded up)
         assert set(w["pts"]) == {"moment", "strength", "odds", "news", "safety"} and math.floor(round(sum(w["pts"].values()), 2) + .5) == w["raw"]
@@ -626,7 +684,7 @@ def test_build_stores_rows_that_give_the_same_score(tmp_path):
         assert w["ev"]["net"] == pytest.approx(w["ev"]["g"] - w["cost"]["rt"], abs=2e-5)
     assert rows["US:S1"]["row"]["od"]["sit"] in ("results", "sell", "sell10") and rows["US:S0"]["row"]["nw"]["ch"] == "official"
     assert rows["US:SPY"]["beta"] == pytest.approx(1) and rows["US:SPY"]["row"]["nw"]["ch"] == "fund"
-    # the year's losers: how they would score once the year-end days start (24 December 2026, two trading days ahead) at unchanged
+    # the year's losers: how they would score once the year-end days start (December 24, 2026, two trading days ahead) at unchanged
     # prices. Who is one of them depends on the 12-month change on that day, not today's
     change = {f"US:S{k}": (lambda c: c[-1] / c[-1 - 248] - 1)(json.loads((root / "prices" / f"US_S{k}.json").read_text())["d"]["c"]) for k in range(56)}
     ahead = {i: x["row"]["ahead"] for i, x in rows.items() if "ahead" in x["row"]}
@@ -788,3 +846,23 @@ def test_model_rank_is_reported_by_its_own_test(tmp_path):
     ok, no, none = call(tmp_path, ("modelEvidence", [passed]), ("modelEvidence", [failed]), ("modelEvidence", [None]))
     assert ok["ok"] and ok["z"] == pytest.approx(2.5) and ok["confidence"] == pytest.approx(NormalDist().cdf(2.5), abs=1e-6)
     assert not no["ok"] and no["z"] == pytest.approx(-3.0) and not none["ok"] and none["z"] is None
+
+
+def test_the_ordinary_week_without_the_losers_rebound(tmp_path):
+    """Dec 24, 2026: "in an ordinary week" still held the rebound of the year's losers, which was measured for the end of the year only."""
+    S, x = STATS["markets"]["US"], {"r5": 0, "rsi": 50, "r20": 0, "r250": -.4, "atrPct": .03}
+    o = dict(fund=False, market="US", state="yearend", sit="none", left=4, rank=.6, rs=.5, x=x)
+    with_, without = call(tmp_path, ("expected", ["@US", {**o, "set": {"loser": True}}]), ("expected", ["@US", {**o, "set": {}}]))
+    fixed = S["gap"] + S["plan"] + S["base"]["normal"][0]
+    assert without["usual"] == pytest.approx([fixed, without["usual"][1]]) and len(without["usual"]) == 2
+    assert with_["usual"][0] == pytest.approx(fixed + .03 * S["effects"]["loser"][0]) and with_["usual"][2] == pytest.approx(fixed) and S["effects"]["loser"][0] > 0
+
+
+def test_trading_days_to_the_results_leave_out_holidays(tmp_path):
+    """From Dec 24, 2026: Christmas, Boxing Day and New Year's Day are no trading days."""
+    D = lambda s: (dt.date.fromisoformat(s) - dt.date(1970, 1, 1)).days  # noqa: E731
+    got = call(tmp_path, *[("tradingDays", [D(a), D(b), m]) for a, b, m in [("2026-12-24", "2027-01-04", "US"), ("2026-12-24", "2027-01-04", "HK"), ("2026-12-24", "2027-01-28", "US"), ("2026-12-24", "2026-12-24", "US")]],
+               *[("toResults", [{"market": "US", "price_date": "2026-12-24", "short_term": {"next_results_date": d}}]) for d in ("2027-01-28", None, "2026-12-01")])
+    assert got == [5, 5, 22, 0, 22, None, None]
+    from engine.data import prices as PX
+    assert [PX.trading_days(dt.date(2026, 12, 24), dt.date(2027, 1, 28), "US"), PX.trading_days(dt.date(2026, 12, 24), dt.date(2027, 1, 4), "HK"), PX.trading_days(dt.date(2026, 12, 24), dt.date(2026, 12, 25), "US")] == [22, 5, 0]

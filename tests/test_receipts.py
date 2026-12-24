@@ -103,3 +103,51 @@ def test_each_report_is_read_once(tmp_path, monkeypatch):
     Web.body = None
     with pytest.raises(LookupError):
         R.of_company(Web(), 8, other, {"depositary": 30})
+
+
+def _night(monkeypatch, *, profile, ratio, before, sec=None, yahoo=None, price=35.0):
+    """One night's download of a US name with made-up sources. sec, yahoo: the number of ordinary shares in their accounts."""
+    from engine.data import fundamentals as F
+    from engine.data import us_extra
+    from engine.pipeline import collect as COL
+    days = pd.bdate_range(end="2026-12-24", periods=300)
+    px = pd.DataFrame({k: 1.0 * price for k in ("open", "high", "low", "close", "adjclose")} | {"volume": 1e6, "dividend": 0.0}, index=days)
+    book = lambda n: pd.DataFrame() if n is None else pd.DataFrame([{"period_end": pd.Timestamp("2025-12-31"), "available": pd.Timestamp("2026-03-01"),  # noqa: E731
+                                                                   "shares_outstanding": n, "net_income": 1e10, "eps_diluted": float("nan"), "eps_basic": float("nan")}])
+    saved = []
+    for mod, name, f in ((COL, "price_history", lambda *a, **k: px), (COL, "load_bundle", lambda i: before), (COL, "save_bundle", saved.append), (COL, "_text_features", lambda t: []),
+                         (F, "sec_companyfacts", lambda *a, **k: {"x": 1}), (F, "sec_fundamentals", lambda f: book(sec)), (F, "sec_profile", lambda *a, **k: profile),
+                         (F, "yahoo_fundamentals", lambda *a, **k: book(yahoo)), (us_extra, "sec_annual_report_texts", lambda *a, **k: []),
+                         (COL.receipts, "of_company", lambda *a, **k: ratio)):
+        monkeypatch.setattr(mod, name, f)
+    b = COL.collect_stock(None, {"id": "US:X", "market": "US", "symbol": "X", "yahoo": "X", "cik": 1, "name": "X", "is_etf": False, "trading_currency": "USD", "price_currency": "USD"})
+    return b, COL.market_value(b), COL.rank_value(b)
+
+
+FORMS = {"filings": {"form": ["20-F"], "items": [""], "filingDate": ["2026-03-01"], "accessionNumber": ["1"], "primaryDocument": ["d"]}}
+
+
+def test_the_ratio_counts_for_yahoos_accounts_too(monkeypatch):
+    """ICICI Bank, Dec 24, 2026: no accounts at the SEC, 7.2 billion ordinary shares from Yahoo, 2 for one receipt."""
+    b, value, _ = _night(monkeypatch, profile=FORMS, ratio=2.0, before=None, yahoo=7.18e9, price=37.1)
+    assert value == pytest.approx(37.1 * 7.18e9 / 2)
+    assert _night(monkeypatch, profile=FORMS, ratio=2.0, before=None, sec=7.18e9, price=37.1)[1] == pytest.approx(value)
+
+
+def test_a_night_without_the_sec_keeps_what_was_known(monkeypatch):
+    known = {"meta": {"foreign_filer": True, "shares_per_receipt": 6.0}, "fund": pd.DataFrame()}
+    b, value, _ = _night(monkeypatch, profile={}, ratio=None, before=known, yahoo=15.8e9)
+    assert b["meta"]["foreign_filer"] is True and value == pytest.approx(35.0 * 15.8e9 / 6)
+    # never read before: no value, but the company keeps its place in the list
+    unknown = {"meta": {"foreign_filer": True, "shares_per_receipt": None, "shares_on_file": 5e9}, "fund": pd.DataFrame()}
+    b, value, rank = _night(monkeypatch, profile={}, ratio=None, before=unknown)
+    assert value == 0 and rank == pytest.approx(35.0 * 5e9)
+    # a new company of which nothing is known yet has no value either; an ordinary US company keeps its own count
+    assert _night(monkeypatch, profile={}, ratio=None, before=None, yahoo=1e9)[1] == 0
+    assert _night(monkeypatch, profile={}, ratio=None, before={"meta": {"foreign_filer": False}, "fund": pd.DataFrame()}, yahoo=1e9)[1] == pytest.approx(35e9)
+
+
+def test_a_profit_per_receipt_is_not_multiplied_again():
+    f = pd.DataFrame([{"shares_outstanding": 1000.0, "net_income": 500.0, "eps_diluted": 0.5, "eps_basic": 5.0}])      # basic: already for 10 shares
+    out = R.per_receipt(f, 10.0).iloc[0]
+    assert out["shares_outstanding"] == 100 and out["eps_diluted"] == 5 and out["eps_basic"] == 5

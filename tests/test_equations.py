@@ -369,7 +369,7 @@ def test_monte_carlo_keeps_expected_return_with_extreme_volatility():
 
 def test_monte_carlo_regimes_do_not_squeeze_the_distribution():
     # a persistent GJR process plus a strongly stressed regime: the regime boost must not feed back into the
-    # GARCH variance (that made a few paths explode and squeezed every normal path toward the centre)
+    # GARCH variance (that made a few paths explode and squeezed every normal path toward the center)
     from engine.equations import simulation as S
     var = 0.26 ** 2
     mu = math.log(1.08) - 0.5 * var
@@ -413,7 +413,7 @@ def test_outlier_value_models_are_left_out():
     assert out == ["dcf"] and "dcf" not in kept
     kept, out = A.drop_outlier_models({"dcf": 20.0, "multiples": 110.0})
     assert out == [] and len(kept) == 2                     # two models: nothing to compare with
-    # three models with one extreme value (NWS Holdings, 12 Dec 2026): only the extreme one goes
+    # three models with one extreme value (NWS Holdings, Dec 12, 2026): only the extreme one goes
     kept, out = A.drop_outlier_models({"dcf": 131.33, "residual_income": 10.43, "multiples": 6.48})
     assert out == ["dcf"] and set(kept) == {"residual_income", "multiples"}
     kept, out = A.drop_outlier_models({"dcf": 4.49, "residual_income": 6.63, "multiples": 40.29})

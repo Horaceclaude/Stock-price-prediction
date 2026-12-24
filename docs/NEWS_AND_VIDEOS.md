@@ -2,7 +2,7 @@
 
 Every stock page has a card "News and videos of the last 30 days": headline, source, time and link of each article; title, channel, date, link and the channel's own description of each video; the company's
 official papers. "Copy all" puts the whole list on the clipboard as plain text, "Copy only the newest 100" a shorter one, "Save as a text file" a file; the button then says what it did. No AI is used and nothing is
-summed up. Times are in the reader's own time zone, and the zone is written down.
+summed up. Times are Hong Kong time for Hong Kong names and New York time for all others, and the zone is written down.
 
 If a list can't be loaded, the page says so (that is not the same as "no news"), offers "Try again", and the copied text carries the same warning. The list of what a fund follows holds the newest 150 headlines of
 each topic; when it is full, the page and the copied text say how far back it goes.
@@ -46,7 +46,7 @@ The honest way is a short e-mail to each of them.
   channels a video can be missed.
 - **A Chinese news list per Hong Kong stock** from AAStocks, etnet or the Hong Kong Economic Journal: their terms forbid it or there is no feed.
 - **Understanding.** A headline that doesn't name the company is missed, and now and then one is filed under the wrong company. Check of
-  24 December 2026: of about 1,175 headlines of some 630 names read by hand, 9 were clearly wrong; their causes are repaired too.
+  December 24, 2026: of about 1,175 headlines of some 630 names read by hand, 9 were clearly wrong; their causes are repaired too.
 
 ## Which company is a headline about?
 

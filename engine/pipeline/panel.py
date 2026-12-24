@@ -30,7 +30,7 @@ FEATURE_LABELS = {
     "icc_spread": "Implied cost of capital - risk-free (Eq 39)", "gp_a": "Gross profitability (Eq 43)",
     "accruals": "Accruals (Eq 42)", "fscore": "Piotroski F-score (Eq 11)", "zscore": "Altman Z'' (Eq 12)",
     "mscore": "Beneish M-score (Eq 13)", "roe": "Return on equity (Eq 9)", "asset_growth": "Asset growth (CMA)",
-    "sue": "Standardised unexpected earnings (Eq 14)", "tone": "Report tone (Eq 49)",
+    "sue": "Standardized unexpected earnings (Eq 14)", "tone": "Report tone (Eq 49)",
     "similarity": "Report similarity (Eq 50)", "insider_npr": "Insider net purchases (Eq 51)",
     "short_ratio": "Short-selling pressure (Eq 52)", "rev_growth": "Revenue growth vs last year (Eq 76)",
     "earn_growth": "Earnings growth vs last year (Eq 76)", "margin_chg": "Margin change vs last year (Eq 76)",

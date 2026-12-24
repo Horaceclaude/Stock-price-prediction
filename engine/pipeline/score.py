@@ -1,6 +1,6 @@
 """Scorecard (0-100), rating, confidence and suggested position size.
 
-The rubric weights are a transparent judgement call, written down here and shown on every page.
+The rubric weights are a transparent judgment call, written down here and shown on every page.
 The forecast numbers that feed section F are the statistically tested part of the system.
 """
 from __future__ import annotations
@@ -22,7 +22,7 @@ RUBRIC = [
     ]),
     ("B. Quality & safety", 20, [
         ("piotroski", 8, "Piotroski F-score: share of the 9 tests passed (Eq 11)"),
-        ("altman", 4, "Altman Z zone: safe = 4, grey = 2, distress = 0 (Eq 12)"),
+        ("altman", 4, "Altman Z zone: safe = 4, gray = 2, distress = 0 (Eq 12)"),
         ("beneish", 3, "Beneish M-score: no manipulation flag = 3 (Eq 13)"),
         ("accruals", 2.5, "Low accruals, percentile within the market (Eq 42)"),
         ("gross_profitability", 2.5, "Gross profitability, percentile within the market (Eq 43)"),
@@ -126,7 +126,7 @@ def criterion_scores(res: dict, fv_key: str = "fair_value", level: str | None = 
     nt = sum(1 for k in (f.get("detail") or {}))
     s["piotroski"] = (f["value"] / nt) if f.get("value") is not None and nt >= 5 else None
     zone = _eqv(res, 12, "zone")
-    s["altman"] = {"safe": 1.0, "grey": 0.5, "distress": 0.0}.get(zone)
+    s["altman"] = {"safe": 1.0, "gray": 0.5, "distress": 0.0}.get(zone)
     flag = _eqv(res, 13, "flagged")
     s["beneish"] = None if flag is None else (0.0 if flag else 1.0)
     s["accruals"] = (1 - pct["accruals"]) if pct.get("accruals") is not None else None

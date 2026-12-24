@@ -2,7 +2,7 @@
 
 Yahoo Finance is asked first. When it refuses (HTTP 429 or 403), stays silent or leaves securities out, the same round asks Tencent's
 public quote address for the missing ones, so the page doesn't wait. One request there names up to 60 securities, so a whole market
-takes 10 requests. Tested on 23 December 2026 from GitHub's servers: all 584 US and all 560 Hong Kong securities were answered; the
+takes 10 requests. Tested on December 23, 2026 from GitHub's servers: all 584 US and all 560 Hong Kong securities were answered; the
 previous closes of all US ones were the same as Yahoo's within 0.03%.
 
 Every price of either source is checked before it is used, because a wrong price is worse than an old one. The rule:
@@ -14,7 +14,7 @@ Every price of either source is checked before it is used, because a wrong price
   * the other one gives a price that fits ours: that one is used, the doubtful one is thrown away;
   * the other one is silent: the doubtful price counts when the same source says it again in a later round with a newer trade, and only
     up to five times or a fifth of our price (MOST). A slip of the unit (x100, x7.8 = HKD for USD) lies beyond that and waits for the
-    other source, or for the next closing price. Of 1.35 million days in this site's price files (24 December 2026), 1,363 moved by
+    other source, or for the next closing price. Of 1.35 million days in this site's price files (December 24, 2026), 1,363 moved by
     more than 20%, 18 more than doubled or halved, and 4 went beyond five times.
 What is refused leaves the last good price with its own time, and the job's log counts it. The source of every price is kept with it,
 and the page shows it.

@@ -1,6 +1,12 @@
-"""Expert videos: feed parsing, recognising securities, tone rules, stated values and the after-mention record."""
+"""Expert videos: feed parsing, recognizing securities, tone rules, stated values and the after-mention record."""
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
+import pytest
 
 from engine.data import youtube as Y
 from engine.pipeline import experts as X
@@ -70,7 +76,7 @@ def test_guest_credits_are_not_calls_on_the_guests_employer():
     info = {s["id"]: {"market": "US", "price": 100.0} for s in secs}
 
     def found(title):
-        return set(X.analyse_video({"title": title, "description": ""}, al, set(), info))
+        return set(X.analyze_video({"title": title, "description": ""}, al, set(), info))
 
     assert found("Fed Must Keep Financial Conditions Tight — Kelsey Berro, JPMorgan Asset Management") == set()
     assert found("Bank Stocks Look Cheap — Mike Mayo, Wells Fargo") == set()
@@ -109,22 +115,66 @@ def test_video_tone_uses_the_clause_and_stated_value():
     al = X.build_aliases(SECS)
     info = {"US:AVGO": {"market": "US", "price": 300.0, "market_cap": 1.4e12}, "US:NVDA": {"market": "US", "price": 130.0}}
     v = {"title": "Why Broadcom Stock Is Worth $650", "description": ""}
-    m = X.analyse_video(v, al, set(), info)
+    m = X.analyze_video(v, al, set(), info)
     assert m["US:AVGO"]["tone"] == "positive" and abs(m["US:AVGO"]["value"]["upside"] - (650 / 300 - 1)) < 1e-9
     v = {"title": "Funds keep buying, but Nvidia faces scrutiny", "description": ""}
-    assert X.analyse_video(v, al, set(), info)["US:NVDA"]["tone"] == "neutral"   # 'buying' belongs to another clause
-    assert X.analyse_video(v, al, {"US:NVDA"}, info) == {}                       # a channel's own company is skipped
+    assert X.analyze_video(v, al, set(), info)["US:NVDA"]["tone"] == "neutral"   # 'buying' belongs to another clause
+    assert X.analyze_video(v, al, {"US:NVDA"}, info) == {}                       # a channel's own company is skipped
+
+
+def record_of(n, tone="positive", drift=0.2):
+    """the record of a channel with n finished calls (and of two more, for the "All ..." rows), on a stock that rises or falls steadily"""
+    days = pd.bdate_range("2026-01-01", periods=120)
+    stock = pd.Series(100 * np.exp(np.linspace(0, drift, 120)), index=days)
+    index_ret = pd.Series(0.0001, index=days)                                   # market almost flat
+    arch = pd.DataFrame([{"video_id": f"x{i}", "channel": "Ch", "published": "2026-01-01", "id": "US:A", "tone": tone} for i in range(n)],
+                        columns=["video_id", "channel", "published", "id", "tone"])
+    return X.track_record(arch, {"US:A": stock}, {"US": np.exp(index_ret.cumsum())}, {"US:A": "US"})
 
 
 def test_record_after_mentions():
-    days = pd.bdate_range("2026-01-01", periods=120)
-    stock = pd.Series(100 * np.exp(np.linspace(0, 0.2, 120)), index=days)       # rises
-    index_ret = pd.Series(0.0001, index=days)                                   # market almost flat
-    arch = pd.DataFrame([{"video_id": "x", "channel": "Ch", "published": "2026-01-01", "id": "US:A", "tone": "positive"}])
-    rec = X.track_record(arch, {"US:A": stock}, {"US": np.exp(index_ret.cumsum())}, {"US:A": "US"})
-    e = rec["Ch"]["positive"]["1m"]
-    assert e["n"] == 1 and e["mean_excess"] > 0 and e["hit_rate"] == 1.0
-    assert rec["All channels"]["positive"]["3m"]["n"] == 1
+    e = record_of(20)["Ch"]["positive"]["1m"]
+    assert e["n"] == 20 and e["mean_excess"] > 0 and e["hit_rate"] == 1.0
+    assert record_of(20, "negative")["Ch"]["negative"]["1m"]["hit_rate"] == 0.0 and record_of(20, "negative", -0.2)["Ch"]["negative"]["1m"]["hit_rate"] == 1.0
+    assert record_of(20)["All channels"]["positive"]["3m"]["n"] == 20
+
+
+def test_no_hit_rate_and_no_average_below_20_finished_cases():
+    """Tonight's first finished call must not become "100% right": below 20 only the number of cases leaves the engine."""
+    assert X.MIN_CASES == 20 and record_of(0) == {}
+    for n in (1, 2, 19):
+        rec = record_of(n)
+        assert set(rec) == {"Ch", "All channels", "All YouTube channels"}
+        assert all(h == {"n": n} for tones in rec.values() for e in tones.values() for h in e.values()), n
+        assert X.source_accuracy(rec, "Ch", "positive") == (0.5, n)
+        c = X.consensus([("Ch", "positive")], rec)                              # and it moves no other figure
+        assert c["p_beat_market"] == 0.5 and c["proven_sources"] == 0 and c["calls"][0]["checked"] == n
+    for n in (20, 21):
+        e = record_of(n)["Ch"]["positive"]["1m"]
+        assert e["n"] == n and e["hit_rate"] == 1.0 and X.consensus([("Ch", "positive")], record_of(n))["proven_sources"] == 1
+    old = {"Ch": {"positive": {"1m": {"n": 19, "hit_rate": 1.0, "mean_excess": 0.1}}}}                  # a record kept from an older run
+    assert X.source_accuracy(old, "Ch", "positive") == (0.5, 19)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js not installed")
+def test_the_page_prints_no_rate_below_20_finished_cases():
+    """site/experts.js: also when a data file still holds the rate (written before the engine had the limit)"""
+    code = """
+    global.window = global; global.L = require("%s/lang.js"); global.METRICS = require("%s/metrics.js"); require("%s/experts.js");
+    const cell = (n) => ({ n, mean_excess: 0.123, median_excess: 0.1, hit_rate: 0.87 });
+    const out = {}; for (const n of [0, 1, 2, 19, 20, 21]) out[n] = EXPERTS.recordTable({ Ch: { positive: { "1m": cell(n) } } });
+    out.bare = EXPERTS.recordTable({ Ch: { positive: { "1m": { n: 7 } } }, "All channels": { negative: { "3m": { n: 3 } } } }); out.none = EXPERTS.recordTable({});
+    console.log(JSON.stringify(out));""".replace("%s", str(Path(__file__).resolve().parents[1] / "site"))
+    out = json.loads(subprocess.run([shutil.which("node"), "-e", code], capture_output=True, text=True, check=True, timeout=60).stdout)
+    rows = lambda h: h[h.index("<tbody>"):h.index("</tbody>")]                  # noqa: E731
+    for n in ("0", "1", "2", "19"):
+        r = rows(out[n])
+        assert f"too few cases yet ({n} of 20)" in r and r.count("too few cases yet") == 4 and "%" not in r and "right" not in r and "hit rate" not in r, n
+        assert 'class="pos"' not in r and 'class="neg"' not in r
+    for n in ("20", "21"):
+        r = rows(out[n])
+        assert "+12.3%" in r and f"hit rate 87%, n = {n}" in r and f"87% right out of {n}" in r and r.count("too few cases yet (0 of 20)") == 3
+    assert "(7 of 20)" in out["bare"] and "(3 of 20)" in out["bare"] and "undefined" not in out["bare"] and "NaN" not in out["bare"] and out["none"] == ""
 
 
 def test_archive_is_rechecked_with_tonights_rules(tmp_path):
@@ -166,7 +216,7 @@ def test_stored_quote_always_contains_the_mention():
     al = X.build_aliases(SECS)
     long = ", ".join(["markets were busy"] * 25) + ", Nvidia slipped after the report, " + ", ".join(["more news"] * 25)
     assert len(long) > X.QUOTE_CHARS + 100 and len(X.sentences("Daily wrap", long)) == 2   # one long sentence
-    m = X.analyse_video({"title": "Daily wrap", "description": long}, al, set(), {"US:NVDA": {"market": "US", "price": 1.0}})
+    m = X.analyze_video({"title": "Daily wrap", "description": long}, al, set(), {"US:NVDA": {"market": "US", "price": 1.0}})
     ev = m["US:NVDA"]["evidence"]
     assert "Nvidia" in ev and ev.startswith("…") and ev.endswith("…") and len(ev) <= X.QUOTE_CHARS + 2
 
@@ -225,7 +275,7 @@ def test_chinese_videos():
                       "is_etf": s["is_etf"]} for s in ZH_SECS}
 
     def found(title, desc=""):
-        return X.analyse_video({"title": title, "description": desc}, al, set(), info)
+        return X.analyze_video({"title": title, "description": desc}, al, set(), info)
 
     m = found("Palo Alto Networks(US.PANW)待430美元以下買入")
     assert m["US:PANW"]["tone"] == "positive"                   # the call after the code belongs to the company
@@ -255,16 +305,16 @@ def test_stated_value_is_compared_with_tonights_price():
 
 def test_only_analyst_call_language_counts_and_the_exact_words_are_kept():
     al = X.build_aliases(SECS)
-    deal = X.analyse_video({"title": "Microsoft to buy gaming studio as Nvidia shares slip", "description": ""}, al, set(), {})
+    deal = X.analyze_video({"title": "Microsoft to buy gaming studio as Nvidia shares slip", "description": ""}, al, set(), {})
     assert all(m["tone"] == "neutral" for m in deal.values())          # a takeover or a price move is not a call
-    up = X.analyse_video({"title": "Morgan Stanley upgrades Nvidia to overweight, raises price target to $250",
+    up = X.analyze_video({"title": "Morgan Stanley upgrades Nvidia to overweight, raises price target to $250",
                           "description": "The bank said the sell-off was overdone."}, al, set(),
                          {"US:NVDA": {"market": "US", "price": 125.0}})
     m = up["US:NVDA"]
     assert m["tone"] == "positive" and m["value"]["stated"] == 250.0
     assert m["evidence"] == "Morgan Stanley upgrades Nvidia to overweight, raises price target to $250"   # word for word
     assert "upgrades" in m["words"] and "overweight" in m["words"]
-    down = X.analyse_video({"title": "Barclays downgrades Nvidia, cuts price target", "description": ""}, al, set(), {})
+    down = X.analyze_video({"title": "Barclays downgrades Nvidia, cuts price target", "description": ""}, al, set(), {})
     assert down["US:NVDA"]["tone"] == "negative"
 
 
@@ -318,7 +368,7 @@ CALL_SECS = SECS + [{"id": f"US:{t}", "symbol": t, "name": n, "market": "US", "i
 
 def calls_in(sentence, price=100.0, cap=1e12):
     al = X.build_aliases(CALL_SECS)
-    out = X.analyse_video({"title": sentence, "description": ""}, al, set(), {s["id"]: {"market": s["market"], "price": price, "market_cap": cap, "currency": "USD"} for s in CALL_SECS})
+    out = X.analyze_video({"title": sentence, "description": ""}, al, set(), {s["id"]: {"market": s["market"], "price": price, "market_cap": cap, "currency": "USD"} for s in CALL_SECS})
     return {k: v["tone"] for k, v in out.items() if v["tone"] in ("positive", "negative", "mixed")}
 
 
@@ -356,7 +406,7 @@ def test_archived_calls_are_read_again_in_their_own_words():
     prices = {s["id"]: {"market": s["market"], "price": 100.0, "market_cap": 1e12} for s in CALL_SECS if s["id"] != "US:MO"}
     row = lambda v, sid, tone, words, up, ev, kind="news": {"video_id": v, "id": sid, "kind": kind, "tone": tone, "words": words, "upside": up, "stated": None if up is None else 100 * (1 + up), "whole": False, "evidence": ev, "title": "Market wrap"}
     arch = pd.DataFrame([
-        row("n1", "US:AVGO", "positive", "bullish", None, "with bullish forecasts from AI chip designer Broadcom"), row("n2", "US:NVDA", "positive", "upgrades|bullish", None, "UBS upgrades Nvidia, bullish on data centres"),
+        row("n1", "US:AVGO", "positive", "bullish", None, "with bullish forecasts from AI chip designer Broadcom"), row("n2", "US:NVDA", "positive", "upgrades|bullish", None, "UBS upgrades Nvidia, bullish on data centers"),
         row("n3", "US:BABA", "positive", "upgrades", None, "Fitch upgrades Alibaba to A+"), row("n4", "US:MU", "positive", "", 0.4, "Micron price target $200"),
         row("v5", "US:TSLA", "positive", "bullish", None, "I'm bullish on Tesla", "video"), row("v6", "US:TSLA", "negative", "", -0.8, "Tesla's car and energy businesses may be worth $80 a share", "video"),
         row("v7", "US:MO", "positive", "bullish", None, "bullish on Altria", "video"), row("v8", "US:NVDA", "neutral", "", None, "Nvidia opens an office", "video")])

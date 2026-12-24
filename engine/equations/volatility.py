@@ -4,9 +4,9 @@ Eq 20 GARCH(1,1)                         (Bollerslev 1986)
 Eq 21 GJR-GARCH leverage effect          (Glosten, Jagannathan & Runkle 1993)
 Eq 22 EWMA / RiskMetrics, lambda = 0.94
 Eq 44 Student-t innovations for GARCH
-Eq 45 Extreme value theory: generalised Pareto tail (McNeil & Frey 2000)
+Eq 45 Extreme value theory: generalized Pareto tail (McNeil & Frey 2000)
 Eq 47 Yang-Zhang range-based volatility  (Yang & Zhang 2000)
-Eq 48 HAR model of realised variance      (Corsi 2009)
+Eq 48 HAR model of realized variance      (Corsi 2009)
 Eq 78 QLIKE loss (Patton 2011) to test every volatility model on days it has not seen, and forecast
       combination weights = the chance that each model is really as good as the best one
 """
@@ -24,7 +24,7 @@ TRADING_DAYS = 252
 
 
 # ---------------------------------------------------------------- Eq 47 Yang-Zhang
-def yang_zhang(open_, high, low, close, annualise: bool = True) -> float:
+def yang_zhang(open_, high, low, close, annualize: bool = True) -> float:
     """sigma^2_YZ = sigma^2_overnight + k sigma^2_open->close + (1-k) sigma^2_RS."""
     o = np.asarray(open_, float)
     h = np.asarray(high, float)
@@ -41,11 +41,11 @@ def yang_zhang(open_, high, low, close, annualise: bool = True) -> float:
     k = 0.34 / (1.34 + (n + 1) / (n - 1))
     var = overnight.var(ddof=1) + k * open_close.var(ddof=1) + (1 - k) * rs.mean()
     var = max(var, 0.0)
-    return float(np.sqrt(var * (TRADING_DAYS if annualise else 1)))
+    return float(np.sqrt(var * (TRADING_DAYS if annualize else 1)))
 
 
 def daily_variance_proxy(open_, high, low, close) -> np.ndarray:
-    """Daily realised-variance proxy from OHLC: overnight^2 + Rogers-Satchell (used by HAR)."""
+    """Daily realized-variance proxy from OHLC: overnight^2 + Rogers-Satchell (used by HAR)."""
     o = np.asarray(open_, float)
     h = np.asarray(high, float)
     lo = np.asarray(low, float)
@@ -62,7 +62,7 @@ def daily_variance_proxy(open_, high, low, close) -> np.ndarray:
 def har_forecast(rv, horizon: int = TRADING_DAYS) -> dict:
     """RV_{t+1} = b0 + bd RV_t + bw RV_t^(week) + bm RV_t^(month) + e ; iterated to the horizon.
 
-    Returns the forecast total variance over the horizon (decimal, not annualised again).
+    Returns the forecast total variance over the horizon (decimal, not annualized again).
     """
     rv = pd.Series(rv, dtype=float).dropna()
     rv = rv[rv > 0]
@@ -136,14 +136,14 @@ def _fit_garch_window(r, kind: str, dist: str, horizon: int) -> dict:
     from arch import arch_model
 
     # With many days without a trade the search has no clear answer: a change of the input by one part in 10^12 moved the forecast for
-    # such shares from 0.6% to 2.6% a day (23 December 2026; of 9 other names tried only a bond fund moved, between 0.140% and 0.146%). The exponential average, which is used instead, forecast
+    # such shares from 0.6% to 2.6% a day (December 23, 2026; of 9 other names tried only a bond fund moved, between 0.140% and 0.146%). The exponential average, which is used instead, forecast
     # the 250 days held back as well as this model did, and gives the same answer every time.
     still = float(np.mean(r.values == 0))
     if still > STILL:
         return {"ok": False, "reason": f"the price did not move on {100 * still:.0f}% of the days"}
 
     # In percent for numerical stability. A cash-like fund (Treasury bills) moves less than 0.1% a day: its returns are
-    # scaled up further, to a standard deviation of 1, or the optimiser stops at meaningless parameters.
+    # scaled up further, to a standard deviation of 1, or the optimizer stops at meaningless parameters.
     sd = float(np.std(r.values))
     k = 100.0 if not (0 < sd < 0.001) else 1.0 / sd
     r = r * k
@@ -152,10 +152,10 @@ def _fit_garch_window(r, kind: str, dist: str, horizon: int) -> dict:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         # One search only. Several searches, of which the most likely answer counts, forecast WORSE on days they had not seen: tried on
-        # 23 December 2026 with 1,061 securities, 34 of 2,122 fits changed, 23 got worse, 7 better, 4 became unusable.
+        # December 23, 2026 with 1,061 securities, 34 of 2,122 fits changed, 23 got worse, 7 better, 4 became unusable.
         try:
             res = model.fit(disp="off", options={"maxiter": 500})
-        except Exception as exc:  # pragma: no cover - optimiser failure
+        except Exception as exc:  # pragma: no cover - optimizer failure
             return {"ok": False, "reason": f"fit failed: {exc}"}
     p = res.params
     omega = p.get("omega", np.nan)
@@ -215,7 +215,7 @@ def ewma_filtered(returns, lam: float = 0.94) -> dict:
 
 @kept
 def evt_tail(std_resid, threshold_q: float = 0.95, levels=(0.99, 0.995)) -> dict:
-    """Peaks-over-threshold on standardised losses: G(x) = 1 - (1 + xi x / b)^(-1/xi).
+    """Peaks-over-threshold on standardized losses: G(x) = 1 - (1 + xi x / b)^(-1/xi).
 
     VaR_a = u + (b/xi) [((n/N_u)(1-a))^(-xi) - 1] ;  ES_a = VaR_a/(1-xi) + (b - xi u)/(1-xi)
     Values are in units of the conditional standard deviation (multiply by sigma_t).
@@ -325,7 +325,7 @@ def oos_variance_forecasts(r, rv=None, test: int = 500, lam: float = 0.94, extra
         if len(v) == n:
             fc[k] = v[n - test:]
     fc = {k: v for k, v in fc.items() if np.all(np.isfinite(v)) and np.all(v > 0)}
-    # the training-window fit (parameters and standardised shocks) lets the range SHAPE be tested honestly too
+    # the training-window fit (parameters and standardized shocks) lets the range SHAPE be tested honestly too
     return {"ok": bool(fc), "forecasts": fc, "returns": te, "train_model": models.get("gjr_t") or models.get("garch_t")}
 
 

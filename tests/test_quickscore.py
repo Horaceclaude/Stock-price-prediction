@@ -21,7 +21,7 @@ def short_model(live1, live3, t1=2.0, t3=4.0, n=150):
     }}
 
 
-def test_percentile_ranks_share_ties_and_centre_on_one_half():
+def test_percentile_ranks_share_ties_and_center_on_one_half():
     p = QS.pct_rank({"a": 1.0, "b": 2.0, "c": 2.0, "d": 3.0, "e": float("nan")})
     assert p == {"a": 0.125, "b": 0.5, "c": 0.5, "d": 0.875}
 

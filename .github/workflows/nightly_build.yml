@@ -79,6 +79,7 @@ jobs:
         run: |
           [ -d store ] || exit 0
           python scripts/news_log.py build/data store || echo "today's news numbers were not recorded"
+          python scripts/hk_market_log.py cache store || echo "the archive of the Hong Kong market was not updated"
           # keep a copy of tonight's website data so design-only updates can reuse it
           if [ -d build/data ]; then rm -rf store/site_data && cp -r build/data store/site_data; fi
           # a YouTube & news refresh may have added mentions after this run copied the archive: keep them too

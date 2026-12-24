@@ -8,7 +8,7 @@
 (function () {
   "use strict";
   const node = typeof module !== "undefined" && module.exports;
-  const L = node ? require("./lang.js") : window.L, QG = node ? require("./quickgrade.js") : window.QUICKGRADE;
+  const L = node ? require("./lang.js") : window.L, QG = node ? require("./quickgrade.js") : window.QUICKGRADE, NM = node ? require("./newsmath.js") : window.NEWSMATH;
   const esc = L.esc, H = 3600, DAY = 86400, DAYS = 30, FIRST = 12, STEP = 25, OLD_MIN = 180, SAY_MS = 6000;
   const KINDS = { a: ["Article", "Article"], r: ["Press release", "Press release (written by the company)"], o: ["Official body", "Official body"], v: ["Video", "Video"], m: ["Automatic", "Automatic"] };
   const secs = (iso) => Date.parse(iso) / 1000;
@@ -26,13 +26,8 @@
   const many = (n, one, more) => `${n.toLocaleString("en-US")} ${n === 1 ? one : more || one + "s"}`;
 
   // ------------------------------------------------------------------ the text of "Copy all"
-  // a time in the reader's own zone, with its distance from UTC, for a text that leaves the page: 2026-12-24 11:05 UTC+8
-  const myZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  function stamp(iso, zone) {
-    const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "shortOffset" }).formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
-    return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute} ${p.timeZoneName.replace("GMT", "UTC")}`;
-  }
-  const shortDay = (iso, zone) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: zone });
+  // a time for a text that leaves the page: "2026-12-24 06:05", in New York time, or in Hong Kong time for a Hong Kong security
+  const stamp = (x, market) => { const d = new Date(x), z = market === "HK" ? "Asia/Hong_Kong" : "America/New_York"; return `${d.toLocaleDateString("en-CA", { timeZone: z })} ${L.clock(d, market)}`; };
   // what a fund follows: the headlines of the last days, and whether the list is full (then it goes back only to its oldest one)
   function followed(f, now, days, most) {
     const I = within(f.items, now, days).filter((i) => i.k !== "m"), list = most ? I.slice(0, most) : I;
@@ -47,15 +42,15 @@
   const count = (x) => { const c = chosen(x); return { own: c.news.length + c.videos.length, auto: c.auto.length, follows: c.follows.reduce((n, f) => n + f.list.length, 0) }; };
   // x: { r: {name, symbol, market}, items, papers: [{d, t, what, form, u}], follows: [{label, items, older}], days, now, checked, zone, missing: [sentences] }
   function text(x) {
-    const zone = x.zone || myZone(), { main, news, videos, auto, follows } = chosen(x), day = (t) => stamp(t * 1000, zone).slice(0, 10), hk = x.r.market === "HK";
+    const mk = x.r.market, { main, news, videos, auto, follows } = chosen(x), day = (t) => stamp(t * 1000, mk).slice(0, 10), hk = x.r.market === "HK";
     const out = [`${x.r.name} (${x.r.symbol}, ${hk ? "Hong Kong" : "US"}): news and videos of the last ${x.days} days`];
     for (const m of x.missing || []) out.push(`WARNING, this copy is not complete: ${m}`);
-    out.push(`From ${day(x.now - x.days * DAY)} to ${day(x.now)}. Copied ${stamp(x.now * 1000, zone)}; the list was last checked ${x.checked ? stamp(x.checked, zone) : "at an unknown time"}.`);
-    out.push(`Times are in the time zone ${zone}, with the hours before or after UTC behind them. An entry with only a date has no known time.`);
+    out.push(`From ${day(x.now - x.days * DAY)} to ${day(x.now)}. Copied ${stamp(x.now * 1000, mk)}; the list was last checked ${x.checked ? stamp(x.checked, mk) : "at an unknown time"}.`);
+    out.push(`Times are ${hk ? "Hong Kong" : "New York"} time. An entry with only a date has no known time.`);
     if (x.most && main.length > x.most) out.push(`Shortened: only the newest ${x.most} of ${main.length} stories and videos.`);
     out.push(`${many(news.length, "news story", "news stories")}, ${many(videos.length, "video")}, ${x.most ? "automatic notices left out" : many(auto.length, "automatic notice")}${x.papers ? `, ${many(x.papers.length, "official paper")}` : ""}. Newest first. Only headlines: the full texts are behind the links. The list is not complete (public sources only).`);
     const block = (i, n) => {
-      const a = [`${n}. [${i.e ? i.d.slice(0, 10) : stamp(i.d, zone)}] ${i.t}`, `   ${i.k === "v" ? "Channel" : "Source"}: ${i.s}${i.k === "r" ? " (press release)" : i.k === "o" ? " (official body)" : ""}${i.w ? "" : " (the name is only mentioned)"} | ${i.u}`];
+      const a = [`${n}. [${i.e ? i.d.slice(0, 10) : stamp(i.d, mk)}] ${i.t}`, `   ${i.k === "v" ? "Channel" : "Source"}: ${i.s}${i.k === "r" ? " (press release)" : i.k === "o" ? " (official body)" : ""}${i.w ? "" : " (the name is only mentioned)"} | ${i.u}`];
       if (i.o && i.o.length) a.push(`   Same story: ${i.o.map(([s, u]) => `${s} ${u}`).join(" ; ")}${i.n > i.o.length ? ` ; and ${i.n - i.o.length} more` : ""}`);
       if (i.k === "v") { if (i.x) a.push(`   Description by the channel: ${i.x}`); a.push("   Transcript: not available to this site (YouTube gives programs none). On YouTube: open the description, then \"Show transcript\"."); }
       return a.join("\n");
@@ -64,25 +59,26 @@
     part("NEWS", news, "None in the sources this site reads.");
     part("VIDEOS", videos, "None from the channels this site follows.");
     if (x.papers && x.papers.length) { out.push("", `OFFICIAL PAPERS (${x.papers.length}), times in ${hk ? "Hong Kong" : "New York"} time`); x.papers.forEach((p, k) => out.push(`${k + 1}. [${p.d}${p.t ? " " + p.t : ""}] ${p.what}${p.form ? ` (${p.form})` : ""} | ${p.u || "no link"}`)); }
-    for (const f of follows) part(`NEWS ABOUT WHAT THIS FUND FOLLOWS: ${f.label.toUpperCase()}${f.back ? `, only the newest ${f.list.length}, back to ${shortDay(f.back, zone)}` : ""}`, f.list, "None.");
+    for (const f of follows) part(`NEWS ABOUT WHAT THIS FUND FOLLOWS: ${f.label.toUpperCase()}${f.back ? `, only the newest ${f.list.length}, back to ${L.date(f.back, { market: mk })}` : ""}`, f.list, "None.");
     if (auto.length) part("AUTOMATIC NOTICES (written by programs or sent out in bulk by law firms)", auto, "");
     return out.join("\n") + "\n";
   }
 
   // ------------------------------------------------------------------ pieces of the card
-  const clock = (iso) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-  function when(x, now) {
-    if (x.e) return new Date(x.d).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  const clock = (x, market) => `${L.date(x, { market })}, ${L.clock(x, market)} ${L.place(market)}`;
+  function when(x, now, market) {
+    if (x.e) return L.date(x.d.slice(0, 10));
     const m = Math.round((now - secs(x.d)) / 60), ago = m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 24 * 60 ? `${Math.floor(m / 60)} h ago` : "";
-    return clock(x.d) + (ago ? ` · ${ago}` : "");
+    return clock(x.d, market) + (ago ? ` · ${ago}` : "");
   }
-  function itemHTML(x, now) {
+  // note: [pro, plain] for a headline about an analyst's new rating (NEWSMATH.headNote), or nothing
+  function itemHTML(x, now, note, market) {
     const tag = x.k === "a" ? "" : `<span class="nw-tag nw-${x.k}">${L(esc(KINDS[x.k][0]), esc(KINDS[x.k][1]))}</span>`;
     const said = x.w ? "" : `<span class="nw-tag">${L("mention only", "only mentioned")}</span>`;
     const more = x.n ? `<details class="nw-more"><summary>${L(`+${x.n} other ${x.n === 1 ? "article" : "articles"} on this story`, `${x.n} more ${x.n === 1 ? "article" : "articles"} about the same story`)}</summary>${(x.o || []).map(([s, u]) => `<a href="${esc(safe(u))}" target="_blank" rel="noopener noreferrer">${esc(s)}</a>`).join(" · ") || L("on the same site", "on the same site")}</details>` : "";
     const desc = x.k === "v" ? `<details class="nw-more"><summary>${L("Channel's description (no transcript)", "What the channel writes about it")}</summary><p>${x.x ? esc(x.x) : L("The channel gave no description, or it was seen before this list began.", "No description is available for this video.")}</p></details>` : "";
     return `<li class="nw-item"><a class="nw-title" href="${esc(safe(x.u))}" target="_blank" rel="noopener noreferrer"${x.l === "zh" ? ' lang="zh"' : ""}>${x.k === "v" ? '<span class="nw-play" aria-hidden="true">▶</span> ' : ""}${esc(x.t)}</a>
-      <div class="nw-by">${esc(x.s)} · <time datetime="${esc(x.d)}">${esc(when(x, now))}</time> ${tag}${said}</div>${more}${desc}</li>`;
+      <div class="nw-by">${esc(x.s)} · <time datetime="${esc(x.d)}">${esc(when(x, now, market))}</time> ${tag}${said}</div>${note ? `<div class="nw-by">${L(esc(note[0]), esc(note[1]))}</div>` : ""}${more}${desc}</li>`;
   }
 
   // ------------------------------------------------------------------ in the page
@@ -108,7 +104,9 @@
   function render(el, r) {
     if (!el || !r) return;
     const LV = window.LIVE, id = r.id, path = "news/" + id.replace(":", "_"), fund = !!r.is_etf;
-    let S = null, D = null, older = null, F = [], P = null, kind = "all", shown = FIRST, said = "", asked = 0, gone = {}, done = null, timer = 0;
+    let S = null, D = null, older = null, F = [], P = null, kind = "all", shown = FIRST, said = "", asked = 0, gone = {}, done = null, timer = 0, PX;      // PX: its daily closes, only fetched when a headline tells of a new rating
+    const note = (x) => NM.headNote(x, ((D && D.nm) || []).concat(r.symbol), r.market, PX);
+    const prices = () => (window.PCHART ? window.PCHART.files(r).then((q) => q[0]) : site(`prices/${id.replace(":", "_")}.json`)).then((q) => { PX = q && q.d ? { t: q.d.t, c: QG.adjust(q.d, q.div).c } : null; if (document.body.contains(el)) draw(); });
     const now = () => Date.now() / 1000;
     const all = () => ((D && D.items) || []).concat((older && older.items) || []);
     // a file that isn't there (null) is not the same as one that could not be loaded: only the second is a reason for a warning
@@ -126,12 +124,13 @@
       gone = { main: !D && failed(path + ".json"), older: !!(D && D.older) && !older && D.older, papers: !fund && (lost.has("filings.json") || failed(day)) };
       if (!fund) P = papers(f, today, id);
       if (document.body.contains(el)) draw();
+      if (!PX && !fund && all().some(note)) prices();
     }
     // what could not be loaded: [Pro, Plain], for the page and (the first) for the copied text
     function missing() {
       const last = D && D.items && D.items.length ? D.items[D.items.length - 1].d : null, out = [];
       if (gone.main) out.push([`The news list of ${r.name} could not be loaded. That says nothing about whether there was news.`, `The news list of ${r.name} could not be loaded just now. That doesn't mean there was no news.`]);
-      if (gone.older) out.push([`${many(gone.older, "older entry", "older entries")} could not be loaded. The list goes back only to ${last ? shortDay(last) : "an unknown day"}.`, `The older part of the list (${many(gone.older, "entry", "entries")}) could not be loaded. What you see goes back only to ${last ? shortDay(last) : "an unknown day"}.`]);
+      if (gone.older) out.push([`${many(gone.older, "older entry", "older entries")} could not be loaded. The list goes back only to ${last ? L.date(last, { market: r.market }) : "an unknown day"}.`, `The older part of the list (${many(gone.older, "entry", "entries")}) could not be loaded. What you see goes back only to ${last ? L.date(last, { market: r.market }) : "an unknown day"}.`]);
       for (const f of F) if (f.lost) out.push([`The list about "${f.label}", which this fund follows, could not be loaded.`, `The news about "${f.label}", which this fund follows, could not be loaded.`]);
       if (gone.papers) out.push(["The official papers could not all be loaded.", "Not all of the company's official papers could be loaded."]);
       return out;
@@ -142,8 +141,8 @@
       if (!S) return `<p class="nw-line warn-text">${L("News list unavailable right now (GitHub did not answer). It is tried again every minute and a half.", "The news list can't be reached right now. The page keeps trying by itself.")}</p>${missing().length ? "" : again}`;
       const age = Math.round((now() - secs(S.made)) / 60), old = age > OLD_MIN, off = Object.values(S.feeds || {}).filter((x) => x.why), nr = Object.keys(S.feeds || {}).length;
       const g = S.gdelt || {}, gap = !g.read || secs(S.made) - secs(g.read) > 6 * H;
-      return `<p class="nw-line">${L(`Last checked ${esc(clock(S.made))} (your time)`, `Last checked ${esc(clock(S.made))} (your time)`)}${old ? ` · <span class="warn-text">${L(`${Math.floor(age / 60)} h ago: the collector rests while both markets are closed, or it has stopped`, `that is ${Math.floor(age / 60)} hours ago. The collector rests while both markets are closed`)}</span>` : ""}</p>${
-        gap ? `<p class="nw-line warn-text">${L(`The open article list (GDELT) has not answered since ${g.read ? esc(clock(g.read)) : "the start"}: new articles may be missing.`, `The main list of articles has not answered since ${g.read ? esc(clock(g.read)) : "the start"}. New articles may be missing.`)}</p>` : ""}${
+      return `<p class="nw-line">${L(`Last checked ${esc(clock(S.made, r.market))}`, `Last checked ${esc(clock(S.made, r.market))}`)}${old ? ` · <span class="warn-text">${L(`${Math.floor(age / 60)} h ago: the collector rests while both markets are closed, or it has stopped`, `that is ${Math.floor(age / 60)} hours ago. The collector rests while both markets are closed`)}</span>` : ""}</p>${
+        gap ? `<p class="nw-line warn-text">${L(`The open article list (GDELT) has not answered since ${g.read ? esc(clock(g.read, r.market)) : "the start"}: new articles may be missing.`, `The main list of articles has not answered since ${g.read ? esc(clock(g.read, r.market)) : "the start"}. New articles may be missing.`)}</p>` : ""}${
         off.length ? `<details class="nw-more"><summary>${L(`${off.length} of ${nr} feeds did not answer at the last check`, `${off.length} of ${nr} smaller sources did not answer last time`)}</summary>${off.map((x) => `${esc(x.name)} (${x.read ? "last read " + esc(clock(x.read)) : "never read"})`).join(", ")}</details>` : ""}`;
     };
     const again = `<button type="button" class="nw-second" data-again>${L("Try again", "Try again")}</button>`;
@@ -168,10 +167,10 @@
       const open = new Set([...el.querySelectorAll("details[data-k]")].filter((d) => d.open).map((d) => d.dataset.k));
       const q = encodeURIComponent(`${r.name} ${r.symbol}`), papersHTML = P && P.length ? `<details class="nw-box" data-k="papers"><summary>${L(`Official papers (${P.length})`, `The company's official papers (${P.length})`)}</summary><ul class="nw-list">${P.map((p) => `<li class="nw-item"><a class="nw-title" href="${esc(safe(p.u))}" target="_blank" rel="noopener noreferrer">${L.dual(p.kind)}</a><div class="nw-by">${esc(r.market === "HK" ? "HKEX" : "SEC")}${p.form ? " · " + esc(p.form) : ""} · ${esc(p.d)}${p.t ? " " + esc(p.t) : ""}</div></li>`).join("")}</ul></details>` : "";
       const followHTML = F.filter((x) => !x.lost).map((x) => {
-        const { list: I, back } = followed(x, t, DAYS), n = back ? `the newest ${I.length}, back to ${shortDay(back)}` : I.length;
+        const { list: I, back } = followed(x, t, DAYS), n = back ? `the newest ${I.length}, back to ${L.date(back, { market: r.market })}` : I.length;
         return `<details class="nw-box" data-k="f-${esc(x.key)}"${open.has("f-" + x.key) || !nNews ? " open" : ""}><summary>${L(`Followed by this fund: ${esc(x.label)} (${n})`, `News about what this fund follows: ${esc(x.label)} (${n})`)}</summary>${
           back ? `<p class="fine">${L(`This list holds ${I.length} headlines at most. Older ones of the 30 days are not in it, nor in the copied text.`, `This list has room for ${I.length} headlines. Older ones from the 30 days are not here, and not in the copied text either.`)}</p>` : ""}${
-          I.length ? `<ul class="nw-list">${I.slice(0, 15).map((i) => itemHTML(i, t)).join("")}</ul>${I.length > 15 ? `<p class="fine">${L(`Newest 15 of ${I.length}; "Copy all" has them all.`, `These are the newest 15 of ${I.length}. "Copy all" copies every one.`)}</p>` : ""}` : `<p class="fine">${L("Nothing in the last 30 days.", "Nothing in the last 30 days.")}</p>`}</details>`; }).join("");
+          I.length ? `<ul class="nw-list">${I.slice(0, 15).map((i) => itemHTML(i, t, null, r.market)).join("")}</ul>${I.length > 15 ? `<p class="fine">${L(`Newest 15 of ${I.length}; "Copy all" has them all.`, `These are the newest 15 of ${I.length}. "Copy all" copies every one.`)}</p>` : ""}` : `<p class="fine">${L("Nothing in the last 30 days.", "Nothing in the last 30 days.")}</p>`}</details>`; }).join("");
       const any = A.length || (P && P.length) || F.some((x) => x.items.length);
       el.innerHTML = `<div class="card newscard"><h2>${L("News and videos: last 30 days", "News and videos of the last 30 days")}</h2>
         ${status()}${warning()}
@@ -179,10 +178,10 @@
         <p class="fine nw-say" role="status">${said || L("Copies every headline, link and video description as plain text, ready to paste into an AI chat.", "Copies every headline, link and video description as plain text. You can paste it into any AI chat and ask about it.")}</p>` : ""}
         ${S || D || gone.main ? `${gone.main ? "" : `
         <div class="nw-tabs" role="group"${L.attr("aria-label", "Filter", "Choose what to see")}>${FILTERS.map(([k, p, , g]) => `<button type="button" data-kind="${k}" aria-pressed="${k === kind}">${p} (${has(g)}${gone.older ? "+" : ""})</button>`).join("")}</div>
-        ${list.length ? `<ul class="nw-list">${list.slice(0, shown).map((x) => itemHTML(x, t)).join("")}</ul>${list.length > shown ? `<button type="button" class="nw-second" data-older>${L(`Show ${Math.min(STEP, list.length - shown)} older`, `Show ${Math.min(STEP, list.length - shown)} older ones`)}</button>` : ""}`
+        ${list.length ? `<ul class="nw-list">${list.slice(0, shown).map((x) => itemHTML(x, t, fund ? null : note(x), r.market)).join("")}</ul>${list.length > shown ? `<button type="button" class="nw-second" data-older>${L(`Show ${Math.min(STEP, list.length - shown)} older`, `Show ${Math.min(STEP, list.length - shown)} older ones`)}</button>` : ""}`
           : `<p class="nw-none">${kind === "video" ? L("No video of the followed channels named it in the last 30 days.", "None of the channels we follow has named it in the last 30 days.") : L("Nothing in this site's sources in the last 30 days.", "Our sources had nothing about it in the last 30 days. That doesn't mean there was no news: small companies are rarely in the big papers.")}</p>`}`}
         ${followHTML}${papersHTML}
-        ${auto.length ? `<details class="nw-box" data-k="auto"><summary>${L(`Automatic and law-firm notices (${auto.length})`, `Notices made by programs or sent by law firms (${auto.length})`)}</summary><p class="fine">${L("Kept apart: such texts are published in bulk whatever happens, so they are not counted in the news numbers.", "They are kept apart because such texts are sent out in bulk, whatever happens. They count for nothing in the score.")}</p><ul class="nw-list">${auto.slice(0, 40).map((x) => itemHTML(x, t)).join("")}</ul></details>` : ""}` : ""}
+        ${auto.length ? `<details class="nw-box" data-k="auto"><summary>${L(`Automatic and law-firm notices (${auto.length})`, `Notices made by programs or sent by law firms (${auto.length})`)}</summary><p class="fine">${L("Kept apart: such texts are published in bulk whatever happens, so they are not counted in the news numbers.", "They are kept apart because such texts are sent out in bulk, whatever happens. They count for nothing in the score.")}</p><ul class="nw-list">${auto.slice(0, 40).map((x) => itemHTML(x, t, null, r.market)).join("")}</ul></details>` : ""}` : ""}
         <p class="fine nw-find">${L("Search further:", "Look for more yourself:")} <a href="https://news.google.com/search?q=${q}" target="_blank" rel="noopener noreferrer">Google News</a> · <a href="https://www.youtube.com/results?search_query=${q}&sp=CAI%253D" target="_blank" rel="noopener noreferrer">YouTube</a> · <a href="https://finance.yahoo.com/quote/${encodeURIComponent(yahoo(r))}/news" target="_blank" rel="noopener noreferrer">Yahoo Finance</a></p>
         <details class="nw-box" data-k="limits"><summary>${L("Sources and limits", "Where this comes from, and what it misses")}</summary><ul>${LIMITS.map(([p, q]) => L.li(p, q)).join("")}</ul></details></div>`;
       el.querySelectorAll("details[data-k]").forEach((d) => { if (open.has(d.dataset.k)) d.open = true; });
@@ -199,7 +198,7 @@
         const k = b.dataset.b, x = data(k === "100" ? NEWEST : 0), c = count(x), t = text(x), n = many(c.own + c.auto + c.follows, "headline"), size = many(t.length, "character"), short = x.missing.length > 0;
         const what = [`${many(c.own, "story or video", "stories and videos")}`, c.auto ? many(c.auto, "automatic notice") : "", c.follows ? `${c.follows.toLocaleString("en-US")} about what the fund follows` : ""].filter(Boolean).join(", ");
         const warn = short ? L(" <b>Not complete: a part could not be loaded. The text says so.</b>", " <b>A part is missing because it could not be loaded. The text says so too.</b>") : "";
-        if (k === "save") { save(`${id.replace(":", "_")}_news_${stamp(Date.now(), myZone()).slice(0, 10)}.txt`, t); tell(k, `Text file made: ${n}`, L(`Text file made: ${what}. It is in the browser's downloads.`, `The text file is made (${what}). Look for it in your downloads.`) + warn); return; }
+        if (k === "save") { save(`${id.replace(":", "_")}_news_${stamp(Date.now(), r.market).slice(0, 10)}.txt`, t); tell(k, `Text file made: ${n}`, L(`Text file made: ${what}. It is in the browser's downloads.`, `The text file is made (${what}). Look for it in your downloads.`) + warn); return; }
         const ok = await copy(t), long = t.length > 100000;
         if (ok) tell(k, `Copied: ${n}`, L(`Copied: ${what}; ${size}.${long ? ` Too long for some AI chats: then copy only the newest ${NEWEST}, or attach the text file.` : ""}`, `Copied: ${what} (${size}). Now paste it into your AI chat.${long ? ` If the chat says it is too long, copy only the newest ${NEWEST}, or save the text file and attach it.` : ""}`) + warn);
         else tell(k, "Not copied", L("The browser did not allow copying. Use \"Save as text file\".", "Your browser did not allow copying. Use the button \"Save as a text file\" instead."));

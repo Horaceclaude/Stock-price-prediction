@@ -1,7 +1,8 @@
 /* The two exchanges' trading days, from their own calendars: days without trading, half days and trading hours.
-     Hong Kong: HKEX circular CT/077/26 of 1 June 2026 (holidays and half days of 2027). Half days, with a morning session only, are
+     Hong Kong: HKEX circular CT/077/26 of June 1, 2026 (holidays and half days of 2027). Half days, with a morning session only, are
        the eves of Christmas, New Year and Lunar New Year (HKEX, trading hours of the securities market).
-     US: NYSE Group's holiday and early closings calendar for 2026, 2027 and 2028 (announced 23 December 2025). Nasdaq keeps the same days.
+     US: NYSE Group's holiday and early closings calendar for 2026, 2027 and 2028 (announced December 23, 2025). Nasdaq keeps the same days.
+   Past half days, from December 2021 on: the charts show five years of daily bars (the same exchanges' lists for those years).
    2028 to 2045: worked out from the exchanges' fixed rules by scripts/make_calendar.js, which gives every official day of 2022-2027 too.
    An exchange can still add a special closing (a day of mourning, a storm): the live prices then show that nobody trades. */
 (function (root) {
@@ -48,7 +49,8 @@
       "2045-01-02 2045-01-16 2045-02-20 2045-04-07 2045-05-29 2045-06-19 2045-07-04 2045-09-04 2045-11-23 2045-12-25"),
   };
   const HALF = {
-    HK: days("2026-12-24 2026-12-31 2027-02-05 2027-12-24 2027-12-31 " +
+    HK: days("2021-12-24 2021-12-31 2022-01-31 2024-02-09 2024-12-24 2024-12-31 2025-01-28 2025-12-24 2025-12-31 2026-02-16 " +
+      "2026-12-24 2026-12-31 2027-02-05 2027-12-24 2027-12-31 " +
       "2028-01-25 " +
       "2029-02-12 2029-12-24 2029-12-31 " +
       "2030-12-24 2030-12-31 " +
@@ -64,7 +66,8 @@
       "2043-02-09 2043-12-24 2043-12-31 " +
       "2044-01-29 " +
       "2045-02-16"),
-    US: days("2026-12-24 2027-11-26 " +
+    US: days("2022-11-25 2023-07-03 2023-11-24 2024-07-03 2024-11-29 2024-12-24 2025-07-03 2025-11-28 2025-12-24 2026-11-27 " +
+      "2026-12-24 2027-11-26 " +
       "2028-07-03 2028-11-24 " +
       "2029-07-03 2029-11-23 2029-12-24 " +
       "2030-07-03 2030-11-29 2030-12-24 " +
@@ -93,6 +96,13 @@
     return market === "HK" ? { open: OPEN, close: h ? 720 : 960, end: h ? 730 : 970, lunch: h ? null : [720, 780], half: h }
       : { open: OPEN, close: h ? 780 : 960, end: h ? 780 : 960, lunch: null, half: h };
   }
-  const API = { holiday, half, hours, closed: (date, market) => weekend(date) || holiday(date, market) };
+  // what a page says about a half day, [Pro, Plain]; null on any other day. open: it has not closed yet
+  const EARLY = { HK: "12:00 noon Hong Kong time", US: "1:00 p.m. New York time" };
+  const halfText = (date, market, open) => (half(date, market) ? [`Half day: the market ${open ? "closes" : "closed"} at ${EARLY[market]}`, `A short trading day: the stock market ${open ? "closes" : "closed"} at ${EARLY[market]}`] : null);
+  // how long after the close the full update starts, in minutes, and its time of a day (minutes after midnight on the exchange's
+  // clock): 16:40 and 16:25, on a half day 12:40 and 13:25, as in scripts/live_keeper.py (a test compares them day by day)
+  const UPDATE_AFTER = { HK: 40, US: 25 };
+  const updateAt = (date, market) => hours(date, market).close + UPDATE_AFTER[market];
+  const API = { holiday, half, hours, halfText, updateAt, closed: (date, market) => weekend(date) || holiday(date, market) };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else root.CALENDAR = API;
 })(typeof window !== "undefined" ? window : this);

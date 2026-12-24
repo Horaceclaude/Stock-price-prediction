@@ -3,13 +3,13 @@
 (function () {
   "use strict";
   const L = window.L;
-  function uncTitle(u, etf) {   // Eq 89: what the uncertainty rating is made of; [Pro, Plain]
+  function uncTitle(u, etf, hidden) {   // Eq 89: what the uncertainty rating is made of; [Pro, Plain]
     const p = u.parts || {}, pc = (x) => (x == null ? "n/a" : "±" + Math.round(Math.expm1(x) * 100) + "%");
-    const pv = p.price == null ? "n/a" : Math.round(p.price * 100) + "%", mk = p.market == null ? "n/a" : Math.round(Math.expm1(2 * p.market) * 100) + "%";
-    if (etf) return ["Uncertainty of this fund's outcome (Eq 89). An ETF has no value estimate, so this is its annualised price volatility (" + pv + "). Higher uncertainty lowers the confidence and the suggested position size.",
+    const pv = p.price == null ? "n/a" : Math.round(p.price * 100) + "%", mk = hidden || p.market == null ? "n/a" : Math.round(Math.expm1(2 * p.market) * 100) + "%";
+    if (etf) return ["Uncertainty of this fund's outcome (Eq 89). An ETF has no value estimate, so this is its annualized price volatility (" + pv + "). Higher uncertainty lowers the confidence and the suggested position size.",
       "How uncertain this fund's outcome is. An ETF has no value estimate, so this is its typical yearly price swing (volatility " + pv + "). Higher uncertainty lowers the confidence and the suggested position size."];
-    return ["Width of the range of plausible values (Eq 89). Dispersion between valuation models: " + pc(p.models) + "; gap between price and fair value: " + mk + (p.market == null ? "" : " (larger over smaller)") + "; price volatility adds " + pc(p.price) + ". Higher uncertainty lowers the confidence and the suggested position size.",
-      "How wide the range of sensible values is. Value models disagree by " + pc(p.models) + "; the price and the fair value differ by " + mk + (p.market == null ? "" : " (the larger above the smaller)") + "; yearly price swings add " + pc(p.price) + ". Higher uncertainty lowers the confidence and the suggested position size."];
+    return ["Width of the range of plausible values (Eq 89). Dispersion between valuation models: " + pc(p.models) + "; gap between price and fair value: " + mk + (hidden || p.market == null ? "" : " (larger over smaller)") + "; price volatility adds " + pc(p.price) + ". Higher uncertainty lowers the confidence and the suggested position size.",
+      "How wide the range of sensible values is. Value models disagree by " + pc(p.models) + "; the price and the fair value differ by " + mk + (hidden || p.market == null ? "" : " (the larger above the smaller)") + "; yearly price swings add " + pc(p.price) + ". Higher uncertainty lowers the confidence and the suggested position size."];
   }
   const app = document.getElementById("app");
   const C = window.PAGECORE;
@@ -28,7 +28,7 @@
   // ---------------------------------------------------------------- helpers
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const isNum = (x) => typeof x === "number" && isFinite(x);
-  const pct = (x, d = 1, sign = false) => isNum(x) ? (sign && x > 0 ? "+" : "") + (x * 100).toFixed(d) + "%" : "–";
+  const pct = (x, d = 1, sign = false) => window.METRICS.pct(x, d, sign);      // the site's one rule for percentages (site/metrics.js)
   const num = (x, d = 2) => isNum(x) ? x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : "–";
   const money = (x, c, d = 2) => isNum(x) ? (c ? c + " " : "") + num(x, d) : "–";
   // a list row's price (or a quote for it) with the decimals of the stock's price step (site/metrics.js)
@@ -47,6 +47,7 @@
   const growthOn = () => vmode() === "growth";
   // a stock file seen through the chosen method: the rest of the site keeps reading r.scorecard and r.fair_value
   function viewStock(r) {
+    r = window.METRICS.honest(r);                 // no company value where the number of shares behind it can't be trusted
     if (!r || !growthOn() || !r.scorecard_growth) return r;
     return Object.assign({}, r, { scorecard: r.scorecard_growth, fair_value: r.fair_value_growth || r.fair_value,
       scorecard_cautious: r.scorecard, fair_value_cautious: r.fair_value, value_method: "growth" });
@@ -105,6 +106,7 @@
     year: ["simple.js", "fees.js", "invest.js"],
     company: ["simple.js", "experts.js", "pro.js"],
     score: ["simple.js", "equations.js", "school.js"],
+    math: ["simple.js", "newsmath.js", "quickgrade.js", "equations.js", "school.js"],
     quick: ["newsmath.js", "quickgrade.js", "livescore.js", "fees.js", "quicktrade.js", "quick.js"],
     learn: ["simple.js", "pro.js"],
   };
@@ -227,12 +229,12 @@
   const subLine = (x) => esc(x.m) + " · " + (x.t === "ETF" ? esc(String(x.sec || "ETF").replace(/^ETF: ?/, "ETF · ")) : esc(x.sec || "–"));
   // the price of a row: the newest one, and the change of its trading day; an old price is marked as such
   function priceCell(x) {
-    const by = state.live[x.m], qq = by && by.q && by.q[x.id], p = C.rowPrice({ p: x.p, pd: x.pd || ((state.meta || {}).price_dates || {})[x.m] || "" }, qq, by && by.h, window.LIVE ? window.LIVE.session(x.m) : null);
+    const by = state.live[x.m], qq = by && by.q && by.q[x.id], p = C.rowPrice({ m: x.m, p: x.p, pc: x.pc, pd: x.pd || ((state.meta || {}).price_dates || {})[x.m] || "" }, qq, by && by.h, window.LIVE ? window.LIVE.session(x.m) : null);
     const T1 = { live: ["Live quote, delayed", "The latest price, a little late"], lunch: ["Last trade before the lunch break", "The last price before the lunch break"], prov: ["Close, provisional", "The closing price, not final yet"], close: ["Official close", "The official closing price"], last: ["Last good price", "The last good price"], pre: ["Pre-market quote", "A price from before the opening"], post: ["After-hours quote", "A price from after the closing"] }[p.kind];
     const ex = p.extra ? [`; ${p.extra.kind === "pre" ? "pre-market" : "after hours"}: ${lp(x, p.extra.price)} (${pct(p.extra.ch, 1, true)}) at ${p.extra.at}`, `; ${p.extra.kind === "pre" ? "before the opening" : "after the closing"}: ${lp(x, p.extra.price)} (${pct(p.extra.ch, 1, true)}), from ${p.extra.at}`] : ["", ""];
     const when = p.clock ? [` at ${p.clock}`, `, from ${p.clock}`] : [x.pd ? ` of ${x.pd}` : "", x.pd ? ` of ${x.pd}` : ""];
     // no change to show: the price is a closing price; which day's is said instead
-    const day = x.pd && isNum(x.p) ? new Date(x.pd + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) : "";
+    const day = x.pd && isNum(x.p) ? L.date(x.pd) : "";
     return `<span${L.attr("title", T1[0] + when[0] + ex[0], T1[1] + when[1] + ex[1])}><span class="r-px">${p.kind === "last" ? "⚠ " : ""}${lp(x, p.price)}</span><span class="small r-ch">${C.thin(x) && !p.ch ? "no change" : change(p.ch) || (day ? `close, ${day}` : "–")}</span></span>`;
   }
   // a price that stands still because nobody trades says nothing about the risk or the chances: a warning takes the place of those numbers
@@ -396,8 +398,7 @@
       if (!document.body.contains(el)) return;
       const rows = G && G.rows ? state.index.filter((x) => !x.li).map((x) => [LS.row(x.id), x]).filter(([g, x]) => g && isNum(g.g) && !C.thin(x)).sort((a, b) => (b[0].g + (b[0].raw || 0) / 1000) - (a[0].g + (a[0].raw || 0) / 1000)).slice(0, 5) : [];
       if (!rows.length) { el.innerHTML = `<p class="muted small">${L("Quick-trade scores appear after the next update.", "The quick-trade scores appear after the next update.")}</p>`; return; }
-      const PILL = { Buy: "pill-total", Watch: "pill-warn", Avoid: "pill-na" };
-      const html = `<table class="rows short"><thead><tr><th>${L("Security", "Name")}</th><th class="num">Price</th><th class="num">Score</th><th>Label</th><th><span class="sr">Watchlist</span></th></tr></thead><tbody>${rows.map(([g, x]) => `<tr class="click" data-id="${esc(x.id)}"><td class="r-n"><a href="${C.stockHref(x.id, "trade")}"><b>${esc(x.s)}</b> ${esc(x.n)}</a><div class="muted small r-sub">${subLine(x)}</div></td><td class="num r-p" data-lp="${esc(x.id)}">${priceCell(x)}</td><td class="num r-s"><b>${g.g}</b></td><td class="r-r"><span class="pill ${PILL[g.v] || "pill-na"}">${esc(g.v)}</span></td><td class="r-w">${window.WATCH.button(x.id, x.n || x.s)}</td></tr>`).join("")}</tbody></table>
+      const html = `<table class="rows short"><thead><tr><th>${L("Security", "Name")}</th><th class="num">Price</th><th class="num">Score</th><th>Label</th><th><span class="sr">Watchlist</span></th></tr></thead><tbody>${rows.map(([g, x]) => `<tr class="click" data-id="${esc(x.id)}"><td class="r-n"><a href="${C.stockHref(x.id, "trade")}"><b>${esc(x.s)}</b> ${esc(x.n)}</a><div class="muted small r-sub">${subLine(x)}</div></td><td class="num r-p" data-lp="${esc(x.id)}">${priceCell(x)}</td><td class="num r-s"><b>${g.g}</b></td><td class="r-r">${LS.pill(g.v)}</td><td class="r-w">${window.WATCH.button(x.id, x.n || x.s)}</td></tr>`).join("")}</tbody></table>
         <p class="small"><a href="#/quick">${L("All quick trades, with target range and stop-loss", "See all quick trades, with target price and stop")}</a></p>`;
       fill(el, () => { el.innerHTML = html; el.style.minHeight = ""; });
     } catch (e) { el.innerHTML = `<p class="muted small">${L("Quick-trade scores could not be loaded.", "The quick-trade scores could not be loaded.")} <a href="#/quick">Quick trades</a></p>`; }
@@ -517,12 +518,12 @@
   // ------------------------------------------------------------------ a stock's page: the header, six tabs, one block of cards per tab
   let cur = null;                 // the stock's page that is open: { id, mode, tab, r, raw, box, drawn, goTo }
   const VM = (g) => (g ? "Growth-friendly" : "Cautious");
-  const longDay = (iso) => new Date(iso + "T12:00:00Z").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  const longDay = (iso) => L.date(iso, { weekday: 1, year: 1 });
   // "SIC73" and the like are code numbers of the US regulator: only shown in the Pro wording
   const groupLine = (r) => { const s = r.sector || "", g = r.peer_group || ""; return L(esc([s, g && g !== s ? "peer group " + g : ""].filter(Boolean).join(" · ")), esc(s || (/^SIC/.test(g) ? "" : g))); };
 
   function headHTML(r, raw) {
-    const sc = r.scorecard, u = sc.uncertainty ? uncTitle(sc.uncertainty, r.is_etf) : null, o = raw.scorecard_growth ? (growthOn() ? raw.scorecard : raw.scorecard_growth) : null;
+    const sc = r.scorecard, u = sc.uncertainty ? uncTitle(sc.uncertainty, r.is_etf, window.METRICS.valueUnknown(r)) : null, o = raw.scorecard_growth ? (growthOn() ? raw.scorecard : raw.scorecard_growth) : null;
     return `<div class="card head" id="stock-head">
       <div class="hd-top"><div class="hd-name"><h1>${esc(r.name)} <span class="muted">${esc(r.symbol)}</span></h1>
         <div class="muted small">${r.market === "HK" ? "Hong Kong · " + esc(r.symbol) + ".HK" : "United States · " + esc(r.symbol)} · ${r.is_etf ? "ETF · " + esc((r.etf || {}).category || "") : groupLine(r)}</div></div>
@@ -551,17 +552,19 @@
   const P = (r, x) => pxf(r, window.METRICS.snap(x, window.METRICS.step(r)));
   function priceHTML(r, p) {
     const hk = r.market === "HK", k = KIND[p.kind], x = p.extra, when = p.kind === "close" || (p.kind === "last" && !p.at) ? longDay(p.date) : p.kind === "prov" ? longDay(p.date) : esc(p.at);
-    const auction = hk ? ["closing auction, ends 16:08–16:10 HKT", "set in the closing auction, which ends 16:08–16:10 Hong Kong time"] : ["closing auction, 16:00 New York time", "set in the closing auction at 16:00 New York time"];
+    const upd = hk ? "16:40 HKT, on a half day 12:40" : "16:25 New York time, on a half day 13:25";
+    const hh = (window.CALENDAR && window.CALENDAR.half(r.price_date, r.market)) ? (hk ? "12:08–12:10" : "13:00") : hk ? "16:08–16:10" : "16:00";       // on a half day the auction comes earlier
+    const auction = hk ? [`closing auction, ends ${hh} HKT`, `set in the closing auction, which ends ${hh} Hong Kong time`] : [`closing auction, ${hh} New York time`, `set in the closing auction at ${hh} New York time`];
     return `<div class="px"><b class="px-now">${P(r, p.price)}</b> <b class="px-ch">${change(p.ch)}</b></div>
       <div class="small muted">${two(k)} · ${when}${p.source ? ` · Source: ${esc(p.source)}` : ""}</div>
       ${x ? `<div class="small">${two(KIND[x.kind])}: <b>${P(r, x.price)}</b> ${change(x.ch)} <span class="muted">${esc(x.at)}</span></div>` : ""}
       ${r.stale_days > 1 ? `<div class="small flag">${L(`price ${r.stale_days} days old`, `this price is ${r.stale_days} days old`)}</div>` : ""}
       <details class="small px-more"><summary>ⓘ ${L("About this price", "About this price")}</summary>
-        ${L.p(`Official close of ${esc(r.price_date)}: ${P(r, r.price)} (${auction[0]}). The change is measured against the previous trading day's close${x ? `, that of the ${x.kind === "pre" ? "pre-market" : "after-hours"} price against the close shown above it` : ""}.`,
-          `The official closing price of ${esc(r.price_date)} is ${P(r, r.price)}, ${auction[1]}. The change is since the closing price of the trading day before${x ? `; for the price ${x.kind === "pre" ? "before the opening" : "after the closing"} it is since the closing price above it` : ""}.`)}
+        ${L.p(`Official close of ${esc(longDay(r.price_date))}: ${P(r, r.price)} (${auction[0]}). The change is measured against the previous trading day's close${x ? `, that of the ${x.kind === "pre" ? "pre-market" : "after-hours"} price against the close shown above it` : ""}.`,
+          `The official closing price of ${esc(longDay(r.price_date))} is ${P(r, r.price)}, ${auction[1]}. The change is since the closing price of the trading day before${x ? `; for the price ${x.kind === "pre" ? "before the opening" : "after the closing"} it is since the closing price above it` : ""}.`)}
         ${p.source ? L.p(`Source: ${esc(p.source)}${p.readAt ? `; last read at ${esc(p.readAt)}` : ""}.`, `The price comes from ${esc(p.source)}${p.readAt ? `; this site last read it at ${esc(p.readAt)}` : ""}.`) : ""}
-        ${L.p(`Live quotes are delayed${hk ? " by at least 15 minutes" : ""}. The quick-trade score is recalculated with every price update in trading hours; the other ratings use official closing prices, recalculated by the full update after each close (16:40 HKT, 16:25 New York time).`,
-          `Live prices are a little late${hk ? " (at least 15 minutes)" : ""}. The quick-trade score is worked out again with every price update in trading hours; the other ratings use official closing prices, and the full update after each day's close (16:40 HKT, 16:25 New York time) works them out again.`)}
+        ${L.p(`Live quotes are delayed${hk ? " by at least 15 minutes" : ""}. The quick-trade score is recalculated with every price update in trading hours; the other ratings use official closing prices, recalculated by the full update after each close (${upd}).`,
+          `Live prices are a little late${hk ? " (at least 15 minutes)" : ""}. The quick-trade score is worked out again with every price update in trading hours; the other ratings use official closing prices, and the full update after each day's close (${upd}) works them out again.`)}
         <div id="price-check"></div></details>`;
   }
 
@@ -569,7 +572,10 @@
   function keyNumbers(r, p, lq) {
     const M = window.METRICS, d = p && p.d, n = d && d.c ? d.c.length - 1 : -1, w = (x) => M.price(r, x), tile = (a, b, v, s) => `<div class="stat"><div class="label">${L(a, b)}</div><div class="value">${v}</div>${s ? `<div class="muted small">${s}</div>` : ""}</div>`;
     const day = lq && lq.date > r.price_date && lq.session !== "pre", fresh = day && lq.high > 0 && lq.low > 0, out = [];
-    if (fresh) out.push(tile("Day range", "Lowest and highest today", `${w(lq.low)} – ${w(lq.high)}`)); else if (n >= 0) out.push(tile("Day range", "Lowest and highest that day", `${w(d.l[n])} – ${w(d.h[n])}`, longDay(isoDay(d.t[n]))));
+    // a half day is named, and a volume that nobody has reported (yet) is not "none"
+    const iso = day ? lq.date : n >= 0 ? isoDay(d.t[n]) : "", ht = iso ? (window.LIVE || window.CALENDAR).halfText(iso, r.market) : null, half = ht ? `<br>${L(ht[0], ht[1])}` : "";
+    const none = n >= 0 && (d.v[n] === null || d.v[n] === undefined || (ht && !day && !d.v[n] && d.h[n] === d.l[n])), bare = n >= 0 && (((p.close_only || []).includes(d.t[n])) || (none && d.h[n] === d.l[n]));
+    if (fresh) out.push(tile("Day range", "Lowest and highest today", `${w(lq.low)} – ${w(lq.high)}`)); else if (n >= 0) out.push(tile("Day range", "Lowest and highest that day", bare ? L("not reported", "not known") : `${w(d.l[n])} – ${w(d.h[n])}`, longDay(isoDay(d.t[n]))));
     const from = n >= 0 ? M.yearFrom(d.t) : -1;                  // the same window as the signals card
     if (from >= 0) { let lo = Infinity, hi = -Infinity; for (let i = from; i <= n; i++) { lo = Math.min(lo, d.l[i]); hi = Math.max(hi, d.h[i]); }
       if (fresh) { lo = Math.min(lo, lq.low); hi = Math.max(hi, lq.high); }
@@ -577,15 +583,17 @@
       out.push(tile("52-week range", "Lowest and highest in a year", `${w(lo)} – ${w(hi)}`, now > 0 ? L(`${pct(now / hi - 1, 0, true)} from the high`, `now ${pct(now / hi - 1, 0, true)} from the highest`) : "")); }
     const before = day ? lq.prev : n >= 0 ? prevClose(r, d) : null;
     if (before > 0) out.push(tile("Previous close", "Closing price the day before", w(before)));
-    if (day && lq.volume > 0) out.push(tile("Volume today", "Shares traded today", compact(lq.volume), L("so far", "so far")));
-    else if (n >= 0) { const v = d.v[n]; out.push(tile("Volume", "Shares traded that day", v > 0 ? compact(v) : L("none", "none"), longDay(isoDay(d.t[n])))); }
+    if (day && lq.volume > 0) out.push(tile("Volume today", "Shares traded today", compact(lq.volume), L("so far", "so far") + half));
+    else if (day) out.push(tile("Volume today", "Shares traded today", L("not reported yet", "not known yet"), half.slice(4)));
+    else if (n >= 0) { const v = d.v[n]; out.push(tile("Volume", "Shares traded that day", none ? L("not reported yet", "not known yet") : v > 0 ? compact(v) : L("none", "none"), longDay(isoDay(d.t[n])) + half)); }
     const rc = r.shares_per_receipt, whole = isNum(r.market_cap);
     if (whole) out.push(tile("Market value", "What the whole company costs", compact(r.market_cap, r.currency), rc && rc !== 1 ? L(`last close; 1 US receipt (ADS) = ${rc} shares`, `at the last close. What you buy in the US is a receipt (ADS): one stands for ${rc} shares`) : L("at the last close", "at the last close")));
+    else if (M.valueUnknown(r)) out.push(tile("Market value and P/E", "What the whole company costs", L("not known", "not known"), M.valueWhy(r)));
     // price to earnings: the company's price over the profit of its last full year (both from its own reports)
-    const f = r.financials || {}, y = (f.years || []).slice(-1)[0], ni = y && isNum(y.net_income) ? y.net_income * (f.fx_to_trading || 1) : null;
-    if (whole && ni !== null && (r.market === "HK" || rc !== undefined)) out.push(tile("P/E, last full year", "Price compared with a year's profit (P/E)", ni > 0 ? `${(r.market_cap / ni).toLocaleString(undefined, { maximumFractionDigits: 1, minimumFractionDigits: 1 })}×` : L("n/a: loss", "none: it made a loss"), `${L("year to", "year to")} ${longDay(y.year)}`));
-    const dy = (r.forecast || {}).dividend_yield;
-    if (isNum(dy)) out.push(tile("Dividend yield", "Dividends a year", dy > 0 ? pct(dy, 1) : L("none", "none"), dy > 0 ? L("of the price", "of the price") : ""));
+    const f = r.financials || {}, y = (f.years || []).slice(-1)[0], fx = isNum(f.fx_to_trading) ? f.fx_to_trading : !f.currency || f.currency === r.currency ? 1 : null, ni = y && isNum(y.net_income) && fx ? y.net_income * fx : null;
+    if (whole && ni !== null) out.push(tile("P/E, last full year", "Price compared with a year's profit (P/E)", ni > 0 ? `${(r.market_cap / ni).toLocaleString(undefined, { maximumFractionDigits: 1, minimumFractionDigits: 1 })}×` : L("n/a: loss", "none: it made a loss"), `${L("year to", "year to")} ${longDay(y.year)}`));
+    const dv = M.dividends(r, p);
+    out.push(tile("Dividend yield", "Dividends a year", M.say(dv.say), dv.note[0] ? M.say(dv.note) : ""));
     const nx = (r.short_term || {}).next_results_date;
     if (nx) out.push(tile("Next results (expected)", "Next results come out around", esc(longDay(nx))));
     const gone = n < 0 ? `<p class="small muted">${p === undefined ? L("Price range and volume: unavailable, the price file could not be loaded.", "The highest, lowest and traded numbers are not available right now: the price file could not be loaded.") : L("Price range and volume: unavailable, no price history yet.", "The highest, lowest and traded numbers are not available yet: this site has no price history for it.")}</p>` : "";
@@ -611,12 +619,12 @@
         if (e.status !== 404) throw e;
         await loadIndex();
         if (stop()) return;
-        const same = state.index.filter((x) => x.s.toUpperCase() === C.normalise(id));      // "#/stock/0939" or "#/stock/aapl"
+        const same = state.index.filter((x) => x.s.toUpperCase() === C.normalize(id));      // "#/stock/0939" or "#/stock/aapl"
         if (same.length === 1 && same[0].id !== id) { location.replace(C.stockHref(same[0].id, tab)); return; }
         if (state.byId().get(id)) throw e;                  // the site covers it, only its file did not arrive
         setTitle("Not covered"); await notFound(box, id, stop); return;
       }
-      state.stocks[id] = r;
+      state.stocks[id] = r = window.METRICS.honest(r);
     }
     if (stop()) return;
     const raw = r;
@@ -806,7 +814,7 @@
       el.innerHTML = `<div class="grid g2">
         <div class="card" id="year-card"><h2>${L("1-year forecast", "The next year")}</h2>
           <div class="grid g4" style="grid-template-columns:repeat(2,1fr)">
-            <div class="stat"><div class="label">${T("expected_return", "Expected total return", "Average expected result (with dividends)")} ${TOTAL_BADGE}</div><div class="value ${cls(fc.expected_total_return)}">${pct(fc.expected_total_return, 1, true)}</div><div class="muted small">${L("price", "price change")} ${pct(fc.expected_price_return, 1, true)} + ${T("dividend", "dividend yield", "dividends")} (${pct(fc.dividend_yield, 1)})</div></div>
+            <div class="stat"><div class="label">${T("expected_return", "Expected total return", "Average expected result (with dividends)")} ${TOTAL_BADGE}</div><div class="value ${cls(fc.expected_total_return)}">${pct(fc.expected_total_return, 1, true)}</div><div class="muted small">${L("price", "price change")} ${pct(fc.expected_price_return, 1, true)} + ${T("dividend", "dividend yield", "dividends")} (${window.METRICS.dividends(r).status === "unknown" ? L("not known", "not known") : pct(fc.dividend_yield, 1)})</div></div>
             <div class="stat"><div class="label">${T("median_price", "Median target price", "Middle price in a year")} ${PRICE_BADGE}</div><div class="value">${pxf(r, qn["0.5"])}</div><div class="muted small">${pct(qn["0.5"] / r.price - 1, 1, true)} ${L(`vs the last close (${esc(closeDay)})`, `compared with the last closing price (${esc(closeDay)})`)}</div></div>
             <div class="stat"><div class="label">${L("Probability of a higher price", "Chance the price is higher in a year")} ${PRICE_BADGE}</div><div class="value">${pct(fc.prob_price_up, 0)}</div></div>
             <div class="stat"><div class="label">${L("Probability of outperforming", "Chance of doing better than")} ${T("cash", "cash", "a safe deposit")} (${pct(fc.risk_free, 1)}) ${TOTAL_BADGE}</div><div class="value">${pct(fc.prob_beat_cash, 0)}</div></div>
@@ -837,7 +845,7 @@
       <div class="card" id="fan-card"><h2>${L("1-year price distribution: fan chart", "Where the price could go: 1-year fan chart")}</h2><div id="fan"></div>
         ${L.p("Reading guide: the central line is the median path; darker bands contain more probable outcomes, lighter bands less probable but possible ones. A wider fan means greater forecast uncertainty.",
           "How to read it: the line in the middle is the most typical path; darker bands are more likely, lighter bands less likely but possible. The wider the fan, the less certain the future.", "small")}
-        <p class="small muted">${fc.fan.length ? L(`Simulated from ${(fc.n_paths || 0).toLocaleString()} paths: GJR-GARCH volatility with fat-tailed shocks, jumps and calm/stressed regimes, centred on the Bayesian expected return. Dividends are deducted from the price path.`,
+        <p class="small muted">${fc.fan.length ? L(`Simulated from ${(fc.n_paths || 0).toLocaleString()} paths: GJR-GARCH volatility with fat-tailed shocks, jumps and calm/stressed regimes, centered on the Bayesian expected return. Dividends are deducted from the price path.`,
           `Made from ${(fc.n_paths || 0).toLocaleString()} simulated futures. They allow for bumpy and calm times, sudden jumps and rare very big moves, and start from the expected return on this page. Dividends are taken out of the price, because the share price drops when a dividend is paid.`) : ""}</p></div>
         <div class="card" id="built-card"><h2>${L("Construction of the expected return", "How the expected return was built")}</h2>
           ${L.p("Prior: the return required for this level of risk. It is then updated with each model's view, weighted by the demonstrated reliability of that type of view.",
@@ -876,7 +884,7 @@
       if (window.NEWS) window.NEWS.render(el.querySelector("#news-card"), me.r);
       const ex = el.querySelector("#experts-card");
       await window.EXPERTS.stockCard(ex, me.r);
-      if (!ex.innerHTML.trim()) ex.innerHTML = `<div class="card"><h2>${L("YouTube & news views", "What YouTube and the news say")}</h2><p class="muted">${L("No mention of this security in the monitored channels and headlines lately.", "The channels and news sites we follow have not said anything about it lately.")} <a href="#/experts">${L("All views", "See everything they said")}</a></p></div>`;
+      if (!ex.innerHTML.trim()) ex.innerHTML = `<div class="card"><h2>${L("YouTube & news views", "What YouTube and the news say")}</h2><p class="muted">${L("No mention of this security lately by the sources of the YouTube & news page.", "The sources on our YouTube & news page have not said anything about it lately.")} <a href="#/experts">${L("All views", "See everything they said")}</a></p></div>`;
     },
     company(el, me) {
       const { r, raw } = me, fc = r.forecast, ccy = r.currency, fv = r.fair_value || {};
@@ -891,7 +899,7 @@
             return L.p(`<b>Valuation method: ${VM(growthOn())}</b>${o ? ` · under the ${VM(!growthOn())} method: ${o}` : ""}.${g ? ` The DCF starts from free cash flow of ${g[0]} a year, growing ${g[1]} a year for ${g[2]} years before fading to ${g[3]}, discounted at ${g[4]} a year (Cautious method: ${g[5]}).` : ""} Change the method on the <a href="#vm-card">Score tab</a>.`,
               `<b>Value method: ${VM(growthOn())}</b>${o ? ` · with the ${VM(!growthOn())} method: ${o}` : ""}.${g ? ` Its cash-flow value starts from ${g[0]} a year, growing ${g[1]} a year for ${g[2]} years and then slowing to ${g[3]}, turned into today's money at ${g[4]} a year (Cautious method: ${g[5]}).` : ""} Change it on the <a href="#vm-card">Score tab</a>.`, "small"); })()}
           ${fv.value ? `<div class="stat"><div class="label">${L("Weighted fair value", "Average value of the methods (weighted)")}</div><div class="value">${money(fv.value, ccy)}</div><div class="${cls(fv.upside)}">${pct(fv.upside, 1, true)} ${L("vs price", "compared with the price")}</div>
-            ${isNum(fv.upside_vs_market) ? `<div class="muted small">${L(`${pct(fv.upside_vs_market, 1, true)} relative to the typical ${esc(r.market)} stock (median gap ${pct(Math.exp(fv.market_median_gap) - 1, 0, true)}); the scorecard uses this relative figure.`, `${pct(fv.upside_vs_market, 1, true)} compared with the typical ${esc(r.market)} stock, whose value is usually ${pct(Math.exp(fv.market_median_gap) - 1, 0, true)} from its price; the score uses this comparison.`)}</div>` : ""}</div>` : `<p class="muted">${L("Insufficient financial data for a fair value.", "We don't have enough company numbers to work out a value.")}</p>`}
+            ${isNum(fv.upside_vs_market) ? `<div class="muted small">${L(`${pct(fv.upside_vs_market, 1, true)} relative to the typical ${esc(r.market)} stock (median gap ${pct(Math.exp(fv.market_median_gap) - 1, 0, true)}); the scorecard uses this relative figure.`, `${pct(fv.upside_vs_market, 1, true)} compared with the typical ${esc(r.market)} stock, whose value is usually ${pct(Math.exp(fv.market_median_gap) - 1, 0, true)} from its price; the score uses this comparison.`)}</div>` : ""}</div>${window.METRICS.debtAsZero(r) ? L.p(...window.METRICS.DEBT.value, "small flag") : ""}` : window.METRICS.valueUnknown(r) ? `<p class="muted">${window.METRICS.valueWhy(r)}.</p>` : `<p class="muted">${L("Insufficient financial data for a fair value.", "We don't have enough company numbers to work out a value.")}</p>`}
           <table style="margin-top:10px"><thead><tr><th>${L("Model", "Method")}</th><th class="num">${L("Value per share", "Value of one share")}</th><th class="num">${L("Weight", "Its share in the average")}</th></tr></thead><tbody>
           ${Object.entries(fv.models || {}).map(([k, v]) => { const n = { dcf: ["Discounted cash flow (Eq 6)", "Future cash, in today's money (Eq 6)"], residual_income: ["Residual income (Eq 8)", "What it owns plus extra profits (Eq 8)"], ddm: ["Dividend discount (Eq 7)", "Future dividends, in today's money (Eq 7)"], multiples: ["Peer multiples (Eq 10)", "Priced like similar companies (Eq 10)"] }[k] || [k, k];
             return `<tr><td>${L(esc(n[0]), esc(n[1]))}</td>
@@ -924,12 +932,14 @@
       el.innerHTML = `
       <div class="card" id="score-card"><h2>${L("Scorecard", "Score, point by point")}: ${num(sc.score, 1)} / 100</h2>
         ${C.limited(sc) ? L.p(...C.limited(sc)) : ""}
+        ${r.old_score ? L.p("This score still contains points worked out with a company value that may be wrong. The next update of the data works it out again without that value.", "Some points in this score come from a company value that may be wrong. The next update of the data works the score out again without it.", "small flag") : ""}
         ${sc.sections.map((s) => `<h3>${esc(s.section)} <span class="grade g-${window.SIMPLE.grade(s.score / s.max)}"><b>${window.SIMPLE.grade(s.score / s.max)}</b></span> <span class="muted small">${num(s.score, 1)} / ${s.max}${s.data_available < 1 ? L(` · data for ${pct(s.data_available, 0)} of points (rescaled)`, ` · we had data for ${pct(s.data_available, 0)} of these points (the rest is scaled up)`) : ""}</span></h3>
           <div class="small muted">${window.PLAIN.both(window.PLAIN.SECTION_PLAIN[s.section])}</div>
           <div class="bar"><span style="width:${(s.score / s.max * 100).toFixed(1)}%"></span></div>
           <table class="small" style="margin-top:6px"><tbody>${s.criteria.map((c) => {
+            const q = window.METRICS.roe(r), empty = window.METRICS.ROE_POINTS.includes(c.criterion) && !q.ok && q.value !== null && isNum(c.points);      // points from a ROE that says nothing
             const k = window.PLAIN.CRITERIA[c.criterion], d = window.WORDS ? window.WORDS.crit(c.criterion, c.description) : [c.description, c.description];
-            return `<tr><td>${k ? L(esc(k[0]), esc(k[1])) : esc(c.description)}<div class="muted" style="font-size:12px">${L(esc(d[0]), esc(d[1].replace(/\s*\(Eq [^)]*\)/g, "")))}</div></td><td class="num" style="white-space:nowrap">${c.points === null ? `<span class="muted">${L("no data", "no data")}</span>` : num(c.points, 1) + " / " + c.max}</td></tr>`;
+            return `<tr><td>${k ? L(esc(k[0]), esc(k[1])) : esc(c.description)}<div class="muted" style="font-size:12px">${L(esc(d[0]), esc(d[1].replace(/\s*\(Eq [^)]*\)/g, "")))}</div>${empty ? `<div class="flag" style="font-size:12px">${L(`Its return on equity is ${q.say[0]}, so don't rely on these points.`, `Its return on shareholders' money is ${q.say[1]}, so don't rely on these points.`)}</div>` : ""}</td><td class="num" style="white-space:nowrap">${!isNum(c.points) ? `<span class="muted">${L("no data", "no data")}</span>` : num(c.points, 1) + " / " + c.max}</td></tr>`;
           }).join("")}</tbody></table>`).join("")}
         <p class="small">${Object.entries(window.PLAIN.RATING_PLAIN).map(([k, v]) => `<b>${esc(k)}</b>: ${window.PLAIN.both(v)}`).join("<br>")}</p>
         ${L.p("The label is a function of the score alone, as the whole number shown: Strong Buy 75–100, Buy 60–74, Hold 45–59, Reduce 30–44, Avoid 0–29. What the points cannot show limits the score itself: at most 74 when the probability of outperforming cash is below 55% or a red flag is raised; at most 59 when the expected return does not exceed cash, for leveraged and inverse funds, and when it traded on fewer than 30 of the last 60 days; at most 29 when it traded on fewer than 6 of them, or when both the distress and the manipulation flags are raised.",
@@ -938,10 +948,10 @@
         ${r.is_etf ? "" : `<div class="card" id="vm-card"><h2>${L("Valuation method", "Which value method?")}</h2>${valueSwitch(!!raw.scorecard_growth)}</div>`}
       <div class="card" id="methods-card"><h2>${L(`All ${window.EQUATIONS.length} methods: results for ${esc(r.symbol)}`, `All ${window.EQUATIONS.length} methods for ${esc(r.symbol)}, in plain words`)}</h2>
         ${window.SIMPLE.coverageLine(r)}
-        <p class="small">📘 <a href="#/maths/${encodeURIComponent(r.id)}">${L(`Derivations step by step, using ${esc(r.symbol)}'s own figures`, `Learn how these numbers are calculated, step by step, using ${esc(r.symbol)}'s own figures`)}</a>.</p>
+        <p class="small">📘 <a href="#/math/${encodeURIComponent(r.id)}">${L(`Derivations step by step, using ${esc(r.symbol)}'s own figures`, `Learn how these numbers are calculated, step by step, using ${esc(r.symbol)}'s own figures`)}</a>.</p>
         <details><summary class="expand">${L(`Show every method and its result for ${esc(r.symbol)}`, `Show every method and what it says about ${esc(r.symbol)}`)}</summary>
-        ${L.p(`Each row gives the method, its result for this ${r.is_etf ? "fund" : "stock"}, and (behind "show the maths") the formula and its source.`,
-          `Each line says what the method checks, what it found for this ${r.is_etf ? "fund" : "stock"}, and (behind "show the maths") the formula and its source.`, "small")}
+        ${L.p(`Each row gives the method, its result for this ${r.is_etf ? "fund" : "stock"}, and (behind "show the math") the formula and its source.`,
+          `Each line says what the method checks, what it found for this ${r.is_etf ? "fund" : "stock"}, and (behind "show the math") the formula and its source.`, "small")}
         ${equationTable(r, ccy)}</details>
       </div>
       <div class="card" id="model-card"><details><summary class="expand">${L(`Model performance in the ${esc(r.market)} market`, `For the curious: how well the model did in the ${esc(r.market)} market`)}</summary>${trackTable(mm)}</details></div>
@@ -959,7 +969,7 @@
         ${e.leveraged_inverse && isNum(e.decay_1y) ? `<tr><td>${T("volatility_decay", "Volatility decay")} (Eq 80)</td><td>${L(`about ${pct(e.decay_1y, 0)} a year / ${pct(e.decay_1m, 1)} a month from daily resets if the index ends unchanged`, `about ${pct(e.decay_1y, 0)} a year / ${pct(e.decay_1m, 1)} a month lost from starting again every day, if the index ends where it started`)}</td></tr>` : ""}
         <tr><td>${T("beta", "Beta")} ${L(`to ${r.market === "HK" ? "the Hang Seng Index" : "the S&P 500"}`, `(how strongly it follows ${r.market === "HK" ? "the Hang Seng Index" : "the S&P 500"})`)}</td><td>${num((r.signals || {}).beta, 2)}</td></tr>
         <tr><td>${T("trading_cost", "Round-trip transaction cost", "Cost to buy and later sell")}</td><td>${pct(st.round_trip_cost, 2)}${r.market === "HK" ? L(" (no stamp duty on ETFs)", " (no stamp duty on ETFs)") : ""}</td></tr>
-        <tr><td>${T("volatility", "Annualised volatility (1-year forecast)", "Usual yearly swing (1-year forecast)")}</td><td>${pct(fc.volatility.sigma_1y, 0)}</td></tr>
+        <tr><td>${T("volatility", "Annualized volatility (1-year forecast)", "Usual yearly swing (1-year forecast)")}</td><td>${pct(fc.volatility.sigma_1y, 0)}</td></tr>
       </tbody></table>
       ${L.p("An ETF has no company accounts, so fair-value and accounting criteria don't apply. Its expected return starts from the return required for its market risk (beta); the cross-sectional stock model is not applied.",
         "A fund has no company accounts, so the value and accounts checks don't apply. Its expected return starts from what investors ask for its market risk (its beta), and the stock-ranking model is not used for it.", "small")}
@@ -989,7 +999,7 @@
       ${window.EQUATIONS.filter((e) => e.c === c).map((e) => {
         const v = res[String(e.n)] || { status: "not available" };
         const ub = (window.USED_BY || {})[e.n], ubp = (window.USED_BY_PLAIN || {})[e.n] || ub, st = (S.STATUS_TITLE || {})[v.status] || [v.status, v.status];
-        return `<tr><td>${e.n}</td><td><b>${L(esc(e.name), esc(e.np || e.name))}</b>${tierTag(e.n)}<div class="muted">${L(esc(e.pro || e.p || ""), esc(e.p || ""))}</div>${ub ? `<div class="small used-by">🏦 ${L(esc(ub), esc(ubp))}</div>` : ""}${lessonLink(e.n, r.id)}<details><summary class="small muted">${L("show the maths", "show the maths")}</summary><div class="mono">${esc(e.f)}</div><div class="small muted">Source: ${esc(e.src)}</div>${v.detail ? `<div class="small muted" style="margin-top:4px">${L("Technical detail:", "The numbers behind it:")}</div>${detailList(v.detail)}` : ""}</details></td>
+        return `<tr><td>${e.n}</td><td><b>${L(esc(e.name), esc(e.np || e.name))}</b>${tierTag(e.n)}<div class="muted">${L(esc(e.pro || e.p || ""), esc(e.p || ""))}</div>${ub ? `<div class="small used-by">🏦 ${L(esc(ub), esc(ubp))}</div>` : ""}${lessonLink(e.n, r.id)}<details><summary class="small muted">${L("show the math", "show the math")}</summary><div class="mono">${esc(e.f)}</div><div class="small muted">Source: ${esc(e.src)}</div>${v.detail ? `<div class="small muted" style="margin-top:4px">${L("Technical detail:", "The numbers behind it:")}</div>${detailList(v.detail)}` : ""}</details></td>
           <td><span${L.attr("title", st[0], st[1])}>${S.STATUS_ICON[v.status] || ""}</span> ${S.explain(e.n, v, r)}</td><td class="num">${eqValue(e.n, v, ccy)}</td></tr>`;
       }).join("")}</tbody></table>`).join("");
   }
@@ -999,7 +1009,7 @@
   }
   function lessonLink(n, id) {
     const l = window.SCHOOL && window.SCHOOL.lessonFor(n);
-    return l ? `<div class="small"><a href="#/maths/${encodeURIComponent(id || "")}/${l}">📘 ${L("Derivation step by step", "Learn it step by step")}</a></div>` : "";
+    return l ? `<div class="small"><a href="#/math/${encodeURIComponent(id || "")}/${l}">📘 ${L("Derivation step by step", "Learn it step by step")}</a></div>` : "";
   }
   function trackTable(mm) {
     if (!mm) return `<p class="muted">${L("No market model available.", "No model for this market yet.")}</p>`;
@@ -1061,15 +1071,15 @@
       ${toc([["m-now", L("The site today", "The site today")], ["m-steps", L("Methodology", "How the numbers are made, step by step")]].concat(cats.map((c, i) => ["m-c" + i, catName(c)])))}
       <div class="card" id="m-now"><h2>${L("The site today", "The site today")}</h2><div class="grid g4">
         ${stat("Securities covered", "Stocks and ETFs covered", (state.index || []).length.toLocaleString(), L(`US ${counts.US} · HK ${counts.HK} · incl. ${counts.ETF} ETFs`, `US ${counts.US} · HK ${counts.HK} · of which ETFs ${counts.ETF}`))}
-        ${stat("Last model run", "Last full update", esc(C.ownTime(meta.generated_utc)), isNaN(Date.parse(meta.generated_utc)) ? "" : C.ago(meta.generated_utc))}
+        ${stat("Last model run", "Last full update", esc(C.siteTime(meta.generated_utc)), isNaN(Date.parse(meta.generated_utc)) ? "" : C.ago(meta.generated_utc))}
         ${stat("Risk-free rate, 1 year", "Safe interest rate, 1 year", `US ${pct(rf.US, 2)} · HK ${pct(rf.HK, 2)}`)}
         ${stat("Coverage stage", "What is covered so far", meta.phase === "all" ? L("All listed stocks", "All listed stocks") : meta.phase === "phase1" ? L("Largest stocks (phase 1)", "The largest companies (first stage)") : esc(meta.phase || "–"))}</div>
         ${L.p("All figures come from a quantitative model on public data, refreshed after each market close; prices and quick-trade scores every few minutes while the market trades. Forecasts are probability intervals, not guarantees, and this is not investment advice. Short-horizon volatility intervals are validated on the <a href=\"#/track\">Track record</a> page; short-horizon direction is close to random.",
           "Every number on this site is worked out by a computer model from public data and is refreshed after each market close. Prices and quick-trade scores also change every few minutes while the market is open. The forecasts are ranges and odds, not promises, and this is not investment advice. How well the short-term ranges (how much prices swing) hold up is shown honestly on the <a href=\"#/track\">Track record</a> page; which way prices go in the short term is close to a coin flip.", "small")}</div>
       <div class="card" id="m-steps"><h2>${L("Methodology", "How it works, step by step")}</h2>
       <ol>
-        ${L.li("<b>Data (after each market close, free, no API keys):</b> prices from Yahoo Finance's public chart service (a Hong Kong day Yahoo drops again is kept from the night before; fund prices of 18 and 21 December 2026 come from HKEX's daily quotations); company announcements from SEC EDGAR and HKEXnews, with Hong Kong ex-dividend dates; US financial statements from SEC EDGAR (exact filing dates); HK statements from Yahoo plus HKEX results announcements (exact release times, report text); director dealings (HKEX), insider transactions (SEC), short selling (FINRA, HKEX, SFC), option-implied volatility (HKEX), interest rates (US Treasury, HKMA), factor returns (Kenneth French) and country risk (Damodaran).",
-          "<b>Collect the numbers (after each market close, free):</b> share prices from Yahoo Finance (when it loses a Hong Kong day it already had, the site keeps the one from the night before; the Hong Kong fund prices of 18 and 21 December 2026 come from the exchange's own daily file); official company news from the US regulator and the Hong Kong exchange, with the days Hong Kong dividends leave the price; US company accounts from the US regulator (SEC EDGAR, with the exact dates they came out); Hong Kong accounts from Yahoo and from the exchange's results announcements (exact times and the report text); what directors buy and sell (HKEX, SEC); how many shares are bet against (FINRA, HKEX, SFC); how much movement the options market expects (HKEX); interest rates (US Treasury, HKMA); styles of investing (Kenneth French); and country risk (Damodaran).")}
+        ${L.li("<b>Data (after each market close, free, no API keys):</b> prices from Yahoo Finance's public chart service (a Hong Kong day Yahoo drops again is kept from the night before; fund prices of December 18 and 21, 2026 come from HKEX's daily quotations); company announcements from SEC EDGAR and HKEXnews, with Hong Kong ex-dividend dates; US financial statements from SEC EDGAR (exact filing dates); HK statements from Yahoo plus HKEX results announcements (exact release times, report text); director dealings (HKEX), insider transactions (SEC), short selling (FINRA, HKEX, SFC), option-implied volatility (HKEX), interest rates (US Treasury, HKMA), factor returns (Kenneth French) and country risk (Damodaran).",
+          "<b>Collect the numbers (after each market close, free):</b> share prices from Yahoo Finance (when it loses a Hong Kong day it already had, the site keeps the one from the night before; the Hong Kong fund prices of December 18 and 21, 2026 come from the exchange's own daily file); official company news from the US regulator and the Hong Kong exchange, with the days Hong Kong dividends leave the price; US company accounts from the US regulator (SEC EDGAR, with the exact dates they came out); Hong Kong accounts from Yahoo and from the exchange's results announcements (exact times and the report text); what directors buy and sell (HKEX, SEC); how many shares are bet against (FINRA, HKEX, SFC); how much movement the options market expects (HKEX); interest rates (US Treasury, HKMA); styles of investing (Kenneth French); and country risk (Damodaran).")}
         ${L.li("<b>Point-in-time panel:</b> for every stock and month, features use only information that was public on that date.",
           "<b>No peeking:</b> for every stock and month, only facts that were public on that day are used. Example: a result published in March can't be used to \"predict\" February.")}
         ${L.li("<b>Cross-sectional models per market:</b> a signal is admitted only if its information coefficient has a Newey-West t-statistic above 3 in the training data <i>and</i> the sign established by published research (an economic prior fixed in advance). Company size and trading volume are never used: with free data (today's constituents followed backwards) they mostly measure survivorship bias. Fama-MacBeth, elastic net, gradient-boosted trees and a neural network are combined by out-of-sample accuracy (Bates-Granger) and validated walk-forward.",
@@ -1080,7 +1090,7 @@
           "<b>Mix the opinions (Black-Litterman)</b>: start from the return investors normally require and add each model's opinion, as much as it earned on data it had not seen. <b>Simulate (Monte Carlo)</b>: turn that into thousands of possible futures for the next year.")}
         ${L.li("<b>Scorecard, rating and position size</b> follow the fixed rules shown on each stock page.",
           "<b>Score, rating and how much to buy</b> follow fixed rules, shown on each share's page.")}
-        ${L.li("<b>Short horizon (1 day to 1 month):</b> GJR-GARCH-t, GARCH-t, HAR and EWMA volatility forecasts are each evaluated on the last two years out of sample (QLIKE loss) and combined with the weights they earned; Hong Kong stocks with listed options also use near-month implied volatility. Paths are simulated from each stock's own past standardised daily shocks (filtered historical simulation), retaining their minimum, which gives the margin-call probability for the leverage check. For US stocks and ETFs, a fifth, forward-looking model multiplies the VIX (the options market's 30-day forecast for the market) by the stock's beta and adds its own volatility; it receives weight only if it forecast better out of sample.",
+        ${L.li("<b>Short horizon (1 day to 1 month):</b> GJR-GARCH-t, GARCH-t, HAR and EWMA volatility forecasts are each evaluated on the last two years out of sample (QLIKE loss) and combined with the weights they earned; Hong Kong stocks with listed options also use near-month implied volatility. Paths are simulated from each stock's own past standardized daily shocks (filtered historical simulation), retaining their minimum, which gives the margin-call probability for the leverage check. For US stocks and ETFs, a fifth, forward-looking model multiplies the VIX (the options market's 30-day forecast for the market) by the stock's beta and adds its own volatility; it receives weight only if it forecast better out of sample.",
           "<b>The next day to a month:</b> four models of how bumpy prices will be (GJR-GARCH, GARCH, HAR and EWMA) are each tested on two years of days they had not seen, and the better ones count more. Hong Kong shares with options also use how much movement the options market expects soon. Thousands of short price paths are then drawn from each share's own past daily moves, keeping their lowest point, which gives the chance of a margin call in the leverage check. For US shares and funds a fifth model looks ahead: the VIX (the options market's 30-day forecast for the whole market) times how strongly the share follows the market, plus its own swings; it counts only if it forecast better in the honest test.")}
         ${L.li("<b>Data gaps:</b> when an input is missing, fallbacks are applied first: SEC tags selected year by year, revenue from alternative fields or the company's own announcement, shorter estimation windows, EWMA-filtered shocks, annual instead of half-yearly surprises. A method that cannot apply (e.g. a bankruptcy score for a bank) is marked \"not applicable\" with the reason, never imputed.",
           "<b>When something is missing:</b> the site first tries other sources: other lines of the SEC accounts, sales from the company's own announcement, a shorter history, simpler ways to measure swings, yearly instead of half-yearly surprises. If a method really can't be used (for example, a bankruptcy test made for factories, on a bank), it says \"doesn't apply\" and why. It never guesses.")}
@@ -1097,12 +1107,12 @@
       ${L.p("Banks' proprietary models are confidential and cannot be replicated exactly. This site uses the published versions that banks, regulators and funds developed or adopted: J.P. Morgan's RiskMetrics, the Basel Committee's Expected Shortfall and traffic-light backtest, the Federal Reserve's stress-testing approach, Moody's KMV default model, MSCI Barra-style risk decomposition, Goldman Sachs' Black-Litterman, and peer-reviewed factor and machine-learning research used by quantitative funds such as AQR. Every equation below carries a label:",
         "Banks keep their own models secret, so no website can copy them exactly. This site uses the published versions that banks, regulators and funds built or use: J.P. Morgan's RiskMetrics, the Basel Committee's Expected Shortfall and traffic-light test, the Federal Reserve's stress tests, Moody's KMV default model, MSCI Barra-style risk splits, Goldman Sachs' Black-Litterman, and tested university research used by computer-run funds such as AQR. Every equation below has a label:", "small")}
       <ul class="small">${Object.entries(window.TIER_INFO || {}).map(([k, i]) => `<li>${i.icon} <b>${L(esc(i.label), esc(i.plabel || i.label))}</b> (${cnt(k)}): ${L(esc(i.text), esc(i.ptext || i.text))}</li>`).join("")}</ul>
-      ${L.p('Sophistication is not an objective in itself: a model earns weight in the forecasts only by forecasting better out of sample. Every equation links to a step-by-step derivation (<a href="#/maths">Learn the maths</a>).',
-        'Being advanced isn\'t the goal in itself: a model only gets a say in the forecasts if it forecasts better on data it had not seen. Every equation links to a lesson that works it out step by step (<a href="#/maths">Learn the maths</a>).', "small")}
+      ${L.p('Sophistication is not an objective in itself: a model earns weight in the forecasts only by forecasting better out of sample. Every equation links to a step-by-step derivation (<a href="#/math">Learn the math</a>).',
+        'Being advanced isn\'t the goal in itself: a model only gets a say in the forecasts if it forecasts better on data it had not seen. Every equation links to a lesson that works it out step by step (<a href="#/math">Learn the math</a>).', "small")}
       ${L.p("<b>Limitations:</b> no model forecasts prices exactly; free data has gaps (delisted stocks are missing, so backtests of the 1-year ranking model are upward-biased: see survivorship bias on the Track record page; some HK reports can't be parsed). Every gap is disclosed on the stock page rather than filled with assumptions.",
         "<b>What it can't do:</b> no model can predict prices exactly. Free data has gaps: companies that left the stock market are missing, so the past tests of the 1-year model look better than real life (see survivorship bias on the Track record page), and some Hong Kong reports can't be read by the computer. Every gap is shown on the share's page instead of being filled with guesses.", "small muted")}</div>
       ${cats.map((c, i) => `<details class="card tool" id="m-c${i}"><summary><span class="tool-t"><h2>${catName(c)}</h2><span class="small muted">${((n) => L(`${n} method${n === 1 ? "" : "s"}`, `${n} method${n === 1 ? "" : "s"}`))(window.EQUATIONS.filter((e) => e.c === c).length)}</span></span><span class="btn" aria-hidden="true"><span class="t-open">Open</span><span class="t-close">Close</span></span></summary><div class="card"><table class="small stack"><thead><tr><th>#</th><th>${L("Method", "What it does")}</th><th>${L("Rationale", "Why it is used")}</th><th>${L("Institutional use", "Who uses it")}</th><th>Source</th></tr></thead><tbody>
-        ${window.EQUATIONS.filter((e) => e.c === c).map((e) => `<tr><td>${e.n}</td><td><b>${L(esc(e.name), esc(e.np || e.name))}</b>${tierTag(e.n)}<div>${L(esc(e.pro || e.p || ""), esc(e.p || ""))}</div>${lessonLink(e.n, "")}<details><summary class="small muted">${L("show the maths", "show the maths")}</summary><div class="mono">${esc(e.f)}</div></details></td><td>${L(esc(e.why), esc(e.wp || e.why))}</td><td>${L(esc((window.USED_BY || {})[e.n] || ""), esc((window.USED_BY_PLAIN || {})[e.n] || (window.USED_BY || {})[e.n] || ""))}</td><td class="muted">${esc(e.src)}</td></tr>`).join("")}
+        ${window.EQUATIONS.filter((e) => e.c === c).map((e) => `<tr><td>${e.n}</td><td><b>${L(esc(e.name), esc(e.np || e.name))}</b>${tierTag(e.n)}<div>${L(esc(e.pro || e.p || ""), esc(e.p || ""))}</div>${lessonLink(e.n, "")}<details><summary class="small muted">${L("show the math", "show the math")}</summary><div class="mono">${esc(e.f)}</div></details></td><td>${L(esc(e.why), esc(e.wp || e.why))}</td><td>${L(esc((window.USED_BY || {})[e.n] || ""), esc((window.USED_BY_PLAIN || {})[e.n] || (window.USED_BY || {})[e.n] || ""))}</td><td class="muted">${esc(e.src)}</td></tr>`).join("")}
       </tbody></table></div></details>`).join("")}`;
   }
   async function trackPage(box) {
@@ -1125,7 +1135,7 @@
       <div class="card"><h2>${H(false)[1]}</h2>${ra(hk)}<h3>${D}</h3>${window.INVEST.shortTrack(hk)}</div>`;
   }
 
-  // ------------------------------------------------------------------ the frame around every page: menus, colours, where the reader is
+  // ------------------------------------------------------------------ the frame around every page: menus, colors, where the reader is
   const learnBtn = document.getElementById("learn-btn"), moreBtn = document.getElementById("more-btn");
   const MENUS = [[learnBtn, document.getElementById("learn-menu")], [moreBtn, document.getElementById("more-sheet")]];
   function menu(btn, on) { const m = MENUS.find(([b]) => b === btn)[1]; m.hidden = !on; btn.setAttribute("aria-expanded", on ? "true" : "false"); behind(!document.getElementById("more-sheet").hidden); }
@@ -1182,8 +1192,8 @@
   }
 
   // ------------------------------------------------------------------ router
-  const NAME = { home: "Stock rankings", quick: "Quick trades", experts: "YouTube & news", watch: "Watchlist", invest: "Invest my money", learn: "Beginner's guide", pro: "Think like a pro", maths: "Learn the maths", method: "Method & equations", track: "Track record", unknown: "Page not found" };
-  // a page's main heading stands before its content has arrived, on a grey place of about its size
+  const NAME = { home: "Stock rankings", quick: "Quick trades", experts: "YouTube & news", watch: "Watchlist", invest: "Invest my money", learn: "Beginner's guide", pro: "Think like a pro", math: "Learn the math", method: "Method & equations", track: "Track record", unknown: "Page not found" };
+  // a page's main heading stands before its content has arrived, on a gray place of about its size
   function titled(box, name) { box.innerHTML = `<h1>${name}</h1><div><div class="card skel" style="height:70vh"></div></div>`; return box.lastElementChild; }
   // "On this page": a link to every part with a heading
   function contents(el) {
@@ -1198,7 +1208,7 @@
     invest: async (box) => { const el = titled(box, "Invest my money"); await Promise.all([need("year"), loadIndex()]); await window.INVEST.investPage(el); },
     learn: async (box) => { const el = titled(box, "Beginner's guide"); await need("learn"); el.innerHTML = window.PLAIN.guide(window.SIMPLE.proGuide()); contents(el); },
     pro: async (box) => { const el = titled(box, "Think like a pro"); await need("company", "news"); await window.PRO.page(el); contents(el); },
-    maths: async (box, at) => { const el = titled(box, "Learn the maths"); await need("score"); await window.SCHOOL.page(el, at.arg); },
+    math: async (box, at) => { const el = titled(box, "Learn the math"); await need("math"); await window.SCHOOL.page(el, at.arg); },
     method: methodPage,
     track: trackPage,
     unknown: noPage,

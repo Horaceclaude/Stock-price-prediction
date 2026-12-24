@@ -80,7 +80,7 @@ NO_DATE = 270                                                   # no results for
 CALM = .6                                                       # the average result is never taken to be more than 0.6 of a typical day: what the calmest
                                                                 # stocks really made in the market's best weeks (Hong Kong, turn of the year: 0.57)
 # A Buy (70 or more) also needs: at least CONF confidence that the average result after costs is above zero (at the turn of the
-# year, with that time's market average or an ordinary week's, whichever is surer); a known results date that is not within the
+# year, both with that time's market average and with an ordinary week's); a known results date that is not within the
 # week; official filings that could be read, without bad news or a fall on results; and a market that is not itself
 # falling (index above -3% over 5 days). Otherwise the score stops at 69.
 CONF = .95
@@ -109,6 +109,15 @@ def mean(x, n):
     z = np.zeros((1, x.shape[1]))
     o = np.full(x.shape, np.nan, np.float32)
     o[n - 1:] = np.where(k[n - 1:] - np.vstack([z, k[:-n]]) == n, (c[n - 1:] - np.vstack([z, c[:-n]])) / n, np.nan)
+    return o
+
+
+def mean_known(x, n, least):
+    """like mean, over the values that are known; at least `least` of the n must be."""
+    ok, z = np.isfinite(x), np.zeros((1, x.shape[1]))
+    c, k = np.vstack([z, np.cumsum(np.where(ok, x, 0).astype(float), 0)]), np.vstack([z, np.cumsum(ok, 0)])
+    s, m, o = c[n:] - c[:-n], k[n:] - k[:-n], np.full(x.shape, np.nan, np.float32)
+    o[n - 1:] = np.where(m >= least, s / np.maximum(m, 1), np.nan)
     return o
 
 
@@ -162,14 +171,26 @@ def left_in_year(t, yr):
 
 
 # ---------------------------------------------------------------------- data
-def load(folder: Path, m: str) -> dict:
+def read_prices(folder: Path, m: str) -> tuple:
+    """(rows used, T, o, h, l, c, v, bare) of the export. As in the full update (engine/data/prices.py, volume_check): days on which the
+    exchange was closed are left out, and a volume that the source did not have is NaN, not 0. bare: only the close of the day is known
+    (open = high = low = close stand in for it), as for nearly every name on past Hong Kong half days."""
+    from engine.data.prices import volume_check
     z = np.load(folder / m / f"{m}_prices.npz")
-    meta = json.loads((folder / m / f"{m}_meta.json").read_text())
     T, c = z["T"].astype(int), z["c"].astype(np.float32)
     o, h, l = (np.where(z[k] > -32768, c * (1 + z[k] / 1e4), np.nan).astype(np.float32) for k in "ohl")
     h, l = np.fmax(h, np.fmax(o, c)), np.fmin(l, np.fmin(o, c))
     v = np.expm1(z["v"] / 2000.).astype(np.float32)
     v[~np.isfinite(c)] = np.nan
+    closed, unknown = volume_check(c, h, l, v, m)
+    v[unknown] = np.nan
+    bare = unknown & ~(h > l * (1 + 1e-6))
+    return (~closed, *(x[~closed] for x in (T, o, h, l, c, v, bare)))
+
+
+def load(folder: Path, m: str) -> dict:
+    used, T, o, h, l, c, v, bare = read_prices(folder, m)
+    meta = json.loads((folder / m / f"{m}_meta.json").read_text())
     x = np.log(c / lag(c, 1))                                  # a bad tick must not look like a fall and a rebound
     bad = (np.abs(x) > .6) & (np.abs(x + lead(x, 1)) < .15)
     for a in (o, h, l, c):
@@ -191,7 +212,8 @@ def load(folder: Path, m: str) -> dict:
     lows = np.stack([sofar(l, n, np.min) for n in (10, 20, 60, 250)])
     gap = (c - lows) / atr
     near = np.where(gap >= .25, gap, np.inf).min(0)            # nearest support, in typical days
-    tv = sofar(c * v, 20, np.median) / (1 if m == "US" else 7.8)
+    tv = sofar(c * v, 20, np.nanmedian) / (1 if m == "US" else 7.8)            # the days with a known volume
+    tv[~np.isfinite(sofar(c, 20, np.sum))] = np.nan
     since, k = np.full(c.shape, 999, np.int32), np.full(c.shape[1], 999)
     for t in range(len(c)):
         k = np.where(ann[t], 0, k + 1)
@@ -214,9 +236,9 @@ def load(folder: Path, m: str) -> dict:
     ir = np.r_[np.nan, np.diff(np.log(ip[at]))]
     D = dict(m=m, ids=np.array(ids), T=T, yr=yr, left=left_in_year(T, yr), o=o, h=h, l=l, c=c, A=atr, n=n, near=near, tv=tv, rsi=rsi, r5=c / lag(c, 5) - 1,
              r20=c / lag(c, 20) - 1, d20=c / mean(c, 20) - 1, r250=c / lag(c, 250) - 1, mom=lag(c, 21) / lag(c, 252) - 1, soon=soon, S=ok & ~etf[None],
-             E=ok & etf[None], mk=i5[at], up=hi / c - 1, dn=lo / c - 1, idx=idx)
+             E=ok & etf[None], mk=i5[at], up=hi / c - 1, dn=lo / c - 1, idx=idx, bare=bare)
     D["beta"] = beta(c, ir, etf)
-    D["rank"] = np.where((q := np.load(folder / m / f"{m}_ranks.npz")["rank3"]) == 255, np.nan, q / 200.).astype(np.float32)
+    D["rank"] = np.where((q := np.load(folder / m / f"{m}_ranks.npz")["rank3"][used]) == 255, np.nan, q / 200.).astype(np.float32)
     flags = us_flags(folder, D) if m == "US" else hk_flags(folder, D)
     D.update(cov=flags["cov"] | (m == "HK"), nodate=(since > NO_DATE) & ~soon & ~etf[None], res=(since <= 4) | last(flags["results"]), bad=last(flags["bad"]) | last(flags["dilute"]), other=last(flags["other"]))
     setups(D, v)
@@ -241,7 +263,7 @@ def setups(D, v):
     D["rs"] = rs
     width = sofar(c, 20, np.std) / m20                         # a quiet spell: the 20-day spread of prices close to its tightest in 120 days
     quiet = width <= sofar(width, 120, np.min) * 1.25
-    D["vr"] = v / lag(mean(v, 50), 1)
+    D["vr"] = v / lag(mean_known(v, 50, 40), 1)
     D["brk"] = (c >= lag(sofar(h, 50, np.max), 1)) & (np.nan_to_num(lag(quiet.astype(np.float32), 1)) > 0) & (D["vr"] >= MOMENT["break"][2])
     D["good"] = D["res"] & (D["r5"] >= .05) & ~D["bad"]
     D["dip"] = D["trend"] & (D["rsi2"] < 5) & (rs >= .7)
@@ -586,8 +608,8 @@ def score(D, o, tab, ev, se, cost, usual):
         win[z] = RG((np.array(KS), ag, eg), P, bounds_error=False, fill_value=None)(np.stack([ks[z], np.clip(n[z], .001, .1), np.clip(ev[z], eg[0], eg[-1])], 1))
     net = ev - cost
     P = dict(win=win, big=big, down=down, net=net, conf=norm.cdf(net / np.maximum(se, 1e-9)))
-    if usual[2].any():                                         # the turn of the year: it is enough to be sure with an ordinary week's market average (the better known one)
-        P["conf"] = np.maximum(P["conf"], np.where(usual[2][:, None], norm.cdf((usual[0] - cost) / np.maximum(usual[1], 1e-9)), 0))
+    if usual[2].any():                                         # the turn of the year: we must be sure with an ordinary week's market average too (few year-ends exist)
+        P["conf"] = np.minimum(P["conf"], np.where(usual[2][:, None], norm.cdf((usual[0] - cost) / np.maximum(usual[1], 1e-9)), 1))
     P.update(points(D, P))
     raw = np.round(sum(np.round(P[k], 2) for k in PARTS), 2)
     L = np.where(D["E"], low_flag(D, True), low_flag(D))

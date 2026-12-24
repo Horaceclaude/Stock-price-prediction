@@ -22,7 +22,7 @@ def packed(name, text):
     return b.getvalue()
 
 
-NOT_READY = packed("rp006.txt", '"No File Available Yet"\r\n')      # what the exchange sent before the file was out (23 Dec 2026), with HTTP 200
+NOT_READY = packed("rp006.txt", '"No File Available Yet"\r\n')      # what the exchange sent before the file was out (Dec 23, 2026), with HTTP 200
 
 
 def line(ser, group, cls, name, price, iv=None):
@@ -96,7 +96,7 @@ def test_the_list_of_classes_comes_from_the_exchange_and_has_a_copy(web, monkeyp
     rows = "".join(f"<tr><td>{i}</td><td>{100 + i}</td><td>Company&nbsp;{i}</td><td>{chr(65 + i // 26)}{chr(65 + i % 26)}X</td><td>1,000</td></tr>" for i in range(1, 121))
     got = hkex.option_classes(web({hkex.OPTION_LIST: [f"<table><tr><th>No.</th></tr>{rows}</table>".encode()]}))
     assert len(got) == 120 and got["ABX"] == 101
-    for i, broken in enumerate((None, b"<html>we are busy</html>")):      # no list, none stored: our own copy of 9 December 2026
+    for i, broken in enumerate((None, b"<html>we are busy</html>")):      # no list, none stored: our own copy of December 9, 2026
         own = hkex.option_classes(web({hkex.OPTION_LIST: [broken]}, f"empty{i}"))
         assert len(own) == 166 and own["TCH"] == 700 and own["CLI"] == 2628 and own["COL"] == 688
     monkeypatch.setattr(HT.time, "time", lambda: NOW + 30 * 86400)        # a month later the page is broken: the older good list wins

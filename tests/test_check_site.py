@@ -85,7 +85,7 @@ def test_a_live_job_that_does_not_run_is_found_the_same_trading_day():
     assert first == utc(2026, 12, 22, 17, 23) and len(bad) == 1 and "United States: the live prices and scores have had no update since 2026-12-22 09:" in bad[0] and not unknown
     both = world(utc(2026, 12, 23, 11, 23), live_until=dead)[0]
     assert len(both) == 2 and "Hong Kong" in both[0]
-    # dead since Christmas Eve's close: over the holidays nothing is missing; found on Monday, 28 December
+    # dead since Christmas Eve's close: over the holidays nothing is missing; found on Monday, December 28
     eve = utc(2026, 12, 25, 1)
     assert not any(world(t, live_until=eve)[0] for t in timers() if eve < t < utc(2026, 12, 28, 1))
     assert "Hong Kong" in world(utc(2026, 12, 28, 5, 23), live_until=eve)[0][0]

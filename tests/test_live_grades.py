@@ -217,7 +217,7 @@ def test_before_trading_and_shares_nobody_traded_yet(tmp_path):
 
 
 def test_a_share_nobody_traded_yet_cannot_become_a_buy(tmp_path):
-    """24 December 2026 is the first of the year's last trading days: the year's losers can become Buys, but only at a price of today."""
+    """December 24, 2026 is the first of the year's last trading days: the year's losers can become Buys, but only at a price of today."""
     root, date = site(tmp_path, end="2026-12-23"), "2026-12-24"
     first, = run(tmp_path, root, "US", date, ("09:35", quotes(root, "US", date, "09:35"), None))
     new = [m[1] for m in first["moves"] if m[3] == "Buy"]
@@ -378,7 +378,7 @@ def test_the_command_line_writes_the_file(tmp_path):
     r = subprocess.run([NODE, str(ROOT / "scripts" / "live_grades.js"), str(root), str(tmp_path / "live"), "US", str(now)], capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr
     res, doc = json.loads(r.stdout.strip().splitlines()[-1]), json.loads((live / "grades.json").read_text())
-    assert res["live"] == 57 and res["off"] is None and doc["version"] == 4 and doc["live"] == 1 and doc["generated"] == dt.datetime.fromtimestamp(now, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert res["live"] == 57 and res["off"] is None and doc["version"] == 5 and doc["live"] == 1 and doc["generated"] == dt.datetime.fromtimestamp(now, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     assert all(g["rk"][1] == 57 for g in doc["rows"].values())
     # a market without closing data is an error, not an empty file
     r = subprocess.run([NODE, str(ROOT / "scripts" / "live_grades.js"), str(root), str(tmp_path / "live"), "HK", str(now)], capture_output=True, text=True, timeout=120)

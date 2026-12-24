@@ -91,3 +91,20 @@ def test_every_action_is_told_in_both_wordings_with_the_same_numbers(tmp_path):
         a, b = t.split(SEP)
         assert re.findall(r"[\d.,]+\d", a) == re.findall(r"[\d.,]+\d", b) and "undefined" not in t and "null" not in t, t
     assert "HK$600" in js("newsrules", {"told": [act("raise", "UBS", **{"from": 550, "to": 600})], "market": "HK"}, tmp_path)[0]
+
+
+def test_an_upgrade_says_its_target_and_the_20_days_before_it_and_no_points_change(tmp_path):
+    """the target only when it is stated; the return ends with the last close before the day of the action, dividends taken off"""
+    d = path(end=END, year=.1, week=.01, noise=.004, spread=.01, seed=4)
+    days = [(dt.date(1970, 1, 1) + dt.timedelta(t)).isoformat() for t in d["t"]]
+    for k, days_ago, target in [("up", 0, {}), ("up", 2, {"from": 40, "to": 48}), ("down", 3, {"to": 31.5}), ("down", 6, {})]:
+        e, i = act(k, "UBS", days_ago, was="hold", now="buy" if k == "up" else "sell", **target), max(n for n, q in enumerate(days) if q < DAY(days_ago))
+        x, w = d["c"][i] / d["c"][i - 20] - 1, judge(tmp_path, [e], d)["US:AAA"]
+        want = f"{'+' if x > 0 else '−'}{abs(x) * 100:.1f}%"
+        day = lambda q: f"{dt.date.fromisoformat(q):%b} {int(q[8:])}"      # noqa: E731
+        for t in w["items"][0]["title"].split(SEP) + w["act"][k].split(SEP) + (w["cause"][1].split(SEP) if k == "down" else []):
+            assert want in t and f"close of {day(days[i - 20])} to close of {day(days[i])}, 2026" in t, t
+            assert ("US$" in t and (" given: US$48 (before: US$40)" in t or " given: US$31.50" in t)) if target else "no target" in t, t
+        assert (w["eq"]["up"], w["eq"]["down"]) == ((1, 0) if k == "up" else (0, 1))
+    short = {k: v[-15:] for k, v in d.items() if isinstance(v, list)}                                     # too few days: said, not guessed
+    assert js("newsmath", {"before": [[short["t"], short["c"], short["t"][-1]]]}, tmp_path)["before"] == [None]

@@ -10,12 +10,14 @@
      odds     0-25  chance of a gain after costs, average result after costs, chance of a rise of 8% or more
      news     0-10  5 is neutral; one formula from counted words, analysts' actions, official papers and dates (site/newsmath.js)
      safety   0-15  chance of a fall of 8% or more, support below the price, results due, turnover
-   The label comes only from the score: Buy 70-100, Watch 60-69, Avoid 0-59. Three limits are part of the score:
+   The label comes only from the score: Buy 70-100, Watch 60-69, Avoid 0-59. But a market's scores must have earned the word Buy or
+   Watch in years the score had not seen (earned); until then the label is "No tested gain after costs" (so far all of Hong Kong)
+   and the points stay as they are. Three limits are part of the score:
    - at most 49 when it can't be traded sensibly (old price, thin trading, very jumpy, hardly moves, leveraged or inverse fund,
      price pinned to a takeover offer);
    - at most 59 when bad news found by key words in the last 5 trading days is confirmed by the price (scripts/news_rules.js);
    - at most 69 (so never a Buy) unless we are at least 95% sure that the average result after costs is above zero (at the turn
-     of the year, with that time's market average or an ordinary week's, whichever is surer), the whole market isn't falling, the
+     of the year, both with that time's market average and with an ordinary week's: the lower certainty counts), the whole market isn't falling, the
      next results date is known and not within the week, a fall didn't come with results, there is no bad official news, new
      shares or takeover, the official company news could be read, and this kind of moment has earned the Buy label: trades
      that scored 70 or more made money after costs, and not by luck, in both history tests (so far in the US, not in Hong Kong).
@@ -39,7 +41,7 @@
   const isNum = (x) => typeof x === "number" && isFinite(x);
   const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
   const part = (x, w) => (isNum(x) ? w[0] * clamp((x - w[1]) / (w[2] - w[1]), 0, 1) : 0);     // 0 points at w[1], all w[0] points at w[2]
-  const pct = (x, d = 1, sign = false) => (isNum(x) ? (sign && x > 0 ? "+" : "") + (100 * x).toFixed(d).replace(/^-(0(\.0*)?)$/, "$1").replace("-", "−") + "%" : "–");
+  const pct = (x, d = 1, sign = false) => M.pct(x, d, sign).replace("-", "−");      // the site's one rule for percentages (site/metrics.js)
 
   const H = 5;                         // the longest holding time: one week of trading days
   const K1 = 1, KT = 2;                // the target range: 1 and 2 typical days (ATR) above the last close
@@ -61,8 +63,20 @@
   const CALM = 0.6;                    // the average result is never taken to be more than 0.6 of a typical day's move
   const EXPLAIN = 12;                  // from this many of the 30 "how low" points on, the page explains why the price is low
   const MIN_TURNOVER_USD = 2e5;        // below US$200,000 traded on a typical day: too thin
-  const label = (s) => (!isNum(s) ? null : s >= BUY ? "Buy" : s >= WATCH ? "Watch" : "Avoid");
-  const RANK = { Buy: 2, Watch: 1, Avoid: 0 };
+  const UNPROVEN = "No tested gain after costs", LABELS = ["Buy", "Watch", UNPROVEN, "Avoid"];
+  // no: the words this market's scores have not earned (a list; none: all are earned)
+  const label = (s, no) => { const w = !isNum(s) ? null : s >= BUY ? "Buy" : s >= WATCH ? "Watch" : "Avoid"; return w && no && no.includes(w) ? UNPROVEN : w; };
+  const RANK = { Buy: 2, Watch: 1, [UNPROVEN]: 1, Avoid: 0 };
+  // the words a market's scores have not earned in the unseen years (test_oos of quick_stats.json). Watch: at least 300 past trades
+  // that scored 60-69 made money on average after costs. Buy: those of 70 or more did, and beat the average stock of the same days
+  // clearly (t of 2 or more); each kind of Buy also needs a record of its own (kinds, see core)
+  const MIN_CASES = 300, SURE_T = 2;
+  function unearned(S) {
+    const q = (k) => ((S || {}).test_oos || []).find((b) => b.label === k) || {}, pays = (b) => b.n >= MIN_CASES && b.net > 0, no = [];
+    if (!(pays(q("Buy")) && q("Buy").extra_t >= SURE_T)) no.push("Buy");
+    if (!pays(q("Watch"))) no.push("Watch");
+    return no;
+  }
 
   // standard normal distribution function (Abramowitz and Stegun 7.1.26, error below 1.5e-7)
   function Phi(z) {
@@ -76,7 +90,7 @@
   const DAY = 86400000;
   const iso = (t) => new Date(t * DAY).toISOString().slice(0, 10);
   const dayOf = (s) => { const t = Date.parse(String(s || "").slice(0, 10) + "T00:00:00Z"); return isFinite(t) ? Math.round(t / DAY) : null; };
-  const dow = (t) => (((t + 4) % 7) + 7) % 7;                          // 0 = Sunday (day 0, 1 Jan 1970, was a Thursday)
+  const dow = (t) => (((t + 4) % 7) + 7) % 7;                          // 0 = Sunday (day 0, Jan 1, 1970, was a Thursday)
   // no trading on day t: the exchanges' own list (site/calendar.js), and by rule around the turn of any year (the score's past tests)
   function closed(t, market) {
     if (dow(t) === 0 || dow(t) === 6 || CAL.holiday(iso(t), market)) return true;
@@ -91,6 +105,13 @@
     let n = 0;
     for (let q = t + 1; q <= end; q++) if (!closed(q, market)) n++;
     return n;
+  }
+  // trading days after day a, up to and with day b
+  function tradingDays(a, b, market) { let n = 0; for (let q = a + 1; q <= b; q++) if (!closed(q, market)) n++; return n; }
+  // trading days from the last price of a stock's file to its next results; null: no date
+  function toResults(r) {
+    const a = dayOf(r.price_date), b = dayOf((r.short_term || {}).next_results_date);
+    return a === null || b === null || b <= a ? null : tradingDays(a, b, r.market);
   }
   function tradingDay(t, k, market) { let q = t; while (k > 0) { q++; if (!closed(q, market)) k--; } return q; }
 
@@ -131,7 +152,7 @@
     }
     let hi = -Infinity;
     for (let i = Math.max(0, n - 250); i < n; i++) hi = Math.max(hi, a.h[i]);
-    const tv = [], whole = P.partial ? n - 1 : n;
+    const tv = [], whole = P.partial ? n - 1 : n;                                                                         // a volume of null: not known, so the day doesn't count
     for (let i = Math.max(0, whole - 20); i < whole; i++) if (isNum(d.c[i]) && isNum(d.v && d.v[i])) tv.push(d.c[i] * d.v[i]);
     const paid = (w) => (P.div || []).reduce((s, [t, amt]) => s + (t > d.t[Math.max(0, k - w)] && t <= d.t[k] && amt > 0 ? amt : 0), 0);
     const s20 = avg(20), s50 = avg(50), s200 = avg(200), rel = (s) => (isNum(s) ? c[k] / s - 1 : null);
@@ -144,7 +165,8 @@
   // a breakout: the close is above every high of the 50 days before, on at least 1.5 times their average volume, out of a quiet
   // spell (yesterday the closes of the last 20 days were spread about as little as at any time in 120 days)
   function breakout(a, k) {
-    const v = (a.v || []).slice(k - 50, k), vr = k >= 50 && isNum(a.v[k]) && v.every(isNum) ? a.v[k] / (v.reduce((p, q) => p + q, 0) / 50) : null;
+    // days whose volume the source did not send are left out of the average; at least 40 of the 50 must be known
+    const v = (a.v || []).slice(Math.max(0, k - 50), k).filter(isNum), vr = k >= 50 && isNum(a.v[k]) && v.length >= 40 ? a.v[k] / (v.reduce((p, q) => p + q, 0) / v.length) : null;
     if (k < 139 || !isNum(vr)) return { on: false, vr };
     const width = (j) => { let m = 0, q = 0; for (let i = j - 19; i <= j; i++) m += a.c[i] / 20; for (let i = j - 19; i <= j; i++) q += (a.c[i] - m) ** 2 / 20; return Math.sqrt(q) / m; };
     let top = -Infinity, calm = Infinity;
@@ -255,9 +277,9 @@
     late: J("late financial report", "its financial report is late"), legal: J("investigation or legal action", "an investigation or court case"),
     results: J("financial results", "its results"), warn: J("profit warning", "a warning that profit will be lower"), good: J("positive profit alert", "a notice that profit will be higher"),
     dilute: J("new shares (placing, rights issue or convertible)", "it is selling new shares, so each old share owns less"), offer: J("prospectus for new securities (shares or bonds)", "it is selling new shares or bonds"),
-    control: J("change of control", "it has new owners in charge"), restruct: J("restructuring", "it is reorganising (often closures or job cuts)"), deal: J("material agreement or transaction", "it signed or closed a big deal"),
+    control: J("change of control", "it has new owners in charge"), restruct: J("restructuring", "it is reorganizing (often closures or job cuts)"), deal: J("material agreement or transaction", "it signed or closed a big deal"),
     endeal: J("termination of a material agreement", "a big contract ended"), auditor: J("change of auditor", "it changed the firm that checks its accounts"), people: J("management or board change", "a change of bosses or directors"),
-    debt: J("new debt", "it borrowed money"), update: J("business update", "a business update"), report6k: J("Form 6-K report", "a report to the SEC (Form 6-K)"), takeover: J("takeover or privatisation", "a takeover offer"),
+    debt: J("new debt", "it borrowed money"), update: J("business update", "a business update"), report6k: J("Form 6-K report", "a report to the SEC (Form 6-K)"), takeover: J("takeover or privatization", "a takeover offer"),
     unusual: J("statement on unusual price or volume movements", "a statement about unusual price moves"), halt: J("trading halt or suspension", "trading was paused"), inside: J("inside information", "important company news (\"inside information\")"),
     buyback: J("share buyback", "it bought back its own shares"),
   };
@@ -309,8 +331,8 @@
   // S: one market's part of quick_stats.json. Every step is a measured average, shrunk by its own uncertainty; the standard error
   // is the one before shrinking, plus that of the trade against its index (gap_se). A sign's effect is measured in typical days
   // (ATR), so it moves a jumpy stock's average more than a calm one's.
-  // usual: the same with an ordinary week's market average; at the turn of the year it is enough to be sure with that one (few
-  // year-ends exist, so their average is the less certain of the two)
+  // usual: the same with an ordinary week's market average; at the turn of the year we must be sure with that one too (few
+  // year-ends exist, so nobody can say that their higher average is more than luck)
   function expected(S, o) {
     const { x, fund, state, sit, rank, rs, set } = o, low = isLow(x, fund), b = fund ? (isNum(o.beta) ? o.beta : 0) : 1;
     const B = S.base[state], steps = [["market", B[0] * b]];
@@ -332,8 +354,9 @@
     let gross = steps.reduce((s, q) => s + q[1], 0);
     const most = CALM * x.atrPct;
     if (gross > most) { steps.push(["calm", most - gross]); gross = most; }
-    const u = state === "yearend" ? expected(S, Object.assign({}, o, { state: "normal" })) : null;
-    return { gross, se: Math.sqrt(v), steps, usual: u && [u.gross, u.se] };
+    const normal = (q) => expected(S, Object.assign({}, o, { state: "normal" }, q)), u = state === "yearend" ? normal() : null;
+    // third: also without the year's losers' rebound, which was measured at the turn of the year only (shown on the page, not used for the label)
+    return { gross, se: Math.sqrt(v), steps, usual: u && [u.gross, u.se].concat(!fund && set.loser ? [normal({ set: Object.assign({}, set, { loser: false }) }).gross] : []) };
   }
 
   // the past results of this trade after this kind of moment, re-weighted (exponential tilting) so that their average is the
@@ -449,13 +472,14 @@
       const q = web.industry, mid = pct(q.mid, 1, true), me = pct(x.r5, 1, true), off = us && news.checked ? ["; no official company news within 5 trading days", "; no official company news in the last 5 trading days"] : ["", ""];
       cause = ["mixed", J(`industry-wide: the median ${us ? "US" : "Hong Kong"} ${q.name} stock here (${q.n} of them) returned ${mid} over 5 trading days, this one ${me}${off[0]}`, `partly lasting: its whole industry fell. The middle one of ${q.n} ${us ? "US" : "Hong Kong"} shares in “${q.name}” made ${mid} in 5 trading days, this one ${me}${off[1]}`), null];
     }
-    // the points: one formula (site/newsmath.js). B, R and M were measured on the years since 2015, the other weights are judgement
+    // the points: one formula (site/newsmath.js). B, R and M were measured on the years since 2015, the other weights are judgment
     const q = (web && web.eq) || {}, paper = low && !fund && (news.bad || news.shares) ? news.bad || news.shares : null, sure = web && web.sure, due = o.due;
     const eq = NM.points({ p: q.p, n: q.n, v: q.v, up: q.up, down: q.down, raised: q.raised, cut: q.cut, k: q.k, e: due ? 1 : 0, b: paper || sure ? 1 : 0, r: low && !fund && news.results ? 1 : 0, m: low && sell ? 1 : 0 }), T = eq.terms;
     const n2 = (v) => v.toFixed(2).replace("-", "−"), some = (n, one, more) => `${n} ${n === 1 ? one : more}`;
     if (T.tone) add(J(`headline tone: P ${q.p}, N ${q.n}, T ${n2(NM.tone(q.p, q.n))}${isNum(q.v) ? `, volume V ${q.v}` : ""} (${some(q.of, "headline", "headlines")}, 5 trading days)`,
       `words in ${some(q.of, "headline", "headlines")} of the last 5 trading days: ${some(q.p, "good one", "good ones")}, ${some(q.n, "bad one", "bad ones")}`), T.tone, null, "words");
-    if (T.analysts) add(J(`analyst ratings: ${some(q.up, "upgrade", "upgrades")}, ${some(q.down, "downgrade", "downgrades")}`, `analysts: ${some(q.up, "bank thinks", "banks think")} better of it than before, ${some(q.down, "bank", "banks")} worse`), T.analysts);
+    const act = two((((web || {}).act || {})[q.up > q.down ? "up" : "down"]) || "").map((s) => (s ? `; newest: ${s}` : ""));                        // with its target price and the return before it
+    if (T.analysts) add(J(`analyst ratings: ${some(q.up, "upgrade", "upgrades")}, ${some(q.down, "downgrade", "downgrades")}${act[0]}`, `analysts: ${some(q.up, "bank thinks", "banks think")} better of it than before, ${some(q.down, "bank", "banks")} worse${act[1]}`), T.analysts);
     if (T.targets) add(J(`price targets (changes of 5% or more): ${q.raised} raised, ${q.cut} cut`, `target prices changed by 5% or more: ${q.raised} up, ${q.cut} down`), T.targets);
     if (T.confirm) add(J(`the price confirms the headlines: ${pct(q.x, 1, true)} against its market on ${q.day}`, `the price agrees with the headlines: on ${q.day} it did ${pct(q.x, 1, true)} compared with its market`), T.confirm);
     if (T.event) add(due.after ? J("results just published, not in the price yet", "its results have just come out and the price doesn't include them yet") : J(`results or a legally required report due by ${due.date}`, `its results or a report required by law come out by about ${due.date}`), T.event, null, "due");
@@ -491,7 +515,7 @@
   function resultsDue(r, x, news, web) {
     const st = r.short_term || {};
     if (news.pending) return { date: news.pending.d + (news.pending.after && news.pending.t ? " " + news.pending.t : ""), sure: true, after: true };
-    const n = st.results_in_trading_days, said = web && web.results ? dayOf(web.results.date) : null;
+    const d = dayOf(st.next_results_date), n = d === null ? null : tradingDays(x.day, d, r.market), said = web && web.results ? dayOf(web.results.date) : null;
     if (r.is_etf || news.results) return null;
     if (said !== null && said > x.day && said <= x.day + 7) return { date: web.results.date, sure: false, said: true };
     if (st.next_results_date && isNum(n) && n >= 1 && n <= H) return { date: st.next_results_date, sure: false };
@@ -535,7 +559,7 @@
     const x = facts(P), mk = ctx.market, S = ctx.stats && ctx.stats.markets[r.market];
     if (!x || !mk || !S || !(r.price > 0) || !(x.atr > 0)) return null;
     const fund = !!r.is_etf, lev = !!(r.etf && r.etf.leveraged_inverse), stale = (r.stale_days || 0) > 1;
-    const usd = r.currency === "HKD" ? x.turnover / PEG : x.turnover, left = isNum(ctx.left) ? ctx.left : mk.left, state = stateOf(mk.r5, left);
+    const usd = x.turnover === null ? null : r.currency === "HKD" ? x.turnover / PEG : x.turnover, left = isNum(ctx.left) ? ctx.left : mk.left, state = stateOf(mk.r5, left);
     const news = official(ctx.filings, x.days, ctx.checked, (P.results || []), r.market), web = ctx.web || null, seen = (P.results || []).filter((d) => d <= x.day), due = resultsDue(r, Object.assign({}, x, { reported: seen.length ? seen[seen.length - 1] : null }), news, web), known = dateKnown(r, news, web);
     const q = ((r.short_term || {}).quick_score || {}).score, rank = isNum(q) ? q / 100 : null, low = isLow(x, fund);
     const lo = lowPoints(x), rs = isNum(ctx.rs) ? ctx.rs : null;
@@ -546,7 +570,8 @@
     const mo = momentPart(x, o, lo.score), pl = plan(r, x, ex ? ex.off : 0), ev = expected(S, o), od = odds(ctx.stats, r.market, o.sit, pl.ks, x.atrPct, ev.gross);
     const hard = [];
     if (stale) hard.push(J(`stale price: no trades for ${r.stale_days} days`, `nobody has traded it for ${r.stale_days} days, so its price is old`));
-    if (!(x.turnover > 0)) {
+    if (x.turnover === null) hard.push(J("traded volume not reported, so liquidity can't be checked", "we don't know how much of it is traded, so we can't tell how easily it can be sold"));
+    else if (!(x.turnover > 0)) {
       const [none, all] = x.idle || [0, 0];
       hard.push(none < all ? J(`illiquid: no trade on ${none} of the last ${all} days`, `too little traded: on ${none} of the last ${all} days nobody traded it`)
         : J(`no trading in the last ${all || 20} days`, `nobody traded it in the last ${all || 20} days`));
@@ -566,7 +591,7 @@
     if (!known) gates.push(J("next results date unknown to our sources: check it first, because the price can gap through the stop on that day", "we don't know when its next results come out, so check the date first: the price can jump past the stop on that day"));
     if (!fund && low && news.results) gates.push(J(`the fall came with results (${news.results.d}): such falls rebound less than others`, `the fall came with its results (${news.results.d}): such falls bounce less than others`));
     if (!fund && (news.bad || news.shares)) { const w = news.bad || news.shares, i = KIND[w.k].split("\u2063"); gates.push(J(`official news: ${i[0]} (${w.d})`, `official company news: ${i[1] || i[0]} (${w.d})`)); }
-    if (news.takeover && x.atrPct >= 0.01) gates.push(J(`takeover or privatisation under way (official document of ${news.takeover.d}): the price follows the offer`, `a takeover is under way (official paper of ${news.takeover.d}), so the price now follows the offer`));
+    if (news.takeover && x.atrPct >= 0.01) gates.push(J(`takeover or privatization under way (official document of ${news.takeover.d}): the price follows the offer`, `a takeover is under way (official paper of ${news.takeover.d}), so the price now follows the offer`));
     if (!fund && !news.checked) gates.push(J("official company filings could not be read", "the official company news could not be read"));
     if (ex && ex.unknown) gates.push(J(`ex-dividend on ${ex.next[0].x}, amount not announced: the price levels can't be adjusted for it`, `from ${ex.next[0].x} a buyer no longer gets its dividend, and the amount isn't announced yet, so the price levels here may be too high`));
     // real bad news of the last 5 trading days, found by key words and confirmed by the price
@@ -579,16 +604,16 @@
         `no Buy for this kind of moment in this market for now: its scores of 70 or more made ${a} on average after costs over all years since 2015, and ${b} in 2020–${y}, years the score had not seen. That is not reliably above zero`)
         : J("no Buy label for this kind of moment in this market: too few past cases with a score of 70 or more", "no Buy for this kind of moment in this market for now: too few past cases scored 70 or more"));
     }
-    return { id: r.id, x, fund, lev, stale, hard, danger, gates, usd, ex, plan: pl, ev, odds: od, low: lo, isLow: low, sit: o.sit, kind: setupKind(x, o, mo.parts.dip), state, left, due, known, news: newsPart(S, o), set: o.set, moment: mo, strength: strengthPart(x, rs),
+    return { id: r.id, x, fund, lev, stale, hard, danger, gates, usd, ex, plan: pl, ev, odds: od, low: lo, isLow: low, sit: o.sit, kind: setupKind(x, o, mo.parts.dip), state, left, due, known, news: newsPart(S, o), set: o.set, moment: mo, strength: strengthPart(x, rs), no: unearned(S),
              safety: safetyPart({ x, down: od.down, due, known, usd }), rank, rs, beta: ctx.beta, asOf: r.price_date };
   }
 
   // ------------------------------------------------------------------ the score, with costs (default or the reader's)
   // c: { moment, strength, news, safety (points), gross, se, usual ([average, standard error] with an ordinary week's odds, or null),
-  //      gain (curve), up, hard[], danger[], gates[] }
+  //      gain (curve), up, hard[], danger[], gates[], no: words this market's scores have not earned }
   function finish(c, cost) {
     const net = c.gross - cost.roundTrip, sure = (g, se) => (se > 0 ? Phi((g - cost.roundTrip) / se) : g > cost.roundTrip ? 1 : 0);
-    const now = sure(c.gross, c.se), usual = c.usual ? sure(c.usual[0], c.usual[1]) : 0, conf = Math.max(now, usual), win = curveAt(CURVE, c.gain, Math.max(0, cost.roundTrip));
+    const now = sure(c.gross, c.se), usual = c.usual ? sure(c.usual[0], c.usual[1]) : 1, conf = Math.min(now, usual), win = curveAt(CURVE, c.gain, Math.max(0, cost.roundTrip));
     const odds = { win: part(win, ODDS.win), avg: part(net, ODDS.avg), big: part(c.up, ODDS.big) };
     // points with two decimals, as the card shows them: whoever adds them up gets the same score
     const two = (x) => Math.round(x * 100) / 100;
@@ -596,13 +621,17 @@
     const sum = two(points.moment + points.strength + points.odds + points.news + points.safety), raw = Math.round(sum);
     const hard = c.hard.slice(), danger = c.danger || [], gates = danger.slice();
     if (!(net > 0)) gates.push(J(`negative expected value: ${pct(net, 2, true)} on average after costs of ${pct(cost.roundTrip, 2)}`, `on average this trade loses money: ${pct(net, 2, true)} after costs of ${pct(cost.roundTrip, 2)}`));
-    else if (!(conf >= P_SURE)) gates.push(J(`expected value after costs ${pct(net, 2, true)}, with only ${Math.floor(100 * conf)}% confidence that it is above zero (${Math.round(100 * P_SURE)}% required)`, `the average result after costs is ${pct(net, 2, true)}, but we are only ${Math.floor(100 * conf)}% sure that it is really above zero (${Math.round(100 * P_SURE)}% is needed)`));
+    else if (!(conf >= P_SURE)) {
+      const few = conf < 0.01 ? "less than 1%" : `only ${Math.floor(100 * conf)}%`, wk = usual < now ? [", counted with an ordinary week for the market", ", counted with an ordinary week for the whole market"] : ["", ""];
+      gates.push(J(`expected value after costs ${pct(net, 2, true)}, with ${few} confidence that it is above zero${wk[0]} (${Math.round(100 * P_SURE)}% required)`, `the average result after costs is ${pct(net, 2, true)}, but we are ${few} sure that it is really above zero${wk[1]} (${Math.round(100 * P_SURE)}% is needed)`));
+    }
     gates.push(...c.gates);
     let score = raw, cap = null;
     const most = hard.length ? CAP_HARD : danger.length ? CAP_NEWS : gates.length ? CAP_GATE : 100;
     if (score > most) { score = most; cap = most; }
     if (!hard.length && score < BUY && !cap) gates.unshift(J(`score ${raw}: at least ${BUY} is required`, `it scores ${raw}; at least ${BUY} is needed`));
-    return { score, raw, sum, cap, label: label(score), points, rise: odds, net, conf, seasonal: usual > now, win, hard, gates };
+    // usual: the average result after costs in an ordinary week (at the turn of the year only)
+    return { score, raw, sum, cap, label: label(score, c.no), points, rise: odds, net, conf, seasonal: !!c.usual && usual < now, usual: c.usual ? c.usual[0] - cost.roundTrip : null, plain: c.usual && isNum(c.usual[2]) ? c.usual[2] - cost.roundTrip : null, win, hard, gates };
   }
 
   // the whole grade for one security
@@ -610,11 +639,11 @@
     const c = core(r, P, ctx);
     if (!c) return null;
     const cost = costs(r, fees);
-    return Object.assign({ id: r.id, core: c, plan: c.plan, cost }, finish({ moment: c.moment.score, strength: c.strength.score, news: c.news.score, safety: c.safety.score, gross: c.ev.gross, se: c.ev.se, usual: c.ev.usual, gain: c.odds.gain, up: c.odds.up, hard: c.hard, danger: c.danger, gates: c.gates }, cost));
+    return Object.assign({ id: r.id, core: c, plan: c.plan, cost }, finish({ moment: c.moment.score, strength: c.strength.score, news: c.news.score, safety: c.safety.score, gross: c.ev.gross, se: c.ev.se, usual: c.ev.usual, gain: c.odds.gain, up: c.odds.up, hard: c.hard, danger: c.danger, gates: c.gates, no: c.no }, cost));
   }
 
   // the numbers finish() needs, from a row of quick_grades.json
-  const fromRow = (row) => ({ moment: row.pts.moment, strength: row.pts.strength, news: row.pts.news, safety: row.pts.safety, gross: row.ev.g, se: row.ev.se, usual: row.ev.u || null, gain: row.od.gain, up: row.od.up, hard: row.hard || [], danger: row.danger || [], gates: row.gates || [] });
+  const fromRow = (row) => ({ moment: row.pts.moment, strength: row.pts.strength, news: row.pts.news, safety: row.pts.safety, gross: row.ev.g, se: row.ev.se, usual: row.ev.u || null, gain: row.od.gain, up: row.od.up, hard: row.hard || [], danger: row.danger || [], gates: row.gates || [], no: row.no || [] });
 
   // does a market's short-term model (Eq 90) pass its own test? q: quick.json "quick"[market] (horizon weights and the
   // out-of-sample test of buying its top 10% against the average share). Passes when the weighted average of the z-scores of
@@ -636,7 +665,7 @@
     const s = rows.filter((x) => isNum(x.score)).slice().sort((a, b) => b.score - a.score);
     const bad = [];
     for (let i = 1; i < s.length; i++) if (RANK[s[i].label] > RANK[s[i - 1].label]) bad.push([s[i - 1], s[i]]);
-    for (const x of s) if (label(x.score) !== x.label) bad.push([x, x]);
+    for (const x of s) if (x.label === UNPROVEN ? !(x.score >= WATCH) : label(x.score) !== x.label) bad.push([x, x]);
     return bad;
   }
 
@@ -661,7 +690,7 @@
   }
 
   const API = { grade, core, finish, fromRow, modelEvidence, facts, adjust, breakout, lowPoints, isLow, stopDist, marketNow, stateOf, beta, official, setups, setupKind, SETUP, ranUp, momentPart, strengthPart, situation, expected, tilt, odds, curveAt, newsPart,
-                resultsDue, legalDate, dateKnown, losersEdge, safetyPart, exDividend, plan, show, costs, size, monotonic, label, Phi, leftInYear, tradingDay, closed, iso, dayOf, hm, closeTime, part, pct, KIND, CURVE, H, K1, KT, SHARP, PEG, PARTS, NAMES, LOW, MOMENT, STRENGTH, ODDS,
+                resultsDue, legalDate, dateKnown, losersEdge, safetyPart, exDividend, plan, show, costs, size, monotonic, label, unearned, UNPROVEN, LABELS, Phi, leftInYear, tradingDay, tradingDays, toResults, closed, iso, dayOf, hm, closeTime, part, pct, KIND, CURVE, H, K1, KT, SHARP, PEG, PARTS, NAMES, LOW, MOMENT, STRENGTH, ODDS,
                 NEWS, SAFETY, BUY, WATCH, CAP_GATE, CAP_NEWS, CAP_HARD, P_SURE, CALM, MIN_TURNOVER_USD, RANK };
   if (node) module.exports = API;
   if (root && typeof window !== "undefined") root.QUICKGRADE = API;

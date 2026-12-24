@@ -100,7 +100,7 @@ def classify_hk(category: str, title: str) -> str | None:
             return kind
     # A notice filed both as inside information and as a change of a director's details (Rule 13.51B(2)) rarely says in its
     # title what happened. Of the 45 published from 2022 to 2026, at least 40 were about an investigation, a detention, a
-    # charge, a court case or an insolvency (read one by one, 22 Dec 2026).
+    # charge, a court case or an insolvency (read one by one, Dec 22, 2026).
     if "Inside Information" in cat and ("Biographical Details" in cat or "13.51" in up) and not re.search("Profit Warning|Trading Update", cat):
         return "legal"
     for name, kind in HK_CATEGORY:

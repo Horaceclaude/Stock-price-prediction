@@ -16,7 +16,7 @@ from .. import config
 from ..data import fundamentals as F
 from ..data import hkex, receipts, sectors, us_extra
 from ..data.http import Http
-from ..data.prices import complete_to, is_current, lost_days, price_history, repair_from_exchange
+from ..data.prices import complete_to, half_days, is_current, lost_days, price_history, repair_from_exchange, settle_volumes
 from ..equations import text_signals
 
 log = logging.getLogger(__name__)
@@ -198,6 +198,7 @@ def collect_stock(http: Http, row: dict, max_new_pdfs: int = 4) -> dict | None:
     fund = pd.DataFrame()
     texts: list = []
     if meta["market"] == "US":
+        before = (load_bundle(meta["id"]) or {}).get("meta") or {}
         if meta.get("cik"):
             facts = F.sec_companyfacts(http, int(meta["cik"]))
             fund = F.sec_fundamentals(facts) if facts else pd.DataFrame()
@@ -206,6 +207,10 @@ def collect_stock(http: Http, row: dict, max_new_pdfs: int = 4) -> dict | None:
             fl = prof.get("filings") or {}
             # foreign private issuers file annual 20-F / 40-F reports and results on general 6-K forms
             meta["foreign_filer"] = any(f in ("20-F", "40-F", "6-K") for f in (fl.get("form") or [])[:200])
+            if not fl:                                               # the SEC didn't answer tonight: what was known before stays
+                meta.update({k: before[k] for k in ("foreign_filer", "shares_per_receipt") if k in before})
+                if "shares_per_receipt" not in before and before.get("foreign_filer") is not False:
+                    meta["shares_per_receipt"] = None                # nothing is known about this company yet
             # results announcements = 8-K filings with item 2.02 ("Results of Operations and Financial Condition")
             ev = sorted({d for f, it, d in zip(fl.get("form", []), fl.get("items", []), fl.get("filingDate", []))
                          if f == "8-K" and "2.02" in str(it)})
@@ -217,12 +222,17 @@ def collect_stock(http: Http, row: dict, max_new_pdfs: int = 4) -> dict | None:
                 try:                                                 # a US receipt can stand for several shares: the count per receipt
                     meta["shares_per_receipt"] = receipts.of_company(http, int(meta["cik"]), prof["filings"], reports[0]["text"] if reports else None)
                 except LookupError as exc:                           # tonight's request failed: the ratio read before stays
-                    old = ((load_bundle(meta["id"]) or {}).get("meta") or {}).get("shares_per_receipt", "never read")
+                    old = before.get("shares_per_receipt", "never read")
                     log.warning("shares per receipt of %s: %s; known before: %s", meta["id"], exc, old)
                     meta["shares_per_receipt"] = None if old == "never read" else old
-            fund = receipts.per_receipt(receipts.fix_counts(fund), meta.get("shares_per_receipt", 1.0))
+            fund = receipts.fix_counts(fund)
         if fund.empty:
             fund = F.yahoo_fundamentals(http, meta["yahoo"], "US")
+        # both sources count ordinary shares, the price is for one receipt
+        if meta.get("shares_per_receipt", 1.0) is None:                        # only to pick tonight's companies (rank_value); never shown
+            known = fund["shares_outstanding"].dropna() if len(fund) else []
+            meta["shares_on_file"] = float(known.iloc[-1]) if len(known) else before.get("shares_on_file")
+        fund = receipts.per_receipt(fund, meta.get("shares_per_receipt", 1.0))
         bundle["report_info"] = {}
     else:
         fund = F.yahoo_fundamentals(http, meta["yahoo"], "HK")
@@ -252,6 +262,8 @@ def collect_stock(http: Http, row: dict, max_new_pdfs: int = 4) -> dict | None:
         if (fund is None or not len(fund)) and len(prev.get("fund", [])):
             bundle["fund"] = prev["fund"]
             bundle["fund_stale"] = True
+            if meta["market"] == "US" and "shares_per_receipt" not in prev["meta"]:      # a copy from before the ratio was read
+                bundle["fund"] = receipts.per_receipt(prev["fund"], meta.get("shares_per_receipt", 1.0))
         if not bundle["texts"] and prev.get("texts"):
             bundle["texts"] = prev["texts"]
         if "events" not in bundle and prev.get("events"):
@@ -273,10 +285,16 @@ def market_value(b: dict) -> float:
     return float(b["prices"]["close"].iloc[-1] * sh.iloc[-1]) if len(sh) else 0.0
 
 
+def rank_value(b: dict) -> float:
+    """The value that decides which companies are analyzed tonight. A foreign company in the US whose number of shares per receipt isn't
+    known has no company value on the site, but it doesn't drop off the site for that: it is ranked with the share count on file."""
+    return market_value(b) or float(b["prices"]["close"].iloc[-1] * (b["meta"].get("shares_on_file") or 0))
+
+
 def out_of_reach(bundles: list[dict], places: dict[str, int], margin: float = 1.5) -> set[str]:
     """Companies that can't be among tonight's largest: at their last downloaded price they are worth less than 1 / `margin` of the
-    company on the last place. The candidate list is much longer than the list of analysed companies (22 December 2026: 940 US
-    prices were downloaded for 584 analysed names), and one trading day doesn't close such a gap. Their prices come with their
+    company on the last place. The candidate list is much longer than the list of analyzed companies (December 22, 2026: 940 US
+    prices were downloaded for 584 analyzed names), and one trading day doesn't close such a gap. Their prices come with their
     company data, later the same evening. A price older than ten days, or an unknown value, is never a reason to leave one out."""
     out: set[str] = set()
     for m, n in places.items():
@@ -295,7 +313,7 @@ def refresh_prices(http: Http, bundles: list[dict], deadline: float | None = Non
     """Bring every bundle's daily prices up to its market's latest final close.
 
     A bundle keeps its company data for up to 18 hours (bundle_is_fresh), but the website is rebuilt after each
-    market's close (Hong Kong about 16:40 HKT, the US about 16:25 New York time), so a bundle collected in the
+    market's close (Hong Kong 40 minutes after it, the US 25: 16:40 HKT and 16:25 New York time on a full day), so a bundle collected in the
     morning would otherwise show the previous day's prices all evening. Only the prices are downloaded again (one
     request per security, for the market that has closed since); the bundle file keeps its original time, so the
     slower company data is still refreshed on its own schedule. `skip`: securities that aren't needed tonight (out_of_reach)."""
@@ -356,13 +374,29 @@ def price_gaps(bundles: list[dict], share: float = 0.05) -> dict[str, dict[str, 
     return out
 
 
+def settle_prices(bundles: list[dict]) -> dict:
+    """Take out the days on which an exchange was closed and mark the volumes that aren't known (prices.settle_volumes), in memory
+    only: it is repeated in every run. Before check_hk_prices, which then fills what the exchange itself has published."""
+    out = {}
+    for m in ("HK", "US"):
+        some = [b for b in bundles if b["meta"].get("market") == m and b.get("prices") is not None and len(b["prices"]) and "volume" in b["prices"]]
+        frames, z = settle_volumes([b["prices"] for b in some], m)
+        many = {d: n for d, n in z["unknown"].items() if n >= 20}
+        out[m] = {"closed": z["closed"], "unknown": many, "single": sum(z["unknown"].values()) - sum(many.values())}
+        for b, px in zip(some, frames):
+            b["prices"] = px
+    return out
+
+
 def check_hk_prices(http: Http, bundles: list[dict], today: date | None = None, days: int = 14, budget: float = 600) -> dict:
     """Compare Hong Kong prices with the exchange's own, and repair missing or wrong days (prices.repair_from_exchange):
     the days kept with the code (hkex.saved_quotations), and the last two weeks from the exchange's daily quotations as
-    far as its site answers (it refuses GitHub's computers: after four days in a row without an answer no more are
-    asked for). Changes the bundles in memory only: the check is repeated in every run. The newest days come first;
-    after `budget` seconds no further day is downloaded (each file is about 20 MB, and only days not read before are
-    downloaded)."""
+    far as its site answers (after four days in a row without an answer no more are asked for). The file of a day comes out in the
+    evening or the night (Dec 24, 2026: not there yet at 18:45 HKT), after Hong Kong's own update: the next update, which follows New
+    York's close, fills it in. Older half days, whose volume, high and low the price source loses, come from the archive
+    of these files (hkex.archived_quotations). Changes the bundles in memory only: the check is repeated in every run. The newest
+    days come first; after `budget` seconds no further day is downloaded (each file is about 20 MB, and only days not read before
+    are downloaded)."""
     today, start = today or datetime.now(timezone.utc).date(), time.monotonic()
     out: dict = {"days": [], "saved": 0, "asked": 0, "equal": 0, "corrected": 0, "added": 0, "unclear": [], "repaired": []}
     hk = [b for b in bundles if b["meta"].get("market") == "HK" and b["meta"].get("hk_code") and b.get("prices") is not None]
@@ -385,9 +419,12 @@ def check_hk_prices(http: Http, bundles: list[dict], today: date | None = None, 
         if q:
             quotes[d] = q
     out["days"] = [d.isoformat() for d in sorted(quotes)]
+    past = {d: q for d in half_days("HK") if d < today and d not in quotes and (q := hkex.archived_quotations(d))}
     for b in hk:
-        code = int(b["meta"]["hk_code"])
+        code, px = int(b["meta"]["hk_code"]), b["prices"]
         rows = {d: q[code] for d, q in quotes.items() if code in q}
+        # an old day counts only when both sources show the same close: after a share split the archive has another scale
+        rows.update({d: o for d, q in past.items() if (o := q.get(code)) and o["c"] and (t := pd.Timestamp(d)) in px.index and abs(px.loc[t, "close"] / o["c"] - 1) < 0.002})
         b["prices"], info = repair_from_exchange(b["prices"], rows)
         for k in ("equal", "corrected", "added"):
             out[k] += info[k]

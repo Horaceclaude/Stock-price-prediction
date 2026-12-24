@@ -20,8 +20,8 @@ What it does, every few minutes on weekdays:
   * the scores move with the prices of the regular session only; the refreshes at the Hong Kong lunch break (the last one
     before 13:00) and at noon in New York are kept as marked updates of the day;
   * pushes the files to the branch "live" (one commit, replaced each time), which the website reads;
-  * at 16:40 HKT and 16:25 New York time starts the full update (nightly.yml) for the market that has just
-    closed, in two steps: prices, scores and charts first (ready about an hour after the close), then that market's
+  * at 16:40 HKT and 16:25 New York time (on half days 12:40 and 13:25) starts the full update (nightly.yml) for the
+    market that has just closed, once per market and day (begun), in two steps: prices, scores and charts first (ready about an hour after the close), then that market's
     company data (accounts, filings, results), queued behind it.
 
     python scripts/live_keeper.py --out live [--minutes 345] [--after RUN_ID]
@@ -42,6 +42,7 @@ import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import requests
 
@@ -55,7 +56,8 @@ import live_prices as LP  # noqa: E402
 
 API = "https://api.github.com"
 WORKFLOW = "live.yml"
-AFTER_CLOSE = {"HK": (16, 40), "US": (16, 25)}     # local time at which the full update starts
+AFTER_CLOSE = {"HK": (16, 40), "US": (16, 25)}     # local time at which the full update starts: 40 and 25 minutes after the close
+EARLIER_H = {"HK": 4, "US": 3}                       # hours earlier on a half day (12:40 and 13:25): Hong Kong closes at 12:00, New York at 13:00
 CATCH_UP_HOURS = 3                                   # a keeper started later still starts a missed update
 STEP_GAP_S = 120                                     # the second full update of a day starts this long after the first
 SUCCESSOR_WITHIN_H = 12                              # keep the chain going if a market trades within this time
@@ -162,7 +164,7 @@ def trouble(now: datetime, markets: dict, closing: dict, feeds_read: str | None 
 
 
 def health(repo: str, token: str, *facts) -> str:
-    """The check of the website's data, and the owner's alarm. Only a check: whatever goes wrong in it, the prices go on (on 24 December
+    """The check of the website's data, and the owner's alarm. Only a check: whatever goes wrong in it, the prices go on (on December 24
     2026 an error here stopped the live job four times in a row at the opening of the US market). The alarm then stays as it was."""
     try:
         bad = trouble(*facts)
@@ -249,9 +251,22 @@ def trades_on(m: str, day) -> bool:
     return day.weekday() < 5 and day.isoformat() not in LP.DAYS["HOLIDAYS"][m]
 
 
+def update_at(m: str, day) -> datetime:
+    """When the full update of a trading day starts, on the exchange's clock. A half day that the calendar doesn't know (or no calendar
+    at all) gives the time of a full day, as before."""
+    h, mi = AFTER_CLOSE[m]
+    return datetime(day.year, day.month, day.day, h - (EARLIER_H[m] if day.isoformat() in LP.DAYS["HALF"][m] else 0), mi, tzinfo=ZoneInfo(LP.ZONES[m]))
+
+
+def last_call(m: str, day) -> datetime:
+    """Until when a missed update is still started: CATCH_UP_HOURS after the time of a full day, on a half day too."""
+    h, mi = AFTER_CLOSE[m]
+    return datetime(day.year, day.month, day.day, h, mi, tzinfo=ZoneInfo(LP.ZONES[m])) + timedelta(hours=CATCH_UP_HOURS)
+
+
 def second_step_at(done: dict, m: str, day: str) -> datetime | None:
     """When the day's second full update may start: STEP_GAP_S after the first, so that it really queues behind it (started one
-    second apart on 23 December 2026, they swapped places and the closing scores came two hours late). None: not before the first."""
+    second apart on December 23, 2026, they swapped places and the closing scores came two hours late). None: not before the first."""
     v = done.get(f"update-{m}-{day}")
     if v in (None, "retry"):
         return None
@@ -262,38 +277,78 @@ def second_step_at(done: dict, m: str, day: str) -> datetime | None:
 
 
 def due_updates(now: datetime, done: dict, phase_name: str) -> list[tuple[str, dict]]:
-    """Full updates to start now, per market and trading day, from its AFTER_CLOSE time for CATCH_UP_HOURS, in two
+    """Full updates to start now, per market and trading day, from update_at() to last_call(), in two
     steps: first prices, scores and charts from the company data already saved (about an hour), then the market's
     company data again (accounts, filings, results: about 1.5 hours more), queued behind the first."""
     out = []
-    for m, (h, mi) in AFTER_CLOSE.items():
+    for m in AFTER_CLOSE:
         lt = LP.local(m, now)
-        if not trades_on(m, lt.date()):
-            continue
-        at = lt.replace(hour=h, minute=mi, second=0, microsecond=0)
-        if not at <= lt < at + timedelta(hours=CATCH_UP_HOURS):
+        if not trades_on(m, lt.date()) or not update_at(m, lt.date()) <= lt < last_call(m, lt.date()):
             continue
         name, day = ("Hong Kong" if m == "HK" else "US"), lt.date().isoformat()
         if f"update-{m}-{day}" not in done:
-            out.append((f"update-{m}-{day}", {"phase": phase_name, "reason": f"after the {name} close: prices, scores and charts",
+            out.append((f"update-{m}-{day}", {"phase": phase_name, "reason": f"after the {name} close: prices, scores and charts (update-{m}-{day})",
                                               "collect": "none"}))
         second = second_step_at(done, m, day)
         if f"data-{m}-{day}" not in done and second and now >= second:
-            out.append((f"data-{m}-{day}", {"phase": phase_name, "reason": f"after the {name} close: company data", "collect": m}))
+            out.append((f"data-{m}-{day}", {"phase": phase_name, "reason": f"after the {name} close: company data (data-{m}-{day})", "collect": m}))
     return out
+
+
+def next_updates(now: datetime, done: dict) -> dict[str, str]:
+    """For the website (status.json, "next_update"): when each market's next full update starts. The page works it out itself only when
+    this is missing or over (nextUpdate in site/live.js)."""
+    out = {}
+    for m in AFTER_CLOSE:
+        day = LP.local(m, now).date()
+        for k in range(15):
+            d = day + timedelta(days=k)
+            if trades_on(m, d) and update_at(m, d) > now and f"update-{m}-{d.isoformat()}" not in done:
+                out[m] = update_at(m, d).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                break
+    return out
+
+
+def begun(runs: list[dict], key: str, now: datetime) -> str | None:
+    """When a full update was started already, or None: by an earlier keeper that stopped before it could write that down (the key is
+    in the run's title, see run-name in nightly.yml), by hand after the close, or by the backup timer. runs: GitHub's list, newest first."""
+    step, m, day = key.split("-", 2)
+    at = update_at(m, datetime.fromisoformat(day).date())
+    for r in runs:
+        title, t = str(r.get("display_title") or ""), datetime.fromisoformat(r["created_at"].replace("Z", "+00:00"))
+        if f"({key})" in title:
+            return r["created_at"]
+        # any other one counts when it began after the close, still works or has worked, and (second step) reads this market's company
+        # data. A timed run that wasn't needed ends within a minute or two, so a timed one counts only after ten
+        if t < at or r.get("conclusion") not in (None, "success") or re.search(r"\((update|data)-|\(test\)", title):
+            continue
+        end = now if r.get("conclusion") is None else datetime.fromisoformat(r["updated_at"].replace("Z", "+00:00"))
+        if r.get("event") == "schedule" and (end - t).total_seconds() < 600:
+            continue
+        if step == "update" or title.endswith(("company data: all", f"company data: {m}")):
+            return r["created_at"]
+    return None
+
+
+def begun_already(repo: str, token: str, key: str, now: datetime) -> str | None:
+    """begun() with GitHub's list. When it can't be read, the update starts as before: twice is better than not at all."""
+    try:
+        return begun((gh("GET", f"/repos/{repo}/actions/workflows/nightly.yml/runs?per_page=30", token) or {}).get("workflow_runs") or [], key, now)
+    except (RuntimeError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        print(f"could not look for earlier starts of {key}: {exc}", flush=True)
+        return None
 
 
 def next_update_time(now: datetime, done: dict) -> datetime:
     best = now + timedelta(days=7)
-    for m, (h, mi) in AFTER_CLOSE.items():
+    for m in AFTER_CLOSE:
         lt = LP.local(m, now)
         for k in range(8):
-            d = (lt + timedelta(days=k))
-            if not trades_on(m, d.date()):
+            d = lt.date() + timedelta(days=k)
+            if not trades_on(m, d):
                 continue
-            at = d.replace(hour=h, minute=mi, second=0, microsecond=0)
-            day = at.date().isoformat()
-            if (f"update-{m}-{day}" in done and f"data-{m}-{day}" in done) or at + timedelta(hours=CATCH_UP_HOURS) <= lt:
+            at, day = update_at(m, d), d.isoformat()
+            if (f"update-{m}-{day}" in done and f"data-{m}-{day}" in done) or last_call(m, d) <= lt:
                 continue
             t = max(at, lt).astimezone(timezone.utc)
             if f"update-{m}-{day}" in done:              # only the second step is left, or the first one's next try
@@ -339,7 +394,7 @@ def pace(market: str, now: datetime, sess: str, every: int, was: int, res: dict)
 def still_known(started: dict | None, now: datetime) -> dict:
     """The full updates started in the last four days, by the day in their name ("update-HK-2026-12-23": when, or "failed")."""
     first = (now - timedelta(days=4)).strftime("%Y-%m-%d")
-    return {k: v for k, v in (started or {}).items() if k[-10:] >= first}
+    return {k: v for k, v in (started if isinstance(started, dict) else {}).items() if k[-10:] >= first}
 
 
 def asked_so_far(http: Http) -> int:
@@ -409,6 +464,7 @@ class Branch:
             status = json.loads((self.folder / "status.json").read_text())
         except (OSError, ValueError):
             pass
+        status = status if isinstance(status, dict) else {}
         signs.mkdir(exist_ok=True)
         for name in promised or []:
             for c in CALLS:
@@ -610,8 +666,9 @@ def main(argv=None):
         status = json.loads(status_path.read_text())
     except (OSError, ValueError):
         status = {}
+    status = status if isinstance(status, dict) else {}
     done = still_known(status.get("updates_started"), datetime.now(timezone.utc))
-    markets = status.get("markets") or {}
+    markets = status.get("markets") if isinstance(status.get("markets"), dict) else {}
     src = a.index or LP.site_data_url()
     index_rows, index_at = patiently("reading the list of securities", lambda: LP.load_index(src)), time.time()
     temp = Path(os.environ.get("RUNNER_TEMP", "/tmp"))
@@ -703,19 +760,21 @@ def main(argv=None):
         if time.time() - checked >= ALARM_CHECK_S and any(LP.phase(m, now)[0] == "regular" for m in NAMES):
             try:
                 feeds_read = json.loads((Path(a.out) / "headlines.json").read_text())["read"].get("us")
-            except (OSError, ValueError, KeyError):
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):       # a file of another form is as good as none
                 feeds_read = None
             try:
                 news_read = json.loads((Path(a.out) / "news" / "state.json").read_text())["gdelt"].get("read")
-            except (OSError, ValueError, KeyError):
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 news_read = None
             checked = time.time()
             health(repo, token, now, markets, closing, feeds_read, news_read, site.gaps, (time.time() - lost) / 60 if lost else 0)
         for key, inputs in due_updates(now, held(done, tried, now), phase_name):
             try:
-                dispatch(repo, token, "nightly.yml", inputs)
-                done[key] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-                print(f"started the full update: {key}", flush=True)
+                before = begun_already(repo, token, key, now)
+                if not before:
+                    dispatch(repo, token, "nightly.yml", inputs)
+                done[key] = before or now.strftime("%Y-%m-%dT%H:%M:%SZ")
+                print(f"{'found' if before else 'started'} the full update: {key}", flush=True)
                 changed.append(key)
             except (RuntimeError, requests.RequestException) as exc:
                 n = tried.get(key, (0, 0))[0] + 1
@@ -725,7 +784,7 @@ def main(argv=None):
                     done[key] = "failed"
         if changed:
             status = {"generated": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "run": me, "markets": markets,
-                      "updates_started": done, "price_source": first.state(), "backup_source": second.state(),
+                      "updates_started": done, "next_update": next_updates(now, done), "price_source": first.state(), "backup_source": second.state(),
                       "note": "Prices from Yahoo Finance (Hong Kong delayed by at least 15 minutes), what it doesn't answer from Tencent, and the quick-trade scores "
                               f"worked out from them, every {LP.REG // 60} minutes in regular trading and every {LP.THIN // 60} in the "
                               "US pre-market and after hours."}

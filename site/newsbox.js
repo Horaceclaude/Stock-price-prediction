@@ -39,7 +39,7 @@
     ["<b>T</b> only finds listed words. It misses sarcasm, context, facts below the headline and what was already expected; \"beats lowered estimates\" counts as good.", "<b>T</b> only looks for words from the lists. It doesn't understand jokes, sarcasm or the story behind a headline, and it doesn't know what people already expected."],
     ["Many headlines only repeat a price move, so part of the news points repeats what other parts of the score already see.", "Many headlines only say that the price went up or down. So some of the news points repeat what other parts of the score already know."],
     ["<b>E</b> says that a jump is likely, not in which direction. The safety part also gives 3 points only when no results are due.", "<b>E</b> only says that the price may jump soon, not up or down. The safety part looks at the same date too: it gives 3 points only when no results are due."],
-    ["<b>B, R and M</b> were tested on prices and official papers since 2015. The other weights are judgement and have not been tested: no free archive of old headlines exists.", "<b>B, R and M</b> were tested on real prices since 2015. The other weights are a careful choice and have not been tested, because old headlines can't be had for free."],
+    ["<b>B, R and M</b> were tested on prices and official papers since 2015. The other weights are judgment and have not been tested: no free archive of old headlines exists.", "<b>B, R and M</b> were tested on real prices since 2015. The other weights are a careful choice and have not been tested, because old headlines can't be had for free."],
   ];
   function html(r, row) {
     if (!row || !row.nw) return "";
@@ -61,22 +61,24 @@
   const every = (w, k) => (w.en[k] || []).concat(w.zh[k] || []).map(esc).join(" · ");
   const own = (w, o) => { const cut = (t, zh) => lines(t).filter((x) => /[\u4e00-\u9fff]/.test(x) === zh); return o ? { version: "own", en: Object.assign({}, w.en, { positive: cut(o.p, false), negative: cut(o.n, false) }), zh: Object.assign({}, w.zh, { positive: cut(o.p, true), negative: cut(o.n, true) }) } : w; };
   const hit = (x) => x.hits.map(([t, s, on]) => `<span class="nb-w ${on === 0 ? "nb-0" : s > 0 ? "nb-g" : "nb-b"}">${s > 0 ? "+" : "−"} ${esc(t)}</span>`).join(" ");
-  const grey = (h) => h.list.some((x) => x.hits.some((q) => q[2] === 0));
+  const gray = (h) => h.list.some((x) => x.hits.some((q) => q[2] === 0));
   let tried = "Nvidia shares jump after it raises its outlook";
 
   async function fill(box) {
     const el = box.querySelector(".nb-body"), c = cards[box.dataset.nb], id = box.dataset.nb;
     if (!el || !c || el.dataset.on) return;
     el.dataset.on = "1";
-    const [w, D, H] = await Promise.all([load(), window.LIVE.file("news/" + id.replace(":", "_") + ".json"), window.LIVE.file("headlines.json")]);
+    const [w, D, H, F] = await Promise.all([load(), window.LIVE.file("news/" + id.replace(":", "_") + ".json"), window.LIVE.file("headlines.json"), window.PCHART ? window.PCHART.files(c.r) : null]);
     if (!document.body.contains(el)) return;
     if (!w) { el.dataset.on = ""; el.innerHTML = `<p class="warn-text">${L("The word lists could not be loaded. Close and open this box to try again.", "The word lists didn't load. Close this box and open it again.")}</p>`; return; }
     const C = NM.compile(w), eq = c.eq, names = ((D && D.nm) || []).concat(c.r.symbol), at = eq.at ? Date.parse(eq.at) / 1000 : null;
     const items = NM.events(((H && H.names) || {})[id]).concat((D && D.items) || []), count = (C0) => (eq.since && at ? NM.headlines(items, names, C0, Math.floor(Date.parse(eq.since) / 864e5), at) : null), h = count(C);
+    // a headline about an analyst's new rating also says whether it names a target price, and what the price had done before
+    const day = F && F[0] && F[0].d, px = day ? { t: day.t, c: window.QUICKGRADE.adjust(day, F[0].div).c } : null, rated = (x) => { const q = c.r.is_etf ? null : NM.headNote(Object.assign({ w: 1, k: "a" }, x), names, c.r.market, px); return q ? `<br><span class="muted">${L(esc(q[0]), esc(q[1]))}</span>` : ""; };
     const same = h && h.p === z(eq.p) && h.n === z(eq.n);
     const list = !h ? `<p>${L("No news list was available when this score was made.", "There was no news list when this score was made.")}</p>`
-      : `<p>${L(`${h.of} headlines counted (newest ${NM.MAX} at most), after ${eq.since} and up to ${esc(window.PAGECORE.ownTime(eq.at))}. ${h.list.length} contain a listed phrase${grey(h) ? "; grey: repeats a story, or a phrase already counted 3 times; not counted again" : ""}:`, `${h.of} headlines were looked at (the newest ${NM.MAX} at most), from after ${eq.since} up to ${esc(window.PAGECORE.ownTime(eq.at))}. ${h.list.length} of them have a word from the lists.${grey(h) ? " A grey word repeats a story, or it was already counted 3 times, so it doesn't count again." : ""}`)}</p>
-        ${h.list.length ? `<ul class="nb-l">${h.list.map((x) => `<li>${hit(x)} <a href="${esc(/^https?:/.test(x.u || "") ? x.u : "#")}" target="_blank" rel="noopener noreferrer">${esc(x.t)}</a> <span class="muted">${esc(x.s)}, ${esc(x.d.slice(0, 10))}</span></li>`).join("")}</ul>` : ""}
+      : `<p>${L(`${h.of} headlines counted (newest ${NM.MAX} at most), after ${eq.since} and up to ${esc(window.PAGECORE.siteTime(eq.at, c.r.market))}. ${h.list.length} contain a listed phrase${gray(h) ? "; gray: repeats a story, or a phrase already counted 3 times; not counted again" : ""}:`, `${h.of} headlines were looked at (the newest ${NM.MAX} at most), from after ${eq.since} up to ${esc(window.PAGECORE.siteTime(eq.at, c.r.market))}. ${h.list.length} of them have a word from the lists.${gray(h) ? " A gray word repeats a story, or it was already counted 3 times, so it doesn't count again." : ""}`)}</p>
+        ${h.list.length ? `<ul class="nb-l">${h.list.map((x) => `<li>${hit(x)} <a href="${esc(/^https?:/.test(x.u || "") ? x.u : "#")}" target="_blank" rel="noopener noreferrer">${esc(x.t)}</a> <span class="muted">${esc(x.s)}, ${esc(x.d.slice(0, 10))}</span>${rated(x)}</li>`).join("")}</ul>` : ""}
         ${same ? "" : `<p class="muted">${L(`Counted again now: P ${h.p}, N ${h.n}. The list has changed since the score was made (P ${z(eq.p)}, N ${z(eq.n)}); the next update of the score takes the new count.`, `Counted again just now: ${h.p} good, ${h.n} bad. The list has changed since the score was made (${z(eq.p)} good, ${z(eq.n)} bad). The next update of the score uses the new count.`)}</p>`}`;
     const o = stored(), edit = `https://github.com/${window.LIVE.repo()}/edit/main/site/news_words.json`;
     el.innerHTML = `<p style="margin:10px 0 4px"><b>${L("Phrases found in the headlines", "The words that were found")}</b></p>${list}

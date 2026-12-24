@@ -39,17 +39,17 @@ import live_backup as LB  # noqa: E402
 
 # The regular session and the extended hours come from the v7 answer: besides the prices it gives the day's real high, low
 # and volume and the time of the last trade. v8 has prices only and is the fallback (it answers HTTP 400 when asked for
-# extended hours, a server error on its side, seen on 14 Dec 2026).
+# extended hours, a server error on its side, seen on Dec 14, 2026).
 SPARK = "https://query1.finance.yahoo.com/v7/finance/spark"
 SPARK_PRICES = "https://query1.finance.yahoo.com/v8/finance/spark"
-BATCH = 20                 # the most securities one request may name (40 were refused with HTTP 400 on 23 December 2026)
+BATCH = 20                 # the most securities one request may name (40 were refused with HTTP 400 on December 23, 2026)
 AT_ONCE = 4                # requests under way at the same time; each answer takes about 0.2 s
 GAP_S = 0.6                # seconds between the starts of two requests: a market's 30 requests take about 18 s
 HOST = "query1.finance.yahoo.com"
 ZONES = {"HK": "Asia/Hong_Kong", "US": "America/New_York"}
 # Seconds between two refreshes: 5 minutes in regular trading, 10 in the thin US trading before the opening and after the close. Faster
-# doesn't work for long: on 23 December 2026 the source answered 65 rounds 2 minutes apart (1,950 requests in 130 minutes), then refused
-# all. With 5 and 10 minutes it had refused none in the runs of 22 and 23 December, the longest with 59 rounds (1,770 requests); a run
+# doesn't work for long: on December 23, 2026 the source answered 65 rounds 2 minutes apart (1,950 requests in 130 minutes), then refused
+# all. With 5 and 10 minutes it had refused none in the runs of December 22 and 23, the longest with 59 rounds (1,770 requests); a run
 # that has made as many asks every 10 minutes from then on (live_keeper.py).
 # With the download and the page's own check, a price on the page is at most about 6 minutes behind its source. The page's
 # texts give the same numbers (EVERY in site/live.js).
@@ -269,7 +269,7 @@ def split_ratio(a: float, b: float) -> bool:
 
 def previous_close(stored: dict, day: str, earlier: list, answer_prev, regular_answer: bool, market: str, price: float | None = None):
     """The previous session's close for `day`. A regular-session answer's own previous close is right; an
-    extended-hours answer's can belong to an older day (on 15 Dec 2026 the US pre-market answer gave Friday's close
+    extended-hours answer's can belong to an older day (on Dec 15, 2026 the US pre-market answer gave Friday's close
     for Tuesday), so for a new day the previous session's last regular price is taken from the answer's earlier
     points or from our own bars of that session, and the day keeps it. On the day of a share split both the price and
     the answer's previous close are in new shares: then the answer's is the right one."""

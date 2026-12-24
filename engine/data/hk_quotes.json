@@ -1,5 +1,5 @@
 {
- "about": "Official prices of Hong Kong-listed funds on days for which the free price source had no bar or a made-up one (seen on 22 Dec 2026). HKEX's site does not answer GitHub's computers for this file, so the two days were read elsewhere and are kept here; hkex.saved_quotations reads them.",
+ "about": "Official prices of Hong Kong-listed funds on days for which the free price source had no bar or a made-up one (seen on Dec 22, 2026). HKEX's site does not answer GitHub's computers for this file, so the two days were read elsewhere and are kept here; hkex.saved_quotations reads them.",
  "source": "HKEX Daily Quotations: https://www.hkex.com.hk/eng/stat/smstat/dayquot/d261218e.htm and https://www.hkex.com.hk/eng/stat/smstat/dayquot/d261221e.htm",
  "read_on": "2026-12-22",
  "columns": [

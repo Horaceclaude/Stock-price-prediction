@@ -26,7 +26,7 @@
   L.pick = (pro, plain) => (mode === "pro" ? pro : plain);
   L.mode = () => mode;
 
-  // light, dark or automatic (the phone's or computer's own setting), and the colours of rising and falling prices: set here,
+  // light, dark or automatic (the phone's or computer's own setting), and the colors of rising and falling prices: set here,
   // before the page is drawn; style.css does the rest. The price chart, drawn on a canvas, listens to "theme:change"
   const read = (k) => { try { return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; } catch (e) { return null; } };
   const keep = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* private browsing: this visit only */ } };
@@ -34,16 +34,16 @@
   let theme = ["light", "dark"].includes(read("theme")) ? read("theme") : "auto", redUp = read("redUp") === "1";
   L.theme = () => theme;
   L.redUp = () => redUp;
-  function colours(tell) {
+  function colors(tell) {
     if (!doc || !doc.documentElement) return;
     doc.documentElement.setAttribute("data-theme", theme === "auto" ? (mq && mq.matches ? "dark" : "light") : theme);
     doc.documentElement.setAttribute("data-updown", redUp ? "red" : "green");
     if (tell) doc.dispatchEvent(new CustomEvent("theme:change"));
   }
-  L.setTheme = (t) => { theme = t === "light" || t === "dark" ? t : "auto"; keep("theme", theme === "auto" ? null : theme); colours(true); };
-  L.setRedUp = (on) => { redUp = !!on; keep("redUp", redUp ? "1" : null); colours(true); };
-  colours(false);
-  if (mq && mq.addEventListener) mq.addEventListener("change", () => colours(true));
+  L.setTheme = (t) => { theme = t === "light" || t === "dark" ? t : "auto"; keep("theme", theme === "auto" ? null : theme); colors(true); };
+  L.setRedUp = (on) => { redUp = !!on; keep("redUp", redUp ? "1" : null); colors(true); };
+  colors(false);
+  if (mq && mq.addEventListener) mq.addEventListener("change", () => colors(true));
 
   // attributes and option texts can't hold both versions side by side, so both are kept as data and swapped on a switch
   const ATTRS = ["title", "aria-label", "placeholder"];
@@ -112,6 +112,17 @@
       }).observe(doc.documentElement, { childList: true, subtree: true });
     }
   }
+
+  // The one way the site writes a day and a time, wherever the reader is: the US order ("Thu, Dec 24, 2026") and New York time, but Hong
+  // Kong time for a Hong Kong security (market "HK"). x: a day ("2026-12-24") or a moment. o: { weekday, year, only (just the weekday), market }
+  const ZONE = (market) => (market === "HK" ? "Asia/Hong_Kong" : "America/New_York");
+  L.date = (x, o) => {
+    const q = o || {}, plainDay = typeof x === "string" && x.length === 10, d = new Date(plainDay ? x + "T12:00:00Z" : x);
+    if (isNaN(d)) return String(x);
+    return d.toLocaleDateString("en-US", Object.assign({ timeZone: plainDay ? "UTC" : ZONE(q.market) }, q.weekday ? { weekday: "short" } : {}, q.only ? {} : { month: "short", day: "numeric" }, q.year ? { year: "numeric" } : {}));
+  };
+  L.clock = (x, market) => new Date(x).toLocaleTimeString("en-US", { timeZone: ZONE(market), hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  L.place = (market) => (market === "HK" ? "HKT" : "New York time");
 
   if (typeof window !== "undefined") window.L = L;
   if (typeof module !== "undefined" && module.exports) module.exports = L;

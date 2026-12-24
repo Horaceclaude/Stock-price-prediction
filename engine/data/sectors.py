@@ -141,5 +141,5 @@ def hk_sector(name: str, text: str | None = None, is_reit: bool = False) -> tupl
     second = rest[0][1] if rest else 0
     conf = float(top / (top + second)) if top + second > 0 else 0.0
     if top < 5 or conf < 0.57:
-        return "Mixed / unclear", conf  # don't guess: conglomerates and unclear reports stay unlabelled
+        return "Mixed / unclear", conf  # don't guess: conglomerates and unclear reports stay unlabeled
     return best, conf

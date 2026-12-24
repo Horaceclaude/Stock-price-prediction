@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from .. import config
+from ..data.prices import close_before, trading_days
 from ..equations import combine as C
 from ..equations import factors as FA
 from ..equations import quality as Q
@@ -25,6 +26,7 @@ from ..equations import volatility as VOL
 from ..equations import events as EV
 from ..equations import microstructure as MS
 from ..equations import stress as STRESS
+from . import facts as FACTS
 from . import financials as FIN
 from .panel import interim_eps
 from .shortterm import margin_call_level, short_term, sim_garch
@@ -262,7 +264,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     etp, stamp = MS.cost_flags(meta)
     out = {"id": meta["id"], "symbol": meta["symbol"], "yahoo": meta.get("yahoo"), "name": meta.get("name"), "market": meta["market"],
            "currency": meta.get("price_currency") or meta.get("trading_currency"), "price": price,
-           "price_date": str(px.index[-1].date()), "board_lot": int(meta.get("board_lot") or 1),
+           "price_date": str(px.index[-1].date()), "prev_close": close_before(px, meta["market"]), "board_lot": int(meta.get("board_lot") or 1),
            "stale_days": int(meta.get("stale_days") or 0), "is_etf": is_etf,
            # the step its last 40 days' prices actually use (site/metrics.js shows prices to that many decimals)
            "price_step": MS.observed_step(px[["open", "high", "low", "close"]].iloc[-40:].to_numpy(float).ravel(),
@@ -295,7 +297,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     L.put(1, r.iloc[-252:].mean() * 252, note="mean daily log return x 252 (last year)",
           vol_annual=r.iloc[-252:].std() * np.sqrt(252), n_days=len(r))
     adf = guard(lambda: R.adf_test(np.log(adj.iloc[-1260:])), "ADF") or {}
-    L.put(2, adf.get("pvalue"), note="p-value; > 0.05 means the price behaves like a random walk, so returns are modelled",
+    L.put(2, adf.get("pvalue"), note="p-value; > 0.05 means the price behaves like a random walk, so returns are modeled",
           stat=adf.get("stat"), unit_root=adf.get("unit_root"))
     vrs = {q: R.variance_ratio(r.iloc[-1260:].values, q) for q in (5, 21, 63)}
     L.put(3, vrs[21]["vr"], note="VR(21): >1 trending, <1 mean-reverting", vr5=vrs[5]["vr"], vr63=vrs[63]["vr"],
@@ -356,7 +358,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         exp_ff = FA.factor_expected_excess(fr["loadings"], ctx["factor_premia"])
         L.put(17, rf + exp_ff, note=f"factor-model expected return ({ctx['factor_source']})", loadings=fr["loadings"],
               tstats=fr["tstats"], r2=fr["r2"])
-        L.put(36, fr["ivol_annual"], note="std of factor-model residuals, annualised")
+        L.put(36, fr["ivol_annual"], note="std of factor-model residuals, annualized")
     else:
         for n in (17, 36):
             if years_listed < 3:
@@ -369,9 +371,9 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     o, h, lo, c = (px[k] * ohlc_f for k in ("open", "high", "low", "close"))
     yz3 = VOL.yang_zhang(o.iloc[-64:], h.iloc[-64:], lo.iloc[-64:], c.iloc[-64:])
     yz1y = VOL.yang_zhang(o.iloc[-253:], h.iloc[-253:], lo.iloc[-253:], c.iloc[-253:])
-    L.put(47, yz1y, note="annualised, last year", last_3_months=yz3)
+    L.put(47, yz1y, note="annualized, last year", last_3_months=yz3)
     ew = VOL.ewma_variance(r.iloc[-1000:].values)
-    L.put(22, np.sqrt(ew * 252) if np.isfinite(ew) else None, note="current EWMA volatility, annualised")
+    L.put(22, np.sqrt(ew * 252) if np.isfinite(ew) else None, note="current EWMA volatility, annualized")
     g_n = guard(lambda: VOL.fit_garch(r.values, "garch", "normal"), "GARCH") or {"ok": False}
     garch_t = guard(lambda: VOL.fit_garch(r.values, "garch", "t"), "GARCH-t") or {"ok": False}
     gjr = guard(lambda: VOL.fit_garch(r.values, "gjr", "t"), "GJR") or {"ok": False}
@@ -493,17 +495,16 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     fund = bundle.get("fund", pd.DataFrame())
     cur, prev, recs = latest_fy(fund) if not is_etf else ({}, {}, [])
     fx = ctx.get("fx", 1.0) or 1.0
-    shares = np.nan
-    if len(fund) and fund["shares_outstanding"].notna().any():
-        sh = fund.dropna(subset=["shares_outstanding"])
-        sh = sh[sh["period_end"] >= fund["period_end"].max() - pd.Timedelta(days=730)]   # a 2010 count is not today's
-        if len(sh):
-            shares = float(sh.sort_values("available")["shares_outstanding"].iloc[-1])
+    shares = FACTS.share_count(fund)
     mcap = price * shares if np.isfinite(shares) else np.nan
+    # why there is no company value (None: there is one), and the sentence for the methods that need it
+    value_unknown = None if is_etf or np.isfinite(mcap) else meta.get("value_unknown") or "shares"
+    no_value = FACTS.NO_VALUE.get(value_unknown)
     financial = is_financial(meta, cur) if not is_etf else False
     lessor = (not financial and not is_etf) and is_lessor(meta, cur, bundle.get("report_info"))
     group = peer_group(meta, financial) if not is_etf else "ETF"
     out.update({"financial": financial, "peer_group": group, "market_cap": _f(mcap), "shares_per_receipt": meta.get("shares_per_receipt"),
+                "value_unknown": value_unknown, "debt_known": bool(np.isfinite(cur.get("total_debt", np.nan))) if cur else None,
                 "business_model": "leasing/financing" if lessor else ("financial" if financial else None),
                 "reporting_currency": cur.get("currency"), "fx_reporting_to_trading": _f(fx),
                 "fundamentals_source": cur.get("source"), "fiscal_year_end": str(pd.Timestamp(cur["period_end"]).date()) if cur else None})
@@ -528,7 +529,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         g1 = float(np.clip(g1, -0.05, 0.15))
         tax = g("income_tax") / g("pretax_income") if np.isfinite(g("income_tax")) and np.isfinite(g("pretax_income")) and g("pretax_income") > 0 else np.nan
         tax = float(np.clip(tax, 0, 0.35)) if np.isfinite(tax) else config.STATUTORY_TAX[meta["market"]]
-        debt = g("total_debt") if np.isfinite(g("total_debt")) else 0.0
+        debt = g("total_debt") if out["debt_known"] else 0.0        # not known: counted as zero, and the page says so (debt_known)
         cash = g("cash") if np.isfinite(g("cash")) else 0.0
         rd = g("interest_expense") / debt if debt > 0 and np.isfinite(g("interest_expense")) else rf + 0.02
         rd = float(np.clip(rd, rf, rf + 0.06))
@@ -542,7 +543,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
                   debt_to_value=debt * fx / (mcap + debt * fx), before_floor=w_raw)
         else:
             w = np.nan
-            L.na(5, "market value unavailable (shares outstanding missing)")
+            L.na(5, no_value)
         # Eq 4 / 6: free cash flow to firm, discounted
         def fcff_of(j):
             x = recs[j]
@@ -613,7 +614,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
                     fair["dcf"] = eq_val
                 val_detail["dcf"] = {"growth_start": min(g1, w - 0.01), "growth_terminal": g_t_dcf,
                                      "terminal_share": d["terminal_share"]}
-                # every step, so the "Learn the maths" page can walk through this company's own calculation
+                # every step, so the "Learn the math" page can walk through this company's own calculation
                 out["dcf_steps"] = {"model": "fcff", "fcff0": fcff0 * fx, "wacc": w, "parent_share": own, "years": d["steps"], "terminal_value": d["terminal_value"],
                                     "pv_terminal": d["pv_terminal"], "pv_explicit": d["pv_explicit"], "ev": d["ev"],
                                     "net_debt": (debt - cash) * fx, "shares": shares, "per_share": eq_val,
@@ -671,7 +672,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
                                     "per_share": eq_g}
         L.put(6, fair.get("dcf"), status="used" if "dcf" in fair else "not applicable",
               note=("per share, value-driver form: free cash flow = NOPAT x (1 - growth / return on new capital)"
-                    if val_detail.get("dcf", {}).get("model") == "value driver"
+                    if val_detail.get("dcf", {}).get("model") == "value driver" else no_value if no_value and not financial
                     else "per share; not used for banks/insurers or negative free cash flow"), **val_detail.get("dcf", {}),
               growth_friendly_per_share=fair_g.get("dcf"))
         roe_star = float(np.clip(ctx["roe_star"].get(group, ctx["roe_star"]["_market"]), 0.06, 0.15))
@@ -685,10 +686,12 @@ def analyze(bundle: dict, ctx: dict) -> dict:
                 ri = V.residual_income_value(bvps, float(np.clip(roe, -0.5, 0.6)), re_capm, payout, roe_star)
                 if ri.get("ok"):
                     fair["residual_income"] = ri["value"]
-                    # inputs, so the "Learn the maths" page can redo this company's calculation step by step
+                    # inputs, so the "Learn the math" page can redo this company's calculation step by step
                     ri_detail = {"book_per_share": bvps, "roe_now": float(np.clip(roe, -0.5, 0.6)), "roe_long_run": roe_star,
                                  "cost_equity": re_capm, "payout": float(np.clip(payout, 0.0, 1.0)), "fade": V.ROE_FADE_RHO,
                                  "pv_residual_income": ri["pv_ri"], "pv_terminal": ri["pv_terminal"]}
+        elif no_value:
+            ri_note = no_value
         L.put(8, fair.get("residual_income"), status="used" if "residual_income" in fair else "not applicable",
               note=ri_note, **ri_detail)
         L.put(37, roe_star, note="long-run ROE the fade model reverts to (peer median); fade speed 0.62/yr",
@@ -701,6 +704,8 @@ def analyze(bundle: dict, ctx: dict) -> dict:
             gd = min(sg if np.isfinite(sg) else g_t, g_t, re_capm - MIN_DCF_SPREAD)
             fair["ddm"] = V.ddm_value(dps, re_capm, gd)
             ddm_detail = {"dividend_per_share": dps, "cost_equity": re_capm, "growth": gd}
+        elif payout_ok:
+            ddm_note = no_value
         else:
             ddm_note = "not applicable: dividends are not 40-100% of earnings, so they do not represent value paid out"
         L.put(7, fair.get("ddm"), status="used" if "ddm" in fair and np.isfinite(fair["ddm"]) else "not applicable",
@@ -747,7 +752,8 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         loss_making = not (np.isfinite(ni) and ni > 0) and not (np.isfinite(ebitda) and ebitda > 0)
         L.put(10, fair.get("multiples"),
               status="used" if "multiples" in fair else ("not applicable" if loss_making and not financial else "not available"),
-              note=(f"median of peer-multiple values (peers: {group})" if "multiples" in fair or not (loss_making and not financial)
+              note=(no_value if no_value and not (loss_making and not financial) else
+                    f"median of peer-multiple values (peers: {group})" if "multiples" in fair or not (loss_making and not financial)
                     else "not applicable: the company made a loss, so profit-based comparisons with other companies don't work"),
               peer_pe=pm.get("pe"),
               peer_ev_ebitda=pm.get("ev_ebitda"), peer_pb=pm.get("pb"),
@@ -765,7 +771,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
             if np.isfinite(hvz_e) and np.isfinite(eq) and eq > 0:
                 froe1 = hvz_e / eq
         L.put(38, hvz_e * fx if np.isfinite(hvz_e) else None, status="used" if np.isfinite(hvz_e) else "not available",
-              note="next-year earnings forecast from the cross-sectional model (trading currency)",
+              note=no_value if no_value and not np.isfinite(hvz_e) else "next-year earnings forecast from the cross-sectional model (trading currency)",
               forecast_roe=froe1)
         if np.isfinite(eq) and eq > 0 and np.isfinite(shares) and np.isfinite(froe1):
             icc = V.implied_cost_of_capital(np.array([price / fx]), eq / shares, float(np.clip(froe1, -0.5, 0.6)),
@@ -778,7 +784,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
             L.put(39, status="not applicable", note="not applicable: shareholders' book value is negative (usually after large "
                   "share buybacks), so a return on book value has no meaning")
         else:
-            L.na(39, "book value or earnings unavailable")
+            L.na(39, no_value or "book value or earnings unavailable")
         # quality
         pf = Q.piotroski_f(cur, prev, recs[-3] if len(recs) >= 3 else None)
         L.put(11, pf["score"], note=f"{pf['score']} of {pf['n_tests']} tests passed", **pf["tests"])
@@ -796,7 +802,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
             L.put(12, status="not applicable", note="designed for manufacturers: a leasing or financing business owns "
                   "ships, aircraft or loans paid for with borrowed money, which this formula misreads, so it is not used")
         else:
-            L.put(12, az["z"], note=f"{az['variant']}: {az['zone']} zone" if az["zone"] else "not computable: key balance-sheet lines missing",
+            L.put(12, az["z"], note=f"{az['variant']}: {az['zone']} zone" if az["zone"] else no_value or "not computable: key balance-sheet lines missing",
                   zone=az["zone"], status="used" if az["zone"] else "not available")
         if financial or lessor:
             L.put(13, status="not applicable", note="designed for non-financial companies (banks and insurers have no "
@@ -811,8 +817,12 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         if financial:
             L.put(83, status="not applicable", note="banks and insurers borrow and lend as their business, so the "
                   "default model needs their regulatory capital data instead")
-        elif not (np.isfinite(debt) and debt * fx > 0.02 * (mcap if np.isfinite(mcap) else np.inf)):
+        elif not out["debt_known"]:
+            L.na(83, "no debt figure on file for this company, so this can't be worked out")
+        elif debt <= 0 or (np.isfinite(mcap) and debt * fx <= 0.02 * mcap):
             L.put(83, status="not applicable", note="almost no debt, so there is nothing meaningful to default on")
+        elif no_value:
+            L.na(83, no_value)
         else:
             kmv = Q.merton_distance_to_default(mcap, sigma_1y, debt * fx, rf)
             if kmv.get("ok"):
@@ -956,6 +966,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     L.put(31, bl["mean"], note="posterior expected 1-year log return", prior=prior_mean, **{f"w_{k}": v for k, v in bl["weights"].items()})
 
     # ---------------- Eq 25, 28, 29: forecast distribution
+    out["dividends"] = FACTS.dividends(px, recs)          # a yield of 0 below can also mean "not known"
     divs_1y = float(px["dividend"].iloc[-252:].sum()) if "dividend" in px else 0.0
     if price > 0 and divs_1y / price > 0.15:
         errors.append(f"distributions in the last year add up to {divs_1y / price:.0%} of the price. Covered-call funds and some "
@@ -990,7 +1001,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     ev_dates = EV.trusted_dates(bundle.get("events"))
     evv = EV.event_variance(r, ev_dates) if ev_dates else {"ok": False}
     nxt = EV.next_results_date(ev_dates, px.index[-1]) if ev_dates else None
-    tdays = int(np.busday_count(px.index[-1].date(), nxt.date())) if nxt is not None else None
+    tdays = trading_days(px.index[-1].date(), nxt.date(), meta["market"]) if nxt is not None else None
     event = {"next_date": str(nxt.date()) if nxt is not None else None, "days": tdays,
              "jump_var": evv.get("jump_var") if evv.get("ok") else None, "ratio": evv.get("ratio"),
              "n_events": evv.get("n_events")}
@@ -1028,7 +1039,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
           + ("" if stamp or meta["market"] != "HK" else " (no stamp duty)"),
           spread=spread, fees_per_side=MS.fees_per_side(meta["market"], stamp))
     if base.get("ok"):
-        L.put(82, len(base["std_resid"]), note="short-term paths are driven by this many of the stock's own past standardised daily shocks "
+        L.put(82, len(base["std_resid"]), note="short-term paths are driven by this many of the stock's own past standardized daily shocks "
               "(filtered historical simulation), so their shape is the stock's real one", model=base.get("kind"))
     else:
         L.na(82, "no volatility model fitted, so Student-t shocks are used instead")
@@ -1104,7 +1115,9 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     elif len(gt):
         lg = gt.sort_values("available").iloc[-1]
         L.put(75, lg["net_issuance"], note="change in shares outstanding vs a year earlier (log)")
-        L.put(76, lg["rev_growth"], note="revenue growth vs the same period last year", earnings_growth=lg["earn_growth"],
+        # no percentage after a loss, and none at the limit of 300%: the page says those in words (latest_change below)
+        plain_pct = lg["earn_before"] > 0 and lg["earn_growth"] < 3 and lg["earn_now"] >= 0
+        L.put(76, lg["rev_growth"], note="revenue growth vs the same period last year", earnings_growth=lg["earn_growth"] if plain_pct else None,
               margin_change=lg["margin_chg"])
     else:
         L.na(75, "not enough reported periods")

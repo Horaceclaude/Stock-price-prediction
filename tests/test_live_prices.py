@@ -56,7 +56,7 @@ def test_trading_hours_and_symbols():
     assert LP.markets_open(at(2, 0)) == ["HK"] and LP.markets_open(at(15, 0)) == ["US"]
     assert LP.markets_open(at(8, 50)) == [] and LP.markets_open(at(15, 0, 13)) == []   # between sessions; Sunday
     assert LP.markets_open(at(8, 34)) == ["HK"] and LP.markets_open(at(21, 19)) == ["US"]   # after each close
-    # Monday 14 Dec, 10:50 UTC = 05:50 New York: the US pre-market (the user's screenshot of a US share)
+    # Monday Dec 14, 10:50 UTC = 05:50 New York: the US pre-market (the user's screenshot of a US share)
     assert LP.phase("US", at(10, 50)) == ("pre", LP.THIN) and LP.phase("HK", at(10, 50))[0] == "closed"
     assert LP.phase("US", at(15, 0)) == ("regular", LP.REG) and LP.phase("US", at(22, 0)) == ("post", LP.THIN)
     assert LP.phase("US", at(1, 30, 15))[0] == "closed"                                  # 20:30 New York
@@ -146,14 +146,14 @@ def test_keeper_starts_each_full_update_once_after_the_close():
     assert LK.due_updates(at(8, 39), {}, "phase1") == []
     due = LK.due_updates(at(8, 40), {}, "phase1")
     # two steps: prices, scores and charts first (no company data), then the market's company data. Started one second apart
-    # on 23 December they swapped places, so the second one waits two minutes
+    # on December 23 they swapped places, so the second one waits two minutes
     assert [k for k, _ in due] == ["update-HK-2026-12-14"]
     began = {"update-HK-2026-12-14": "2026-12-14T08:40:01Z"}
     assert LK.due_updates(at(8, 41), began, "phase1") == [] and LK.next_update_time(at(8, 41), began) == at(8, 42).replace(second=1)
     due += LK.due_updates(at(8, 43), began, "phase1")
     assert [k for k, _ in due] == ["update-HK-2026-12-14", "data-HK-2026-12-14"] and LK.next_update_time(at(8, 43), began) == at(8, 43)
     assert due[0][1]["collect"] == "none" and due[1][1]["collect"] == "HK" and due[0][1]["phase"] == "phase1"
-    assert due[0][1]["reason"] == "after the Hong Kong close: prices, scores and charts"
+    assert due[0][1]["reason"] == "after the Hong Kong close: prices, scores and charts (update-HK-2026-12-14)"
     assert [k for k, _ in LK.due_updates(at(9, 30), {"update-HK-2026-12-14": "x"}, "all")] == ["data-HK-2026-12-14"]
     assert LK.due_updates(at(9, 30), both("HK"), "all") == []
     assert [k for k, _ in LK.due_updates(at(10, 0), {}, "all")] == ["update-HK-2026-12-14"]                        # catch-up
@@ -161,7 +161,7 @@ def test_keeper_starts_each_full_update_once_after_the_close():
     assert [k for k, i in LK.due_updates(at(21, 25), both("HK"), "all")] == ["update-US-2026-12-14"]
     assert LK.due_updates(at(21, 25, 19), {}, "all") == []                                 # Saturday
     assert LK.due_updates(at(8, 40, 25), {}, "all") == [] == LK.due_updates(at(21, 25, 25), {}, "all")     # Christmas: both exchanges closed
-    assert LK.next_update_time(at(22, 0, 24), {f"{k}-{m}-2026-12-24": "x" for k in ("update", "data") for m in ("HK", "US")}) == at(8, 40, 28)       # 24 December -> Monday
+    assert LK.next_update_time(at(22, 0, 24), {f"{k}-{m}-2026-12-24": "x" for k in ("update", "data") for m in ("HK", "US")}) == at(8, 40, 28)       # December 24 -> Monday
     assert LK.next_update_time(at(10, 0), both("HK")) == at(21, 25)
     assert LK.next_update_time(at(10, 0), {"update-HK-2026-12-14": "x"}) == at(10, 0)       # the second step is due
     assert LK.next_update_time(at(22, 0), {**both("HK"), **both("US")}) == at(8, 40, 15)
@@ -202,7 +202,7 @@ class UrlHttp(FakeHttp):
 
 
 def test_extended_hours_use_the_endpoint_that_answers_them_and_the_close_stays_regular(tmp_path):
-    """Yahoo's v8 spark answers HTTP 400 for extended hours (14 Dec 2026), v7 answers them; the closing auction's
+    """Yahoo's v8 spark answers HTTP 400 for extended hours (Dec 14, 2026), v7 answers them; the closing auction's
     16:00:00 print in a regular-session answer is the day's close, not an after-hours price."""
     rows = [{"id": "US:ACN", "m": "US", "s": "ACN"}]
     day = 1797206400
@@ -226,7 +226,7 @@ def test_extended_hours_use_the_endpoint_that_answers_them_and_the_close_stays_r
 
 
 def test_a_new_days_previous_close_comes_from_the_last_session_not_an_old_one(tmp_path):
-    """15 Dec 2026: the US pre-market answer gave Friday's close (127.53) as Tuesday's previous close; Monday's was
+    """Dec 15, 2026: the US pre-market answer gave Friday's close (127.53) as Tuesday's previous close; Monday's was
     123.62. A new day takes the previous session's last regular price from our own bars; a regular answer corrects it."""
     rows = [{"id": "US:NVDA", "m": "US", "s": "NVDA"}]
     mon, tue = 1797206400, 1797292800
@@ -257,7 +257,7 @@ def v7(sym, t, c, off, prev, meta=None):
 
 def test_the_days_own_numbers_come_from_the_exchange(tmp_path):
     """The v7 answer also has the day's real high, low and volume and the last trade, which the 1-minute prices miss."""
-    day = 1797206400                                                                    # 14 Dec 2026, 00:00 UTC
+    day = 1797206400                                                                    # Dec 14, 2026, 00:00 UTC
     et = lambda h, m, s=0: day + (h + 5) * 3600 + m * 60 + s   # noqa: E731
     hours = {"currentTradingPeriod": {"regular": {"start": et(9, 30), "end": et(16, 0)}}}
     meta = {"regularMarketTime": et(9, 42, 31), "regularMarketPrice": 101.7, "regularMarketDayHigh": 103.9, "regularMarketDayLow": 99.1, "regularMarketVolume": 1234567, **hours}
@@ -278,9 +278,9 @@ def test_the_days_own_numbers_come_from_the_exchange(tmp_path):
 
 
 def test_read_but_not_traded_is_not_a_missing_answer(tmp_path):
-    """Seen on 23 Dec 2026: the source answers for a share nobody trades (HK:9638, last trade on 14 Dec) without any price of today,
+    """Seen on Dec 23, 2026: the source answers for a share nobody trades (HK:9638, last trade on Dec 14) without any price of today,
     but with the time of its last trade. That is known, unlike an answer that never came."""
-    day = 1797206400                                                                    # 14 Dec 2026, 00:00 UTC
+    day = 1797206400                                                                    # Dec 14, 2026, 00:00 UTC
     et = lambda h, m, s=0, d=0: day + d * 86400 + (h + 5) * 3600 + m * 60 + s   # noqa: E731
     last = lambda t, p=8.0: {"regularMarketTime": t, "regularMarketPrice": p, "regularMarketDayHigh": p, "regularMarketDayLow": p, "regularMarketVolume": 10}   # noqa: E731
     rows = [{"id": f"US:{s}", "m": "US", "s": s} for s in ("AAA", "BBB", "CCC")]
@@ -335,21 +335,21 @@ def test_refusals_slow_the_job_down_step_by_step_and_the_opening_does_not():
 
 
 def test_half_days_and_holidays():
-    """24 December 2026: Hong Kong trades the morning only, New York closes at 13:00; 25 December: no trading."""
+    """December 24, 2026: Hong Kong trades the morning only, New York closes at 13:00; December 25: no trading."""
     z = lambda d, h, m=0: datetime(2026, 12, d, h, m, tzinfo=timezone.utc)   # noqa: E731
     assert LP.phase("HK", z(24, 4, 20)) == ("regular", LP.REG) and LP.phase("HK", z(24, 5, 30))[0] == "closed"
     assert LP.phase("US", z(24, 17, 59))[0] == "regular" and LP.phase("US", z(24, 18, 10)) == ("post", LP.THIN) and LP.phase("US", z(24, 22, 30))[0] == "closed"
     assert LP.phase("US", z(25, 15))[0] == LP.phase("HK", z(25, 3))[0] == "closed"
     assert LP.next_window("HK", z(24, 5)) == z(28, 1, 35) and LP.next_window("US", z(24, 23)) == z(28, 9)
-    noon = 1797206400 + 10 * 86400                                                        # 24 Dec on the exchange's clock
+    noon = 1797206400 + 10 * 86400                                                        # Dec 24 on the exchange's clock
     assert LP.session_of("US", noon + 13 * 3600) == "post" and LP.session_of("US", noon - 86400 + 13 * 3600) == "regular"
     assert LP.session_of("HK", noon + 12 * 3600 + 540) == "regular" and LP.session_of("HK", noon + 13 * 3600) == "post"
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js not installed")
 def test_the_page_and_the_job_use_the_same_trading_days():
-    js = "const C = require('./site/calendar.js'), D = []; for (let t = Date.UTC(2026, 11, 1); t < Date.UTC(2046, 0, 1); t += 864e5) D.push(new Date(t).toISOString().slice(0, 10));" \
-         "console.log(JSON.stringify(Object.fromEntries(['HK', 'US'].map((m) => [m, { h: D.filter((d) => C.holiday(d, m)), x: D.filter((d) => C.half(d, m)) }]))))"
+    js = "const C = require('./site/calendar.js'), D = []; for (let t = Date.UTC(2021, 11, 1); t < Date.UTC(2046, 0, 1); t += 864e5) D.push(new Date(t).toISOString().slice(0, 10));" \
+         "console.log(JSON.stringify(Object.fromEntries(['HK', 'US'].map((m) => [m, { h: D.filter((d) => d >= '2026-12-01' && C.holiday(d, m)), x: D.filter((d) => C.half(d, m)) }]))))"
     out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True, cwd=ROOT).stdout)
     for m in ("HK", "US"):
         assert set(out[m]["h"]) == LP.DAYS["HOLIDAYS"][m] and set(out[m]["x"]) == LP.DAYS["HALF"][m]
@@ -451,7 +451,7 @@ def test_the_job_fetches_only_the_closing_data_it_needs_and_only_when_it_changed
     s.url = "file://" + str(src)
     site = s.refresh()
     assert json.loads((site / "stocks" / "US_A.json").read_text()) == {"n": 1} and s.read_utc == "2026-12-23T01:36+00:00"
-    assert s.gaps == {}                                              # a list instead of {market: {day: names}}, as published on 24 December 2026: left out
+    assert s.gaps == {}                                              # a list instead of {market: {day: names}}, as published on December 24, 2026: left out
     assert not (site / "intraday").exists() and not (site / "quick.json").exists()
     sha = s.sha
     assert s.refresh() == site and s.sha == sha
@@ -663,7 +663,7 @@ def test_the_owner_hears_once_when_no_fresh_data_comes_in_and_again_when_it_does
     assert LK.trouble(now, {"US": {"good": None, "no_trading_today": True}}, {}) == []
     lost = LK.trouble(now, {"US": {"good": "2026-12-23T16:59:00Z"}}, {}, gaps={"US": {"2026-12-22": 583}})
     assert len(lost) == 1 and "left out 2026-12-22 for 583 names" in lost[0]
-    # a check that fails never stops the job that brings the prices, and it neither opens nor closes the alarm (24 December 2026)
+    # a check that fails never stops the job that brings the prices, and it neither opens nor closes the alarm (December 24, 2026)
     asked = []
     with monkeypatch.context() as mp:
         mp.setattr(LK, "alarm", lambda *a, **k: asked.append(a) or "none")
@@ -749,7 +749,7 @@ def test_a_crashed_run_starts_the_next_one():
 
 
 def test_the_live_job_starts_with_only_what_it_installs():
-    """On 23 December 2026 the job stopped at its first line: it installs requests only, and a new part asked for numpy."""
+    """On December 23, 2026 the job stopped at its first line: it installs requests only, and a new part asked for numpy."""
     root = Path(__file__).resolve().parents[1]
     line = [re.split(r"[><=]", x)[0] for x in re.search(r"run: pip install (.+)", (root / ".github/workflows/live_run.yml").read_text())[1].split()]
     assert "/live_run.yml)" in (root / ".github/workflows/tests.yml").read_text()        # where the tests on GitHub read this very line
@@ -808,3 +808,31 @@ def test_after_a_refusal_one_request_goes_first_and_a_long_run_asks_less_often(t
     while t < 345 * 60:
         n, t = n + 30, t + (LP.THIN if n + 30 >= LP.TRIED else LP.REG)
     assert n < 1950
+
+
+@pytest.mark.parametrize("name, text", [("status.json", "[]"), ("status.json", '{"markets": [], "updates_started": [1]}'), ("headlines.json", "[]"), ("headlines.json", '{"read": null}'),
+                                        ("news/state.json", '{"gdelt": null}'), ("news/state.json", "7")])
+def test_a_file_of_another_form_never_stops_the_live_job(name, text, monkeypatch, tmp_path):
+    """Dec 24, 2026: a list in place of a number stopped the job at the opening, and at every new start."""
+    import types
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r"), monkeypatch.setenv("GH_TOKEN", "t"), monkeypatch.setenv("GITHUB_RUN_ID", "5"), monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    out = tmp_path / "live"
+    (out / "news").mkdir(parents=True)
+    (out / name).write_text(text)
+    clock = [datetime(2026, 12, 28, 15, 35, tzinfo=timezone.utc).timestamp()]          # Monday, 10:35 in New York
+
+    class Now(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.fromtimestamp(clock[0], tz)
+    rounds, checks = [], []
+    for k, v in {"datetime": Now, "time": types.SimpleNamespace(time=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + s)),
+                 "gh": lambda *a, **k: {"workflow_runs": []} if "runs" in a[1] else [], "Branch": lambda *a: types.SimpleNamespace(open=lambda: None, publish=lambda *a: True),
+                 "Collector": lambda *a: types.SimpleNamespace(tend=lambda: False, stop=lambda: None), "read_news": lambda *a: out, "read_feeds": lambda *a: {},
+                 "score": lambda *a: {"ok": True, "from": "2026-12-24"}, "health": lambda *a: checks.append(1)}.items():
+        monkeypatch.setattr(LK, k, v)
+    monkeypatch.setattr(LK.LP, "load_index", lambda s: [])
+    monkeypatch.setattr(LK.LP, "run", lambda *a, **k: rounds.append(a[1]) or {"market": a[1], "ok": 500, "failed": 0, "kept": 0, "quiet": 0, "day": "2026-12-28", "by": [500, 0],
+                                                                         "refused": False, "share": 1, "asked_backup": 0})
+    LK.main(["--out", str(out), "--minutes", "30"])
+    assert rounds.count("US") >= 5 and checks

@@ -241,5 +241,5 @@ def live_record(folder: Path, market: str, closes: dict, costs: dict | None = No
 
 
 def _edges(arr, per_year: float) -> dict:
-    from .models import edge_stats     # (models imports this module's neighbours; imported here to keep it light)
+    from .models import edge_stats     # (models imports this module's neighbors; imported here to keep it light)
     return edge_stats(arr, per_year=per_year)

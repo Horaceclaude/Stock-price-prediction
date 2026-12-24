@@ -4,7 +4,7 @@
   const L = window.L;
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const isNum = (x) => typeof x === "number" && isFinite(x);
-  const pct0 = (x) => isNum(x) ? Math.round(x * 100) + "%" : "–";
+  const pct0 = (x) => window.METRICS.pct(x, 0);      // the site's one rule for percentages (site/metrics.js)
   const money = (x, c) => isNum(x) ? c + " " + x.toLocaleString(undefined, { minimumFractionDigits: x < 1000 ? 2 : 0, maximumFractionDigits: x < 1000 ? 2 : 0 }) : "–";
   const eg = (t) => ` <span class="eg">Example: ${t}</span>`;
 
@@ -12,11 +12,11 @@
   const GLOSSARY = {
     share: ["Share (common stock)", "A unit of ownership in a company: a residual claim on its assets and earnings, repriced on every trading day by supply and demand.",
       "Share (stock)", "A small piece of ownership in a company. Its price goes up and down every trading day as people buy and sell."],
-    dividend: ["Dividend", "A cash distribution of profit to shareholders, usually paid once or twice a year.",
-      "Dividend", "Cash a company pays its shareholders out of profit, usually once or twice a year."],
+    dividend: ["Dividend", "A cash distribution of profit to shareholders, usually paid one to four times a year.",
+      "Dividend", "Cash a company pays its shareholders out of profit, usually one to four times a year."],
     total_return: ["Total return", "The holding-period return including income: price change plus dividends received.",
       "Total return", "Everything you gain from holding a share: the change in its price plus the dividends you receive."],
-    expected_return: ["Expected return", "The mean of the simulated return distribution (thousands of simulated years). Any single realised year will differ from it, in either direction.",
+    expected_return: ["Expected return", "The mean of the simulated return distribution (thousands of simulated years). Any single realized year will differ from it, in either direction.",
       "Expected return", "The average result across thousands of simulated years. Any single real year will be higher or lower."],
     median_price: ["Median target price", "The 50th percentile of the simulated price distribution: half of the simulated paths end above it, half below.",
       "Middle price", "The middle outcome: half of the simulated futures end above this price and half below."],
@@ -24,7 +24,7 @@
       "Likely range", "Where the price is likely to be in a year. '80% likely' means 8 out of 10 simulated futures end inside it."],
     cash: ["Risk-free rate (cash)", "The yield on short-dated government bills or insured deposits; the benchmark for excess return.",
       "Cash (risk-free rate)", "What a safe deposit or short government bill pays. Beating cash means earning more than this safe interest."],
-    volatility: ["Volatility", "The annualised standard deviation of returns. 25% means a typical (one-standard-deviation) yearly move of about ±25% of the price.",
+    volatility: ["Volatility", "The annualized standard deviation of returns. 25% means a typical (one-standard-deviation) yearly move of about ±25% of the price.",
       "Volatility", "How much the price typically swings in a year. 25% means a typical year's move is about a quarter of the price, up or down."],
     fair_value: ["Fair value (intrinsic value)", "The model's estimate of intrinsic value per share, derived from the company's profits, cash and assets.",
       "Fair value", "The model's estimate of what one share is really worth, based on the company's profits, cash and assets."],
@@ -32,12 +32,12 @@
       "1-in-100 average loss (expected shortfall)", "The average loss in the worst 1% of simulated years: a measure of how bad a really bad year could be." + " Example: if it says 50%, then in the worst 1 year out of 100, 100 dollars would shrink to about 50 on average."],
     var: ["Value at risk at 95% (1-in-20 loss)", "The loss exceeded with only 5% probability over the period, i.e. in about 1 year out of 20.",
       "1-in-20 loss (value at risk)", "A loss that should only be exceeded in about 1 year out of 20. Example: if it says 30%, about 19 years out of 20 lose less than 30 of every 100 dollars, or gain."],
-    score: ["Score", "The weighted total of all scorecard criteria, 0–100. Above 60 is favourable; below 45 is weak.",
+    score: ["Score", "The weighted total of all scorecard criteria, 0–100. Above 60 is favorable; below 45 is weak.",
       "Score", "A 0-100 summary of all the checks on the page. Above 60 is good; below 45 is weak."],
     rating: ["Rating", "The recommendation implied by the 1-year score alone: Strong Buy 75–100, Buy 60–74, Hold 45–59, Reduce 30–44, Avoid 0–29.",
       "Rating", "What the score for keeping it a year says: Strong Buy 75–100, Buy 60–74, Hold 45–59, Reduce 30–44, Avoid 0–29."],
-    confidence: ["Confidence", "How reliable this page's estimates are, given data completeness and the model's own out-of-sample accuracy.",
-      "Confidence", "How much to trust this page. It depends on how much data was available and how well the model did in its own past tests."],
+    confidence: ["Confidence", "How reliable this page's estimates are, given the uncertainty rating of this security and data completeness.",
+      "Confidence", "How much to trust this page. It depends on how wide the range of sensible values is (the uncertainty) and on how much data was available."],
     coverage: ["Data coverage", "The fraction of the equations with sufficient data for this security. Missing inputs are excluded, never imputed.",
       "Data coverage", "The share of the equations that had enough data for this stock. Missing ones are left out, never guessed."],
     beta: ["Beta", "The sensitivity of the security's return to the market's return (systematic risk): 1 moves with the market, 2 twice as much, 0.5 half as much.",
@@ -58,7 +58,7 @@
       "Simulation (Monte Carlo)", "Running thousands of random 'what if' versions of the next year to see the whole range of outcomes."],
     risk_profile: ["Risk profile", "The investor's risk tolerance, which sets the position limits: conservative gives small positions, aggressive larger ones.",
       "Risk profile", "How much up and down you can live with. Conservative means small positions, aggressive means larger ones."],
-    market_cap: ["Market capitalisation", "Share price × shares outstanding: the market value of the company's equity.",
+    market_cap: ["Market capitalization", "Share price × shares outstanding: the market value of the company's equity.",
       "Market value (market cap)", "The total value of all the company's shares: share price times number of shares."],
     alpha: ["Alpha", "The model's expected return in excess of what a typical stock of similar risk would earn.",
       "Alpha", "The extra return the model expects compared with a typical stock that has similar risk."],
@@ -84,11 +84,11 @@
       "Leveraged ETF", "A fund that tries to move 2 or 3 times as much as an index, but only for ONE day. Because it resets every day, over weeks or months it can lose money even if the index ends where it started."],
     inverse_etf: ["Inverse ETF", "A fund targeting the NEGATIVE of an index's daily return (it gains when the index falls). Like leveraged funds, it resets daily and decays in volatile markets.",
       "Inverse ETF", "A fund that tries to move the OPPOSITE way to an index for one day (it gains when the index falls). Like leveraged funds, it resets daily and slowly loses value in choppy markets."],
-    volatility_decay: ["Volatility decay", "The compounding loss of leveraged and inverse funds caused by daily resets: after a decline a larger gain is required to recover, so realised variance erodes value.",
+    volatility_decay: ["Volatility decay", "The compounding loss of leveraged and inverse funds caused by daily resets: after a decline a larger gain is required to recover, so realized variance erodes value.",
       "Volatility decay", "The slow loss that leveraged and inverse funds suffer from resetting every day: after a fall the fund needs a bigger rise to get back, so ups and downs eat into it. Example: a 10% fall needs an 11% rise to get back to the start."],
     leverage: ["Leverage", "Investing with borrowed capital. At 2× the position is twice the investor's own capital, so every gain AND every loss is doubled, and margin interest is due.",
       "Leverage", "Investing with borrowed money. With 2x leverage you buy twice what your own money could buy, so every gain AND every loss is doubled, and you pay interest on the loan."],
-    margin_call: ["Margin call", "The broker's demand for additional equity when a leveraged position falls. If it is not met, the broker liquidates the holdings at the prevailing (low) price, crystallising the loss.",
+    margin_call: ["Margin call", "The broker's demand for additional equity when a leveraged position falls. If it is not met, the broker liquidates the holdings at the prevailing (low) price, crystallizing the loss.",
       "Margin call", "When borrowed-money investments fall, your broker demands more money. If you can't pay, it sells your holdings at the low price, locking in the loss."],
     maintenance_margin: ["Maintenance margin", "The minimum equity, as a share of position value, that must be kept. Falling below it (often 25–30%) triggers a margin call.",
       "Maintenance margin", "The smallest share of the position's value that must be your own money. If falls push it below this (often 25-30%), the broker makes a margin call."],
@@ -102,9 +102,19 @@
       "Margin of safety", "Buying only well below your estimate of value, so that if the estimate is too optimistic you are still unlikely to overpay. The idea comes from Benjamin Graham, Warren Buffett's teacher. Example: if you think a share is worth 100 and you pay 70, you still don't overpay if it is really worth 80."],
     limit_order: ["Limit order", "An order executable only at the specified price or better, which caps the purchase price (or sets a floor on the sale price).",
       "Limit order", "An order to buy (or sell) only at your chosen price or better, so you never pay more than you meant to."],
+    stop_loss: ["Stop-loss (stop)", "A price below the entry at which the position is closed to limit the loss. In a gap the sale can happen at a worse price.",
+      "Stop (stop-loss)", "The price below which you give up and sell, so that a loss stays small. If the price jumps past it overnight, you get less than the stop price."],
+    target_price: ["Target", "The price at which a trade is closed with a gain. On the Trade tab: one and two typical days' ranges (ATR) above the entry.",
+      "Target", "The price at which you sell and take the gain. On the Trade tab there are two: one and two typical days' moves above the price you buy at."],
+    support: ["Support and resistance", "Support is an earlier low where declines stopped; resistance is an earlier high where advances stopped. Neither has to hold again.",
+      "Support and resistance", "Support: an earlier low price where a fall stopped. Resistance: an earlier high price where a rise stopped. It doesn't have to happen again."],
+    rsi: ["RSI", "Relative strength index: average gains against average losses over 14 days, from 0 to 100. Below 30 is called oversold, above 70 overbought.",
+      "RSI", "A gauge from 0 to 100 that compares recent rises with recent falls. Under 30 means it fell a lot lately, over 70 that it rose a lot lately."],
+    golden_cross: ["Golden cross, death cross", "A shorter moving average crossing above (golden) or below (death) a longer one, such as 50 and 200 days. Its predictive value is weak.",
+      "Golden cross, death cross", "The average price of recent days rises above (golden) or falls below (death) the average of a longer time. It says little about what comes next."],
     index_fund: ["Index fund", "A fund that replicates a market index (for example the S&P 500) at very low cost. Most professionally managed funds underperform such funds over 15 years.",
       "Index fund", "A fund that simply holds all the companies in a market index (for example the S&P 500), at very low cost. Most professional funds fail to beat these over 15 years."],
-    range_test: ["Accuracy test (calibration)", "Models are estimated on earlier data, then forecast days they have not seen; the test measures how often the realised move fell inside the predicted ranges.",
+    range_test: ["Accuracy test (calibration)", "Models are estimated on earlier data, then forecast days they have not seen; the test measures how often the realized move fell inside the predicted ranges.",
       "Accuracy test", "The models were fitted on older data, then asked to forecast days they had not seen. The test counts how often the real move landed inside the ranges they drew."],
     correlation: ["Correlation", "The degree to which two stocks' returns move together. Highly correlated holdings offer little protection to each other in a decline.",
       "Correlation", "How much two stocks tend to move together. Stocks that move together don't protect each other in a fall."],
@@ -143,14 +153,14 @@
     fair_value_upside: ["Upside to fair value", "Is it cheap compared with what the business seems worth?", "Trades below estimated intrinsic value", "Looks cheap compared with our estimate of what the business is worth", "Trades above estimated intrinsic value", "Looks expensive compared with our estimate of what the business is worth"],
     icc_spread: ["Implied cost of capital vs cost of equity", "At today's price, does the business offer a good built-in return?", "Implied return at the current price exceeds the cost of equity", "At today's price the business offers a higher return than investors normally require", "Implied return at the current price is below the cost of equity", "At today's price the business offers a lower return than investors normally require"],
     earnings_yield: ["Earnings yield (earnings ÷ price)", "How much profit do you get for the price?", "High earnings yield relative to other stocks", "Earns a lot of profit for its price compared with other stocks", "Low earnings yield relative to other stocks", "Earns little profit for its price compared with other stocks"],
-    piotroski: ["Piotroski F-score (9 tests of financial strength)", "Are the company's finances getting stronger?", "Improving fundamentals (passes most of the 9 Piotroski tests)", "Its finances have been getting stronger (passes most of 9 health checks)", "Deteriorating fundamentals (fails many of the 9 Piotroski tests)", "Its finances have been weakening (fails many of 9 health checks)"],
+    piotroski: ["Piotroski F-score (9 tests of financial strength)", "Are the company's finances getting stronger?", "Improving fundamentals (passes most of the Piotroski tests that could be run)", "Its finances have been getting stronger (passes most of the health checks we could do)", "Deteriorating fundamentals (fails many of the Piotroski tests that could be run)", "Its finances have been weakening (fails many of the health checks we could do)"],
     altman: ["Altman Z-score (bankruptcy risk)", "Is there a risk of bankruptcy?", "Low bankruptcy risk", "Low bankruptcy risk", "Shows signs of financial distress", "Shows signs of financial distress"],
     beneish: ["Beneish M-score (earnings manipulation)", "Are there signs that profits are dressed up?", "No earnings-manipulation signal", "No sign of profits being dressed up", "Accounting patterns associated with earnings manipulation", "Accounting patterns that sometimes come with dressed-up profits"],
     accruals: ["Accruals (cash backing of profit)", "Is the profit backed by real cash?", "Low accruals: profits are backed by operating cash flow", "Profits are backed by real cash", "High accruals: profits are poorly backed by cash flow", "Profits are not well backed by cash"],
     gross_profitability: ["Gross profitability (gross profit ÷ total assets)", "How profitable is it for its size?", "High gross profitability relative to assets", "Very profitable for its size", "Low gross profitability relative to assets", "Not very profitable for its size"],
     roe_vs_cost: ["ROE vs cost of equity", "Does it earn more on shareholders' money than they require?", "Return on equity above the cost of equity", "Earns more on shareholders' money than investors require", "Return on equity below the cost of equity", "Earns less on shareholders' money than investors require"],
     sustainable_growth: ["Sustainable growth rate", "Can it fund growth from its own profit?", "Strong self-funded growth capacity", "Can fund solid growth from its own profits", "Little self-funded growth capacity", "Has little room to grow from its own profits"],
-    earnings_surprise: ["Standardised earnings surprise", "Were the latest results better than a year earlier?", "Latest earnings well above the same period last year", "Latest results clearly beat the same period last year", "Latest earnings below the same period last year", "Latest results disappointed compared with last year"],
+    earnings_surprise: ["Standardized earnings surprise", "Were the latest results better than a year earlier?", "Latest earnings well above the same period last year", "Latest results clearly beat the same period last year", "Latest earnings below the same period last year", "Latest results disappointed compared with last year"],
     momentum: ["12-month price momentum (excluding the last month)", "Has the price been rising over the past year?", "Strong price momentum over the past year", "The price has risen strongly over the past year", "Weak price momentum over the past year", "The price has been weak over the past year"],
     insiders: ["Net insider buying", "Are company insiders buying or selling?", "Insiders have been net buyers", "Company insiders have been buying shares", "Insiders have been net sellers", "Company insiders have been selling shares"],
     short_pressure: ["Short interest", "Are many investors betting against it?", "Low short interest", "Few investors are betting against it", "High short interest", "Many investors are betting the price will fall"],
@@ -173,23 +183,26 @@
 
   // rating -> [Pro, Plain]
   const RATING_PLAIN = {
-    "Strong Buy": ["high scores on most criteria and an expected return above cash at favourable odds.", "it scores well on most checks and the model expects it to beat cash with good odds."],
+    "Strong Buy": ["high scores on most criteria and an expected return above cash at favorable odds.", "it scores well on most checks and the model expects it to beat cash with good odds."],
     "Buy": ["positives outweigh negatives, and the model's expected return exceeds cash.", "there are more positives than negatives, and the model expects it to beat cash."],
     "Hold": ["positives and negatives roughly offset. Acceptable in a diversified portfolio at half the standard size, but not a standout buy.", "the positives and negatives roughly balance. It can be part of a spread-out portfolio (at half the usual size), but it is not a standout buy."],
     "Reduce": ["negatives outweigh positives. If held, the model would hold less.", "there are more negatives than positives. If you own it, the model would hold less."],
     "Avoid": ["multiple warning signals. The model would not hold it.", "there are many warning signs. The model would stay away."],
   };
   const CONFIDENCE_PLAIN = {
-    High: ["most inputs were available and the model passed its out-of-sample accuracy tests in this market.", "most of the data was available and the model passed its own accuracy tests in this market."],
-    Medium: ["some inputs were missing or the model's past accuracy tests were mixed; treat the figures as estimates.", "some data was missing or the model's past accuracy tests were mixed, so treat the numbers as estimates."],
-    Low: ["a substantial part of the inputs was missing; treat the figures as indicative.", "a lot of data was missing, so treat the numbers as rough."],
+    High: ["the range of plausible outcomes is narrow and at least 80% of the inputs were available.", "the range of sensible results is narrow, and at least 80% of the data was there."],
+    Medium: ["the range of plausible outcomes is fairly wide, or some inputs were missing; treat the figures as estimates.", "the range of sensible results is fairly wide, or some data was missing, so treat the numbers as estimates."],
+    Low: ["the range of plausible outcomes is very wide (the valuation methods disagree or the price swings are large), or over 40% of the inputs were missing; treat the figures as indicative.", "the range of sensible results is very wide (the value methods disagree, or the price swings a lot), or over 40% of the data was missing. Treat the numbers as rough."],
   };
   const both = (x, f = esc) => (x ? L(f(x[0]), f(x[1])) : "");
 
-  function strengthsWeaknesses(sc) {
-    const items = [];
+  // points that rest on a figure without a meaning are neither a strength nor a weakness: a ROE without shareholders' money on the books, or
+  // a company value that isn't known (site/metrics.js)
+  function strengthsWeaknesses(sc, r) {
+    const items = [], M = window.METRICS;
+    const out = r && M ? [...(M.roe(r).ok ? [] : M.ROE_POINTS), ...(M.valueUnknown(r) ? M.VALUE_POINTS : [])] : [];
     sc.sections.forEach((s) => s.criteria.forEach((c) => {
-      if (c.points === null || !CRITERIA[c.criterion]) return;
+      if (!isNum(c.points) || !CRITERIA[c.criterion] || out.includes(c.criterion)) return;
       const frac = c.points / c.max;
       items.push({ key: c.criterion, frac, weight: c.max * Math.abs(frac - 0.5) });
     }));
@@ -206,7 +219,7 @@
     const s1 = (d.sigma * 100).toFixed(1), s5 = (w.sigma * 100).toFixed(1), v1 = money(amt * d.var_95, c), v5 = money(amt * w.var_95, c), a = money(amt, c);
     return L.p(`<b>Short horizons:</b> one-standard-deviation moves are about <b>±${s1}%</b> over 1 day and <b>±${s5}%</b> over 1 week.
         On ${a}, the 95% value at risk (1-in-20 loss) is about <b>${v1}</b> for 1 day and <b>${v5}</b> for 1 week.
-        ${rc && rc.ok && rc.method ? `Out of sample on ${rc.n} past days, the realised move fell inside the 80% (8 in 10) interval <b>${pct0(rc.inside_rate)}</b> of the time.` : ""}
+        ${rc && rc.ok && rc.method ? `Out of sample on ${rc.n} past days, the realized move fell inside the 80% (8 in 10) interval <b>${pct0(rc.inside_rate)}</b> of the time.` : ""}
         Expected returns over a few days are negligible relative to volatility, so short-horizon results are dominated by noise.`,
       `<b>Next few days:</b> the price typically moves about <b>±${s1}%</b> in a day and <b>±${s5}%</b> in a week.
         On ${a}, a bad day (1 in 20) loses about <b>${v1}</b>; a bad week about <b>${v5}</b>.
@@ -217,13 +230,13 @@
   function etfIntro(r) {
     const e = r.etf || {}, nm = esc(r.name), cat = e.category ? esc(e.category) : "";
     let t = e.leveraged_inverse
-      ? L.p(`<b>${nm}</b> is an ${term("etf", "ETF")} tracking <b>${cat || "an index"}</b> with borrowed money or derivatives and a daily reset. It has no company accounts, so this page assesses its price behaviour, risk and costs.`,
-            `<b>${nm}</b> is an ${term("etf", "ETF")} traded like a share. It tracks <b>${cat || "an index"}</b>, using borrowed money or special contracts (derivatives) and starting fresh every day. It has no company reports of its own, so the checks on this page look at its price behaviour, risk and costs.`)
-      : L.p(`<b>${nm}</b> is an ${term("etf", "ETF")} holding <b>${cat || "a basket of investments"}</b>: one purchase gives diversified exposure to everything in it. It has no company accounts, so this page assesses its price behaviour, risk and costs.`,
-            `<b>${nm}</b> is an ${term("etf", "ETF")}: a fund traded like a share. It holds <b>${cat || "a basket of investments"}</b>, so one purchase spreads your money across everything in it. It has no company reports of its own, so the checks on this page look at its price behaviour, risk and costs.`);
+      ? L.p(`<b>${nm}</b> is an ${term("etf", "ETF")} tracking <b>${cat || "an index"}</b> with borrowed money or derivatives and a daily reset. It has no company accounts, so this page assesses its price behavior, risk and costs.`,
+            `<b>${nm}</b> is an ${term("etf", "ETF")} traded like a share. It tracks <b>${cat || "an index"}</b>, using borrowed money or special contracts (derivatives) and starting fresh every day. It has no company reports of its own, so the checks on this page look at its price behavior, risk and costs.`)
+      : L.p(`<b>${nm}</b> is an ${term("etf", "ETF")} holding <b>${cat || "a basket of investments"}</b>: one purchase gives diversified exposure to everything in it. It has no company accounts, so this page assesses its price behavior, risk and costs.`,
+            `<b>${nm}</b> is an ${term("etf", "ETF")}: a fund traded like a share. It holds <b>${cat || "a basket of investments"}</b>, so one purchase spreads your money across everything in it. It has no company reports of its own, so the checks on this page look at its price behavior, risk and costs.`);
     if (e.leveraged_inverse) {
       const lv = e.leverage, inv = lv && lv < 0, mult = isNum(lv) ? `${lv > 0 ? "+" : ""}${lv}x` : "";
-      const dec = isNum(e.decay_1y) ? [pct0(e.decay_1y), (e.decay_1m * 100).toFixed(1) + "%"] : null;
+      const dec = isNum(e.decay_1y) ? [pct0(e.decay_1y), window.METRICS.pct(e.decay_1m)] : null;
       t += L.p(`⚠ This is a ${term(inv ? "inverse_etf" : "leveraged_etf", inv ? "inverse fund" : "leveraged fund")}${mult ? ` (target ${mult} the index's daily return, for one day at a time)` : ""}, designed for holding periods of about one day.
           ${dec ? `From daily resetting alone, if the index ends a year unchanged at its usual volatility, the fund would lose about <b>${dec[0]}</b> (about ${dec[1]} a month): ${term("volatility_decay", "volatility decay")}.` : ""}`,
         `⚠ This is a ${term(inv ? "inverse_etf" : "leveraged_etf", inv ? "inverse fund" : "leveraged fund")}${mult ? ` (${mult} the index, for one day at a time)` : ""}. It is built for trades of a day or so.
@@ -241,7 +254,7 @@
     const vp = ((r.signals || {}).percentiles || {}).vol_yz_3m;
     const volPro = !isNum(vp) ? "" : vp > 0.66 ? ", in the top third of the market" : vp < 0.33 ? ", in the bottom third of the market" : ", near the market median";
     const volWord = !isNum(vp) ? "" : vp > 0.66 ? ", which is more than most stocks (the top third)" : vp < 0.33 ? ", which is less than most stocks (the lowest third)" : ", about the same as a typical stock";
-    const sw = strengthsWeaknesses(sc);
+    const sw = strengthsWeaknesses(sc, r);
     const list = (xs) => xs.length ? "<ul>" + xs.map((x) => `<li>${both(x)}</li>`).join("") + "</ul>" : `<p class="muted small">${L("No notable items.", "Nothing stands out.")}</p>`;
     const vol = pct0(window.METRICS ? window.METRICS.volYear(r) : fc.volatility.sigma_1y);
     const fund = r.is_etf ? "fund" : "stock";
@@ -257,7 +270,7 @@
           That is only an average: in 8 out of 10 (80%) simulated futures the share price alone (dividends not included) ends between <b>${pm(q["0.1"])}</b> and <b>${pm(q["0.9"])}</b>
           (today ${pm(r.price)}), and there is a ${pct0(fc.prob_price_up)} chance the price ends higher than today.`)}
       ${more(`${shortSummary(r)}
-      ${L.p(`Annualised volatility is about <b>${vol}</b>${volPro} (total volatility from the 1-year forecast; shorter horizons can be higher or lower). The 1-year expected shortfall at 99% (the average of the worst 1 in 100 years) is about <b>${pct0(fc.es_99)}</b>.`,
+      ${L.p(`Annualized volatility is about <b>${vol}</b>${volPro} (total volatility from the 1-year forecast; shorter horizons can be higher or lower). The 1-year expected shortfall at 99% (the average of the worst 1 in 100 years) is about <b>${pct0(fc.es_99)}</b>.`,
         `Its price swings about <b>${vol}</b> in a typical year${volWord} (total volatility: every price move counted, the 1-year forecast; shorter periods can be calmer or wilder). In a very bad year (1 in 100), the average loss would be about <b>${pct0(fc.es_99)}</b>.`)}
       <div class="grid g2" style="gap:10px"><div><b class="pos">${L("Strengths", "What looks good")}</b>${list(sw.strong)}</div><div><b class="neg">${L("Weaknesses", "What to watch out for")}</b>${list(sw.weak)}</div></div>
       <p class="small">${L("Confidence", "Confidence")}: <b>${esc(sc.confidence)}</b>: ${both(CONFIDENCE_PLAIN[sc.confidence])}</p>
@@ -296,8 +309,8 @@
       <div class="card"><h2>${L("Short vs long horizons", "Short term or long term?")}</h2>
         ${L.p(`A typical large-cap stock moves about ±1.5–2% (one standard deviation) in a day, while its mean daily return is only about 0.01–0.06%: 30 to 100 times smaller than the noise. A round trip costs about 0.05% in the US and about 0.3% in Hong Kong (stamp duty). A 1-day trade is therefore mostly noise, and costs usually exceed the expected gain.`,
           `Over one day, a typical large stock moves about 1.5–2% up or down, while its average expected gain is only about 0.01–0.06%. That's 30 to 100 times smaller than the noise. Buying and selling once costs about 0.05% in the US and about 0.3% in Hong Kong (because of stamp duty). So a one-day trade is mostly luck, and costs usually eat the expected gain.`)}
-        ${L.p(`Over one year the expected return is much larger relative to volatility, and the round-trip cost is incurred once. The site therefore reports short-horizon figures as they are, but its recommendations usually favour holding periods of months to years.`,
-          `Over a year, the expected gain is much larger compared with the noise and the cost is paid only once. That's why the site gives short-term numbers honestly, but its suggestions usually favour holding for months or years.`)}</div>
+        ${L.p(`Over one year the expected return is much larger relative to volatility, and the round-trip cost is incurred once. The site therefore reports short-horizon figures as they are, but its recommendations usually favor holding periods of months to years.`,
+          `Over a year, the expected gain is much larger compared with the noise and the cost is paid only once. That's why the site gives short-term numbers honestly, but its suggestions usually favor holding for months or years.`)}</div>
       <div class="card"><h2>${L("Single stocks or ETFs", "Stocks or ETFs?")}</h2>
         ${L.p(`A <b>stock</b> is exposure to one company. An ${term("etf", "ETF")} holds many securities, for example the 500 largest US companies (SPY, VOO) or the largest Hong Kong companies (2800 Tracker Fund). For a beginner, a broad, low-cost ETF is often the simplest diversified core. Hong Kong ETFs are exempt from stamp duty, so they cost less to trade than Hong Kong shares.`,
           `A <b>stock</b> is one company. An ${term("etf", "ETF")} is a fund that holds many investments at once, for example the 500 largest US companies (SPY, VOO) or Hong Kong's biggest companies (2800 Tracker Fund). For a beginner, a broad, cheap ETF is often the simplest way to spread money. Hong Kong ETFs also pay no stamp duty, so they cost less to trade than Hong Kong shares.`)}
@@ -350,25 +363,33 @@
     if (!F || !F.years || !F.years.length) return "";
     const ys = F.years, last = ys[ys.length - 1], first = ys[0], c = F.currency || "";
     const big = (x) => isNum(x) ? (Math.abs(x) >= 1e9 ? (x / 1e9).toFixed(1) + "B" : Math.abs(x) >= 1e6 ? (x / 1e6).toFixed(0) + "M" : x.toFixed(0)) : "–";
-    const p1 = (x) => isNum(x) ? (x * 100).toFixed(1) + "%" : "–";
+    const p1 = (x) => window.METRICS.pct(x);
     const TYPE = { "full year": ["full-year", "full-year"], "interim": ["interim", "part-year (interim)"] };      // the two kinds the engine writes; an interim report covers 3, 6 or 9 months
     const notes = [];
     if (isNum(F.revenue_cagr)) notes.push(L(`Revenue CAGR over the last ${ys.length - 1} years: <b>${F.revenue_cagr >= 0 ? "+" : "−"}${p1(Math.abs(F.revenue_cagr))}</b> a year.`,
       `Sales ${F.revenue_cagr >= 0 ? "grew" : "shrank"} about <b>${p1(Math.abs(F.revenue_cagr))} a year</b> over the last ${ys.length - 1} years.`));
-    const lc = F.latest_change || {};
-    if (isNum(lc.rev_growth)) {
+    const lc = F.latest_change || {}, M = window.METRICS, ch = M.profitChange(r);
+    if (isNum(lc.rev_growth) || ch) {
       const ty = TYPE[lc.type] || [esc(lc.type || ""), esc(lc.type || "")];
-      notes.push(L(`Latest ${ty[0]} results (period ending ${esc(lc.period_end)}): revenue <b>${lc.rev_growth >= 0 ? "+" : "−"}${p1(Math.abs(lc.rev_growth))}</b>${isNum(lc.earn_growth) ? `, earnings <b>${lc.earn_growth >= 0 ? "+" : "−"}${p1(Math.abs(lc.earn_growth))}</b>` : ""} year over year.`,
-        `In the latest ${ty[1]} results (to ${esc(lc.period_end)}), sales were <b>${lc.rev_growth >= 0 ? "up" : "down"} ${p1(Math.abs(lc.rev_growth))}</b>${isNum(lc.earn_growth) ? ` and profit was <b>${lc.earn_growth >= 0 ? "up" : "down"} ${p1(Math.abs(lc.earn_growth))}</b>` : ""} compared with a year earlier.`));
+      notes.push(L(`Latest ${ty[0]} results (period ending ${esc(window.METRICS.day(lc.period_end))}): ${isNum(lc.rev_growth) ? `revenue <b>${lc.rev_growth >= 0 ? "+" : "−"}${p1(Math.abs(lc.rev_growth))}</b> year over year` : "revenue growth not known"}; ${ch ? ch.say[0] : "earnings growth not known"}.`,
+        `In the latest ${ty[1]} results (to ${esc(window.METRICS.day(lc.period_end))}), ${isNum(lc.rev_growth) ? `sales were <b>${lc.rev_growth >= 0 ? "up" : "down"} ${p1(Math.abs(lc.rev_growth))}</b> compared with a year earlier` : "we don't know how its sales changed"}; ${ch ? ch.say[1] : "we don't know how its profit changed"}.`));
     }
+    // no newer accounts for over 16 months (a yearly report comes 12 months later, at most about 4 months after the year's end)
+    const age = lc.period_end && r.price_date ? Math.round((Date.parse(r.price_date) - Date.parse(lc.period_end)) / 86400000 / 30.44) : 0;
+    if (age > 16) notes.push(L(`<b>Old accounts:</b> these figures end ${age} months before the last price; our source has no later report. Later results have probably been published: check the company's website.`,
+      `<b>These numbers are old:</b> they end ${age} months before the last price, and our source has nothing newer. Newer results have probably come out since, so look on the company's own website.`));
     if (isNum(last.net_margin)) {
       const cmp = isNum(first.net_margin) && ys.length > 1 ? (last.net_margin > first.net_margin + 0.01 ? ["up from", "up from"] : last.net_margin < first.net_margin - 0.01 ? ["down from", "down from"] : ["roughly unchanged from", "about the same as"]) : null;
       notes.push(L(`Net profit margin: <b>${p1(last.net_margin)}</b>${cmp ? ` (${cmp[0]} ${p1(first.net_margin)} in ${esc(first.year.slice(0, 4))})` : ""}.`,
         `It keeps <b>${p1(last.net_margin)}</b> of its sales as profit${cmp ? ` (${cmp[1]} ${p1(first.net_margin)} in ${esc(first.year.slice(0, 4))})` : ""}.`));
     }
-    if (isNum(last.roe)) notes.push(L(`Return on equity (ROE): <b>${p1(last.roe)}</b>${last.roe > 0.15 ? " (strong)" : last.roe < 0.05 ? " (weak)" : ""}.`,
+    const q = M.roe(r, last), debt = M.debtKnown(r);
+    if (isNum(last.roe) && !q.ok) notes.push(L(`Return on equity (ROE) is ${q.say[0]}.`, `Return on shareholders' money (ROE) is ${q.say[1]}.`));
+    else if (isNum(last.roe)) notes.push(L(`Return on equity (ROE): <b>${p1(last.roe)}</b>${last.roe > 0.15 ? " (strong)" : last.roe < 0.05 ? " (weak)" : ""}.`,
       `Return on shareholders' money (ROE) is <b>${p1(last.roe)}</b>${last.roe > 0.15 ? ", which is strong" : last.roe < 0.05 ? ", which is weak" : ""}.`));
-    if (isNum(last.debt_to_equity)) {
+    if (last.debt_to_equity < 0) notes.push(L("Debt-to-equity: not meaningful, because shareholders' equity is below zero.", "Debt compared with shareholders' money: not meaningful, because on paper it owes more than it owns."));
+    else if (debt === false && !r.financial) notes.push(L("Debt: not known (no figure on file).", "Debt: not known. Our data has no figure for it."));
+    else if (isNum(last.debt_to_equity)) {
       const w = last.debt_to_equity > 2 ? ["high; normal for banks and insurers, a risk factor for others", "high; normal for banks and insurers, risky for others"] : last.debt_to_equity < 0.5 ? ["low", "low"] : null;
       notes.push(L(`Debt-to-equity: <b>${last.debt_to_equity.toFixed(2)}×</b>${w ? ` (${w[0]})` : ""}.`, `It owes <b>${last.debt_to_equity.toFixed(2)}×</b> as much as its shareholders have in the company (its equity)${w ? ` (${w[1]})` : ""}.`));
     }
@@ -383,14 +404,15 @@
       const chg = isNum(tn.previous) ? (tn.tone > tn.previous + 0.05 ? "more positive than" : tn.tone < tn.previous - 0.05 ? "more negative than" : "similar to") : null;
       notes.push(L(`Text sentiment of the latest report: ${w}${chg ? ` (${chg} the previous report)` : ""}.`, `The latest report's wording is ${w}${chg ? ` (${chg} the previous one)` : ""}.`));
     }
-    const row = (pro, plain, f, fmt) => `<tr><td>${L(pro, plain)}</td>${ys.map((y) => `<td class="num">${fmt(y[f])}</td>`).join("")}</tr>`;
+    const row = (pro, plain, f, fmt) => `<tr><td>${L(pro, plain)}</td>${ys.map((y) => `<td class="num">${fmt(y[f], y)}</td>`).join("")}</tr>`;
+    const roeCell = (x, y) => { const z = M.roe(r, y); return !isNum(x) || z.ok ? p1(x) : `<span class="muted"${L.attr("title", z.say[0], z.say[1])}>${L("n.m.", "no meaning")}</span>`; };
     const x2 = (x) => isNum(x) ? x.toFixed(2) : "–", cur = "(" + esc(c) + ")";
     return `<div class="card"><h2>${L("Financial statement analysis", "Financial report analysis")}</h2>
       <ul class="small">${notes.map((n) => `<li>${n}</li>`).join("")}</ul>
       <div style="overflow:auto"><table class="small"><thead><tr><th>${L("Fiscal year ending", "Year ending")}</th>${ys.map((y) => `<th class="num">${esc(y.year)}</th>`).join("")}</tr></thead><tbody>
         ${row(`Revenue ${cur}`, `Sales ${cur}`, "revenue", big)}${row(`Net income ${cur}`, `Profit after all costs, interest and tax ${cur}`, "net_income", big)}
         ${row("Gross margin", "Share of sales left after making the product (gross margin)", "gross_margin", p1)}${row("Operating margin", "Share of sales left after all running costs, before interest and tax (operating margin)", "operating_margin", p1)}${row("Net margin", "Share of sales kept as profit (net margin)", "net_margin", p1)}
-        ${row("Return on equity (ROE)", "Profit for each 100 of shareholders' money (ROE)", "roe", p1)}${row("Return on assets (ROA)", "Profit for each 100 of everything it owns (ROA)", "roa", p1)}
+        ${row("Return on equity (ROE)", "Profit for each 100 of shareholders' money (ROE)", "roe", roeCell)}${row("Return on assets (ROA)", "Profit for each 100 of everything it owns (ROA)", "roa", p1)}
         ${row("Debt / equity", "Debt for each 1 of shareholders' money (debt / equity)", "debt_to_equity", x2)}${row("Current ratio", "What it can turn into cash within a year, for each 1 it must pay within a year (current ratio)", "current_ratio", x2)}
         ${row("Cash conversion (operating cash flow / net income)", "Cash in for each 1 of profit (cash conversion)", "cash_conversion", x2)}${row(`Free cash flow ${cur}`, `Cash left after running and investing in the business ${cur}`, "free_cash_flow", big)}
         ${row("Dividend payout ratio", "Share of profit paid out as dividends (payout)", "payout", p1)}

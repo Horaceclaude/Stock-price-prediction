@@ -38,6 +38,7 @@ from .pipeline import analyze as A
 from .pipeline import charts as CH
 from .pipeline import collect as COL
 from .pipeline import experts as EXP
+from .pipeline import facts as FACTS
 from .pipeline import quick as QK
 from .pipeline import quickscore as QS
 from .pipeline import models as M
@@ -305,6 +306,10 @@ def main(argv=None):
     far = COL.out_of_reach(bundles, {m: config.PHASE_SIZES[a.phase][m] for m in markets})
     px_stats = COL.refresh_prices(http, bundles, deadline=t0 + budget * 0.75, skip=far)
     log.info("daily prices after the latest close: %s", px_stats)
+    try:
+        log.info("days without trading taken out, and volumes that aren't known (names per day; single: all other days): %s", COL.settle_prices(bundles))
+    except Exception as exc:  # noqa: BLE001  (the prices as downloaded stay)
+        log.warning("volumes not checked: %s", exc)
     # Hong Kong: the exchange's own prices, as far as they can be read; missing or wrong days are repaired
     if "HK" in markets:
         try:
@@ -335,13 +340,13 @@ def main(argv=None):
         return v if np.isfinite(v) else 0.0
     keep = []
     for m in markets:
-        mb = sorted([b for b in bundles if b["meta"]["market"] == m and not b["meta"]["is_etf"]], key=COL.market_value, reverse=True)
+        mb = sorted([b for b in bundles if b["meta"]["market"] == m and not b["meta"]["is_etf"]], key=COL.rank_value, reverse=True)
         keep += mb[: config.PHASE_SIZES[a.phase][m]]
         eb = sorted([b for b in bundles if b["meta"]["market"] == m and b["meta"]["is_etf"]], key=adv_of, reverse=True)
         keep += [b for b in eb[: config.ETF_SIZES[a.phase][m]] if adv_of(b) > 0]
     bundles = keep
     stocks_only = [b for b in bundles if not b["meta"]["is_etf"]]
-    log.info("analysing %d securities (%d ETFs)", len(bundles), len(bundles) - len(stocks_only))
+    log.info("analyzing %d securities (%d ETFs)", len(bundles), len(bundles) - len(stocks_only))
     lost_days = COL.price_gaps(bundles)
     if lost_days:
         log.warning("trading days that many price histories lack: %s", lost_days)
@@ -395,6 +400,13 @@ def main(argv=None):
             else:
                 sec, _ = sectors.hk_sector(b["meta"].get("name", ""), None, bool(b["meta"].get("is_reit")))
                 b["meta"]["sector"], b["meta"]["sector_source"] = sec or "Mixed / unclear", "estimated from company name"
+
+    # a share count that can't be right, or a US receipt that stands for an unknown number of shares: no company value tonight. Before
+    # everything that compares companies, so a wrong value can't reach its peers either
+    for b in stocks_only:
+        FACTS.check_share_count(b, A.latest_fy(b["fund"])[0], fx_now[b["meta"]["id"]])
+    log.info("company value not known (reason: companies): %s", {w: [b["meta"]["id"] for b in stocks_only if b["meta"]["value_unknown"] == w]
+                                                                 for w in ("receipt", "absurd")})
 
     # the charts' 5-minute bars need one paced request per name (10 minutes in all); they arrive while the models work
     ahead = CH.fetch_ahead([b["meta"].get("yahoo") for b in bundles], until=t0 + budget - 10 * 60)
@@ -525,7 +537,7 @@ def main(argv=None):
     failed = [r for r in results if "failed" in r]
     for r in failed[:10]:
         log.warning("analysis failed %s: %s", r["id"], r["failed"][:500])
-    log.info("analysed %d ok, %d failed (%.0fs)", len(ok), len(failed), time.time() - t0)
+    log.info("analyzed %d ok, %d failed (%.0fs)", len(ok), len(failed), time.time() - t0)
 
     # Score fair value relative to each market's median gap, so a market-wide bias (e.g. persistent
     # holding-company discounts in Hong Kong) cannot earn valuation points on its own. Done for both value
@@ -709,7 +721,7 @@ def export(results: list[dict], models: dict, rf: dict, http: Http, markets, pha
     for r in results:
         sc, fc = r["scorecard"], r["forecast"]
         index.append({"id": r["id"], "s": r["symbol"], "y": r.get("yahoo"), "n": r["name"], "m": r["market"], "c": r["currency"],
-                      "p": r["price"], "ps": r.get("price_step"), "pd": r.get("price_date"), "td": r.get("traded_60"), "sc": sc["score"], "rt": sc["rating"], "cf": sc["confidence"],
+                      "p": r["price"], "ps": r.get("price_step"), "pd": r.get("price_date"), "pc": r.get("prev_close"), "td": r.get("traded_60"), "sc": sc["score"], "rt": sc["rating"], "cf": sc["confidence"],
                       "er": fc["expected_total_return"], "pu": fc["prob_price_up"],
                       "up": (r.get("fair_value") or {}).get("upside"), "mc": r.get("market_cap"),
                       "sc2": (r.get("scorecard_growth") or sc)["score"], "rt2": (r.get("scorecard_growth") or sc)["rating"],

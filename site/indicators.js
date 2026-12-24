@@ -130,25 +130,28 @@
     return { k, d: smaDefined(k, dSmooth) };
   }
 
+  // only bars with a known volume count; no value for a bar without one, or with fewer than three quarters of the window known
   function cmf(h, l, c, v, n = 20) {
     const out = new Array(c.length).fill(null);
-    const mv = c.map((_, i) => (h[i] > l[i] ? ((2 * c[i] - l[i] - h[i]) / (h[i] - l[i])) * (v[i] || 0) : 0));
+    const mv = c.map((_, i) => (h[i] > l[i] && isNum(v[i]) ? ((2 * c[i] - l[i] - h[i]) / (h[i] - l[i])) * v[i] : 0));
     for (let i = n - 1; i < c.length; i++) {
-      let a = 0, b = 0;
-      for (let j = i - n + 1; j <= i; j++) { a += mv[j]; b += v[j] || 0; }
-      if (b > 0) out[i] = a / b;
+      let a = 0, b = 0, m = 0;
+      for (let j = i - n + 1; j <= i; j++) if (isNum(v[j])) { a += mv[j]; b += v[j]; m++; }
+      if (isNum(v[i]) && 4 * m >= 3 * n && b > 0) out[i] = a / b;
     }
     return out;
   }
 
+  // a price move with an unknown volume: no value on that bar, and the total goes on from the bar before
   function obv(c, v) {
     const out = new Array(c.length).fill(null);
     if (!c.length) return out;
     let s = 0;
     out[0] = 0;
     for (let i = 1; i < c.length; i++) {
-      if (c[i] > c[i - 1]) s += v[i] || 0; else if (c[i] < c[i - 1]) s -= v[i] || 0;
-      out[i] = s;
+      if (c[i] === c[i - 1]) { out[i] = s; continue; }
+      if (!isNum(v[i])) continue;
+      out[i] = s += c[i] > c[i - 1] ? v[i] : -v[i];
     }
     return out;
   }

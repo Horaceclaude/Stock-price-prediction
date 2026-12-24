@@ -3,7 +3,7 @@
 Eq 11 Piotroski (2000) F-score
 Eq 12 Altman Z-score (Z for manufacturers, Z'' for non-manufacturers)
 Eq 13 Beneish (1999) M-score
-Eq 14 Standardised unexpected earnings (Bernard & Thomas 1989)
+Eq 14 Standardized unexpected earnings (Bernard & Thomas 1989)
 Eq 38 Cross-sectional earnings forecast (Hou, van Dijk & Zhang 2012)
 Eq 42 Sloan (1996) accruals
 Eq 43 Novy-Marx (2013) gross profitability
@@ -89,13 +89,13 @@ def altman_z(cur: dict, market_equity: float, manufacturer: bool) -> dict:
     x1, x2, x3 = wc / ta, re_ / ta, ebit / ta
     if manufacturer and np.isfinite(market_equity) and np.isfinite(sales):
         z = 1.2 * x1 + 1.4 * x2 + 3.3 * x3 + 0.6 * market_equity / tl + 1.0 * sales / ta
-        zone = "safe" if z > 2.99 else ("grey" if z >= 1.81 else "distress")
+        zone = "safe" if z > 2.99 else ("gray" if z >= 1.81 else "distress")
         return {"z": float(z), "zone": zone, "variant": "Z (manufacturer)"}
     x4 = eq / tl if np.isfinite(eq) else np.nan
     if not np.isfinite(x4):
         return {"z": np.nan, "zone": None, "variant": None}
     z = 6.56 * x1 + 3.26 * x2 + 6.72 * x3 + 1.05 * x4
-    zone = "safe" if z > 2.6 else ("grey" if z >= 1.1 else "distress")
+    zone = "safe" if z > 2.6 else ("gray" if z >= 1.1 else "distress")
     return {"z": float(z), "zone": zone, "variant": "Z'' (non-manufacturer)"}
 
 
@@ -183,7 +183,7 @@ HVZ_COLS = ["ev", "assets", "dividends", "div_payer", "earnings", "neg_e", "accr
 
 
 def hvz_fit(panel: pd.DataFrame, horizon: int = 1) -> dict:
-    """E_{t+h} = b0 + b1 EV + b2 A + b3 D + b4 DD + b5 E + b6 NegE + b7 AC (pooled OLS, winsorised).
+    """E_{t+h} = b0 + b1 EV + b2 A + b3 D + b4 DD + b5 E + b6 NegE + b7 AC (pooled OLS, winsorized).
 
     `panel` columns: id, year, HVZ_COLS, earnings. Variables are in one currency (the market's)."""
     p = panel.sort_values(["id", "year"]).copy()

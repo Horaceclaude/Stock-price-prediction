@@ -2,7 +2,7 @@
 
 After each market close only that market has new prices; for the other half of the securities the slow models (GARCH, regimes,
 simulation ...) would get exactly the same numbers and give exactly the same answer. A result is used again only when every
-number that goes in, the code of the formulas and the versions of the maths packages are the same (a fingerprint of all of them is the
+number that goes in, the code of the formulas and the versions of the math packages are the same (a fingerprint of all of them is the
 key), so the outcome is what working it out again would give. Anything else is worked out anew.
 
     @kept                      # a pure function: its result depends on its arguments only

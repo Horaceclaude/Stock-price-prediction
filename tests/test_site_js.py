@@ -148,7 +148,7 @@ def test_short_horizon_simulator_matches_the_engine(h, tmp_path):
     eng, _ = ST._simulate(h, garch, None, var, mu, 40000, seed=3, shocks=shocks)
     sim = {"garch": ST.sim_garch(garch), "shocks": ST.shock_points(shocks), "jumps": {}, "h": {str(h): {"mu": mu, "var": var}}}
     r = js("short", {"sim": sim, "h": h, "n": 40000, "seed": 9}, tmp_path)
-    assert abs(r["end_mean_raw"] - mu) < 1e-12                    # centred exactly on the forecast's mean
+    assert abs(r["end_mean_raw"] - mu) < 1e-12                    # centered exactly on the forecast's mean
     assert abs(r["tamed_std"] - math.sqrt(var)) < 1e-9             # and scaled exactly to its spread
     sd = math.sqrt(var)
     for q in (0.05, 0.25, 0.5, 0.75, 0.95):
@@ -202,7 +202,7 @@ def test_chart_weeks_ranges_and_reference_closes(tmp_path):
     day = lambda t: (pd.Timestamp(t) - pd.Timestamp("1970-01-01")).days
     daily = [{"t": t, "o": o, "h": h, "l": l, "c": cc, "v": v} for t, o, h, l, cc, v in
              zip(P["d"]["t"], P["d"]["o"], P["d"]["h"], P["d"]["l"], P["d"]["c"], P["d"]["v"])]
-    # two intraday sessions: 9 and 10 Dec 2026 (exchange-local seconds), 5-minute bars
+    # two intraday sessions: Dec 9 and 10, 2026 (exchange-local seconds), 5-minute bars
     t9, t10 = day("2026-12-09") * 86400 + 34200, day("2026-12-10") * 86400 + 34200
     ts = [t9 + 300 * i for i in range(78)] + [t10 + 300 * i for i in range(78)]
     I = {"t": ts, "o": [10.0] * 156, "h": [10.1] * 156, "l": [9.9] * 156, "c": [10.0] * 77 + [10.05] + [10.2] * 78,
@@ -220,7 +220,7 @@ def test_chart_weeks_ranges_and_reference_closes(tmp_path):
     assert r["ranges"]["YTD"]["from"] == day(pd.Timestamp(last.year, 1, 1)) * 86400
     assert r["ranges"]["1Y"]["unit"] == "daily" and r["ranges"]["5Y"]["unit"] == r["ranges"]["MAX"]["unit"] == "weekly"
     assert r["ranges"]["MAX"]["n"] == len(P["w"]["t"]) + len(r["weekly"])
-    # 1 day: measured from the official close of the previous session (9 Dec), 5 days: from the close before the first
+    # 1 day: measured from the official close of the previous session (Dec 9), 5 days: from the close before the first
     close = dict(zip(P["d"]["t"], P["d"]["c"]))
     assert r["ref"]["1D"]["ref"] == close[day("2026-12-09")] and r["ref"]["1D"]["n"] == 78
     prev = max(t for t in P["d"]["t"] if t < day("2026-12-09"))
@@ -294,7 +294,7 @@ def test_live_bars_replace_or_extend_the_latest_session(tmp_path):
     out = js("livemerge", {"P": P, "I": I, "L": L}, tmp_path)
     assert out["d"]["t"] == [day0 - 1, day0, day0 + 3] and out["d"]["c"][-1] == 12.2
     assert out["d"]["h"][-1] == 12.4 and out["d"]["l"][-1] == 11.5 and out["d"]["o"][-1] == 11.6
-    assert out["i"]["t"] == [t_fri, t_fri + 300, mon, mon + 300] and out["i"]["v"] == [5, 6, 0, 0]
+    assert out["i"]["t"] == [t_fri, t_fri + 300, mon, mon + 300] and out["i"]["v"] == [5, 6, None, None]
     # the nightly run already has a part of Monday: live bars from that session replace it
     I2 = dict(I, t=I["t"] + [mon], o=I["o"] + [11.6], h=I["h"] + [11.7], l=I["l"] + [11.5], c=I["c"] + [11.6], v=I["v"] + [9])
     P2 = {"d": {k: v + [x] for (k, v), x in zip(P["d"].items(), [day0 + 3, 11.6, 11.7, 11.5, 11.6, 9])}}
@@ -308,7 +308,7 @@ def test_live_bars_replace_or_extend_the_latest_session(tmp_path):
     day = lambda **k: js("livemerge", {"P": P, "I": I, "L": L, "q": dict({"date": iso, "session": "regular", "high": 12.5, "low": 11.4, "volume": 70}, **k)}, tmp_path)["d"]
     assert [day()[k][-1] for k in "ohlcv"] == [11.6, 12.5, 11.4, 12.2, 70]
     for k in ({"date": "2025-01-03"}, {"session": "pre"}, {"high": None, "low": None, "volume": None}):
-        assert [day(**k)[x][-1] for x in "ohlcv"] == [11.6, 12.4, 11.5, 12.2, 0]
+        assert [day(**k)[x][-1] for x in "ohlcv"] == [11.6, 12.4, 11.5, 12.2, None]
 
 
 def test_live_extended_hours_and_market_clock(tmp_path):
@@ -335,7 +335,7 @@ def test_live_extended_hours_and_market_clock(tmp_path):
     assert m_pre["i"]["t"][-2:] == [mon + 4 * 3600, mon + 9 * 3600] and m_pre["i"]["x"] == [0, 0, 1, 1]
     assert m_pre["d"]["t"] == [day0 - 1, day0] and not m_pre["daily"] and m_pre["extended"]
     # after hours of the day the full update has: its 15:55 bar (with volume 60) is kept, 16:00 added
-    assert m_post["i"]["t"] == [fri + 34200, fri + 57300, fri + 16 * 3600] and m_post["i"]["v"] == [5, 60, 0]
+    assert m_post["i"]["t"] == [fri + 34200, fri + 57300, fri + 16 * 3600] and m_post["i"]["v"] == [5, 60, None]
     assert m_post["i"]["c"][1] == 11.5 and m_post["i"]["x"] == [0, 0, 1] and not m_post["daily"]
     # the regular session opens: a provisional daily bar from the regular bars only
     assert m_reg["d"]["t"][-1] == day0 + 3 and m_reg["d"]["o"][-1] == 11.7 and m_reg["d"]["c"][-1] == 11.8 and m_reg["daily"]
@@ -368,11 +368,11 @@ def test_one_latest_price_whichever_live_file_is_newer(tmp_path):
 
 
 def test_chart_times_name_their_time_zone(tmp_path):
-    """Chart times are the exchange's clock: the zone is named (EST/EDT, HKT) and turned into the reader's own time;
+    """Chart times are the exchange's clock: the zone is named (EST/EDT, HKT);
     the full update's next start is 16:40 HKT / 16:25 New York time on weekdays. (Node runs these tests in UTC.)"""
     import os
     assert os.environ.get("TZ", "UTC") in ("UTC", "Etc/UTC", "")
-    t1220 = 1797252000 + 12 * 3600 + 20 * 60 - 1797252000 % 86400      # 14 Dec 2026 12:20 on an exchange clock
+    t1220 = 1797252000 + 12 * 3600 + 20 * 60 - 1797252000 % 86400      # Dec 14, 2026 12:20 on an exchange clock
     out = js("livemerge2", {"merges": [], "moments": [],
                             "zones": [["US", "2026-12-15T01:00:00Z"], ["US", "2026-07-14T15:00:00Z"], ["HK", "2026-12-15T01:00:00Z"]],
                             "barTimes": [["US", t1220], ["HK", t1220]],
@@ -380,7 +380,7 @@ def test_chart_times_name_their_time_zone(tmp_path):
                                         ["HK", "2026-12-15T09:00:00Z"]]}, tmp_path)
     assert out["zones"] == [["EST", "UTC\u22125", "New York time (EST)"], ["EDT", "UTC\u22124", "New York time (EDT)"],
                             ["HKT", "UTC+8", "Hong Kong time (HKT)"]]
-    assert out["barTimes"][0] == ["2026-12-14T17:20:00.000Z", "17:20 your time"]          # 12:20 New York = 17:20 UTC
-    assert out["barTimes"][1] == ["2026-12-14T04:20:00.000Z", "04:20 your time"]          # 12:20 HKT = 04:20 UTC
+    assert out["barTimes"][0] == ["2026-12-14T17:20:00.000Z"]          # 12:20 New York = 17:20 UTC
+    assert out["barTimes"][1] == ["2026-12-14T04:20:00.000Z"]          # 12:20 HKT = 04:20 UTC
     assert out["updates"] == ["2026-12-15T08:40:00.000Z", "2026-12-15T21:25:00.000Z", "2026-12-21T21:25:00.000Z",
                               "2026-12-16T08:40:00.000Z"]

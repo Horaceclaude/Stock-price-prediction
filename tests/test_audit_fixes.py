@@ -29,9 +29,9 @@ needs_node = pytest.mark.skipif(NODE is None, reason="Node.js not installed")
 INTERIM = """INTERIM RESULTS ANNOUNCEMENT FOR THE SIX MONTHS ENDED 30 JUNE 2026
 \f
 Unaudited Consolidated Statement of Profit or Loss
-For the six months ended 30 June 2026
+For the six months ended June 30, 2026
 (In HK$'000, unless otherwise stated)
-Six months ended 30 June
+Six months ended June 30
 Notes 2026 2025
 Revenue 3 1,911,234 2,017,965
 Cost of sales (180,000) (190,000)
@@ -48,7 +48,7 @@ Earnings per share (HK cents)
 – Basic 19.7 17.9
 \f
 Unaudited Consolidated Statement of Financial Position
-At 30 June 2026 At 31 December 2025
+At June 30, 2026 At December 31, 2025
 Cash and cash equivalents 3,027,414 3,706,672
 Total current assets 9,000,000 9,500,000
 Total assets 43,049,120 43,192,791
@@ -319,7 +319,7 @@ def test_no_pass_mark_on_missing_figures_and_formulas_kept_where_they_fit(tmp_pa
                                             "13": {"detail": {"flagged": 0}}, "83": {"value": 4.0, "status": "used", "detail": {"default_probability_1y": 1e-5}}}}
     missing = dict(base, financials={"latest_change": {"period_end": "2026-06-30", "type": "interim", "rev_growth": None, "earn_growth": None},
                                       "revenue_cagr": 0.06, "years": [{"revenue": 1}, {"revenue": 1}, {"revenue": 1}]})
-    present = dict(base, financials={"latest_change": {"period_end": "2026-06-30", "type": "interim", "rev_growth": -0.0529, "earn_growth": 0.1057,
+    present = dict(base, financials={"latest_change": {"period_end": "2026-06-30", "type": "interim", "rev_growth": -0.0529, "earn_growth": 0.1057, "earn_now": 1222452.0, "earn_before": 1105585.0,
                                                        "margin_change": -0.0095}, "revenue_cagr": 0.06, "years": []})
     lessor = dict(present, business_model="leasing/financing")
     bank = dict(missing, financial=True)
@@ -461,7 +461,7 @@ def test_a_half_day_is_not_thin_trading(tmp_path):
 
 @needs_node
 def test_a_share_that_nobody_trades_does_not_lead_the_calmest(tmp_path):
-    """HK:4336 and HK:4335 never trade, so their price never moves: with the data of 24 December 2026 they stood first."""
+    """HK:4336 and HK:4335 never trade, so their price never moves: with the data of December 24, 2026 they stood first."""
     row = lambda i, move, usd, net=-0.001: {"id": i, "h": {"1": [net, 0.4, move, 0.01, 0]}, "g3": None if usd is None else {"f": {"usd": usd}}}
     rows = [row("HK:0700", 0.0216, 885994488), row("HK:4336", 0.00003, 0, 0.0001), row("US:BIL", 0.00014, 1076352944, 0.0001), row("HK:4333", 0.0004, 0), row("HK:3152", 0.00029, 850086), row("US:NEW", 0.01, None)]
     calm, ratio, exp = js("audit", {"quickorder": [[rows, "calm"], [rows, "ratio"], [rows, "exp"]]}, tmp_path)["quickorder"]
@@ -474,12 +474,16 @@ def test_a_share_that_nobody_trades_does_not_lead_the_calmest(tmp_path):
 def test_quick_trades_says_why_a_market_has_no_buy(tmp_path):
     """"0 Buy, 181 Watch, 963 Avoid." alone leaves the reader guessing."""
     row = lambda i, g, raw=None, v=None: {"id": i, "s": i[3:], "m": i[:2], "g3": {"g": g, "raw": raw or g, "v": v or ("Watch" if g >= 60 else "Avoid"), "ev": {"net": 0.002}}}
-    G = {"history": {"markets": {"US": {"buy_ok": True, "kinds": {"other": {"all": {"n": 6648, "net": 0.0048}}}}, "HK": {"buy_ok": False, "kinds": {"other": {"all": {"n": 724, "net": -0.0004134}}}}}}}
-    better = json.loads(json.dumps(G)); better["history"]["markets"]["HK"]["kinds"]["other"]["all"]["net"] = 0.0004
+    G = {"history": {"markets": {"US": {"last": "2026-12-21", "kinds": {"other": {"ok": True, "oos": {"n": 6648, "net": 0.0048}}}}, "HK": {"last": "2026-12-21", "kinds": {"other": {"ok": False, "oos": {"n": 724, "net": -0.0004134}}}}}}}
+    better = json.loads(json.dumps(G)); better["history"]["markets"]["HK"]["kinds"]["other"]["oos"]["net"] = 0.0004
+    # the US with a record for the year's losers only: outside the last trading days of the year there is no Buy, and the page says so
+    last5 = json.loads(json.dumps(G)); last5["history"]["markets"]["US"]["kinds"] = {"yearend": {"ok": True}, "other": {"ok": False, "oos": {"n": 2176, "net": 0.00527}}}; last5["market"] = {"US": {"state": "yearend"}}
+    rest = json.loads(json.dumps(last5)); rest["market"]["US"]["state"] = "normal"
     us, hk = [row("US:COST", 65), row("US:GILD", 66)], [row("HK:0939", 69), row("HK:9688", 69, 80)]
-    far, record, plus, held, has, empty = js("audit", {"nobuy": [["US", us + hk, G], ["HK", us + hk, G], ["HK", hk, better], ["US", us + [row("US:KO", 69, 75)], G], ["US", us + [row("US:KO", 72, 72, "Buy")], G], ["US", hk, G]]}, tmp_path)["nobuy"]
+    far, record, plus, held, has, empty, late, ordinary = js("audit", {"nobuy": [["US", us + hk, G], ["HK", us + hk, G], ["HK", hk, better], ["US", us + [row("US:KO", 69, 75)], G], ["US", us + [row("US:KO", 72, 72, "Buy")], G], ["US", hk, G], ["US", us, last5], ["US", us, rest]]}, tmp_path)["nobuy"]
     assert "70 points" in far and "66" in far and "GILD" in far and "COST" not in far
-    assert "lost 0.04% on average after costs (724 trades)" in record and "9688" not in record
-    assert "0.04%" in plus and "not reliably above zero" in plus and "lost" not in plus
+    assert "70 points" in late and "0.53%" in ordinary and "2,176 trades, 2020–2026" in ordinary and "could still be luck" in ordinary and "last 5 trading days" in ordinary
+    assert "lost 0.04% on average after costs (724 trades, 2020–2026)" in record and "9688" not in record
+    assert "0.04%" in plus and "could still be luck" in plus and "lost" not in plus
     assert "KO" in held and "its page" in held                               # 75 points, held at 69 by a rule: the page of the share names it
     assert has == "" and empty == ""

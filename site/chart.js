@@ -4,7 +4,7 @@
    log scale, dividend and results markers, and a crosshair read-out. Data: data/prices/<id>.json and
    data/intraday/<id>.json, written by the full update after each close, plus today's live bars (site/live.js),
    which redraw the chart by themselves while the page is open. Drawing: TradingView Lightweight Charts
-   (Apache-2.0). Indicator maths: site/indicators.js (tested). */
+   (Apache-2.0). Indicator math: site/indicators.js (tested). */
 (function () {
   "use strict";
   const L = window.L;      // both wordings of every text (site/lang.js)
@@ -37,7 +37,7 @@
   const PANES = [["vol", "Volume", "Volume: how many shares were traded"], ["rsi", "RSI 14", "RSI 14: was it bought or sold hard lately?"], ["rsi12", "RSI 12", "RSI 12: the same gauge over 12 bars (used in the Trading Signals Brief)"], ["macd", "MACD 12, 26, 9", "MACD 12, 26, 9: is the trend speeding up or slowing down?"],
     ["stoch", "Stochastic 14, 3, 3", "Stochastic 14, 3, 3: where the price sits in its recent range"], ["atr", "ATR 14 (average true range per bar)", "ATR 14: how much the price moves in a typical bar"], ["obv", "On-balance volume", "On-balance volume: shares traded on rising bars minus falling bars, added up"],
     ["cmf", "Chaikin Money Flow 20", "Chaikin Money Flow 20: do prices end near the day's high (buyers, above 0) or near the low (sellers, below 0)?"]];
-  // the site's colours (style.css), read again whenever the page turns light or dark: a canvas can't use CSS variables itself
+  // the site's colors (style.css), read again whenever the page turns light or dark: a canvas can't use CSS variables itself
   const VARS = { sma5: "--s-pink", sma10: "--s-sky", sma60: "--s-brown", sma20: "--s-blue", sma50: "--s-amber", sma200: "--s-violet", ema20: "--s-green", boll: "--s-gray", vwap: "--s-brick", cmp: "--s-orange",
                  blue: "--s-blue", amber: "--s-amber", violet: "--s-violet", brick: "--s-brick", green: "--s-green", orange: "--s-orange", gray: "--s-gray", ref: "--ref-line",
                  bg: "--surface-1", grid: "--grid", text: "--text-secondary", border: "--axis", line: "--line", up: "--up", down: "--down" };
@@ -46,7 +46,7 @@
     const cs = getComputedStyle(document.documentElement);
     for (const [k, v] of Object.entries(VARS)) COL[k] = cs.getPropertyValue(v).trim() || "#808080";
   }
-  const veil = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };      // the same colour, see-through
+  const veil = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };      // the same color, see-through
   const KEY = "chartPrefs";
   const cache = {}, asked = {};
 
@@ -72,19 +72,19 @@
   const files = (r) => Promise.all(["prices/", "intraday/"].map((d) => load(d + r.id.replace(":", "_") + ".json")));
 
   // ------------------------------------------------------------------ data shaping
-  const unpack = (b) => b && b.t ? b.t.map((t, i) => ({ t, o: b.o[i], h: b.h[i], l: b.l[i], c: b.c[i], v: b.v[i] || 0, x: b.x ? b.x[i] || 0 : 0 })) : [];
+  const unpack = (b) => b && b.t ? b.t.map((t, i) => ({ t, o: b.o[i], h: b.h[i], l: b.l[i], c: b.c[i], v: isNum(b.v[i]) ? b.v[i] : null, x: b.x ? b.x[i] || 0 : 0 })) : [];
   function weeklyFrom(daily) {                       // daily bars (t = day number) -> weekly bars dated by their last day
     const out = [];
     let cur = null, key = null;
     for (const b of daily) {
-      const k = Math.floor((b.t + 3) / 7);           // weeks Monday-Sunday (day 0 = Thursday 1 Jan 1970)
+      const k = Math.floor((b.t + 3) / 7);           // weeks Monday-Sunday (day 0 = Thursday Jan 1, 1970)
       if (k !== key) { if (cur) out.push(cur); cur = { t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }; key = k; }
-      else { cur.t = b.t; cur.h = Math.max(cur.h, b.h); cur.l = Math.min(cur.l, b.l); cur.c = b.c; cur.v += b.v; }
+      else { cur.t = b.t; cur.h = Math.max(cur.h, b.h); cur.l = Math.min(cur.l, b.l); cur.c = b.c; if (b.v !== null) cur.v = (cur.v || 0) + b.v; }      // the volume of the days that have one
     }
     if (cur) out.push(cur);
     return out;
   }
-  function monthsBack(date, k) {                    // the same calendar day k months earlier (31 Mar - 1 month = 28/29 Feb)
+  function monthsBack(date, k) {                    // the same calendar day k months earlier (Mar 31 - 1 month = 28/29 Feb)
     const y = date.getUTCFullYear(), m = date.getUTCMonth() - k;
     const dim = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
     return Date.UTC(y, m, Math.min(date.getUTCDate(), dim)) / 1000 / DAY;
@@ -236,7 +236,7 @@
       if (chart) drawnLines.forEach(([line, t]) => line.applyOptions({ title: L.pick(t[0], t[1]) }));
     };
     document.addEventListener("wording:change", onWording);
-    // light / dark and the colours for rising and falling prices: the picture is drawn again
+    // light / dark and the colors for rising and falling prices: the picture is drawn again
     const onTheme = () => {
       if (!document.body.contains(el)) { document.removeEventListener("theme:change", onTheme); return; }
       controls(); if (chart) draw();
@@ -271,9 +271,9 @@
       const zNow = s.intraday && s.all.length ? zoneAt(s.all[s.all.length - 1].time) : null;
       const axisTime = (t) => {
         const d = new Date(t * 1000);
-        if (!s.intraday) return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+        if (!s.intraday) return L.date(d.toISOString().slice(0, 10), { weekday: 1, year: 1 });
         const z = zoneAt(t);
-        return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) + " " + d.toISOString().slice(11, 16) + (z ? " " + z.abbr : "");
+        return L.date(d.toISOString().slice(0, 10), { weekday: 1 }) + " " + d.toISOString().slice(11, 16) + (z ? " " + z.abbr : "");
       };
       chart = LC.createChart(box, {
         autoSize: true,
@@ -289,7 +289,7 @@
       // the stock's own price step (HK$0.005 between HK$0.50 and 10, one cent in the US...): the scale, the read-out
       // and the summary above all show the same decimals
       const M = window.METRICS, pstep = M ? M.step(r) : 0.01, prec = M ? M.decimals(pstep) : 2;
-      const pf = st.compare ? { priceFormat: { type: "custom", minMove: 0.01, formatter: (x) => (x > 0 ? "+" : "") + x.toFixed(2) + "%" } }
+      const pf = st.compare ? { priceFormat: { type: "custom", minMove: 0.01, formatter: (x) => window.METRICS.pct(x / 100, 2, true) } }
         : { priceFormat: { type: "price", precision: prec, minMove: pstep } };
       // the bars to show; indicators are computed on the whole series so the first values are already warmed up
       const all = s.all, from = s.from, inSet = s.intraday ? new Set(s.bars) : null;
@@ -392,7 +392,7 @@
       if (panes.includes("vol")) {
         pane++;
         const vs = chart.addSeries(LC.HistogramSeries, { priceFormat: { type: "volume" }, priceLineVisible: false, lastValueVisible: false }, pane);
-        vs.setData(shown.map((b, i) => ({ time: b.time, value: b.v, color: veil((i > 0 ? b.c >= shown[i - 1].c : b.c >= b.o) ? up : dn, 0.45) })));
+        vs.setData(shown.map((b, i) => b.v === null ? { time: b.time } : ({ time: b.time, value: b.v, color: veil((i > 0 ? b.c >= shown[i - 1].c : b.c >= b.o) ? up : dn, 0.45) })));
         paneSeries.vol = vs;
       }
       for (const [key, n] of [["rsi", 14], ["rsi12", 12]]) if (panes.includes(key)) {
@@ -478,9 +478,18 @@
       // read-out: the bar under the crosshair (or the last bar)
       const byTime = new Map(all.map((b, i) => [b.time, i]));
       const ccy = r.currency || "";
-      const fmtT = (t) => { const d = new Date(t * 1000); const ds = d.toISOString().slice(0, 10); const z = s.intraday ? zoneAt(t) : null;
+      const fmtT = (t) => { const d = new Date(t * 1000); const ds = L.date(d.toISOString().slice(0, 10), { year: 1 }); const z = s.intraday ? zoneAt(t) : null;
         return s.intraday ? ds + " " + d.toISOString().slice(11, 16) + (z ? " " + z.abbr : "") : ds; };
       const sessTag = (b) => (window.LIVE && window.LIVE.sessionOfBar(r.market, b.t) === "pre" ? L("Pre-market", "before the opening") : L("After hours", "after the close"));
+      // a day of which the source sent only the close (past half days in Hong Kong): no opening price, high or low is made up for it. Files
+      // from before December 2026 have the close in their place and a volume of 0
+      const bare = new Set((P0 && P0.close_only) || []), iso = (b) => new Date(b.time * 1000).toISOString().slice(0, 10);
+      const noted = (b) => {
+        if (s.unit === "weekly" || s.intraday) return { v: b.v, only: false, text: "" };
+        const h = (window.LIVE || window.CALENDAR).halfText(iso(b), r.market), flat = b.h === b.l, v = h && flat && !b.v ? null : b.v, only = bare.has(b.t) || (v === null && flat && b.o === b.c && !(live && live.daily && b === all[all.length - 1]));
+        return { v, only, text: (h ? ` · <span class="tag">${L(h[0], h[1])}</span>` : "") + (only ? ` <span class="muted">${L("(open, high and low not reported)", "(first, highest and lowest price not known)")}</span>` : "") };
+      };
+      const volText = (b, v) => (v !== null ? v.toLocaleString() : s.intraday ? "–" : b === all[all.length - 1] ? L("not reported yet", "not known yet") : L("not reported", "not known"));
       const num = (x, d = prec) => (isNum(x) ? x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : "–");
       const dot = (k) => `<i class="sw" style="background:var(${VARS[k] || VARS.boll})"></i>`;
       const show = (i) => {
@@ -497,11 +506,11 @@
         const stoV = paneSeries.stoch && isNum(paneSeries.stoch.k[i]) ? ` · ${L("Stochastic %K", "Stochastic")} ${num(paneSeries.stoch.k[i], 1)} / ${L("%D", "its average")} ${num(paneSeries.stoch.d[i], 1)}` : "";
         const atrV = paneSeries.atr && isNum(paneSeries.atr[i]) ? ` · ${L("ATR", "typical move per bar")} ${num(paneSeries.atr[i], prec)} (${num(100 * paneSeries.atr[i] / b.c, 1)}%)` : "";
         const obvV = paneSeries.obv && isNum(paneSeries.obv.vals[i]) ? ` · ${L("OBV", "running volume")} ${Math.round(paneSeries.obv.vals[i] - paneSeries.obv.base).toLocaleString()}` : "";
-        const pc = (x) => `<span class="${x >= 0 ? "up" : "dn"}">${x >= 0 ? "+" : ""}${x.toFixed(2)}%</span>`;
+        const pc = (x) => `<span class="${x >= 0 ? "up" : "dn"}">${window.METRICS.pct(x / 100, 2, true)}</span>`;
         const cmpV = st.compare ? ` · ${L("since start of range", "since the start of the chart")} ${pc((b.c / ref - 1) * 100)}${cmpAt && cmpAt.has(b.time) ? `, ${esc(idxName)} ${pc(cmpAt.get(b.time))}` : ""}` : "";
         const tag = b.x ? ` <span class="tag">${sessTag(b)}</span>` : "";
-        const yt = s.intraday && LV ? LV.yourTimeOfBar(r.market, b.time) : "";
-        legend.innerHTML = `<b>${esc(fmtT(b.time))}</b>${yt ? ` <span class="muted">(${esc(yt)})</span>` : ""}${tag} ${L("O", "First price")} ${num(b.o)} ${L("H", "highest")} ${num(b.h)} ${L("L", "lowest")} ${num(b.l)} ${L("C", "last")} <b>${num(b.c)}</b> ${isNum(ch) ? pc(ch * 100) : ""} · ${L("Vol", "shares traded")} ${b.v ? b.v.toLocaleString() : "–"}${cmpV} ${ov}${rsiV}${macdV}${stoV}${atrV}${obvV}${cmfV}`;
+        const q = noted(b), x3 = (x) => (q.only ? "–" : num(x));
+        legend.innerHTML = `<b>${esc(fmtT(b.time))}</b>${tag} ${L("O", "First price")} ${x3(b.o)} ${L("H", "highest")} ${x3(b.h)} ${L("L", "lowest")} ${x3(b.l)} ${L("C", "last")} <b>${num(b.c)}</b> ${isNum(ch) ? pc(ch * 100) : ""} · ${L("Vol", "shares traded")} ${volText(b, q.v)}${q.text}${cmpV} ${ov}${rsiV}${macdV}${stoV}${atrV}${obvV}${cmfV}`;
       };
       show(all.indexOf(shown[shown.length - 1]));
       {
@@ -521,7 +530,7 @@
         const hiM = Math.max(...seg.map((x) => x.h)), loM = Math.min(...seg.map((x) => x.l));
         const cal = Math.round((B.time - A.time) / DAY);
         const uw = s.unit === "weekly" ? ["weekly bar", "week"] : s.intraday ? ["5-minute bar", "5-minute bar"] : ["trading day", "trading day"], es = bars === 1 ? "" : "s";
-        const cd = !s.intraday ? `, ${cal} calendar day${cal === 1 ? "" : "s"}` : "", chg2 = `<span class="${ch >= 0 ? "up" : "dn"}"><b>${ch >= 0 ? "+" : ""}${(ch * 100).toFixed(2)}%</b></span> (${num(B.c - A.c)} ${esc(ccy)})`;
+        const cd = !s.intraday ? `, ${cal} calendar day${cal === 1 ? "" : "s"}` : "", chg2 = `<span class="${ch >= 0 ? "up" : "dn"}"><b>${window.METRICS.pct(ch, 2, true)}</b></span> (${num(B.c - A.c)} ${esc(ccy)})`;
         return L(`<b>Measured:</b> close ${esc(fmtT(A.time))} ${num(A.c)} → close ${esc(fmtT(B.time))} ${num(B.c)}: ${chg2} over ${bars} ${uw[0]}${es}${cd}; high ${num(hiM)}, low ${num(loM)} in between.`,
           `<b>Measured:</b> from the closing price on ${esc(fmtT(A.time))}, ${num(A.c)}, to the one on ${esc(fmtT(B.time))}, ${num(B.c)}: ${chg2} in ${bars} ${uw[1]}${es}${cd}. In between, the highest price was ${num(hiM)} and the lowest ${num(loM)}.`) + ` <button class="linklike" data-mclear>Clear</button>`;
       };
@@ -552,17 +561,17 @@
       const hi = Math.max(...shown.map((b) => b.h)), lo = Math.min(...shown.map((b) => b.l));
       const chg = lastB.c / ref - 1;
       const yearAgo = s.intraday ? null : all.filter((b) => b.time > lastB.time - 365 * DAY);
-      stats.innerHTML = `<span><b>${esc((RANGES.find((x) => x[0] === st.range) || [0, ""])[1])}:</b> <span class="${chg >= 0 ? "up" : "dn"}">${chg >= 0 ? "+" : ""}${(chg * 100).toFixed(2)}%</span></span>
+      stats.innerHTML = `<span><b>${esc((RANGES.find((x) => x[0] === st.range) || [0, ""])[1])}:</b> <span class="${chg >= 0 ? "up" : "dn"}">${window.METRICS.pct(chg, 2, true)}</span></span>
         <span><b>${L("High", "Highest")}</b> ${num(hi)} · <b>${L("Low", "Lowest")}</b> ${num(lo)} ${esc(ccy)}</span>
         ${yearAgo && yearAgo.length && s.unit === "daily" ? `<span><b>${L("52-week range", "Lowest and highest in 52 weeks")}</b> ${num(Math.min(...yearAgo.map((b) => b.l)))} – ${num(Math.max(...yearAgo.map((b) => b.h)))}</span>` : ""}
         <span><b>${L("Bar interval:", "Each bar is:")}</b> ${s.unit === "weekly" ? L("weekly", "a week") : s.intraday ? L("5-minute", "5 minutes") : L("daily", "a day")}</span>`;
       const zl = zNow || (LV ? LV.zone(r.market) : null), us = r.market === "US", hk = r.market === "HK";
       // [Pro, Plain] pieces, joined below
       const N = [[], []], add = (pro, plain) => { N[0].push(pro); N[1].push(plain); };
-      const tz2 = zl ? esc(zl.label + ", " + zl.utc) : "exchange local time", mine = LV && s.intraday && LV.yourTimeOfBar(r.market, s.all[s.all.length - 1].time);
+      const tz2 = zl ? esc(zl.label + ", " + zl.utc) : "exchange local time";
       if (s.intraday) {
-        add(`5-minute bars of the most recent sessions; moving averages are computed on 5-minute bars (SMA 50 (5m) covers about the last 4 hours of trading, not 50 days). Times: ${tz2} (exchange clock)${mine ? "; the read-out above also shows your local time" : ""}.${live ? "" : " As of the full update after the last close."}`,
-            `Each bar is 5 minutes of the last trading days. The averages here also count 5-minute bars: "average of 50 5-minute bars" (SMA 50) is about the last 4 hours of trading, not 50 days. Times are ${tz2}: the clock at the stock exchange${mine ? "; the line above the chart also gives your own time" : ""}.${live ? "" : " The prices are from the full update after the last close."}`);
+        add(`5-minute bars of the most recent sessions; moving averages are computed on 5-minute bars (SMA 50 (5m) covers about the last 4 hours of trading, not 50 days). Times: ${tz2} (exchange clock).${live ? "" : " As of the full update after the last close."}`,
+            `Each bar is 5 minutes of the last trading days. The averages here also count 5-minute bars: "average of 50 5-minute bars" (SMA 50) is about the last 4 hours of trading, not 50 days. Times are ${tz2}: the clock at the stock exchange.${live ? "" : " The prices are from the full update after the last close."}`);
       } else if (s.unit === "weekly") add("Weekly bars: indicators are computed on weeks, so SMA 50 (1W) means 50 weeks.", "Each bar is one week. The averages count weeks too, so the 50-week average (SMA 50) really means 50 weeks.");
       else if (live && live.daily) add("Daily bars; today's bar is provisional until the close.", "Each bar is one day; today's bar can still change until the market closes.");
       else add("Daily bars as of the last close.", "Each bar is one day, up to the last close.");

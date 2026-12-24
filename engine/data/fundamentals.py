@@ -1,4 +1,4 @@
-"""Standardised fundamentals with point-in-time availability dates.
+"""Standardized fundamentals with point-in-time availability dates.
 
 Sources, in order of preference:
   US: SEC EDGAR XBRL company facts (official; exact filing dates)  -> Yahoo fundamentals (fallback)
@@ -165,7 +165,7 @@ QUARTER_FORMS = {"10-Q", "10-Q/A"}
 
 
 # Companies that re-registered with the SEC under a new number keep their annual history under the old one
-# (Exxon Mobil's 2026 holding-company reorganisation: only quarterly reports exist under the new number so far).
+# (Exxon Mobil's 2026 holding-company reorganization: only quarterly reports exist under the new number so far).
 PREDECESSOR_CIK = {2115436: 34088}
 
 

@@ -33,14 +33,14 @@ misstatement negative negatively obsolete onerous penalties penalty plunge poor 
 recall recession restate restated restatement restructuring risk risks risky sanction sanctions
 setback severe shortfall shortage shutdown slowdown slump subpoena suspend suspended suspension
 termination terminated threat threats turmoil uncertain uncertainties uncertainty underperform
-unfavorable unfavourable unable unprofitable unsuccessful violation violations volatile volatility
+unfavorable unfavorable unable unprofitable unsuccessful violation violations volatile volatility
 weak weaken weakened weakening weakness worse worsen worsened worsening writedown writedowns write-off
 """
 
 _POS = """
 achieve achieved achievement achievements advance advanced advantage advantages attractive benefit
 benefited benefits best better breakthrough confident delighted efficiency efficient enhance enhanced
-excellent exceptional expand expanded expansion favorable favourable gain gained gains good great grew
+excellent exceptional expand expanded expansion favorable favorable gain gained gains good great grew
 growing growth highest improve improved improvement improvements improving increase increased innovative
 leadership leading momentum opportunities opportunity optimistic outperform outperformed positive
 positively profitable profitability progress record resilient resilience robust solid stable strength

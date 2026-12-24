@@ -5,7 +5,7 @@
     "A public RSS or Atom feed meant for feed readers, so nothing has to be scraped.",
     "Only headlines and summaries are read; the site quotes their exact words with a link to the full article.",
     "A newsroom's own parent company is never counted (e.g. Dow Jones titles on News Corp).",
-    "Checked from GitHub's servers on 11 December 2026: feeds that refused the request (CNBC, Yahoo Finance, Nasdaq) or had not been updated for months were left out; CNBC is still read through its YouTube channel."
+    "Checked from GitHub's servers on December 11, 2026: feeds that refused the request (CNBC, Yahoo Finance, Nasdaq) or had not been updated for months were left out; CNBC is still read through its YouTube channel."
   ],
   "feeds": [
     {

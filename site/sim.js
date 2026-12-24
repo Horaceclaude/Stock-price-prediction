@@ -8,7 +8,7 @@
   const L = window.L;      // both wordings of every text (site/lang.js)
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const isNum = (x) => typeof x === "number" && isFinite(x);
-  const pct = (x, d = 1, sign = false) => (isNum(x) ? (sign && x > 0 ? "+" : "") + (x * 100).toFixed(d) + "%" : "–");
+  const pct = (x, d = 1, sign = false) => window.METRICS.pct(x, d, sign);      // the site's one rule for percentages (site/metrics.js)
   const num = (x, d = 2) => (isNum(x) ? x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : "–");
   const HZ = [["1", "1 day", 1], ["3", "3 days", 3], ["5", "1 week", 5], ["21", "1 month", 21], ["year", "1 year", 252]];
   let runCounter = 0;
@@ -122,7 +122,7 @@
         <label>${L("Paths", "Futures to try")} <select data-n>${[1000, 5000, 20000].map((v) => `<option value="${v}" ${v === state.n ? "selected" : ""}>${v.toLocaleString()}</option>`).join("")}</select></label>
         <label>${L("Target price", "Target (a price you hope for)")} <input data-up type="number" step="${M.step(r)}" value="${state.up}"></label>
         <label>${L("Stop price", "Stop (a price to get out at)")} <input data-down type="number" step="${M.step(r)}" value="${state.down}"></label>
-        <label${L.attr("title", "Total volatility: the annualised standard deviation of all returns, market-wide and stock-specific. Change it to simulate a calmer or more volatile market.", "Total volatility: how much the price swings, counting every move (the market's and its own), as a yearly rate. Change it to see what a calmer or wilder market would do.")}>${L("Total volatility", "How much it swings (total volatility)")} <input data-vol type="number" min="1" max="400" step="1" value="${(100 * modelVol(state.hz)).toFixed(0)}">${L("% annualised", "% a year")}</label>
+        <label${L.attr("title", "Total volatility: the annualized standard deviation of all returns, market-wide and stock-specific. Change it to simulate a calmer or more volatile market.", "Total volatility: how much the price swings, counting every move (the market's and its own), as a yearly rate. Change it to see what a calmer or wilder market would do.")}>${L("Total volatility", "How much it swings (total volatility)")} <input data-vol type="number" min="1" max="400" step="1" value="${(100 * modelVol(state.hz)).toFixed(0)}">${L("% annualized", "% a year")}</label>
         <label${L.attr("title", "Volatility estimate used as the starting value", "Which volatility number to start from")}>${L("source", "taken from")} <select data-basis>
           ${L.opt("period", "forecast for this horizon", "this period's forecast")}
           ${L.opt("year", "1-year forecast (as in Key conclusions)", "the 1-year forecast (as in the short answer at the top)")}
@@ -168,16 +168,16 @@
       if (isNum(state.vol) && key !== "year") {
         const what = state.basis === "year" ? ["the 1-year forecast (as in Key conclusions)", "the 1-year forecast (the number in the short answer at the top)"]
           : state.basis === "own" ? ["idiosyncratic volatility only (for comparison: market-driven moves are excluded)", "only its own swings beyond the market's (for comparison: it leaves out the moves that come from the market)"] : ["the value you entered", "the number you typed"];
-        const T = (k) => `<b>${p0(used)} ${k ? "a year" : "annualised"}</b>`;
-        volNote.innerHTML = L(`Using ${T(0)}: ${what[0]}. The total volatility forecast for ${esc(M.volPeriod(key))} is ${p0(v)}${isNum(lastMonth) ? `; realised volatility over the last month was ${p0(lastMonth)}` : ""}.`,
+        const T = (k) => `<b>${p0(used)} ${k ? "a year" : "annualized"}</b>`;
+        volNote.innerHTML = L(`Using ${T(0)}: ${what[0]}. The total volatility forecast for ${esc(M.volPeriod(key))} is ${p0(v)}${isNum(lastMonth) ? `; realized volatility over the last month was ${p0(lastMonth)}` : ""}.`,
           `Using ${T(1)}: ${what[1]}. The forecast of its total swings for ${esc(M.volPeriod(key))} is ${p0(v)}${isNum(lastMonth) ? `; over the last month it really moved at a rate of ${p0(lastMonth)} a year` : ""}.`);
         return;
       }
       const gapNow = isNum(y) && isNum(v) && Math.abs(y - v) > 0.03;
       volNote.innerHTML = key === "year"
-        ? L(`Using <b>${p0(used)} annualised</b>, total volatility (all price moves): the same 1-year forecast as in Key conclusions and the bear/base/bull scenarios.${isNum(own) ? ` Of this, the idiosyncratic component (independent of the market) is about ${p0(own)}.` : ""}`,
+        ? L(`Using <b>${p0(used)} annualized</b>, total volatility (all price moves): the same 1-year forecast as in Key conclusions and the bear/base/bull scenarios.${isNum(own) ? ` Of this, the idiosyncratic component (independent of the market) is about ${p0(own)}.` : ""}`,
             `Using <b>${p0(used)} a year</b>, its total swings (all price moves): the same 1-year forecast as in the short answer at the top and in the bad/middle/good cases.${isNum(own) ? ` Its own swings, apart from the market's, are about ${p0(own)}.` : ""}`)
-        : L(`Using <b>${p0(used)} annualised</b>, the total volatility (all price moves) forecast for ${esc(M.volPeriod(key))}${isNum(lastMonth) ? `; realised volatility over the last month was ${p0(lastMonth)}` : ""}. The <b>${p0(y)}</b> in Key conclusions is the 1-year forecast, which assumes mean reversion towards the long-run level${gapNow ? ` (${y > v ? "above the current level: recent weeks have been calmer" : "below the current level: recent weeks have been more volatile"})` : ""}.`,
+        : L(`Using <b>${p0(used)} annualized</b>, the total volatility (all price moves) forecast for ${esc(M.volPeriod(key))}${isNum(lastMonth) ? `; realized volatility over the last month was ${p0(lastMonth)}` : ""}. The <b>${p0(y)}</b> in Key conclusions is the 1-year forecast, which assumes mean reversion towards the long-run level${gapNow ? ` (${y > v ? "above the current level: recent weeks have been calmer" : "below the current level: recent weeks have been more volatile"})` : ""}.`,
             `Using <b>${p0(used)} a year</b>, the forecast of its total swings (all price moves) for ${esc(M.volPeriod(key))}${isNum(lastMonth) ? `; over the last month it really moved at a rate of ${p0(lastMonth)} a year` : ""}. The <b>${p0(y)}</b> in the short answer at the top is the 1-year forecast, which expects the swings to drift back to their usual level over time${gapNow ? ` (${y > v ? "higher than now: recent weeks have been calmer" : "lower than now: recent weeks have been wilder"})` : ""}.`);
     }
 
@@ -222,7 +222,7 @@
           <div class="sim-chart">${svgPaths(histTail, res, band, paths, S0, state.up, state.down, ccy, days, P, out.clientWidth, start)}</div>
           ${L.p(`Starting price: <b>${P(S0)} ${esc(ccy)}</b> (${esc(from.when[0])}).`, `The futures start from <b>${P(S0)} ${esc(ccy)}</b> (${esc(from.when[1])}).`, "small")}
           ${L.p(`Shaded bands: central 50% (dark) and 90% (light) of paths per day; green line: the median path; thin lines: 40 of the ${n.toLocaleString()} paths.`, `The shaded areas show where the price was in the middle 50% (dark) and 90% (light) of the futures each day; the green line is the one in the middle; the thin lines are 40 of the ${n.toLocaleString()} futures.`, "small muted")}
-          ${L.p(`<b>Expected move</b> over ${per} (one standard deviation, as displayed on options platforms): ${mv}; ${ins} of the paths ended inside it${isNum(state.vol) ? `, using your volatility setting (${vSet}% annualised; this horizon's forecast is ${vF}%)` : ""}.`,
+          ${L.p(`<b>Expected move</b> over ${per} (one standard deviation, as displayed on options platforms): ${mv}; ${ins} of the paths ended inside it${isNum(state.vol) ? `, using your volatility setting (${vSet}% annualized; this horizon's forecast is ${vF}%)` : ""}.`,
             `<b>Typical move</b> over ${per} (also called "one standard deviation", or the "expected move" on options platforms): from ${mv}; ${ins} of the futures ended inside it${isNum(state.vol) ? `, with the swings you chose (${vSet}% a year; the forecast for this period is ${vF}%)` : ""}.`, "small")}
           <div class="grid g2">
             <div><h3>${L("Event probabilities", "Chances")}</h3><div style="overflow:auto"><table class="small"><thead><tr><th>${L("Event", "What happens")}</th><th>${L("Probability", "Chance")}</th><th>${L("95% sampling error", "Margin (19 times in 20)")}</th><th></th></tr></thead><tbody>

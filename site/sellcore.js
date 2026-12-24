@@ -1,4 +1,4 @@
-/* "When to sell" maths for the stock page's When-to-sell card (site/sell.js). No server, no AI.
+/* "When to sell" math for the stock page's When-to-sell card (site/sell.js). No server, no AI.
 
    It tries sell plans on thousands of possible futures and on the stock's real past, and counts each sale the way a
    real order fills:
@@ -9,7 +9,7 @@
      while you hold you collect the dividend yield.
    The futures come from three sources:
    - the site's own models (site/simcore.js): for 1 day to 1 month the short-term model (today's volatility, the
-     stock's own past daily shocks, centred on the site's short-term forecast), for 3 months to a year the 1-year
+     stock's own past daily shocks, centered on the site's short-term forecast), for 3 months to a year the 1-year
      model. Each simulated day gets an opening gap and a high and a low: the gap takes this stock's measured overnight
      share of the day's variance, and the high and low are drawn from the Brownian bridge between the open and the
      close (the correction barrier-option pricing uses, so a touch during the day is counted);

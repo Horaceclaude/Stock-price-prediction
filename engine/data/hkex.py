@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import csv
 import gzip
 import io
 import json
@@ -59,7 +60,7 @@ def list_securities(http: Http) -> pd.DataFrame:
 
 def chinese_names(http: Http) -> dict[int, str]:
     """Official Chinese short names by stock code (騰訊控股, 小米集團－Ｗ), from HKEX's Chinese securities list.
-    Used to recognise Hong Kong securities in Chinese video titles; empty when the list is unavailable."""
+    Used to recognize Hong Kong securities in Chinese video titles; empty when the list is unavailable."""
     raw = http.get("https://www.hkex.com.hk/chi/services/trading/securities/securitieslists/ListOfSecurities_c.xlsx",
                    max_age=7 * 86400)
     if raw is None:
@@ -185,6 +186,7 @@ def pdf_text(http: Http, url: str, news_id: str | None = None) -> str | None:
 # ---------------------------------------------------------------- the exchange's own daily prices
 _QUOTE = re.compile(r"^[*#+@% ]*?(\d{1,5}) (.{16}) ([A-Z]{3}) +([\d.,]+|-|N/A) +([\d.,]+|-|N/A) +([\d.,]+|-|N/A) +([\d,]+|-)\s*$")
 _QUOTE2 = re.compile(r"^\s{20,}([\d.,]+|-|N/A) +([\d.,]+|-|N/A) +([\d.,]+|-|N/A) +([\d,]+|-)\s*$")
+_HALTED = re.compile(r"^[*#+@% ]*?(\d{1,5}) (.{16}) ([A-Z]{3}) +TRADING SUSPENDED")
 _SALE = re.compile(r"(?<![\w.,-])([A-Z]?)([\d,]+)-(\d[\d.]*)")
 
 
@@ -196,9 +198,9 @@ def _quote_num(s: str) -> float | None:
 
 
 def parse_daily_quotations(text: str) -> dict[int, dict]:
-    """{stock code: {"c" close, "h" high, "l" low, "v" shares traded, "o" first matched trade, "p" previous close, "ccy"}}
-    from HKEX's "Daily Quotations" page (Main Board and trading-only stocks). A share without a trade has no high, low or
-    volume; its close is the exchange's nominal price."""
+    """{stock code: {"n" name, "c" close, "h" high, "l" low, "v" shares traded, "t" turnover, "o" first matched trade, "p" previous
+    close, "ccy"}} from HKEX's "Daily Quotations" page (Main Board and trading-only stocks). A share without a trade has no high,
+    low, volume or turnover; its close is the exchange's nominal price. A suspended share has only {"n", "ccy", "x": 1}."""
     text = re.sub(r"<[^>]+>", "", text).replace("&amp;", "&").replace("\r", "")
     cut = re.search(r"^ +SALES RECORDS FOR ALL STOCKS\s*$", text, re.M)
     head, sales = (text[:cut.start()], text[cut.end():]) if cut else (text, "")
@@ -207,10 +209,13 @@ def parse_daily_quotations(text: str) -> dict[int, dict]:
     for a, b in zip(lines, lines[1:]):
         m = _QUOTE.match(a)
         q = _QUOTE2.match(b) if m else None
+        x = None if m else _HALTED.match(a)
+        if x and int(x.group(1)) < 10000:
+            out.setdefault(int(x.group(1)), {"n": x.group(2).strip(), "ccy": x.group(3), "x": 1})
         if q is None or int(m.group(1)) >= 10000 or int(m.group(1)) in out:   # 5-digit codes: warrants, bonds
             continue
-        out[int(m.group(1))] = {"ccy": m.group(3), "p": _quote_num(m.group(4)), "h": _quote_num(m.group(6)), "v": _quote_num(m.group(7)),
-                                "c": _quote_num(q.group(1)), "l": _quote_num(q.group(3))}
+        out[int(m.group(1))] = {"n": m.group(2).strip(), "ccy": m.group(3), "p": _quote_num(m.group(4)), "h": _quote_num(m.group(6)), "v": _quote_num(m.group(7)),
+                                "c": _quote_num(q.group(1)), "l": _quote_num(q.group(3)), "t": _quote_num(q.group(4))}
     end = re.search(r"^ +SALES RECORDS OVER", sales, re.M)
     code = None
     for line in (sales[:end.start()] if end else sales).split("\n"):
@@ -230,13 +235,24 @@ def parse_daily_quotations(text: str) -> dict[int, dict]:
 def saved_quotations() -> dict[date, dict[int, dict]]:
     """Official prices kept with the code (hk_quotes.json: funds only, the days on which the price source was wrong), in
     the form of daily_quotations. They are there because the exchange's site does not answer GitHub's computers for the
-    daily file (22 Dec 2026: every request refused)."""
+    daily file (Dec 22, 2026: every request refused)."""
     try:
         j = json.loads((Path(__file__).parent / "hk_quotes.json").read_text(encoding="utf-8"))
         return {date.fromisoformat(d): {int(c): dict(zip("chlvo", r)) for c, r in t.items()} for d, t in j["days"].items()}
     except (OSError, ValueError, KeyError, TypeError) as exc:
         log.warning("saved Hong Kong prices not read: %s", exc)
         return {}
+
+
+def archived_quotations(day: date) -> dict[int, dict]:
+    """One trading day's official prices from the archive of the whole market (scripts/hk_market_log.py), in the form of
+    daily_quotations; empty when the archive doesn't have the day."""
+    path = Path(config.STORE) / "hk_market" / f"{day:%Y-%m}.csv.gz"
+    if not path.exists():
+        return {}
+    with gzip.open(path, "rt", encoding="utf-8", newline="") as fh:
+        rows = [r for r in csv.DictReader(fh) if r["date"] == day.isoformat()]
+    return {int(r["code"]): {k: _quote_num(r[c]) for k, c in (("c", "close"), ("h", "high"), ("l", "low"), ("v", "volume"), ("o", "open"))} for r in rows}
 
 
 def daily_quotations(http: Http, day: date) -> dict[int, dict] | None:
@@ -534,8 +550,8 @@ OPTION_LIST = "https://www.hkex.com.hk/Products/Listed-Derivatives/Single-Stock/
 
 def option_classes(http: Http) -> dict[str, int]:
     """{option class: stock code}, for example {"TCH": 700}, from the exchange's own list of stock options. When its page can't be
-    read, the copy of 9 December 2026 in hk_option_classes.json. (Names and prices can't tell which option belongs to which
-    share: until 23 December 2026 China Resources Beer was given China Life's.)"""
+    read, the copy of December 9, 2026 in hk_option_classes.json. (Names and prices can't tell which option belongs to which
+    share: until December 23, 2026 China Resources Beer was given China Life's.)"""
     def parse(t: str) -> dict[str, int]:
         out = {}
         for r in re.findall(r"<tr[^>]*>(.*?)</tr>", t or "", re.S):
@@ -565,7 +581,7 @@ def option_iv(http: Http, day: date) -> pd.DataFrame:
     adjusted after a corporate action and for classes the exchange's list doesn't have."""
     url = f"https://www.hkex.com.hk/eng/market/rm/rm_dcrm/riskdata/srprices/RP006_{day:%y%m%d}.zip"
     # the file comes out in the evening. Before that the exchange answers with a tiny zip that says "No File Available Yet":
-    # that must not be stored, or the day would stay empty for good (as from 14 to 22 December 2026)
+    # that must not be stored, or the day would stay empty for good (as from December 14 to 22, 2026)
     raw = http.get(url, max_age=None, keep=lambda b: _option_file(b) is not None)
     name = _option_file(raw)
     if name is None:

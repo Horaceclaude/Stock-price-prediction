@@ -12,9 +12,9 @@ import pandas as pd
 
 # Per-side fees as a fraction of trade value (approximate published schedules; shown on the site).
 # HK: stamp duty 0.10%, SFC levy 0.0027%, AFRC levy 0.00015%, HKEX trading fee 0.00565%,
-#     CCASS settlement 0.0042% (since June 2025, HKEX news of 21 Feb 2025), typical online brokerage 0.03%. ETFs and REITs pay no stamp duty
+#     CCASS settlement 0.0042% (since June 2025, HKEX news of Feb 21, 2025), typical online brokerage 0.03%. ETFs and REITs pay no stamp duty
 #     (HKEX's securities list says, per security, whether stamp duty applies).
-# US: most online brokers charge no commission; SEC fee $20.60 per million of sales since 4 April 2026 (0.00103% per side).
+# US: most online brokers charge no commission; SEC fee $20.60 per million of sales since April 4, 2026 (0.00103% per side).
 HK_STAMP_DUTY = 0.0010
 FEES_PER_SIDE = {"HK": HK_STAMP_DUTY + 0.000027 + 0.0000015 + 0.0000565 + 0.000042 + 0.0003, "US": 0.0000103}
 
@@ -53,8 +53,8 @@ def corwin_schultz(high, low, close) -> pd.Series:
 
 
 # Hong Kong minimum price steps for shares and REITs after HKEX's minimum-spread reduction
-# (phase 1, 4 Aug 2025: HK$10-20 0.02 -> 0.01 and HK$20-50 0.05 -> 0.02; phase 2, 3 Aug 2026:
-# HK$0.50-10 0.01 -> 0.005). Exchange traded products have their own, finer table (since 1 June 2020).
+# (phase 1, Aug 4, 2025: HK$10-20 0.02 -> 0.01 and HK$20-50 0.05 -> 0.02; phase 2, Aug 3, 2026:
+# HK$0.50-10 0.01 -> 0.005). Exchange traded products have their own, finer table (since June 1, 2020).
 # US shares and ETFs trade in $0.01 steps.
 HK_TICKS = [(0.25, 0.001), (0.50, 0.005), (10, 0.005), (20, 0.01), (50, 0.02), (100, 0.05), (200, 0.10), (500, 0.20),
             (1000, 0.50), (2000, 1.00), (5000, 2.00), (1e12, 5.00)]

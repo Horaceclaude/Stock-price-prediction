@@ -188,7 +188,7 @@ def multiple_value(metric_per_share, peer_multiple) -> float:
 
 # ---------------------------------------------------------------- Eq 39
 def icc_price(r, book0, froe1, roe_star, payout, years: int = 12):
-    """Residual-income price for a given discount rate r (vectorised). FROE fades linearly from
+    """Residual-income price for a given discount rate r (vectorized). FROE fades linearly from
     the forecast FROE_1 to the long-run ROE* by year `years` (GLS 2001); terminal value is the
     year-T residual income as a perpetuity."""
     r = np.asarray(r, float)
@@ -255,7 +255,7 @@ def country_risk_premium(default_spread, equity_to_bond_vol) -> float:
 
 def residual_income_value_vec(book0, roe0, cost_equity, payout, roe_star, years: int = 12,
                               rho: float = ROE_FADE_RHO) -> np.ndarray:
-    """Vectorised Eq 8 + Eq 37 (same maths as residual_income_value, for whole panels at once)."""
+    """Vectorized Eq 8 + Eq 37 (same math as residual_income_value, for whole panels at once)."""
     b = np.asarray(book0, float).copy()
     roe0 = np.asarray(roe0, float)
     re = np.asarray(cost_equity, float)

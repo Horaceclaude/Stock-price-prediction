@@ -6,7 +6,7 @@ out-of-sample test (Eq 78) and, for Hong Kong stocks with listed options, blende
 implied volatility. The expected return is the required return scaled to the horizon plus the weekly
 cross-sectional model's view weighted by its measured calibration (Black-Litterman), and the distribution
 comes from filtered historical simulation (Eq 82): the GJR-GARCH volatility process driven by this stock's
-own past standardised daily shocks, so the shape of the ranges (how peaked, how fat the tails) is the
+own past standardized daily shocks, so the shape of the ranges (how peaked, how fat the tails) is the
 stock's real one. Tested out of sample, this matched the 1-in-20 and 1-in-100 loss levels far better than
 Student-t shocks plus separate jumps, which counted fat tails twice. Everything is reported after the
 round-trip trading cost (Eq 63).
@@ -34,7 +34,7 @@ LEV_GRID = [0.001, 0.002, 0.005, 0.01, 0.02, 0.03, 0.05, 0.075, 0.1, 0.15, 0.2, 
             0.75, 0.8, 0.85, 0.9, 0.925, 0.95, 0.97, 0.98, 0.99, 0.995, 0.998, 0.999]
 # typical maintenance margin (equity / position value below which the broker calls); editable on the site
 MAINTENANCE = {"US": 0.25, "HK": 0.30}
-SHOCK_CAP = 10.0        # standardised shocks beyond this are treated as data errors in filtered historical simulation
+SHOCK_CAP = 10.0        # standardized shocks beyond this are treated as data errors in filtered historical simulation
 
 
 def margin_call_level(leverage: float, maintenance: float) -> float:
@@ -60,7 +60,7 @@ def barrier_probability(b: float, mu: float, sigma: float, T: float) -> float:
 
 def _simulate(h: int, garch: dict | None, jumps: dict, target_var: float, mean_log: float, n: int, seed: int,
               shocks=None):
-    """Daily paths for h days, rescaled to the target variance and mean. With `shocks` (standardised GARCH
+    """Daily paths for h days, rescaled to the target variance and mean. With `shocks` (standardized GARCH
     residuals) the daily shocks are drawn from the stock's own history (filtered historical simulation,
     Eq 82; jumps are already in those shocks); otherwise Student-t shocks plus Merton jumps."""
     rng = np.random.default_rng(seed)
@@ -100,7 +100,7 @@ def _simulate(h: int, garch: dict | None, jumps: dict, target_var: float, mean_l
             hv = om + (a + g * (eps < 0)) * eps**2 + b * hv
         cum += r
         paths[step] = cum
-    # spread matched on the tamed end values (see simulation.tame); centre = the model's expected log return
+    # spread matched on the tamed end values (see simulation.tame); center = the model's expected log return
     sd = tame(cum).std()
     scale = math.sqrt(target_var) / sd if sd > 0 else 1.0
     # every point of the path is rescaled the same way as the end, so the path's low is consistent with it
@@ -199,9 +199,9 @@ SIM_POINTS = 512        # order statistics of the shock pool exported for the we
 
 
 def shock_points(shocks, k: int = SIM_POINTS):
-    """The stock's own standardised daily shocks as the website's simulator draws them: clipped at 10 standard deviations
-    and standardised exactly as in _simulate, then summarised by k evenly spaced order statistics (minimum and maximum
-    included); the browser samples a uniform rank and interpolates between neighbours."""
+    """The stock's own standardized daily shocks as the website's simulator draws them: clipped at 10 standard deviations
+    and standardized exactly as in _simulate, then summarized by k evenly spaced order statistics (minimum and maximum
+    included); the browser samples a uniform rank and interpolates between neighbors."""
     if shocks is None:
         return None
     sh = np.asarray(shocks, float)

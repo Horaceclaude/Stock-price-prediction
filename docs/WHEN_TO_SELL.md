@@ -32,7 +32,7 @@ The periods are **next day, 3 days, 1 week, 2 weeks and 1 month**, plus 3 months
 ## Where the futures come from
 
 - **This site's model** (the default):
-  - **1 day to 1 month:** the same short-term model as the page's forecasts (`site/simcore.js`, filtered historical simulation). It uses today's volatility, which rises after big moves, and the stock's own past daily shocks, centred on the site's short-term forecast.
+  - **1 day to 1 month:** the same short-term model as the page's forecasts (`site/simcore.js`, filtered historical simulation). It uses today's volatility, which rises after big moves, and the stock's own past daily shocks, centered on the site's short-term forecast.
   - **3 months to a year:** the 1-year model (GJR-GARCH-t with jumps and calm and stressed regimes).
   - **Checked against the engine:** for VOO with 20,000 paths, the 1-in-20 low and high prices match the engine's own forecast:
 
@@ -99,7 +99,7 @@ No tool can know the next price, so none can be 100% accurate about it. What can
 
    Fed a forecast with twice the true volatility, it says 50.1% for a 1-week stop when 20.6% happened, so a wrong model shows up at once.
 4. **On each stock's own past (the "Check now" button), and on all stocks (below).**
-   - **What it rebuilds:** for each of about the last 250 trading days, it rebuilds the chances that your stop and take-profit are touched within the period, and that the price ends higher. It uses the site's own volatility forecast for that day, which the engine made the day before by models fitted only on earlier days (exported nightly as `short_term.sim.oos`, from 21 December 2026). Then it compares them with what really happened.
+   - **What it rebuilds:** for each of about the last 250 trading days, it rebuilds the chances that your stop and take-profit are touched within the period, and that the price ends higher. It uses the site's own volatility forecast for that day, which the engine made the day before by models fitted only on earlier days (exported nightly as `short_term.sim.oos`, from December 21, 2026). Then it compares them with what really happened.
    - **Simplifications:** the site's forecast for a whole period is not stored for past days, so it is rebuilt from the next-day forecast, returning to the stock's usual level at its own GARCH persistence, then corrected the same way as today's numbers. The small calibration factor the tool also applies is left out, because it was learned from these same days.
    - **What the page shows:** the average chance it gave, how often it really happened, and a skill score: how much better its chances did than always quoting the overall rate.
    - **The model's own record:** the page also shows the engine's nightly out-of-sample check of the model's ranges for that stock. That is how often the price ended inside its 80% range (about 80% expected) and below its 1-in-20 low (about 5% expected).
@@ -153,7 +153,7 @@ How to read this:
 
 ### The data-error guard
 
-In the 5 years of daily bars, 103 one-day moves are beyond ±40%. Most are real moves of small Hong Kong companies, but some are not: 0300's +3,647% on 2 October 2024 is a stock code reused by another company. One-day moves beyond ×4 or −75% are never drawn as "real days" and count as no move when the worst stretch is chosen.
+In the 5 years of daily bars, 103 one-day moves are beyond ±40%. Most are real moves of small Hong Kong companies, but some are not: 0300's +3,647% on October 2, 2024 is a stock code reused by another company. One-day moves beyond ×4 or −75% are never drawn as "real days" and count as no move when the worst stretch is chosen.
 
 ## What it cannot do
 
@@ -165,7 +165,7 @@ In the 5 years of daily bars, 103 one-day moves are beyond ±40%. Most are real 
 
 ## Files and tests
 
-- `site/sellcore.js`: the maths (bars, plans, replay, backtest, accuracy check); `site/sell.js`: the card.
+- `site/sellcore.js`: the math (bars, plans, replay, backtest, accuracy check); `site/sell.js`: the card.
 - `engine/pipeline/charts.py` keeps 5 years of daily bars; `engine/pipeline/shortterm.py` (`oos_export`) and
   `engine/pipeline/analyze.py` export the out-of-sample forecasts.
 - `tests/test_sell.py`, `tests/test_charts.py`, `tests/test_pipeline.py`.

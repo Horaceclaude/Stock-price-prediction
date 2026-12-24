@@ -42,6 +42,7 @@ def summary(fund: pd.DataFrame, texts: list, events: dict | None, fx: float) -> 
             "operating_margin": _ratio(g("operating_income"), g("revenue")),
             "net_margin": _ratio(g("net_income"), g("revenue")),
             "roe": _ratio(g("net_income"), eq_avg), "roa": _ratio(g("net_income"), g("total_assets")),
+            "equity_to_assets": _ratio(eq_avg, g("total_assets")),          # near zero or below it, the ROE has no meaning
             "debt_to_equity": _ratio(g("total_debt"), g("equity")),
             "current_ratio": _ratio(g("current_assets"), g("current_liabilities")),
             "cash_conversion": _ratio(cfo, g("net_income")),
@@ -58,6 +59,7 @@ def summary(fund: pd.DataFrame, texts: list, events: dict | None, fx: float) -> 
         lr = gt.sort_values(["available", "period_end"], kind="mergesort").iloc[-1]   # ties: the later period
         latest = {"period_end": str(pd.Timestamp(lr["period_end"]).date()), "type": "full year" if lr["ptype"] == "FY" else "interim",
                   "rev_growth": _f(lr["rev_growth"]), "earn_growth": _f(lr["earn_growth"]),
+                  "earn_now": _f(lr["earn_now"]), "earn_before": _f(lr["earn_before"]),
                   "margin_change": _f(lr["margin_chg"]), "net_issuance": _f(lr["net_issuance"])}
     tx = sorted(texts or [], key=lambda t: t["date"])
     tone = {}

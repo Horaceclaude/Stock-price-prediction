@@ -1,9 +1,10 @@
-// Runs the website's chart and simulator maths on inputs prepared by tests/test_site_js.py and writes the results.
+// Runs the website's chart and simulator math on inputs prepared by tests/test_site_js.py and writes the results.
 //   node tests/js/run.js indicators|chartdata|short|year|stars|livemerge|livemerge2|rng|sell|liveday|livescore|cards|... in.json out.json
 const fs = require("fs");
 const path = require("path");
 global.window = global.window || {};
 require(path.join(__dirname, "../../site/lang.js"));      // both wordings of every text (Pro and Plain)
+global.window.METRICS = require(path.join(__dirname, "../../site/metrics.js"));      // as in index.html: before every other part of the page
 const IND = require(path.join(__dirname, "../../site/indicators.js"));
 const SIM = require(path.join(__dirname, "../../site/simcore.js"));
 const [mode, inp, outp] = process.argv.slice(2);
@@ -59,10 +60,10 @@ if (mode === "indicators") {
           withBars: (d.fixes || []).map((f) => L.withBars(f.q, f.bf, f.market)),
           patchBars: (d.fixes || []).map((f) => L.patchBars(f.bf, f.q)),
           zones: (d.zones || []).map(([mk, iso]) => { const z = L.zone(mk, new Date(iso)); return [z.abbr, z.utc, z.label]; }),
-          barTimes: (d.barTimes || []).map(([mk, t]) => [new Date(L.barUTC(mk, t) * 1000).toISOString(), L.yourTimeOfBar(mk, t)]),
+          barTimes: (d.barTimes || []).map(([mk, t]) => [new Date(L.barUTC(mk, t) * 1000).toISOString()]),
           updates: (d.updates || []).map(([mk, iso]) => { const u = L.nextUpdate(mk, new Date(iso)); return u ? u.toISOString() : null; }) };
 } else if (mode === "sell") {
-  // the When-to-sell maths (site/sellcore.js): a list of tasks, each answered in order
+  // the When-to-sell math (site/sellcore.js): a list of tasks, each answered in order
   const S = require(path.join(__dirname, "../../site/sellcore.js"));
   const arr = (a) => Array.from(a);
   out = d.tasks.map((k) => {
@@ -153,6 +154,13 @@ if (mode === "indicators") {
              after: Object.fromEntries(["1", "5", "252"].map((h) => [h, F.afterCosts(r, h, s)])), tradeValue: F.tradeValue(r, s) };
   });
   if (d.rates) out.rates = d.rates.map(([p, n]) => M.rate(p, n));
+  if (d.card) {                                      // the lines of the Quick-trade card: { m, g, row }, with the real history tables
+    const QG = global.window.QUICKGRADE = require(path.join(__dirname, "../../site/quickgrade.js")), plain = (h) => String(h).replace(/<[^>]*>/g, "");
+    global.window.LIVESCORE = require(path.join(__dirname, "../../site/livescore.js")) || global.window.LIVESCORE;
+    require(path.join(__dirname, "../../site/quicktrade.js"));
+    const stats = JSON.parse(fs.readFileSync(path.join(__dirname, "../../scripts/quick_stats.json"), "utf8")), G = { history: stats };
+    out.card = d.card.map(({ m, g, row }) => ({ head: plain(W.QTUI.headline(g, 100, m, row, G)), record: plain(W.QTUI.recordHTML(g, m, G)), year: plain(W.QTUI.yearendHTML(g, row, m, G)), pill: W.LIVESCORE.pill(g.label), known: Object.keys(W.QTUI.LABEL).sort().join() === QG.LABELS.slice().sort().join() }));
+  }
   if (d.nobuy) { global.window.QUICKGRADE = require(path.join(__dirname, "../../site/quickgrade.js")); out.nobuy = d.nobuy.map(([m, rows, G]) => W.QUICK.noBuy(m, rows, G, ["now", "now"])); }
   if (d.quickorder) { global.window.QUICKGRADE = require(path.join(__dirname, "../../site/quickgrade.js")); out.quickorder = d.quickorder.map(([rows, sort]) => W.QUICK.order(rows, sort, "1").map((r) => r.id)); }
   if (d.quick) out.quick = d.quick.map((q) => ({ live: W.QUICK.liveTable(q), backtest: W.QUICK.backtestTable(q) }));
@@ -229,7 +237,8 @@ if (mode === "indicators") {
   // the news formulas (site/newsmath.js): { count: [[headline, names]], lists: own word lists or nothing, points: [inputs], volume: [[hr, now, full]], heads: [[items, names, since, now]] }
   const NM = require(path.join(__dirname, "../../site/newsmath.js")), C = d.lists ? NM.compile(d.lists) : NM.words();
   out = { count: (d.count || []).map(([t, n]) => NM.count(t, n, C)), points: (d.points || []).map((x) => NM.points(x)), volume: (d.volume || []).map((x) => NM.volume(...x)), W: NM.W, max: NM.MAX,
-          heads: (d.heads || []).map(([items, names, since, now]) => NM.headlines(items, names, C, since, now)), patterns: C.en.length + C.zh.length };
+          heads: (d.heads || []).map(([items, names, since, now]) => NM.headlines(items, names, C, since, now)), patterns: C.en.length + C.zh.length,
+          graded: (d.graded || []).map((x) => NM.graded(...x)), before: (d.before || []).map((x) => NM.before(...x)), notes: (d.notes || []).map((x) => NM.headNote(...x)) };
 } else if (mode === "newscard") {
   // the news card (site/news.js): { text: [x for text()], volume: [[doc, now]], items: [[item, now]], papers: [[filings, day's list, id]], count: [x for text()] }
   const NW = require(path.join(__dirname, "../../site/news.js"));
@@ -239,13 +248,17 @@ if (mode === "indicators") {
   const BF = require(path.join(__dirname, "../../site/brief.js")), LV = require(path.join(__dirname, "../../site/live.js")), QG = require(path.join(__dirname, "../../site/quickgrade.js"));
   out = { cards: (d.cards || []).map((x) => { const b = BF.build(x); return b && Object.assign(b, { again: JSON.stringify(BF.build(JSON.parse(JSON.stringify(x)))) === JSON.stringify(b), html: BF.cardHTML(b, "", x) }); }),
           stamps: (d.stamps || []).map(([m, day, live, now]) => BF.stamp(m, QG.dayOf(day), live ? new Date(live) : null, LV.session(m, new Date(now)), (t) => LV.zone(m, t).abbr)),
-          heads: (d.heads || []).map((r) => BF.headline(r)) };
-} else if (mode === "cards") {
-  // functions of the tabs Trade, 1 year, Company and Score and of the maths page by name: [["SIMPLE", "check", [arguments]], ...]
+          heads: (d.heads || []).map((r) => BF.headline(r)),
+          ...(d.test ? { test: BF.TEST, verdicts: Object.fromEntries(["US", "HK"].map((m) => [m, Object.fromEntries(["ma", "boll", "vol", "lvl"].map((k) => [k, Object.fromEntries(Object.entries(BF.TEST[m][k]).map(([l, q]) => [l, BF.verdict(q)]))]))])) } : {}) };
+} else if (mode === "cards" || mode === "lessons") {
+  // functions of the tabs Trade, 1 year, Company and Score and of the math page by name: [["SIMPLE", "check", [arguments]], ...]
   global.window.SITE = { isNum: (x) => typeof x === "number" && isFinite(x), esc: (x) => String(x == null ? "" : x), pct: (x, n = 1) => (typeof x === "number" && isFinite(x) ? (x * 100).toFixed(n) + "%" : "–"), growthOn: () => false };
   global.window.PLAIN = { term: (k, pro, plain) => global.window.L(pro, plain || pro) };
-  for (const f of ["pagecore", "metrics", "fees", "simcore", "sellcore", "words", "simple", "sim", "invest", "pro", "equations", "school"]) { const m = require(path.join(__dirname, `../../site/${f}.js`)); if (f === "metrics") global.window.METRICS = m; if (f === "fees") global.window.FEES = m; if (f === "sellcore") global.window.SELLCORE = m; if (f === "pagecore") global.window.PAGECORE = m; }
-  out = d.map(([o, f, a]) => { const r = o.split(".").reduce((x, k) => x[k], global.window)[f](...(a || [])); return r === undefined ? null : r; });
+  for (const f of ["pagecore", "metrics", "fees", "simcore", "sellcore", "words", "simple", "sim", "invest", "pro", "equations", "quickgrade", "school"]) { const m = require(path.join(__dirname, `../../site/${f}.js`)); if (f === "metrics") global.window.METRICS = m; if (f === "fees") global.window.FEES = m; if (f === "sellcore") global.window.SELLCORE = m; if (f === "pagecore") global.window.PAGECORE = m; if (f === "quickgrade") global.window.QUICKGRADE = m; }
+  // lessons: { records, ctx: { US, HK } } -> per record every lesson of the math page, and the numbers several lessons share with their words
+  const SC = global.window.SCHOOL, scope = (r) => Object.fromEntries(Object.entries(SC.SCOPE).map(([k, [v, d, w]]) => { const x = v(r); return [k, { v: typeof x === "number" && isFinite(x) ? x : null, d, words: typeof w === "function" ? w(r) : w }]; }));
+  if (mode === "lessons") out = d.records.map((r) => ({ id: r.id, scope: scope(r), dupont: SC.dupont(r), lessons: SC.lessons(r).map((l) => ({ id: l.id, eqs: l.eqs, title: l.title, html: SC.render(l.id, r, d.ctx[r.market]) })) }));
+  else out = d.map(([o, f, a]) => { const r = o.split(".").reduce((x, k) => x[k], global.window)[f](...(a || [])); return r === undefined ? null : r; });
 } else if (mode === "rng") {
   const R = SIM.makeRng(d.seed), u = [], z = [], t = [], p = [];
   for (let i = 0; i < d.n; i++) { u.push(R()); z.push(R.normal()); t.push(R.t(d.nu)); p.push(R.poisson(d.lam)); }

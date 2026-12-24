@@ -2,7 +2,7 @@
    Price simulator, When to sell, the quick-trade score): position size, minimum commission per order, brokerage
    rate, and exchange / regulatory fees with stamp duty. The defaults are the site's published assumptions
    (engine/equations/microstructure.py), so with them every number equals the nightly run's. One setting per market,
-   saved in this browser only. The maths is pure and tested (module.exports); the controls need a page. */
+   saved in this browser only. The math is pure and tested (module.exports); the controls need a page. */
 (function (root) {
   "use strict";
   const isNum = (x) => typeof x === "number" && isFinite(x);
@@ -10,7 +10,7 @@
 
   // per side, as a share of the trade value. Hong Kong: stamp duty 0.10% (not on ETFs and REITs), SFC levy
   // 0.0027%, AFRC levy 0.00015%, HKEX trading fee 0.00565%, CCASS settlement 0.0042% (since June 2025); brokerage 0.03%.
-  // US: no commission at most online brokers; SEC fee on sales, $20.60 per million since 4 April 2026: 0.00103% per side on average.
+  // US: no commission at most online brokers; SEC fee on sales, $20.60 per million since April 4, 2026: 0.00103% per side on average.
   const HK_STAMP = 0.001, HK_LEVIES = 0.000027 + 0.0000015 + 0.0000565 + 0.000042;
   const BASE = { HK: { position: 10000, minComm: 0, brokerage: 0.0003 }, US: { position: 1000, minComm: 0, brokerage: 0 } };
   const exchangeDefault = (r) => (r.market === "HK" ? (stamped(r) ? HK_STAMP : 0) + HK_LEVIES : 0.0000103);
@@ -149,8 +149,8 @@
     const money = (v, d = 2) => (isNum(v) ? c + " " + v.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : "–");
     if (!be.shares) { const lot = `${be.lot.toLocaleString()} shares ≈ ${money(be.lotValue, 0)}`;
       return L(`<b>${money(x.position, 0)} is below one board lot</b> (${lot}), so no shares can be bought.`, `<b>${money(x.position, 0)} is less than one board lot</b> (${lot}), so it can't buy any shares.`); }
-    const n = be.shares.toLocaleString(), lots = be.lot > 1 ? ` (${be.shares / be.lot} board lot${be.shares / be.lot === 1 ? "" : "s"})` : "", rc = (100 * be.cost.pct).toFixed(2) + "%", dut = r.market === "HK" && stamped(r);
-    const px = M.price(r, be.price), g = (100 * be.gain).toFixed(2) + "%", now = M.price(r, S0 == null ? r.price : S0, { snap: true });
+    const n = be.shares.toLocaleString(), lots = be.lot > 1 ? ` (${be.shares / be.lot} board lot${be.shares / be.lot === 1 ? "" : "s"})` : "", rc = M.pct(be.cost.pct, 2), dut = r.market === "HK" && stamped(r);
+    const px = M.price(r, be.price), g = M.pct(be.gain, 2), now = M.price(r, S0 == null ? r.price : S0, { snap: true });
     return L(`Purchases <b>${n} shares</b>${lots} for about ${money(be.buy, 0)}. Round-trip cost <b>${rc}</b> (${money(be.cost.money)}: spread ${money(be.cost.spread)}, brokerage ${money(be.cost.brokerage)}${be.cost.minBinds ? " (minimum commission binding)" : ""}, fees${dut ? " and stamp duty" : ""} ${money(be.cost.exchange)}). <b>Break-even selling price ${px}</b>: the bid must reach it or higher for a net gain, <b>${g}</b> ${wa}${now}.`,
       `Buys <b>${n} shares</b>${lots} for about ${money(be.buy, 0)}. Buying and later selling once costs <b>${rc}</b> (${money(be.cost.money)}: price gap ${money(be.cost.spread)}, broker's fee ${money(be.cost.brokerage)}${be.cost.minBinds ? " (the smallest fee applies)" : ""}, fees${dut ? " and stamp duty" : ""} ${money(be.cost.exchange)}). <b>Break-even selling price ${px}</b>: you need to sell at this price or higher (the price a buyer pays you) to make anything, <b>${g}</b> ${wb}${now}.`);
   }

@@ -12,7 +12,7 @@ import pytest
 NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(NODE is None, reason="Node.js not installed")
 RUN = Path(__file__).parent / "js" / "run.js"
-DAY0 = 20000                                                # a day number (4 Oct 2024)
+DAY0 = 20000                                                # a day number (Oct 4, 2024)
 
 
 def js(data, tmp_path):
@@ -220,7 +220,7 @@ def test_the_time_line(tmp_path):
     s = js({"stamps": [["HK", "2026-12-23", "2026-12-23T05:30:00Z", "2026-12-23T05:31:00Z"], ["US", "2026-12-23", "2026-12-23T18:05:00Z", "2026-12-23T18:06:00Z"], ["US", "2026-12-24", None, "2026-12-26T12:00:00Z"],
                        ["HK", "2026-12-24", None, "2026-12-24T06:00:00Z"], ["HK", "2026-12-24", None, "2026-12-25T03:00:00Z"], ["HK", "2026-12-22", None, "2026-12-23T03:00:00Z"]]}, tmp_path)["stamps"]
     assert s[0] == "Updated: Dec 23 13:30 HKT · Daily signals (separate from 5m chart) · market open"
-    assert s[1] == "Updated: Dec 23 13:05 EST (Dec 24 02:05 HKT) · Daily signals (separate from 5m chart) · market open"
+    assert s[1] == "Updated: Dec 23 13:05 EST · Daily signals (separate from 5m chart) · market open"
     assert s[2] == "Official close: 2026-12-24 · Daily signals (separate from 5m chart) · market closed (weekend)"
     assert s[3].endswith("market closed (half day)") and s[4].endswith("market closed (holiday)") and "no newer price has reached this page yet" in s[5]
 
@@ -248,3 +248,53 @@ def test_both_wordings_carry_the_same_numbers(tmp_path):
                 pro, plain = (re.sub(r"MA(\d+)|CMF-20|RSI\(12\)|(\d+)-day", " ", t) for t in r["text"])
                 assert num(pro) == num(plain), r["text"]
             assert not re.search(r"  | \.| ,|Where as|\.\.", " ".join(r["text"])), r["text"]
+
+
+# ------------------------------------------------------------------ the tag of each row: what our own test found
+def test_every_row_has_one_tag_with_the_tests_own_numbers(tmp_path):
+    out = js({"cards": [], "test": True}, tmp_path)
+    T, say = out["test"], {}
+    for m in ("US", "HK"):
+        for k in ("ma", "boll", "vol", "lvl"):
+            for lab in ("Bullish", "Bearish"):
+                n, d, t, d2, t2, was = T[m][k][lab]
+                assert n > 10000 and abs(d) < 1 and abs(d2) < 1
+                say[m, k, lab] = out["verdicts"][m][k][lab]
+                assert say[m, k, lab] == ("effect" if abs(t) >= 3 and d * was > 0 else "hint" if abs(t) >= 2 else "")
+    # the test's own result: 13 of 16 labels without a clear effect, two effects and one weak hint, all in Hong Kong
+    assert {q: v for q, v in say.items() if v} == {("HK", "ma", "Bullish"): "effect", ("HK", "ma", "Bearish"): "effect", ("HK", "vol", "Bearish"): "hint"}
+    up, down = np.linspace(50, 100, 260), np.linspace(100, 50, 260)
+    lo = dict(h=down * 1.02, lo=down * 0.999)                                              # closes near the day's low
+    b = js({"cards": [card(up, market=m) for m in ("US", "HK")] + [card(down, market=m, **lo) for m in ("US", "HK")]}, tmp_path)["cards"]
+    tags = [{r["key"]: (r["stance"], r["proof"]["tag"]) for r in x["rows"]} for x in b]
+    assert tags[0]["ma"] == ("Bullish", "Tested: no clear effect") and tags[1]["ma"] == ("Bullish", "Tested: small effect")
+    assert tags[2]["ma"] == ("Bearish", "Tested: no clear effect") and tags[3]["ma"] == ("Bearish", "Tested: small effect")
+    assert tags[2]["vol"] == ("Bearish", "Tested: no clear effect") and tags[3]["vol"] == ("Bearish", "Tested: small effect")
+    for x in b:
+        for r in x["rows"]:
+            assert r["proof"]["tag"] in ("Tested: no clear effect", "Tested: small effect", "Not tested")
+            assert (r["proof"]["tag"] == "Not tested") == (r["stance"] == "Neutral" or r["key"] == "news"), r
+        assert x["html"].count('class="tb-tag tb-proof"') == x["html"].count('class="tb-why"') == 5
+        assert not re.search(r"NaN|undefined|null|\[object", x["html"])
+    pro, plain = row(b[1], "ma")["proof"]["text"]
+    for t in (pro, plain):
+        assert "255,529 cases" in t and "0.21%" in t and "0.18%" in t and "+4.9" in t and "+5.1" in t and "Jan 2020 to Dec 2026" in t and "0.40%" in t and "Hong Kong" in t
+    assert "0.21% better" in plain and "0.12% worse" in row(b[3], "ma")["proof"]["text"][1]
+    hint = row(b[3], "vol")["proof"]["text"]
+    assert "weak hint" in hint[0] and "may be luck" in hint[1] and "from 2015 to 2019 it went the other way" in hint[1]
+    assert "easily be luck" in row(b[0], "ma")["proof"]["text"][1] and "513,744 cases" in row(b[0], "ma")["proof"]["text"][0]
+
+
+def test_what_was_not_tested_says_so(tmp_path):
+    up = np.linspace(50, 100, 260)
+    b = js({"cards": [card(up), card(up, fund=True), card(up, v=[1500] * 260), card(up, v=[13000] * 260, market="HK"), card(up, v=[17000] * 260, market="HK"), card(up[:45], h=up[:45], lo=up[:45] * 0.98),
+                      card(up, h=up * 1.08, lo=up * 0.92), card(np.full(200, 50.0))]}, tmp_path)["cards"]
+    t = [row(x, "ma")["proof"] for x in b]
+    assert [q["tag"] for q in t] == ["Tested: no clear effect", "Not tested", "Not tested", "Not tested", "Tested: small effect", "Not tested", "Not tested", "Not tested"]
+    assert "not on funds" in t[1]["text"][1] and all("US$200,000" in q["text"][1] for q in (t[2], t[3], t[6], row(b[5], "vol")["proof"])) and row(b[5], "vol")["stance"] == "Bullish" and "Neutral" in t[7]["text"][0]
+    news = row(b[0], "news")["proof"]
+    assert news["tag"] == "Not tested" and all("Dec 23, 2026" in q and "archive of old headlines" in q for q in news["text"])
+    lvl = row(js({"cards": [card(up, h=up, lo=up * 0.98)]}, tmp_path)["cards"][0], "lvl")
+    assert lvl["stance"] == "Bullish" and "60-day breakout or breakdown" in lvl["proof"]["text"][0] and "not the floor, ceiling, target and stop-loss prices" in lvl["proof"]["text"][1]
+    none = js({"cards": [card(up, v=[0] * 260)]}, tmp_path)["cards"][0]
+    assert row(none, "vol")["none"] and row(none, "vol")["proof"]["tag"] == "Not tested"

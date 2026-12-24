@@ -1,9 +1,9 @@
 // The exchanges' holidays and half days for many years ahead, from their own fixed rules, checked against the official lists.
 // Run by hand: node scripts/make_calendar.js  (prints the lists for site/calendar.js; stops when a rule misses an official day)
 //
-// US (NYSE rule 7.2): New Year's Day, Martin Luther King Day, Washington's Birthday, Good Friday, Memorial Day, Juneteenth, 4 July, Labor
+// US (NYSE rule 7.2): New Year's Day, Martin Luther King Day, Washington's Birthday, Good Friday, Memorial Day, Juneteenth, July 4, Labor
 //   Day, Thanksgiving, Christmas. On a Saturday the Friday before is closed (not for New Year), on a Sunday the Monday after. Half days:
-//   the day after Thanksgiving; 3 July and 24 December when they are Monday to Thursday.
+//   the day after Thanksgiving; July 3 and December 24 when they are Monday to Thursday.
 // Hong Kong (General Holidays Ordinance): the days below; one that is a Sunday, or already a holiday, moves to the next free day. Half
 //   days: the eves of Lunar New Year, Christmas and New Year. The months of the Chinese calendar come
 //   from the computer's own (ICU), their first days from the time of the new moon.
@@ -46,7 +46,7 @@ function lunar(y, month, day) {                                         // a day
   }
   throw new Error(`no ${month}/${day} in ${y}`);
 }
-// Ching Ming: the sun at 15 degrees, 4 or 5 April in Hong Kong's time (Meeus, low accuracy: about 0.01 degree, a quarter of an hour)
+// Ching Ming: the sun at 15 degrees, April 4 or 5 in Hong Kong's time (Meeus, low accuracy: about 0.01 degree, a quarter of an hour)
 function chingMing(y) {
   const lon = (t) => { const T = (t / DAY + 2440587.5 - 2451545) / 36525, r = Math.PI / 180, M = (357.52911 + 35999.05029 * T) * r;
     return (280.46646 + 36000.76983 * T + (1.914602 - 0.004817 * T) * Math.sin(M) + 0.019993 * Math.sin(2 * M) - 0.00569 - 0.00478 * Math.sin((125.04 - 1934.136 * T) * r)) % 360; };

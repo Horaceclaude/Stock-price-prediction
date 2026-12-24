@@ -1,6 +1,6 @@
 # Does the Quick trades ranking make money? A backtest, 2016 to 2026
 
-*Research for the site's own use, not a feature of the website. Run on GitHub on 11 December 2026 with the price
+*Research for the site's own use, not a feature of the website. Run on GitHub on December 11, 2026 with the price
 histories saved by the nightly run: 772 US stocks and 641 Hong Kong stocks. Re-run with the "Backtest quick
 trades" workflow (`.github/workflows/backtest.yml`, script `scripts/backtest_quick.py`). Not investment advice.*
 

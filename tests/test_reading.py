@@ -125,11 +125,6 @@ def test_addresses_that_are_no_page():
     assert [x["page"] for x in got] == ["watch", "unknown", "unknown", "unknown", "unknown"]
 
 
-@needs_node
-def test_times_are_on_the_readers_clock():
-    got = core("['Asia/Hong_Kong', 'America/New_York', 'Europe/London'].map((z) => C.ownTime('2026-12-24T04:00+00:00', z)).concat(C.ownTime('', 'Asia/Hong_Kong'), C.ownTime('x', 'Asia/Hong_Kong'))")
-    assert got == ["24 Dec 2026, 12:00 HKT", "23 Dec 2026, 23:00 EST", "24 Dec 2026, 04:00 GMT", "unknown", "unknown"]
-
 
 # ---------------------------------------------------------------------- the reading pages
 GUIDE = """

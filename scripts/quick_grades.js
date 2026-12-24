@@ -53,7 +53,7 @@ function compare(items) {
   // strength: the share of the market's stocks with a lower 12-month return (the last month left out, ties count half). Only
   // stocks that can be traded are counted; funds get their place among the stocks
   const X = items.map((q) => (q.F = q.r && q.P && q.P.d ? QG.facts(q.P) : null));             // F: also used by news_rules.js
-  const usual = (r, x) => { const usd = r.currency === "HKD" ? x.turnover / QG.PEG : x.turnover; return !((r.stale_days || 0) > 1) && usd >= QG.MIN_TURNOVER_USD && x.atrPct >= 0.001 && x.atrPct <= 0.10; };
+  const usual = (r, x) => { const usd = r.currency === "HKD" ? x.turnover / QG.PEG : x.turnover; return !((r.stale_days || 0) > 1) && x.turnover !== null && usd >= QG.MIN_TURNOVER_USD && x.atrPct >= 0.001 && x.atrPct <= 0.10; };
   const peers = {};
   items.forEach(({ r }, i) => { const x = X[i]; if (x && isNum(x.mom) && !r.is_etf && usual(r, x)) (peers[r.market] = peers[r.market] || []).push(x.mom); });
   for (const m of Object.keys(peers)) peers[m].sort((a, b) => a - b);
@@ -117,13 +117,13 @@ function row(x) {
     plan: { e: r6(p.entry), c: p.close !== p.entry ? r6(p.close) : undefined, s: r6(p.stop), t1: r6(p.t1), t: r6(p.target), ks: r4(p.ks), rr: r2(p.rr) },
     ex: c.ex ? { next: c.ex.next.map(exd), later: c.ex.later.map(exd), off: r6(c.ex.off) } : undefined,
     f: { atr: r6(f.atr), atrp: r5(f.atrPct), r1: r5(f.r1), r5: r5(f.r5), r20: r5(f.r20), r250: r5(f.r250), s20: r6(f.s20), s50: r6(f.s50), s200: r6(f.s200), d20: r5(f.d20), d50: r5(f.d50), d200: r5(f.d200),
-         rsi: r1(f.rsi), rsi2: r1(f.rsi2), rs: r4(c.rs), mom: r5(f.mom), a200: f.above200 ? 1 : 0, o200: f.trend50 ? 1 : 0, vr: r2(f.brk.vr), sup: s ? [r6(s.p), r2(s.gap), s.w, QG.iso(s.t)] : null, hi: r6(f.high), dd: r5(f.dd), to: Math.round(f.turnover || 0), usd: Math.round(c.usd || 0), dv: f.div20 > 0 ? r6(f.div20) : null },
+         rsi: r1(f.rsi), rsi2: r1(f.rsi2), rs: r4(c.rs), mom: r5(f.mom), a200: f.above200 ? 1 : 0, o200: f.trend50 ? 1 : 0, vr: r2(f.brk.vr), sup: s ? [r6(s.p), r2(s.gap), s.w, QG.iso(s.t)] : null, hi: r6(f.high), dd: r5(f.dd), to: isNum(f.turnover) ? Math.round(f.turnover) : null, usd: isNum(c.usd) ? Math.round(c.usd) : null, dv: f.div20 > 0 ? r6(f.div20) : null },
     od: { sit: c.sit, n: d.n, days: d.days, p1: r4(d.p1), pt: r4(d.pt), ps: r4(d.ps), pn: r4(d.pn), rt: r5(d.rt), rs: r5(d.rs), rn: r5(d.rn), up: r4(d.up), dn: r4(d.down), gain: d.gain.map(r4) },
     ev: { g: r5(c.ev.gross), se: r5(c.ev.se), u: c.ev.usual ? c.ev.usual.map(r5) : undefined, st: c.ev.steps.map(([k, v]) => [k, r6(v)]) },
     nw: { pts: nw.pts, cause: nw.cause, why: nw.why, note: nw.note.length ? nw.note : undefined, eq: some(nw.eq), ch: nw.checked },
     due: c.due, nodate: c.known ? undefined : 1, state: c.state, isLow: c.isLow ? 1 : 0, beta: c.fund ? r2(c.beta) : undefined,
     cost: { b: r6(g.cost.buy), s: r6(g.cost.sell), rt: r6(g.cost.roundTrip) },
-    gates: c.gates, danger: c.danger.length ? c.danger : undefined, hard: c.hard, lev: c.lev ? 1 : 0, d: c.asOf,
+    gates: c.gates, no: c.no.length ? c.no : undefined, danger: c.danger.length ? c.danger : undefined, hard: c.hard, lev: c.lev ? 1 : 0, d: c.asOf,
     ahead: x.ahead ? { day: x.ahead.day, g: x.ahead.score, v: x.ahead.label, net: r5(x.ahead.net), win: r4(x.ahead.win), p1: r4(x.ahead.p1), pt: r4(x.ahead.pt), ps: r4(x.ahead.ps) } : undefined,
   };
   const q = QG.finish(QG.fromRow(out), { roundTrip: out.cost.rt });
@@ -148,7 +148,7 @@ if (require.main === module) {
   items.feed = NR.feed(process.argv[3] || dir);                  // the folder that holds news/, the lists made by engine/newsfeed.py; null: never collected
   const web = NR.judge(items, items.headlines);
   const B = build(items, { web });
-  const rows = {}, counts = { Buy: 0, Watch: 0, Avoid: 0, none: 0 };
+  const rows = {}, counts = Object.assign(Object.fromEntries(QG.LABELS.map((k) => [k, 0])), { none: 0 });
   B.rows.forEach((x, i) => { if (!x) { counts.none++; return; } const q = row(x); rows[items[i].it.id] = q; counts[q.v]++; });
   places(rows);
   const bad = QG.monotonic(Object.values(rows).map((x) => ({ score: x.g, label: x.v })));
@@ -156,7 +156,7 @@ if (require.main === module) {
   if (!Object.keys(rows).length) { console.error("no security could be scored"); process.exit(1); }
   const F = items.filings || {};
   const out = {
-    generated: new Date().toISOString(), version: 4, horizon_days: QG.H, parts: QG.PARTS, ranges: { Buy: [QG.BUY, 100], Watch: [QG.WATCH, QG.BUY - 1], Avoid: [0, QG.WATCH - 1] },
+    generated: new Date().toISOString(), version: 4, horizon_days: QG.H, parts: QG.PARTS, ranges: { Buy: [QG.BUY, 100], Watch: [QG.WATCH, QG.BUY - 1], Avoid: [0, QG.WATCH - 1] }, unearned: map(items.stats.markets, QG.unearned),
     caps: { gate: QG.CAP_GATE, news: QG.CAP_NEWS, hard: QG.CAP_HARD }, sure: QG.P_SURE, market: items.market,
     history: { made: items.stats.made, markets: map(items.stats.markets, ({ situations, ...m }) => m), midday: (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, "quick_midday.json"), "utf8")).markets; } catch (e) { return undefined; } })() },
     filings: { read_utc: F.generated_utc || null, read: F.read || {}, checked: (F.checked || []).length, dividends_read: F.dividends_read || null },

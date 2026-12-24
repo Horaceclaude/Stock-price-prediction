@@ -78,7 +78,7 @@ def test_out_of_sample_forecasts_exported_for_the_accuracy_check():
 
 
 def test_intraday_keeps_each_days_own_clock_across_a_daylight_saving_change():
-    # Friday 31 Oct 2025 (New York on UTC-4) and Monday 3 Nov 2025 (UTC-5): both sessions open at 09:30 local time
+    # Friday Oct 31, 2025 (New York on UTC-4) and Monday Nov 3, 2025 (UTC-5): both sessions open at 09:30 local time
     fri, mon = 1761917400, 1762180200                               # 13:30 UTC and 14:30 UTC
     ts = [fri + 300 * i for i in range(10)] + [mon + 300 * i for i in range(10)]
     q = {k: [10.0] * 20 for k in ("open", "high", "low", "close")}
@@ -90,7 +90,7 @@ def test_intraday_keeps_each_days_own_clock_across_a_daylight_saving_change():
     d = CH.parse_intraday(j)
     open_times = [t % 86400 for t in (d["t"][0], d["t"][10])]
     assert open_times == [9 * 3600 + 1800, 9 * 3600 + 1800]       # 09:30 on both days
-    # without trading periods every bar takes today's offset (the old behaviour)
+    # without trading periods every bar takes today's offset (the old behavior)
     j["chart"]["result"][0]["meta"].pop("tradingPeriods")
     assert CH.parse_intraday(j)["t"][0] % 86400 == 8 * 3600 + 1800
 

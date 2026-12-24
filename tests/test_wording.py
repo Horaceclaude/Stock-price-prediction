@@ -1,7 +1,7 @@
 """Pro and Plain wording (site/lang.js, site/words.js): every text exists in both versions, both say the same thing as
 far as a program can check it (the same numbers), and every sentence the nightly engine writes has a plain version.
 tests/fixtures/engine_phrases.json holds one example of each engine sentence the site shows (all 1,144 securities,
-21 Dec 2026). Needs Node.js (present on GitHub's runners); skipped where it is missing."""
+Dec 21, 2026). Needs Node.js (present on GitHub's runners); skipped where it is missing."""
 import json
 import re
 import shutil

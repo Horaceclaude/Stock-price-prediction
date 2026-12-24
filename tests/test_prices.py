@@ -81,7 +81,7 @@ def test_clean_prices_removes_duplicated_distribution():
     assert info["duplicate_dividends_removed"] == 1 and out["dividend"].sum() == pytest.approx(1.30)
 
 
-# rows copied from HKEX's Daily Quotations of 21 December 2026 (shortened)
+# rows copied from HKEX's Daily Quotations of December 21, 2026 (shortened)
 QUOTES = """<html><pre>
                                  QUOTATIONS
 
@@ -113,14 +113,14 @@ QUOTES = """<html><pre>
 def test_official_daily_quotations_are_read():
     from engine.data.hkex import parse_daily_quotations
     q = parse_daily_quotations(QUOTES)
-    assert set(q) == {3, 2096, 2822, 4333, 9638}                                             # suspended shares and warrants: no row
-    assert q[2822] == {"ccy": "HKD", "p": 13.11, "h": 13.18, "v": 1296300.0, "c": 13.02, "l": 13.0, "o": 13.17}
+    assert set(q) == {3, 853, 2096, 2822, 4333, 9638} and q[853] == {"n": "MICROPORT", "ccy": "HKD", "x": 1}                  # warrants: no row; a suspended share: no numbers
+    assert q[2822] == {"n": "CSOP A50 ETF", "t": 16936520.0, "ccy": "HKD", "p": 13.11, "h": 13.18, "v": 1296300.0, "c": 13.02, "l": 13.0, "o": 13.17}
     assert q[2096]["o"] == 9.55 and q[2096]["c"] == 9.265 and q[2096]["v"] == 33933527       # odd lots and manual trades don't open the day
     assert q[9638]["c"] == 23.0 and q[9638]["v"] is None and q[4333]["c"] is None            # nominal price without a trade; no price at all
 
 
 def test_hong_kong_prices_are_repaired_from_the_exchange_file():
-    """18 Dec 2026: the price source gave 2822.HK a bar at 11.1966 without volume (the exchange: 13.11), and no bar for 21 Dec."""
+    """Dec 18, 2026: the price source gave 2822.HK a bar at 11.1966 without volume (the exchange: 13.11), and no bar for Dec 21."""
     from datetime import date
     from engine.data.prices import repair_from_exchange
     days = pd.to_datetime(["2026-12-16", "2026-12-17", "2026-12-18", "2026-12-22"])
@@ -167,7 +167,7 @@ def test_nightly_check_of_hong_kong_prices(monkeypatch):
 
 def test_exchange_that_does_not_answer_is_left_alone_and_the_saved_days_are_used(monkeypatch):
     """HKEX refuses GitHub's computers for the daily file: after four days without an answer no more are asked for, and
-    the official prices of 18 and 21 Dec 2026 kept with the code still repair the funds."""
+    the official prices of Dec 18 and 21, 2026 kept with the code still repair the funds."""
     from datetime import date
     from engine.data import hkex
     from engine.pipeline import collect as COL
@@ -197,7 +197,7 @@ def test_days_the_price_source_loses_are_kept_from_the_previous_download():
         df.attrs["currency"] = "HKD"
         return df
     old = frame([("2026-12-17", 13.42, 9e5), ("2026-12-18", 13.11, 2e6), ("2026-12-21", 13.02, 1e6), ("2026-12-22", 12.98, 2e6)])
-    # a day later: 18 Dec is a made-up bar without volume, 21 Dec is missing, 22 Dec is there with a slightly different close
+    # a day later: Dec 18 is a made-up bar without volume, Dec 21 is missing, Dec 22 is there with a slightly different close
     new = frame([("2026-12-17", 13.42, 9e5), ("2026-12-18", 11.1966, 0.0), ("2026-12-22", 12.99, 2e6), ("2026-12-23", 13.05, 1e6)])
     out, kept = keep_known_days(new, old)
     assert kept == 2 and list(out["close"]) == [13.42, 13.11, 13.02, 12.99, 13.05] and out.loc["2026-12-21", "high"] == pytest.approx(13.12)
@@ -222,7 +222,7 @@ def test_a_lost_trading_day_is_seen_and_holidays_are_not():
     gap = full.drop(pd.Timestamp("2026-12-22"))
     assert lost_days(full.index, "US") == [] and complete_to(full.index, "NVDA") == date(2026, 12, 23)
     assert lost_days(gap.index, "US") == [date(2026, 12, 22)] and complete_to(gap.index, "NVDA") == date(2026, 12, 21)
-    # Christmas and the weekend behind it are no gap; a day before the list of holidays begins (1 December 2026) is never judged
+    # Christmas and the weekend behind it are no gap; a day before the list of holidays begins (December 1, 2026) is never judged
     xmas = days_frame(["2026-12-22", "2026-12-23", "2026-12-24", "2026-12-28"])
     assert lost_days(xmas.index, "US") == [] and lost_days(xmas.index, "HK") == []
     assert lost_days(days_frame(["2026-11-20", "2026-11-25", "2026-11-30", "2026-12-01"]).index, "US") == []
@@ -233,7 +233,7 @@ def test_a_lost_trading_day_is_seen_and_holidays_are_not():
 
 
 def test_a_lost_us_day_is_kept_from_the_copy_before_and_asked_for_again(tmp_path, monkeypatch):
-    """23 Dec 2026, 21:30 UTC: Yahoo's US histories had 23 Dec but not 22 Dec, which was back some hours later."""
+    """Dec 23, 2026, 21:30 UTC: Yahoo's US histories had Dec 23 but not Dec 22, which was back some hours later."""
     import os
     import time
     from engine import config
@@ -258,7 +258,7 @@ def test_a_lost_us_day_is_kept_from_the_copy_before_and_asked_for_again(tmp_path
     os.utime(f, (now - 86400, now - 86400))
     out = PX.price_history(Web(), "NVDA")
     assert len(asked) == 1 and list(out.index) == list(full.index) and out.loc["2026-12-22", "close"] == full.loc["2026-12-22", "close"]
-    # without one the day is missing: the copy counts as complete only up to 21 Dec, so it is asked for again an hour later, and is then whole
+    # without one the day is missing: the copy counts as complete only up to Dec 21, so it is asked for again an hour later, and is then whole
     f.unlink()
     assert pd.Timestamp("2026-12-22") not in PX.price_history(Web(), "NVDA").index and len(asked) == 2
     os.utime(f, (now, now))
@@ -284,7 +284,7 @@ def test_days_that_many_names_lack_are_reported():
 
 def test_the_list_of_lost_days_reaches_the_file_unchanged():
     """engine/run.py used one name for two things, so the list of lost trading days became a list of numbers in meta.json, and the live
-    job, which reads it, stopped (24 December 2026). The name is given once and handed on."""
+    job, which reads it, stopped (December 24, 2026). The name is given once and handed on."""
     import ast
     from pathlib import Path
     tree = ast.parse((Path(__file__).resolve().parents[1] / "engine" / "run.py").read_text(encoding="utf8"))

@@ -1,10 +1,14 @@
 name: Full update (after each market closes)
 
-# Started by the live-prices job right after each close (16:40 HKT and 16:25 New York time, see
+# Started by the live-prices job right after each close (16:40 HKT and 16:25 New York time, on half days 12:40 and 13:25, see
 # scripts/live_keeper.py) in two steps: prices, scores and charts first (collect = none, about an hour), then that
 # market's company data (collect = HK or US). The timer
 # below is only a backup: GitHub starts timed runs late (this one usually about 23:30 UTC), and a timed run is
-# skipped when an update was started in the last 5 hours.
+# skipped when an update was started in the last 5 hours, or the one after the US close in the last 10 (it starts 3 hours
+# earlier on a half day).
+#
+# The title names the update and its company data. The live-prices job looks for it there, so that no update is started twice.
+run-name: "Full update: ${{ inputs.reason || 'backup timer' }}, company data: ${{ inputs.collect || 'all' }}${{ inputs.phase == 'test' && ' (test)' || '' }}"
 on:
   schedule:
     - cron: "17 22 * * 1-5"   # 22:17 UTC, Mon-Fri: after the US close (HK closed at 08:10 UTC)
@@ -28,10 +32,6 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: nightly
-  cancel-in-progress: false
-
 jobs:
   gate:
     runs-on: ubuntu-latest
@@ -50,13 +50,18 @@ jobs:
           n=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/nightly.yml/runs?per_page=10" \
               -q "[.workflow_runs[] | select(.id != ${GITHUB_RUN_ID} and .event == \"workflow_dispatch\"
                    and (.conclusion == null or .conclusion == \"success\")
-                   and (now - (.created_at | fromdateiso8601)) < 18000)] | length")
+                   and (now - (.created_at | fromdateiso8601)) < (if ((.display_title // \"\") | contains(\"after the US close\")) then 36000 else 18000 end))] | length") || n=0
           if [ "${n:-0}" = "0" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; else
-            echo "go=false" >> "$GITHUB_OUTPUT"; echo "An update started in the last 5 hours; this timed run is not needed."; fi
+            echo "go=false" >> "$GITHUB_OUTPUT"; echo "An update started a short time ago; this timed run is not needed."; fi
 
   build:
     needs: gate
     if: needs.gate.outputs.go == 'true'
+    # one update at a time. Only this job waits, not the whole workflow: GitHub keeps one waiting run per group and cancels an older
+    # one, so a timed run that the gate skips anyway must not get into the queue
+    concurrency:
+      group: nightly
+      cancel-in-progress: false
     uses: ./.github/workflows/nightly_build.yml
     with:
       collect: ${{ inputs.collect }}

@@ -9,7 +9,7 @@ _job = None
 
 
 def _alone():
-    """One thread of the maths libraries per worker: several workers with several threads each only get in each other's way (measured
+    """One thread of the math libraries per worker: several workers with several threads each only get in each other's way (measured
     on 4 cores: 2.5 times slower)."""
     from threadpoolctl import threadpool_limits
     threadpool_limits(1)

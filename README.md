@@ -1,6 +1,6 @@
 # Stock Price Prediction: US & Hong Kong
 
-A website that analyses every covered US and Hong Kong stock and the most traded **ETFs** with **90 equations
+A website that analyzes every covered US and Hong Kong stock and the most traded **ETFs** with **90 equations
 from bank and regulatory standards, university quantitative-finance courses and published research**. For each stock
 or ETF it gives:
 
@@ -9,7 +9,7 @@ or ETF it gives:
   stars with a margin of safety, a plain-English meaning for every equation's result, and a step-by-step guide to
   investing the way professionals do (including what paid "AI prediction" sites really show and why top investors earn
   so much);
-- a **"Learn the maths" school**: 28 step-by-step lessons covering the first 86 equations. Each one states the question,
+- a **"Learn the math" school**: 29 step-by-step lessons covering all 90 equations. Each one states the question,
   explains the formula symbol by symbol, works it through with the real numbers of the stock or fund you pick, offers a
   calculator (Black-Scholes, Kelly, Basel traffic light, deflated Sharpe, DCF sensitivity, a 2,000-path Monte Carlo
   and more), names the banks and funds that use it, and ends with a check-yourself question. The last lesson walks
@@ -45,7 +45,7 @@ or ETF it gives:
   company news and works out **every quick-trade score again** (`scripts/live_news.py`, `scripts/live_grades.js`): score, label,
   target range, stop, what changed since the update before, new and lost Buys, and a small chart of the day's scores, with snapshots at the Hong
   Kong lunch break and at noon in New York. A security without a fresh price is marked "not updated", never guessed. It also starts the full update right after each
-  market closes (16:40 HKT, 16:25 New York time): scores, tables and charts first (about an hour), then that market's
+  market closes (16:40 HKT, 16:25 New York time; on half days 12:40 and 13:25): scores, tables and charts first (about an hour), then that market's
   company data;
 - a **backtest of the older Quick trades ranking** (research, not on the site): `docs/QUICK_TRADES_BACKTEST.md`, made by
   `scripts/backtest_quick.py` on GitHub ("Backtest quick trades" workflow) with the nightly run's saved prices;
@@ -61,7 +61,7 @@ or ETF it gives:
   experts and the site's numbers agree, *careful* when they disagree. The page (and a card on the home page) lists every
   buy and sell call of the last 30 days with the source's exact words (call words in bold) and, for each one, **why the site agrees or not** in plain words
   (which of its six score parts are weak, the gap between the expert's stated value and the site's, red flags), plus
-  an explanation of why the experts' favourite fast growers often score "Reduce" here. Every mention is archived so a
+  an explanation of why the experts' favorite fast growers often score "Reduce" here. Every mention is archived so a
   record of what happened afterwards (versus the market, after 1 and 3 months) builds up per channel;
 - a **"Think like a pro" page**: what the tracked channels and newsrooms actually talk about (a running tally of 15
   topics, counted with fixed English and Chinese word lists on the archived exact words, each video or article once
@@ -77,7 +77,7 @@ or ETF it gives:
   log-odds, so unproven sources don't move the odds);
 - **bank-standard risk models**: Merton/Moody's KMV distance to default, Federal Reserve-style historical stress tests,
   Basel FRTB 97.5% 10-day Expected Shortfall and a Barra-style market vs company-specific risk split; every equation
-  is labelled as a bank/industry standard, advanced research, an accuracy test or a simple baseline;
+  is labeled as a bank/industry standard, advanced research, an accuracy test or a simple baseline;
 - **short-term outlooks first** (next day, 3 days, 1 week, 1 month), *after trading costs*: typical move, 80% range,
   1-in-20 loss, chance of a gain, with an **honest out-of-sample accuracy test** of the ranges (models fitted on
   older prices, scored on days they never saw, weighted by QLIKE loss);
@@ -103,7 +103,7 @@ or ETF it gives:
 - a **professional price chart** on every stock page: 1 day, 3 days and 5 days of 5-minute bars, then 1 month to the
   whole history; candles, bars, line, area, baseline or Heikin Ashi; volume, moving averages, Bollinger bands, VWAP,
   RSI, MACD, Stochastic, ATR and on-balance volume; comparison with the S&P 500 or Hang Seng Index from the same
-  starting close; log scale; dividend and results markers; red-for-up colours as an option (drawn with TradingView
+  starting close; log scale; dividend and results markers; red-for-up colors as an option (drawn with TradingView
   Lightweight Charts, Apache-2.0);
 - a **price simulator** on every stock page: thousands of possible price paths for 1 day, 3 days, 1 week, 1 month or
   1 year, run in your browser with the same models as the forecasts; the chance of ending above a target or below a
@@ -115,14 +115,15 @@ or ETF it gives:
   against the whole market (20), chance and size of a gain after costs (25), news (10) and safety (15). The chances come
   from replaying the same trade (buy at the next open, a stop just under the nearest support, a target 1 to 2 typical days up,
   5 trading days at most) on every stock and fund since 2015. The label comes only from the score: Buy 70-100, Watch 60-69,
-  Avoid 0-59 ("no quick trade now"). A Buy also needs 95% confidence that the average result after costs is above zero, a known date of
+  Avoid 0-59 ("no quick trade now"). A market whose scores made no money in the test gets "No tested gain after costs" instead of Watch
+  or Buy; that is Hong Kong for now. A Buy also needs 95% confidence that the average result after costs is above zero, a known date of
   the next results that is not within the week, no bad company news, and a kind of moment whose past Buys really made money: at the
-  moment both kinds in the US, none in Hong Kong. It is never forced. The score follows the market every 5 minutes during the day.
+  moment only the year's losers in the last 5 trading days of the year in the US, none in Hong Kong. It is never forced. The score follows the market every 5 minutes during the day.
   Method, tests and limits: `docs/QUICK_TRADE_GRADE.md`; how 116 other websites rank: `docs/RANKING_100_SITES.md`.
 - **Official company news, read every night and three times a day** for every stock: SEC filings and HKEXnews announcements
   (results, new shares, investigations, takeovers, buybacks) and Hong Kong ex-dividend dates from the exchange's dividend forms.
 - **Hong Kong prices that don't get lost**: the free price source drops days of Hong Kong funds it already had; the nightly update
-  keeps them. The wrong fund prices of 18 and 21 December 2026 were replaced by the exchange's official ones.
+  keeps them. The wrong fund prices of December 18 and 21, 2026 were replaced by the exchange's official ones.
 - **Your own trading costs**: position size, minimum commission per order, brokerage rate, and exchange fees with
   stamp duty, in the Short-term outlook and the Price simulator. The expected result after costs, the chance of a gain,
   the exact break-even sell price and the minimum gain needed are worked out again in whole board lots. The defaults are the
@@ -131,7 +132,7 @@ or ETF it gives:
   - Prices are shown to each stock's price step (HK$0.005 steps: 2.205), with the official close or delayed quote named.
   - Moving averages carry their bar ("SMA 50 (5m)").
   - Volatility is called total and given a period.
-  - One quick-trade rating only (score and Buy/Watch/Avoid label); the short-term model rank is a small input of it, not a
+  - One quick-trade rating only (score and label); the short-term model rank is a small input of it, not a
     second rating.
   - Low-liquidity stocks get a badge.
   - Checklist items with missing figures are never ticked.
@@ -197,7 +198,7 @@ download (polite, cached) → point-in-time monthly panel → per-market models 
 | Position size | Bayesian fractional Kelly, expected-shortfall risk budget | 61-62 |
 | Short term & costs | Corwin-Schultz spread + fee/stamp-duty cost model, MAX effect, 52-week high; 1-day/3-day/1-week/1-month forecasts | 63-65 |
 | Machine learning | Neural network (NN3), weighted only by out-of-sample accuracy | 66 |
-| Portfolio ("Invest my money") | Ledoit-Wolf correlations, constrained fractional-Kelly optimisation, risk contributions, correlated Monte Carlo, HHI | 67-71 |
+| Portfolio ("Invest my money") | Ledoit-Wolf correlations, constrained fractional-Kelly optimization, risk contributions, correlated Monte Carlo, HHI | 67-71 |
 | Short term & leverage | overnight vs daytime returns, sector momentum, seasonality, issuance, growth, results calendar, QLIKE-tested volatility combination, margin-call probability, leveraged-ETF decay, time-series momentum, filtered historical simulation | 72-82 |
 | Bank-standard risk | Merton/KMV distance to default, historical stress tests (CCAR style), Basel FRTB expected shortfall, factor risk split (Barra style) | 83-86 |
 
@@ -255,7 +256,7 @@ closer look* only when the experts sound positive **and** the site's own tested 
 
 The client identifies itself honestly, paces requests, backs off when a site refuses, and stops calling
 it for the rest of the run after repeated refusals. Stocks whose data could not be refreshed keep their last
-data and are labelled as stale. Missing data switches equations off for that stock rather than guessing.
+data and are labeled as stale. Missing data switches equations off for that stock rather than guessing.
 
 **Known limits.** Free data has no prices for delisted stocks, so the 1-year ranking model's backtest is
 survivorship-biased and should be read as an upper bound (the site says so next to the results). US option

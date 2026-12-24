@@ -2,7 +2,7 @@
 what happened to those prices afterwards.
 
 Rule-based, no AI: it reads only each video's title and description (from YouTube's public feeds). A security is
-recognised by its everyday or legal name, or by an explicit ticker ($NVDA, NYSE: XOM, (MSFT), 0700.HK). The tone is
+recognized by its everyday or legal name, or by an explicit ticker ($NVDA, NYSE: XOM, (MSFT), 0700.HK). The tone is
 read from the sentence that mentions it: advice words (buy, undervalued, top pick / sell, overvalued, avoid), with
 negations ("not a buy") flipped and questions kept as questions. A stated value ("worth $650") is compared with
 today's price. Chinese titles and descriptions (Hong Kong channels) are read the same way: HKEX's official Chinese
@@ -31,6 +31,7 @@ from ..names import (  # noqa: F401  (some only for the tests)
 log = logging.getLogger(__name__)
 RECENT_DAYS = 30           # "recent mentions" window for the lists
 HORIZONS = {"1m": 21, "3m": 63}  # trading days after a mention used for the record
+MIN_CASES = 20             # with fewer finished cases only their number is published: no hit rate, no average (as MIN_N in site/metrics.js)
 
 # ---------------------------------------------------------------------------------------------- tone
 POS = [r"\bbuy(?:s|ing)?\b(?![\s-]?backs?)", r"\bbought\b", r"\badd(?:s|ed|ing)? to\b", r"\binitiat(?:e|es|ed|ing) (?:a )?position\b", r"\bundervalued\b", r"\bbullish\b", r"\btop (?:stock )?picks?\b",
@@ -376,7 +377,7 @@ def read_mention(s: str, sid: str, named: list[tuple[str, int, int]], p: dict, a
     return {"tone": "question" if final == "neutral" and any(tone(x) == "question" for x in parts) else final, "words": words, "value": value}
 
 
-def analyse_video(v: dict, al: dict, self_ids: set[str], prices: dict) -> dict:
+def analyze_video(v: dict, al: dict, self_ids: set[str], prices: dict) -> dict:
     """Mentions in one video or article: {id: {tone, evidence, in_title, value, words}}. Sponsored videos are skipped, and so are ETFs
     when a guest comes from a fund house (they would be talking about their own products)."""
     if SPONSORED.search(norm(v["title"])):
@@ -457,7 +458,8 @@ def recheck_calls(arch: pd.DataFrame, al: dict, prices: dict) -> pd.DataFrame:
 # ---------------------------------------------------------------------------------------------- record
 def track_record(arch: pd.DataFrame, adj: dict, idx_level: dict, market_of: dict) -> dict:
     """For archived positive/negative mentions old enough: the stock's return minus the market's over 1 and 3 months,
-    entering at the first close after the video was published."""
+    entering at the first close after the video was published. Below MIN_CASES finished cases only their number is
+    given: "100% right" out of 1 is luck, not a record."""
     rows = []
     for r in arch.itertuples(index=False):
         if r.tone not in ("positive", "negative"):
@@ -492,8 +494,10 @@ def track_record(arch: pd.DataFrame, adj: dict, idx_level: dict, market_of: dict
         for k in HORIZONS:
             if k in g and g[k].notna().any():
                 x = g[k].dropna()
-                hit = (x > 0).mean() if tn == "positive" else (x < 0).mean()
-                e[k] = {"n": int(len(x)), "mean_excess": float(x.mean()), "median_excess": float(x.median()), "hit_rate": float(hit)}
+                e[k] = {"n": int(len(x))}
+                if len(x) >= MIN_CASES:
+                    hit = (x > 0).mean() if tn == "positive" else (x < 0).mean()
+                    e[k].update(mean_excess=float(x.mean()), median_excess=float(x.median()), hit_rate=float(hit))
         if e:
             out.setdefault(ch, {})[tn] = e
     return out
@@ -641,9 +645,11 @@ PRIOR_CALLS = 20          # each source starts as if it had made 20 calls, half 
 
 def source_accuracy(record: dict, channel: str, tone: str, horizon: str = "1m") -> tuple[float, int]:
     """Bayesian estimate of how often this source's calls of this kind turned out right (beta-binomial posterior mean
-    with PRIOR_CALLS pseudo-calls at 50%), and how many of its calls have been checked."""
+    with PRIOR_CALLS pseudo-calls at 50%), and how many of its calls have been checked. Below MIN_CASES: 50%, unproven."""
     e = (((record or {}).get(channel) or {}).get(tone) or {}).get(horizon) or {}
     n = int(e.get("n") or 0)
+    if n < MIN_CASES:
+        return 0.5, n
     hits = float(e.get("hit_rate") or 0.0) * n
     return (hits + PRIOR_CALLS / 2) / (n + PRIOR_CALLS), n
 
@@ -659,7 +665,7 @@ def consensus(calls: list[tuple[str, str]], record: dict, horizon: str = "1m") -
         p, n = source_accuracy(record, channel, tone, horizon)
         w = math.log(p / (1 - p))
         logit += w if tone == "positive" else -w
-        proven += n >= 10
+        proven += n >= MIN_CASES
         used.append({"channel": channel, "tone": tone, "accuracy": p, "checked": n, "weight": w})
     if not used:
         return {"n_calls": 0}
@@ -733,7 +739,7 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
         items = []
         for v in vids:
             fetched.add(v["video_id"])
-            ments = analyse_video(v, al, self_ids, info)
+            ments = analyze_video(v, al, self_ids, info)
             items.append({"video_id": v["video_id"], "title": v["title"], "url": v["url"], "published": v["published"][:10],
                           "views": v.get("views"),
                           "mentions": [{"id": sid, "s": info[sid]["symbol"], "tone": m["tone"]} for sid, m in ments.items()]})
@@ -775,7 +781,7 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
     old = pd.read_csv(path) if path.exists() else pd.DataFrame()
     rechecked_out = 0
     if len(old):
-        old = old[~old["video_id"].isin(fetched)]   # videos still in the feed were re-analysed tonight
+        old = old[~old["video_id"].isin(fetched)]   # videos still in the feed were re-analyzed tonight
         known, seen, n0 = set(info), {}, len(old)
         if n0:
             old = old[[still_named(r, al, self_by_channel.get(r.channel, set()), known, seen)

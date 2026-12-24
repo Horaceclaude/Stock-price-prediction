@@ -115,7 +115,7 @@ class Replay:
         self.W = W
         c, h, low, self.o = (D[k][:, cols] for k in "chlo")
         self.c, self.h, self.l = c, h, low
-        v = np.expm1(np.load(data / m / f"{m}_prices.npz")["v"][:, cols] / 2000.).astype(np.float32)
+        v = Q.read_prices(data, m)[6][:, cols]
         v[~np.isfinite(c)] = np.nan
         before = self.before = lambda x: Q.lag(x.astype(np.float32), 1)[W]                          # known at the close of the day before
         self.okd = np.abs(self.B["c"][-1] / c[W] - 1) <= .03
@@ -124,7 +124,7 @@ class Replay:
         self.A1, self.c1 = before(D["A"][:, cols]), before(c)
         self.M = {n: before(Q.mean(c, n - 1)) for n in (20, 50, 200)}
         self.lows = {n: before(Q.sofar(low, n - 1, np.min)) for n in (10, 20, 60, 250)}
-        self.hi250, self.hi50, self.v50 = before(Q.sofar(h, 249, np.max)), before(Q.sofar(h, 50, np.max)), before(Q.mean(v, 50))
+        self.hi250, self.hi50, self.v50 = before(Q.sofar(h, 249, np.max)), before(Q.sofar(h, 50, np.max)), before(Q.mean_known(v, 50, 40))
         width = Q.sofar(c, 20, np.std) / Q.mean(c, 20)
         self.quiet = np.nan_to_num(before((width <= Q.sofar(width, 120, np.min) * 1.25).astype(np.float32))) > 0
         self.past = {n: Q.lag(c, n)[W] for n in (5, 20, 250)}

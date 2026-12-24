@@ -44,7 +44,7 @@ CASES = [
     ("HK", "2026-12-23T08:25:20Z", "2026-12-23T12:00:00Z", False),
     ("HK", "2026-12-24T03:00:20Z", "2026-12-24T05:00:00Z", True),        # half day, closed at 12:10
     ("HK", "2026-12-24T04:30:20Z", "2026-12-28T01:40:00Z", False),
-    ("US", "2026-10-30T20:01:00Z", "2026-11-02T14:00:00Z", False),       # New York's clocks went back on 1 November
+    ("US", "2026-10-30T20:01:00Z", "2026-11-02T14:00:00Z", False),       # New York's clocks went back on November 1
     ("US", "2026-10-30T19:30:00Z", "2026-11-02T14:00:00Z", True),
 ]
 
@@ -57,7 +57,7 @@ def test_a_price_from_the_middle_of_the_day_is_not_the_closing_price():
 def test_a_time_that_is_not_from_today_has_its_day():
     got = js("""return [["HK", "2026-12-24T02:40:00Z", "2026-12-24T03:05:00Z"], ["HK", "2026-12-24T02:40:00Z", "2026-12-28T03:05:00Z"], ["US", "2026-12-23T20:00:00Z", "2026-12-24T03:05:00Z"],
                        ["US", "2026-12-23T20:00:00Z", "2026-12-24T06:05:00Z"]].map(([m, t, n]) => V.when(sec(t), m, at(n)))""")
-    assert got == ["10:40 HKT", "Thu 24 Dec, 10:40 HKT", "15:00 New York time (Thu 04:00 your time)", "Wed 23 Dec, 15:00 New York time (Thu 04:00 your time)"]
+    assert got == ["10:40 HKT", "Thu Dec 24, 10:40 HKT", "15:00 New York time", "Wed Dec 23, 15:00 New York time"]
 
 
 def shown(q, now, open_="{ open: true }", ses="regular", date="2026-12-24"):
@@ -66,27 +66,27 @@ def shown(q, now, open_="{ open: true }", ses="regular", date="2026-12-24"):
 
 
 def test_a_live_price_that_is_late_says_how_old_it_is():
-    q = {"date": "2026-12-24", "at": "10:40 HKT", "time": 1798080000, "readAt": "10:55 HKT", "stale": False}                 # 24 Dec, 02:40 UTC
+    q = {"date": "2026-12-24", "at": "10:40 HKT", "time": 1798080000, "readAt": "10:55 HKT", "stale": False}                 # Dec 24, 02:40 UTC
     x = shown(q, "2026-12-24T03:05:30Z")
     assert x["kind"] == "live" and x["at"] == "25 minutes old (10:40 HKT)" and x["clock"] == "10:40 HKT" and x["warn"] is None
     assert shown(q, "2026-12-24T02:49:00Z")["at"] == "10:40 HKT"
-    assert shown({**q, "at": "21:40 New York time (10:40 your time)"}, "2026-12-24T03:05:00Z")["at"] == "25 minutes old, from 21:40 New York time (10:40 your time)"
+    assert shown({**q, "at": "21:40 New York time"}, "2026-12-24T03:05:00Z")["at"] == "25 minutes old (21:40 New York time)"
     assert shown(q, "2026-12-24T05:35:00Z")["at"] == "3 hours old (10:40 HKT)"
     assert shown(q, "2026-12-24T05:35:00Z", ses="lunch")["at"] == "10:40 HKT"
 
 
 def test_the_old_price_warning_names_the_day_once():
-    q = {"date": "2026-12-24", "at": "Thu 24 Dec, 10:40 HKT", "time": 1798080000, "readAt": "Thu 24 Dec, 10:55 HKT", "stale": True}
+    q = {"date": "2026-12-24", "at": "Thu Dec 24, 10:40 HKT", "time": 1798080000, "readAt": "Thu Dec 24, 10:55 HKT", "stale": True}
     x = shown(q, "2026-12-28T00:05:00Z", "{ open: false }", "before", "2026-12-28")
-    assert x["kind"] == "last" and x["at"] == "Thu 24 Dec, 10:40 HKT"
+    assert x["kind"] == "last" and x["at"] == "Thu Dec 24, 10:40 HKT"
     for t in x["warn"]:
-        assert t.count("Thu 24 Dec") == 1 and "10:40 HKT" in t and "since 10:55 HKT" in t
+        assert t.count("Thu Dec 24") == 1 and "10:40 HKT" in t and "since 10:55 HKT" in t
 
 
 def test_the_front_page_warns_after_the_close_too_until_the_official_close_is_there():
-    got = js("""const h = { open: false, stale: true, readAt: "Wed 23 Dec, 11:00 New York time", ended: "2026-12-23" };
+    got = js("""const h = { open: false, stale: true, readAt: "Wed Dec 23, 11:00 New York time", ended: "2026-12-23" };
         return [C.marketWarning(h, "2026-12-22"), C.marketWarning(h, "2026-12-23"), C.marketWarning({ ...h, stale: false }, "2026-12-22"), C.marketWarning({ open: false, missing: true, stale: false }, "2026-12-22")]""")
-    assert all("Wed 23 Dec, 11:00 New York time" in t for t in got[0]) and got[1:] == [None, None, None]
+    assert all("Wed Dec 23, 11:00 New York time" in t for t in got[0]) and got[1:] == [None, None, None]
 
 
 def test_closed_today_is_said_only_when_the_job_has_seen_it_today():
@@ -130,5 +130,5 @@ def test_health_after_the_close_and_on_a_day_without_trading():
       return out;""")
     a, b, c, d = got
     assert a["open"] and not a["stale"] and a["readAt"].startswith("10:00 New York time") and a["ended"] == "2026-12-22"
-    assert not b["open"] and b["stale"] and b["ended"] == "2026-12-23" and c["stale"] and c["ended"] == "2026-12-24" and c["readAt"].startswith("Wed 23 Dec, 10:00 New York time")
+    assert not b["open"] and b["stale"] and b["ended"] == "2026-12-23" and c["stale"] and c["ended"] == "2026-12-24" and c["readAt"].startswith("Wed Dec 23, 10:00 New York time")
     assert not d["open"] and not d["stale"]                                         # nobody trades: no price is missing, so there is no warning

@@ -1,4 +1,4 @@
-"""The stock page's "When to sell" maths (site/sellcore.js), checked from Python:
+"""The stock page's "When to sell" math (site/sellcore.js), checked from Python:
 - every sell plan against an independent reference written here, on many real-style bars (gaps, missing values,
   levels already passed today, costs and dividends);
 - the simulated day's gap, high and low against the exact Brownian-bridge touch probabilities;
@@ -283,7 +283,7 @@ def test_sell_worst_stretch_and_real_day_draws(tmp_path):
 def test_sell_helpers(tmp_path):
     st = [{"spread": 1.49e-5, "fees_per_side": 1.4e-5}, {"spread": 0.0005865, "fees_per_side": 0.001405, "stamp_duty": True},
           {"round_trip_cost": 0.004}, {}]
-    days = [[20805, 20808], [20808, 20815], [20800, 20800]]       # Fri 18 Dec 2026 -> Mon 21 Dec; a week; none
+    days = [[20805, 20808], [20808, 20815], [20800, 20800]]       # Fri Dec 18, 2026 -> Mon Dec 21; a week; none
     out = js("sell", {"tasks": [{"kind": "helpers", "st": st, "days": days,
                                  "lv": {"S0": 100, "ref": 90, "stop": 0.1, "take": 0.2, "trail": 0.05, "peak0": 120}}]}, tmp_path)[0]
     assert out["cost"] == pytest.approx([1.49e-5 / 2 + 1.4e-5, 0.0005865 / 2 + 0.001405, 0.002, 0.0])

@@ -17,7 +17,7 @@ from tests.test_wording import one_sided
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="Node.js not installed")
 NOT = "not updated — data unavailable"
-DAY = "2026-12-23"                       # a Wednesday; the closing data ends on Tuesday 22 December
+DAY = "2026-12-23"                       # a Wednesday; the closing data ends on Tuesday December 22
 
 
 class Pairs(HTMLParser):
@@ -71,7 +71,7 @@ def strip(t):
 
 @pytest.fixture(scope="module")
 def world(tmp_path_factory):
-    """closing data of 22 December for both markets, and their closing scores as the full update stores them"""
+    """closing data of December 22 for both markets, and their closing scores as the full update stores them"""
     tmp = tmp_path_factory.mktemp("world")
     roots = {m: site(tmp, m, name=m) for m in ("US", "HK")}
     rows = {}
@@ -106,7 +106,7 @@ def test_a_live_update_says_when_and_how_late(world):
     x = view(world, "US", "12:03", d, ["US:S5"], status("US", DAY, "12:05"))["markets"]["US"]
     assert x["kind"] == "live" and x["ses"] == "regular" and x["age"] == 4 and not x["old"] and x["delay"] == 1 and x["warnings"] == []
     pro, plain = map(strip, x["text"])
-    assert pro.startswith("US: live scores. Last updated Wed, 23 Dec 2026, 12:00 New York time") and "newest trade 11:59, quoted within 2 minutes of the trade" in pro
+    assert pro.startswith("US: live scores. Last updated Wed, Dec 23, 2026, 12:00 New York time") and "newest trade 11:59, quoted within 2 minutes of the trade" in pro
     assert "Next update about 12:05." in pro and "57 of 57 securities recalculated from today's prices." in pro
     assert plain.startswith("US: the scores follow the market now.") and "with prices up to 11:59" in plain
     assert "live-dot on" in x["html"]
@@ -135,9 +135,9 @@ def test_prices_older_than_the_limit_get_a_warning(world):
 
 def test_the_closing_score_is_never_called_live(world):
     a, b, c, e = (view(world, "US", t)["markets"]["US"] for t in ("08:00", "09:45", "09:55", "17:00"))
-    assert not a["live"] and strip(a["text"][0]).startswith("US: scores at the close of Tue, 22 Dec 2026 (official closing prices). Live scores start with the opening today at 09:30 New York time")
+    assert not a["live"] and strip(a["text"][0]).startswith("US: scores at the close of Tue, Dec 22, 2026 (official closing prices). Live scores start with the opening today at 09:30 New York time")
     assert b["age"] == 15 and not b["missing"]                    # the first update may still come
-    assert c["missing"] and c["old"] and f"US: {NOT}." in strip(c["text"][0]) and "close of Tue, 22 Dec 2026" in c["text"][0] and c["html"].count("⚠") == 1
+    assert c["missing"] and c["old"] and f"US: {NOT}." in strip(c["text"][0]) and "close of Tue, Dec 22, 2026" in c["text"][0] and c["html"].count("⚠") == 1
     assert e["missing"]                                           # the day is over and nothing ever came
     weekend = view(world, "US", "12:00", date="2026-12-26")["markets"]["US"]
     holiday = view(world, "US", "12:00", date="2026-12-25")["markets"]["US"]
@@ -149,12 +149,12 @@ def test_no_fresh_prices_for_the_whole_market(world):
     d = day(world, "US", ("10:00", quotes(root, "US", DAY, "10:00", move=.01), None), ("10:05", None, None))
     v = view(world, "US", "10:06", d, ["US:S5"])
     x = v["markets"]["US"]
-    assert x["kind"] == "off" and f"US: {NOT} at Wed, 23 Dec 2026, 10:05 New York time" in strip(x["text"][0]) and "the price source delivered no fresh price" in x["text"][0]
+    assert x["kind"] == "off" and f"US: {NOT} at Wed, Dec 23, 2026, 10:05 New York time" in strip(x["text"][0]) and "the price source delivered no fresh price" in x["text"][0]
     assert "the last good scores, updated 10:00 New York time" in x["text"][0] and x["html"].startswith('<div class="ls-bad">⚠')
     s5 = v["ids"]["US:S5"]
     assert any(m[1] == "not updated" for m in s5["marks"]) and "▲" not in s5["cell"] and "▼" not in s5["cell"]
     first = day(world, "US", ("10:00", None, None))
-    assert "scores at the close of Tue, 22 Dec 2026" in view(world, "US", "10:01", first)["markets"]["US"]["text"][0]
+    assert "scores at the close of Tue, Dec 22, 2026" in view(world, "US", "10:01", first)["markets"]["US"]["text"][0]
 
 
 def test_an_outage_in_the_middle_of_the_day_is_not_called_the_opening(world):
@@ -164,7 +164,7 @@ def test_an_outage_in_the_middle_of_the_day_is_not_called_the_opening(world):
     v = view(world, "US", "11:21", d, ["US:S5"], status("US", DAY, "11:40"))
     x, s5 = v["markets"]["US"], v["ids"]["US:S5"]
     pro, plain = map(strip, x["text"])
-    assert x["kind"] == "off" and pro == f"US: {NOT} at Wed, 23 Dec 2026, 11:20 New York time (16:20 your time): the price source delivered no fresh price. Shown: the last good scores, updated 11:00 New York time. Next update about 11:40."
+    assert x["kind"] == "off" and pro == f"US: {NOT} at Wed, Dec 23, 2026, 11:20 New York time: the price source delivered no fresh price. Shown: the last good scores, updated 11:00 New York time. Next update about 11:40."
     assert "awaited" not in pro and "waiting" not in plain and "last good scores, from 11:00 New York time" in plain
     assert "the newest trade is from 10:59 New York time, 22 trading minutes ago (limit: 20)" in x["warnings"][0][0]
     # the row: marked, with the price its score belongs to and the time of that price
@@ -177,7 +177,7 @@ def test_an_outage_in_the_middle_of_the_day_is_not_called_the_opening(world):
 
 def test_the_first_minutes_of_the_day_without_a_live_file(world):
     a, b = view(world, "US", "09:31")["markets"]["US"], view(world, "HK", "09:32")["markets"]["HK"]
-    assert strip(a["text"][0]) == "US: open, first prices awaited. Shown: scores at the close of Tue, 22 Dec 2026." and "Thursday" not in a["text"][0] and a["warnings"] == []
+    assert strip(a["text"][0]) == "US: open, first prices awaited. Shown: scores at the close of Tue, Dec 22, 2026." and "Thursday" not in a["text"][0] and a["warnings"] == []
     assert "open, first prices awaited" in b["text"][0] and "arrive about 09:50" in b["text"][0]
 
 
@@ -217,7 +217,7 @@ def test_updates_that_stopped_before_the_end_are_not_called_the_last_prices(worl
     y = view(world, "US", "16:40", e)["markets"]["US"]
     assert "trading has ended. The updates stopped before that: the scores use prices up to 13:59 New York time, not the day's last ones." in strip(y["text"][0])
     z = view(world, "US", "08:00", e, date="2026-12-24")["markets"]["US"]                # the next morning, and the full update has not come either
-    assert re.search(r"prices up to Wed,? 23 Dec, 13:59 New York time", strip(z["text"][0])) and "today" not in strip(z["text"][0]) and len(z["warnings"]) == 1
+    assert re.search(r"prices up to Wed,? Dec 23, 13:59 New York time", strip(z["text"][0])) and "today" not in strip(z["text"][0]) and len(z["warnings"]) == 1
     # the morning's last prices are there: nothing to warn about
     f = day(world, "HK", ("12:20", quotes(hk, "HK", DAY, "12:20", late=1200), None))
     v = view(world, "HK", "12:40", f)["markets"]["HK"]
@@ -242,7 +242,7 @@ def test_the_newer_of_the_live_and_the_closing_score_is_shown(world):
     G2 = {**G, "generated": "2026-12-23T22:30:00.000Z", "market": {"US": {"day": DAY}, "HK": {"day": "2026-12-22"}}}
     b = view(world, "US", "17:40", d, [i], G=G2)["ids"][i]
     assert b["row"]["g"] == G["rows"][i]["g"] and b["track"]["hi"] == a["track"]["hi"] and b["marks"] == [] and b["update"] is None
-    assert f"How the score moved on Wed 23 Dec" in b["box"]
+    assert f"How the score moved on Wed, Dec 23" in b["box"]
     # an older day's live file is never used once a newer closing score exists
     G3 = {**G2, "market": {"US": {"day": "2026-12-24"}, "HK": {"day": "2026-12-23"}}}
     c = view(world, "US", "17:40", d, [i], G=G3, date="2026-12-24")["ids"][i]
@@ -325,7 +325,7 @@ def test_a_security_without_fresh_or_fitting_prices(world):
     v = view(world, "US", "11:01", day(world, "US", ("11:00", q, None)), [i, k, "US:S9"])
     a, b, c = (Pairs(v["ids"][s]["box"]).plain() for s in (i, k, "US:S9"))
     ours = json.loads((root / "prices" / "US_S7.json").read_text())["d"]["c"][-1]
-    assert f"This one: {NOT}." in a and f"(USD 1.23; official: USD {ours:.2f})" in a and "the score from the closing price of Tue 22 Dec" in a
+    assert f"This one: {NOT}." in a and f"(USD 1.23; official: USD {ours:.2f})" in a and "the score from the closing price of Tue, Dec 22" in a
     assert f"This one: {NOT}." in b and "the price source gave no fresh price" in b
     assert "It was last traded at 10:09 New York time; nobody has traded it since then." in c
     assert v["markets"]["US"]["text"][0].count("2 not updated") == 1

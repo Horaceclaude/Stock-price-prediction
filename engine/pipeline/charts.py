@@ -1,11 +1,12 @@
 """Price data for the website's charts (written nightly, read by site/chart.js; no AI involved).
 
 For every security, data/prices/<id>.json holds:
-  d  daily bars for the last 5 years       t = days since 1970-01-01, o/h/l/c prices, v volume
+  d  daily bars for the last 5 years       t = days since 1970-01-01, o/h/l/c prices, v volume (null: not known, never 0)
                                            (5 years so the stock page's "When to sell" tool can replay real days,
                                            including 2022's fall; the chart itself shows 5Y and MAX as weekly bars)
   w  weekly bars for all earlier history    (each week dated by its last trading day)
   div   dividends: [day, amount]            results: past results-announcement days
+  close_only  days of d (if any) of which only the close is known: the source sent no volume and open = high = low = close
 and data/intraday/<id>.json the last five trading days of 5-minute bars (t = exchange-local seconds), fetched from
 Yahoo Finance's public chart endpoint like the daily history. Prices are split-adjusted as Yahoo reports them
 (not dividend-adjusted, as on most charting platforms). Arrays are compact so a stock page loads them quickly.
@@ -49,12 +50,14 @@ def _day(ts) -> int:
 def _bars(df: pd.DataFrame) -> dict:
     return {"t": [_day(t) for t in df.index], "o": [_sig(v) for v in df["open"]], "h": [_sig(v) for v in df["high"]],
             "l": [_sig(v) for v in df["low"]], "c": [_sig(v) for v in df["close"]],
-            "v": [int(v) if np.isfinite(v) else 0 for v in df["volume"].fillna(0)]}
+            "v": [int(v) if np.isfinite(v) else None for v in df["volume"]]}
 
 
 def clean_ohlc(px: pd.DataFrame) -> pd.DataFrame:
-    """Rows with a close; a missing open/high/low takes the close, and high/low always contain open and close."""
-    df = px[["open", "high", "low", "close", "volume"]].copy() if "volume" in px else px[["open", "high", "low", "close"]].assign(volume=0.0)
+    """Rows with a close; a missing open/high/low takes the close, and high/low always contain open and close. A volume of 0 with a
+    high above the low isn't known (an index on its last day): there were trades. In a series without any volume none is known."""
+    df = px[["open", "high", "low", "close", "volume"]].copy() if "volume" in px else px[["open", "high", "low", "close"]].assign(volume=np.nan)
+    df["volume"] = df["volume"].where(((df["volume"] > 0) | ~(df["high"] > df["low"])) & (df["volume"] > 0).any())
     df = df[df["close"].notna() & (df["close"] > 0)]
     for k in ("open", "high", "low"):
         df[k] = df[k].where(df[k].notna() & (df[k] > 0), df["close"])
@@ -64,12 +67,13 @@ def clean_ohlc(px: pd.DataFrame) -> pd.DataFrame:
 
 
 def weekly(df: pd.DataFrame) -> pd.DataFrame:
-    """Weekly bars: first open, highest high, lowest low, last close, total volume; dated by the week's last trading day."""
+    """Weekly bars: first open, highest high, lowest low, last close, total volume of the days with a known one; dated by the week's
+    last trading day."""
     if df.empty:
         return df
     g = df.groupby(df.index.to_period("W-FRI"))
     out = pd.DataFrame({"open": g["open"].first(), "high": g["high"].max(), "low": g["low"].min(),
-                        "close": g["close"].last(), "volume": g["volume"].sum()})
+                        "close": g["close"].last(), "volume": g["volume"].sum(min_count=1)})
     out.index = pd.DatetimeIndex(g.apply(lambda x: x.index.max()).values)
     return out
 
@@ -84,6 +88,9 @@ def daily_payload(px: pd.DataFrame, events: dict | None = None, currency: str | 
     wk = df.index.to_period("W-FRI")
     recent, older = df[wk > first_week], df[wk <= first_week]
     out = {"currency": currency, "d": _bars(recent), "w": _bars(weekly(older)) if len(older) else None}
+    bare = recent["volume"].isna() & (recent[["open", "high", "low"]].eq(recent["close"], axis=0)).all(axis=1)
+    if bare.any() and not bare.all():
+        out["close_only"] = [_day(t) for t in recent.index[bare]]
     if "dividend" in px:
         dv = px["dividend"].fillna(0.0)
         out["div"] = [[_day(t), _sig(v)] for t, v in dv[dv > 0].items()]
@@ -139,7 +146,7 @@ def parse_intraday(j: dict) -> dict | None:
         o = o if o is not None and math.isfinite(o) and o > 0 else c
         h = max(x for x in (h, o, c) if x is not None and math.isfinite(x))
         lo = min(x for x in (lo, o, c) if x is not None and math.isfinite(x) and x > 0)
-        rows.append((int(t) + offset(int(t)), _sig(o), _sig(h), _sig(lo), _sig(c), int(v) if v is not None and math.isfinite(v) else 0))
+        rows.append((int(t) + offset(int(t)), _sig(o), _sig(h), _sig(lo), _sig(c), int(v) if v is not None and math.isfinite(v) else None))
     if len(rows) < 10:
         return None
     t, o, h, lo, c, v = (list(x) for x in zip(*rows))
@@ -148,7 +155,7 @@ def parse_intraday(j: dict) -> dict | None:
 
 
 def realized_variance(d: dict) -> list[dict]:
-    """Daily realised variance from 5-minute bars (Andersen, Bollerslev, Diebold & Labys 2003): for each trading day,
+    """Daily realized variance from 5-minute bars (Andersen, Bollerslev, Diebold & Labys 2003): for each trading day,
     the sum of squared 5-minute log returns (the first one from that day's open), plus the squared overnight return
     from the previous day's last bar kept apart. Archived nightly so a HAR-RV volatility model (Corsi 2009) can be
     fitted and tested once months of history exist."""
@@ -210,7 +217,7 @@ def _dump(obj, path: Path):
 
 def write_chart_data(bundles: list[dict], results: list[dict], out: Path, http: Http, deadline: float,
                      indexes: dict[str, pd.DataFrame] | None = None, ahead: subprocess.Popen | None = None) -> dict:
-    """Daily files for every analysed security (from the prices already downloaded tonight), then intraday files for
+    """Daily files for every analyzed security (from the prices already downloaded tonight), then intraday files for
     as many as the time left allows (each one request to Yahoo, paced politely by Http)."""
     by_id = {b["meta"]["id"]: b for b in bundles}
     stats = {"daily": 0, "intraday": 0, "intraday_failed": 0, "intraday_skipped": 0}
@@ -250,7 +257,7 @@ def write_chart_data(bundles: list[dict], results: list[dict], out: Path, http: 
             try:   # one odd series must not stop the chart files of the securities after it
                 rv_rows += [{"id": name, **row} for row in realized_variance(d)]
             except (ValueError, TypeError, ZeroDivisionError) as exc:
-                log.debug("realised variance %s skipped: %s", name, exc)
+                log.debug("realized variance %s skipped: %s", name, exc)
         else:
             stats["intraday_failed"] += 1
     if rv_rows:
@@ -260,7 +267,7 @@ def write_chart_data(bundles: list[dict], results: list[dict], out: Path, http: 
             pd.DataFrame(rv_rows).to_csv(p, index=False, compression="gzip")
             stats["realized_vol_rows"] = len(rv_rows)
         except OSError as exc:
-            log.warning("realised volatility archive not written: %s", exc)
+            log.warning("realized volatility archive not written: %s", exc)
     log.info("chart data: %s", stats)
     return stats
 

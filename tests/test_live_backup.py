@@ -1,6 +1,6 @@
 """Two price sources (scripts/live_backup.py): what the first one refuses or leaves out comes from the second in the same round, every
 price keeps the name of its source, a doubtful price is never used, and the first source gets its rest and its job back. The answers
-are synthetic, in the form measured on 23 December 2026; nothing is downloaded."""
+are synthetic, in the form measured on December 23, 2026; nothing is downloaded."""
 import json
 import sys
 from datetime import datetime, timedelta, timezone

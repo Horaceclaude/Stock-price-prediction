@@ -91,7 +91,7 @@ STOP = set("a an the of to in on for and or as at by with from is are be it its 
 
 
 def words(title: str) -> frozenset[str]:
-    """The words of a headline without the smallest ones; for Chinese every pair of neighbouring characters."""
+    """The words of a headline without the smallest ones; for Chinese every pair of neighboring characters."""
     t = NN.fold(NN.plain(title)).lower()
     latin = {w.strip(".,'-") for w in re.findall(r"[a-z0-9][a-z0-9.,&'-]*", t)} - STOP
     zh = "".join(NN.CJK.findall(t)) if NN.CJK.search(t) else ""
