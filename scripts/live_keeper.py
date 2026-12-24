@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -107,12 +108,32 @@ def keep_timers(repo: str, token: str) -> int:
     return n
 
 
-def trouble(now: datetime, markets: dict, closing: dict, feeds_read: str | None = None, news_read: str | None = None, gaps: dict | None = None) -> list[str]:
-    """What the owner should know, in simple words: no new prices for an hour while a market trades, or closing prices that are a
-    trading day behind. closing: {market: day of the closing prices the scores are built on}, looked at while that market trades.
-    feeds_read: when the news feed with analysts' actions was last read; news_read: when the open list of news articles was.
-    gaps: {market: {day: names without a closing price that day}} (engine/pipeline/collect.py, price_gaps)."""
+SCORE_WHY = {"failed": "the program that works them out stopped with an error", "source": "too many securities have no usable price", "history": "the site's own daily prices are missing a day",
+             "index": "the fund that stands for the whole market has no price"}
+
+
+def minutes_since(t: str | None, now: datetime) -> float:
+    """Minutes since a time of status.json; 999 when it isn't known."""
+    try:
+        return (now - datetime.fromisoformat(t.replace("Z", "+00:00"))).total_seconds() / 60
+    except (AttributeError, TypeError, ValueError):
+        return 999
+
+
+def since_text(minutes: float) -> str:
+    return f"more than {ALARM_MIN} minutes" if minutes > 900 else f"{round(minutes)} minutes"
+
+
+def trouble(now: datetime, markets: dict, closing: dict, feeds_read: str | None = None, news_read: str | None = None, gaps: dict | None = None, unsaved: float = 0) -> list[str]:
+    """What the owner should know, in simple words: no new prices or no new scores for an hour while a market trades, updates that can't be
+    saved, or closing prices that are a trading day behind. closing: {market: day of the closing prices the scores are built on}, looked at
+    while that market trades. feeds_read: when the news feed with analysts' actions was last read; news_read: when the open list of news
+    articles was. gaps: {market: {day: names without a closing price that day}} (engine/pipeline/collect.py, price_gaps).
+    unsaved: for how many minutes nothing could be saved on the branch the website reads. (What this job can't see, because it doesn't run
+    or because it is about another job: scripts/check_site.py.)"""
     out = []
+    if unsaved >= ALARM_MIN:
+        out.append(f"The new prices and scores could not be saved for {round(unsaved)} minutes: GitHub does not take the updates of the branch “live”. The website shows the last ones it has.")
     for m, days in (gaps or {}).items():
         out += [f"{NAMES[m]}: the price source left out {d} for {n} names. Their day's change and scores are a little off until the next full update brings the day back."
                 for d, n in days.items()]
@@ -124,15 +145,15 @@ def trouble(now: datetime, markets: dict, closing: dict, feeds_read: str | None 
         x, lt = markets.get(m) or {}, LP.local(m, now)
         if LP.phase(m, now)[0] != "regular" or x.get("no_trading_today") or lt.hour * 60 + lt.minute < LP.regular(m, lt.date().isoformat())[0] + 60:
             continue
-        try:
-            quiet = (now - datetime.fromisoformat(x["good"].replace("Z", "+00:00"))).total_seconds() / 60
-        except (KeyError, AttributeError, ValueError):
-            quiet = 999
+        quiet, s = minutes_since(x.get("good"), now), x.get("scores") or {}
+        if quiet < ALARM_MIN and s and not s.get("ok") and minutes_since(s.get("good"), now) >= ALARM_MIN:
+            out.append(f"{name}: new prices come in, but the quick-trade scores could not be worked out for {since_text(minutes_since(s.get('good'), now))}: {SCORE_WHY.get(s.get('why'), s.get('why'))}. "
+                       "The website shows the last good scores and says so.")
         if quiet >= ALARM_MIN:
-            out.append(f"{name}: no new prices for {'more than ' + str(ALARM_MIN) if quiet > 900 else round(quiet)} minutes, although the market is open. "
+            out.append(f"{name}: no new prices for {since_text(quiet)}, although the market is open. "
                        "Neither price source (Yahoo Finance, then Tencent) gives usable prices: they are down or have changed.")
         day = lt.date() - timedelta(days=1)
-        while not trades_on(m, day):
+        while not trades_on(m, day) or day.isoformat() in (x.get("days_off") or []):
             day -= timedelta(days=1)
         if closing.get(m) and closing[m] < day.isoformat():
             out.append(f"{name}: the update after the close has not come through. The newest closing prices are of {closing[m]}, they should be "
@@ -140,24 +161,46 @@ def trouble(now: datetime, markets: dict, closing: dict, feeds_read: str | None 
     return out
 
 
-def alarm(repo: str, token: str, bad: list[str]) -> str:
-    """One open issue in the repository while something is wrong (GitHub e-mails its owner), closed when all is well again."""
+def sections(body: str | None) -> dict[str, str]:
+    """What each of the two checks has written into the open issue: {"live": ..., "check": ...}. Without a mark it is from the live job."""
+    return dict(re.findall(r"<!-- (\w+) -->\n(.*?)\n<!-- end -->", body or "", re.S)) or {"live": ""}
+
+
+def issue_text(parts: dict[str, str]) -> str:
+    return ("The website's own check found:\n\n" + "\n\n".join(f"<!-- {k} -->\n{v}\n<!-- end -->" for k, v in sorted(parts.items(), reverse=True))
+            + "\n\nThe website shows the age of its prices and never shows old ones as new. The jobs keep trying by themselves, and this message is "
+              "closed by itself when all is well again. If it stays open for more than two trading days, the program needs a repair.")
+
+
+def alarm(repo: str, token: str, bad: list[str], who: str = "live") -> str:
+    """One open issue in the repository while something is wrong (GitHub e-mails its owner), closed when all is well again. Two checks share
+    it: this job ("live") and the small timed one ("check", scripts/check_site.py). Each writes and clears only its own part, and the
+    issue is closed when both parts are empty, so the two never close and open it against each other."""
+    mine = "\n".join(f"- {b}" for b in bad)
     try:
         have = [x for x in gh("GET", f"/repos/{repo}/issues?state=open&per_page=50", token) or [] if isinstance(x, dict) and x.get("title") == ALARM and "pull_request" not in x]
-        if bad and not have:
-            gh("POST", f"/repos/{repo}/issues", token, {"title": ALARM, "body": "The website's own check found:\n\n" + "\n".join(f"- {b}" for b in bad)
-               + "\n\nThe website shows the age of its prices and never shows old ones as new. The jobs keep trying by themselves, and this message is "
-                 "closed by itself when all is well again. If it stays open for more than two trading days, the program needs a repair."})
+        if not have:
+            if not bad:
+                return "none"
+            gh("POST", f"/repos/{repo}/issues", token, {"title": ALARM, "body": issue_text({who: mine})})
             return "opened"
-        if not bad and have:
+        path, parts = f"/repos/{repo}/issues/{have[0]['number']}", sections(have[0].get("body"))
+        if not bad and set(parts) <= {who}:
             for x in have:
                 gh("POST", f"/repos/{repo}/issues/{x['number']}/comments", token, {"body": "All is well again: new prices and closing data have arrived."})
                 gh("PATCH", f"/repos/{repo}/issues/{x['number']}", token, {"state": "closed"})
             return "closed"
+        new = {k: v for k, v in parts.items() if k != who}
+        if bad:
+            new[who] = mine
+        if new != parts:                                               # the text is kept up to date; only a new kind of trouble sends another e-mail
+            gh("PATCH", path, token, {"body": issue_text(new)})
+            if bad and who not in parts:
+                gh("POST", path + "/comments", token, {"body": "One more thing was found:\n\n" + mine})
     except (RuntimeError, OSError) as exc:
         print("the alarm could not be written:", exc, flush=True)
         return "failed"
-    return "open" if bad else "none"
+    return "open"
 
 
 def active_runs(repo: str, token: str) -> list[dict]:
@@ -270,15 +313,21 @@ def stamp(t) -> str:
 def pace(market: str, now: datetime, sess: str, every: int, was: int, res: dict) -> tuple[int, bool]:
     """(a slower rhythm in seconds or 0, no trading today), decided after each refresh. When the source refuses most requests,
     the next refresh comes as usual; refused again, it is asked half as often each time, down to every 30 minutes. As soon as it
-    answers, the normal rhythm is back. No price of today an hour after the opening means an exchange that is closed though the
-    calendar doesn't know it."""
+    answers, the normal rhythm is back. An exchange that is closed though the calendar doesn't know it: an hour after the opening a source
+    has answered for most names, and none of their last trades is from today. Without an answer nobody knows, so it is no holiday."""
     lt = LP.local(market, now)
     day = lt.date().isoformat()
     refused = res["kept"] + res["failed"]
-    idle = sess != "pre" and res["day"] != day and lt.hour * 60 + lt.minute > LP.regular(market, day)[0] + 60
+    idle = sess != "pre" and res["ok"] > refused and res["day"] != day and lt.hour * 60 + lt.minute > LP.regular(market, day)[0] + 60
     if idle:
         return 1800, True
     return (0 if refused <= res["ok"] else min(1800, was * 2) if was else every), False
+
+
+def still_known(started: dict | None, now: datetime) -> dict:
+    """The full updates started in the last four days, by the day in their name ("update-HK-2026-12-23": when, or "failed")."""
+    first = (now - timedelta(days=4)).strftime("%Y-%m-%d")
+    return {k: v for k, v in (started or {}).items() if k[-10:] >= first}
 
 
 def asked_so_far(http: Http) -> int:
@@ -548,8 +597,7 @@ def main(argv=None):
         status = json.loads(status_path.read_text())
     except (OSError, ValueError):
         status = {}
-    done = {k: v for k, v in (status.get("updates_started") or {}).items()
-            if datetime.now(timezone.utc) - datetime.fromisoformat(v.replace("Z", "+00:00")) < timedelta(days=4)}
+    done = still_known(status.get("updates_started"), datetime.now(timezone.utc))
     markets = status.get("markets") or {}
     src = a.index or LP.site_data_url()
     index_rows, index_at = patiently("reading the list of securities", lambda: LP.load_index(src)), time.time()
@@ -567,6 +615,7 @@ def main(argv=None):
     tried: dict[str, tuple[int, float]] = {}
     news: dict[str, tuple[float, Future]] = {}           # when the news of a market was last asked for, and the answer
     handed, closing, checked = False, {}, 0.0
+    saved, unsaved = time.time(), 0                      # when the branch last took an update, and how many it has refused since
     now = datetime.now(timezone.utc)
     if first_work(now, done) - now > timedelta(hours=SUCCESSOR_WITHIN_H):
         print(f"nothing to do before {first_work(now, done):%a %H:%M} UTC; the watchdog timer starts a run later", flush=True)
@@ -615,7 +664,7 @@ def main(argv=None):
                 feeds = (now.timestamp(), feed_pool.submit(read_feeds, Path(a.out), index_rows, feed_http, now))
             try:
                 res = LP.run(Path(a.out), m, index_rows, http, budget_s=240, now=now, sess=sess, gently=gently, backup=backup_http if spare else None,
-                             main=not resting, jumps=second.jumps)
+                             main=not resting, jumps=second.jumps, delay=max(0.0, time.time() - now.timestamp()))
             except Exception as exc:  # noqa: BLE001  (the website shows the age of the last prices; the next round tries again)
                 print(f"prices of {m} not updated: {type(exc).__name__} {exc}", flush=True)
                 due[m] = next_fetch(now.timestamp(), every)
@@ -626,11 +675,14 @@ def main(argv=None):
             due[m] = next_fetch(now.timestamp(), max(every, slow[m]), every)
             every = max(every, slow[m])
             promised += signpost(m, markets.get(m))
+            before, today = markets.get(m) or {}, LP.local(m, now).date().isoformat()
+            off = [d for d in before.get("days_off") or [] if d != today][-5:] + ([today] if no_trading else [])      # closed though the calendar says open
             markets[m] = {"session": sess, "updated": stamp(now), "day": res["day"],
                           "ok": res["ok"], "failed": res["kept"] + res["failed"], "every_s": every, "next": stamp(due[m]),
-                          "by": res["by"], "no_trading_today": no_trading, "good": stamp(now) if res["ok"] > res["kept"] + res["failed"] else (markets.get(m) or {}).get("good")}
+                          "by": res["by"], "no_trading_today": no_trading, "good": stamp(now) if res["ok"] > res["kept"] + res["failed"] else before.get("good"), **({"days_off": off} if off else {})}
             print(json.dumps(dict(res, asked=asked_so_far(http), refused=http.refusals.get(LP.HOST), first=first.state(), second=second.state())), flush=True)
             markets[m]["scores"] = score(Path(a.out), m, reading, now)
+            markets[m]["scores"]["good"] = stamp(now) if markets[m]["scores"]["ok"] else (before.get("scores") or {}).get("good")
             changed.append(m)
             if markets[m]["scores"].get("from"):
                 closing[m] = markets[m]["scores"]["from"]
@@ -643,7 +695,7 @@ def main(argv=None):
                 news_read = json.loads((Path(a.out) / "news" / "state.json").read_text())["gdelt"].get("read")
             except (OSError, ValueError, KeyError):
                 news_read = None
-            checked, bad = time.time(), trouble(now, markets, closing, feeds_read, news_read, site.gaps)
+            checked, bad = time.time(), trouble(now, markets, closing, feeds_read, news_read, site.gaps, (time.time() - saved) / 60 if unsaved >= 3 else 0)
             print("check of the website's data:", bad or "all well", "| alarm:", alarm(repo, token, bad), flush=True)
         for key, inputs in due_updates(now, held(done, tried, now), phase_name):
             try:
@@ -664,8 +716,10 @@ def main(argv=None):
                               f"worked out from them, every {LP.REG // 60} minutes in regular trading and every {LP.THIN // 60} in the "
                               "US pre-market and after hours."}
             status_path.write_text(json.dumps(status, separators=(",", ":")))
+            unsaved += 1
             try:
-                branch.publish(f"Live prices {now:%Y-%m-%dT%H:%MZ}", promised)
+                if branch.publish(f"Live prices {now:%Y-%m-%dT%H:%MZ}", promised) is not False:
+                    saved, unsaved = time.time(), 0
                 print(f"round finished {time.time() - now.timestamp():.0f} s after it started", flush=True)
             except (RuntimeError, subprocess.SubprocessError, OSError) as exc:
                 print("publishing failed, the next round tries again:", exc, flush=True)

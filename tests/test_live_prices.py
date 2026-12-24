@@ -262,7 +262,7 @@ def test_the_days_own_numbers_come_from_the_exchange(tmp_path):
     hours = {"currentTradingPeriod": {"regular": {"start": et(9, 30), "end": et(16, 0)}}}
     meta = {"regularMarketTime": et(9, 42, 31), "regularMarketPrice": 101.7, "regularMarketDayHigh": 103.9, "regularMarketDayLow": 99.1, "regularMarketVolume": 1234567, **hours}
     rows = [{"id": "US:ACN", "m": "US", "s": "ACN"}, {"id": "US:TME", "m": "US", "s": "TME"}]
-    late = {**meta, "regularMarketTime": et(9, 42) - 86400}                                 # its last trade was yesterday
+    late = {**meta, "regularMarketTime": et(9, 42) - 86400, "regularMarketPrice": 8.0}       # its last trade was yesterday
     http = UrlHttp({"ACN,TME,^GSPC": {"spark": {"result": [v7("ACN", [et(9, 30), et(9, 40)], [100.0, 101.0], -18000, 98.0, meta), v7("TME", [et(9, 30) - 86400], [8.0], -18000, 7.9, late)]}}})
     now = datetime.fromtimestamp(et(9, 43), timezone.utc)
     LP.run(tmp_path, "US", rows, http, now=now, sess="regular")

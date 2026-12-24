@@ -121,14 +121,14 @@ def test_a_resting_source_is_not_asked(tmp_path):
 
 
 @pytest.mark.parametrize("spare,why", [
-    (dict(prev=80.0), "another previous close"), (dict(price=130.0), "a large jump, waiting for a second reading"),
+    (dict(prev=80.0), "another previous close"), (dict(price=130.0), "a large jump"),
     (dict(when="2026-12-23 12:40:00"), "older than ours")])
 def test_a_doubtful_price_is_never_used(tmp_path, spare, why):
     round_(tmp_path, Yahoo(), Tencent())                                            # today's prices of the first source: 101 at 12:59
     later, jumps = NOW + timedelta(minutes=5), {}
     t = Tencent(**dict(dict(when="2026-12-23 13:05:10"), **spare))
     res, doc = round_(tmp_path, Yahoo(refuse_from=1), t, now=later, jumps=jumps)
-    assert res["odd"] == {why: 46} and doc["q"]["US:S1"][0] == 101.0 and doc["q"]["US:S1"][9] == int(NOW.timestamp())
+    assert res["odd"] == {"Tencent: " + why: 46} and doc["q"]["US:S1"][0] == 101.0 and doc["q"]["US:S1"][9] == int(NOW.timestamp())
     if "jump" in why:                                                               # the next round says the same: now it counts
         res, doc = round_(tmp_path, Yahoo(refuse_from=1), Tencent(price=131.0, when="2026-12-23 13:10:10"), now=later + timedelta(minutes=5), jumps=jumps)
         assert res["by"] == [0, 46] and doc["q"]["US:S1"][0] == 131.0 and not jumps
