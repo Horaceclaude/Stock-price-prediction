@@ -2,6 +2,7 @@
 
 Run by the "Diagnose data" workflow, which supplies the SEC contact setting:
     python scripts/diagnose_sec.py MA XOM AVGO ITW VRSN TD"""
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -51,6 +52,9 @@ for t in sorted(tickers):
         value = R.ratio(text) or R.ratio_in_text(R.plain(html, None))
         at = text.lower().find("american depositary")
         print(f"   RECEIPT {t} {new[0]} ratio={value if raw else 'NOT READ'} cover: {text[max(0, at - 40):at + 330] if 0 <= at < 12000 else '(no receipts named)'}")
+        if value is None:
+            whole = R.plain(html, None)
+            print("   SAID", t, [whole[max(0, m.start() - 90):m.end() + 60] for m in re.finditer(r"represent\w* [^.]{0,40}(?:shares?|stock)", whole, re.I) if re.search(r"\bAD[SR]s?\b|depositary", whole[max(0, m.start() - 90):m.end()], re.I)][:8])
         if not len(df):
             continue
         fx = R.per_receipt(R.fix_counts(df), value if raw else None)

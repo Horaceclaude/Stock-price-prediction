@@ -22,6 +22,8 @@ COVER = "Securities registered pursuant to Section 12(b) of the Act: Title of ea
     ("American Depositary Shares, each ADS representing eight Class A ordinary shares, par value US$0.00001 per share", 8),
     ("American Depositary Shares, every two representing one ordinary share", 0.5),
     ("American Depositary Shares, each representing ownership of one Ordinary Share, nominal value 0.10", 1),
+    ("American depositary shares (one American depositary share representing three Class A ordinary shares, par value US$0.00002 per share)", 3),
+    ("Ordinary shares FER Nasdaq. Contents: C. Other Securities 124 D. American Depositary Shares 124 Part II", 1),      # only a heading of the form
     ("Common shares, no par value", 1),                                           # no receipts: the shares themselves trade
     ("Depositary Shares, each representing a 1/1,000th interest in a share of Preferred Stock", 1),   # a US bank's preferred stock
     ("American Depositary Shares, each representing 10 BD Units, and each BD Unit representing one Series B Share", None),

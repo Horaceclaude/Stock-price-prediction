@@ -28,7 +28,7 @@ _PARTS = "|".join(PARTS)
 NUM = (rf"(?:(?P<n1>{_ONES})[\s-](?P<d1>{_PARTS})s?|(?P<n2>\d+)\s*/\s*(?P<d2>\d+)(?:th|rd|nd)?|(?P<dec>\d[\d,]*(?:\.\d+)?)|(?P<word>{_ONES}))"
        r"(?:\s*\(\s*[\d,./]+\s*\))?")
 _RECEIPT = r"american deposit[ao]ry (?:shares?|receipts?)|\badss?\b|\badrs?\b"
-_EACH = re.compile(rf"(?:\beach|\bevery)\s+(?:(?P<per>{_ONES}|\d+)\s+)?(?:(?:of (?:which|them)|such|{_RECEIPT}|\([^)]{{0,40}}\))[\s,]*){{0,3}}"
+_EACH = re.compile(rf"(?:\beach|\bevery|\bone)\s+(?:(?P<per>{_ONES}|\d+)\s+)?(?:(?:of (?:which|them)|such|{_RECEIPT}|\([^)]{{0,40}}\))[\s,]*){{0,3}}"
                    r"(?:currently |now )?represent(?:s|ing)?\s+(?:the (?:right|rights) to receive\s+|(?:an )?(?:ownership )?interests? in\s+|ownership of\s+|a\s+)?" + NUM +
                    r"(?=(?P<what>(?:\W+[\w./$€£¥-]+){1,14}))", re.I)
 
@@ -53,7 +53,8 @@ def plain(html: str, limit: int | None = 60000) -> str:
 def ratio(text: str, limit: int = 12000) -> float | None:
     """Ordinary shares per receipt, from the cover page's text. 1 when the cover names no receipts, None when it can't be read."""
     cover = text[:limit]
-    at = [m.start() for m in re.finditer(r"american deposit[ao]ry (?:shares?|receipts?)", cover, re.I)]
+    at = [m.start() for m in re.finditer(r"american deposit[ao]ry (?:shares?|receipts?)", cover, re.I)
+          if not re.search(r"\bD[.)]?\s*$", cover[max(0, m.start() - 6): m.start()])]           # "12.D. American Depositary Shares": a line of the contents
     if not at:
         return 1.0
     found = _said(cover, at)
