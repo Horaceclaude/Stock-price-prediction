@@ -258,7 +258,8 @@
       const up = L.redUp() ? COL.down : COL.up, dn = L.redUp() ? COL.up : COL.down;
       // the volume pane only when the bars shown have volumes (today's live bars have none until the full update)
       const volOK = (s.intraday ? s.bars : s.all.filter((b) => b.time >= s.from)).some((b) => b.v > 0);
-      const panes = PANES.map((x) => x[0]).filter((p) => st.panes.includes(p) && (p !== "vol" || volOK));
+      const known = live && I0 && I0.t && I0.t.length ? I0.t[I0.t.length - 1] : Infinity;      // the live 5-minute bars after this one have no volume
+      const panes = PANES.map((x) => x[0]).filter((p) => st.panes.includes(p) && (!["vol", "cmf", "obv"].includes(p) || volOK));
       const ph = { vol: 70, rsi: 90, rsi12: 90, cmf: 80, macd: 100, stoch: 90, atr: 80, obv: 80 };
       const mainH = window.innerWidth < 640 ? 260 : 320;
       const height = mainH + panes.reduce((a, p) => a + (ph[p] || 0), 0);
@@ -339,7 +340,7 @@
         overlaySeries.boll.vals = bb.up;
       }
       if (st.overlays.includes("vwap") && s.intraday) {
-        const sess = all.map((b) => Math.floor(b.t / DAY)), known = live && I0 && I0.t && I0.t.length ? I0.t[I0.t.length - 1] : Infinity;      // the live bars behind it have no volume
+        const sess = all.map((b) => Math.floor(b.t / DAY));
         addLine("vwap", I2.vwap(all.map((b) => b.h), all.map((b) => b.l), closes, all.map((b) => (b.t > known ? null : b.v)), sess), { lineWidth: 2 });
       }
       // comparison with the index: both drawn as % change from the first bar shown
@@ -436,7 +437,9 @@
       if (panes.includes("cmf")) {
         pane++;
         const cm = I2.cmf(all.map((b) => b.h), all.map((b) => b.l), closes, all.map((b) => b.v), 20);
-        if (!s.intraday && live && live.daily) cm[cm.length - 1] = null;      // today's bar has no volume yet
+        // the live bars have no volume yet: no money flow is worked out for them
+        if (!s.intraday && live && live.daily && !(all[all.length - 1].v > 0)) cm[cm.length - 1] = null;
+        if (s.intraday) all.forEach((b, i) => { if (b.t > known) cm[i] = null; });
         const cs = chart.addSeries(LC.HistogramSeries, { priceLineVisible: false, lastValueVisible: false, priceFormat: { type: "price", precision: 2, minMove: 0.01 } }, pane);
         cs.setData(all.map((b, i) => ({ time: b.time, value: cm[i], color: veil(cm[i] >= 0 ? up : dn, 0.5) })).filter((q, i) => isNum(q.value) && inRange(all[i])));
         paneSeries.cmf = cm;
@@ -547,7 +550,7 @@
       const lastB = shown[shown.length - 1];
       const hi = Math.max(...shown.map((b) => b.h)), lo = Math.min(...shown.map((b) => b.l));
       const chg = lastB.c / ref - 1;
-      const yearAgo = s.intraday ? null : all.filter((b) => b.time >= lastB.time - 365 * DAY);
+      const yearAgo = s.intraday ? null : all.filter((b) => b.time > lastB.time - 365 * DAY);
       stats.innerHTML = `<span><b>${esc((RANGES.find((x) => x[0] === st.range) || [0, ""])[1])}:</b> <span class="${chg >= 0 ? "up" : "dn"}">${chg >= 0 ? "+" : ""}${(chg * 100).toFixed(2)}%</span></span>
         <span><b>${L("High", "Highest")}</b> ${num(hi)} · <b>${L("Low", "Lowest")}</b> ${num(lo)} ${esc(ccy)}</span>
         ${yearAgo && yearAgo.length && s.unit === "daily" ? `<span><b>${L("52-week range", "Lowest and highest in 52 weeks")}</b> ${num(Math.min(...yearAgo.map((b) => b.l)))} – ${num(Math.max(...yearAgo.map((b) => b.h)))}</span>` : ""}
@@ -572,6 +575,7 @@
       told.innerHTML = [
         st.overlays.includes("vwap") && !s.intraday ? L("VWAP is an intraday line: it shows on 1D, 3D and 5D.", "The average price of the day (VWAP) only shows on the short charts: 1D, 3D and 5D.") : "",
         vw && !isNum(vw.vals[vw.vals.length - 1]) ? L("No VWAP for today yet: the live bars carry no volume; it comes with the full update after the close.", "The average price of today (VWAP) can't be shown yet: today's trading volume comes with the full update after the close.") : "",
+        !volOK && ["vol", "cmf", "obv"].some((p) => st.panes.includes(p)) ? L("The volume panels are left out: today's live bars carry no volume until the full update after the close.", "The panels about shares traded are left out: today's numbers come with the full update after the close.") : "",
         focus && st.totalReturn ? L("Shown with dividends taken off earlier prices, like the figures in the Trading Signals Brief; older highs and lows are therefore a little lower than usual.", "While this is shown, dividends are taken off older prices, as in the Trading Signals Brief. So old highs and lows are a little lower than usual.") : "",
       ].filter(Boolean).join(" ");
       told.hidden = !told.innerHTML;

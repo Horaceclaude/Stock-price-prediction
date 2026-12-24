@@ -5,12 +5,15 @@ Many foreign companies trade in the US as American Depositary Shares ("ADS", "re
 its ORDINARY shares, so price x shares and every "per share" value would be wrong by that ratio.
 
 The ratio is on the cover page of the annual report ("American Depositary Shares, each representing 20 Series L Shares").
-It is read from there by fixed rules. When the cover speaks of receipts and the ratio can't be read, the answer is None:
-the company's value is then unknown, never guessed. Limit: a ratio changed after the annual report is seen a year later."""
+It is read from there by fixed rules. A cover that names receipts without the ratio (Shell, ING, Diageo ...) sends the reader to
+the text of the same report, where at least two sentences must say it and three of four must agree. When the ratio still can't be
+read, the answer is None: the company's value is then unknown, never guessed. Limit: a ratio changed after the annual report is seen a year later."""
 from __future__ import annotations
 
 import json
 import re
+from bisect import bisect_right
+from collections import Counter
 from html import unescape
 from pathlib import Path
 
@@ -41,10 +44,10 @@ def _number(m) -> float | None:
     return float(ONES[g["word"].lower()])
 
 
-def plain(html: str, limit: int = 60000) -> str:
-    """The first page(s) as plain text; the hidden machine-readable header of the file is left out."""
+def plain(html: str, limit: int | None = 60000) -> str:
+    """The first pages (limit None: all of it) as plain text; the hidden machine-readable header of the file is left out."""
     html = re.sub(r"(?is)<ix:header.*?</ix:header>|<(script|style|head)\b.*?</\1>", " ", html)
-    return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", html[: limit * 12])).replace("\xa0", " "))[:limit]
+    return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", html[: limit * 12] if limit else html)).replace("\xa0", " "))[:limit]
 
 
 def ratio(text: str, limit: int = 12000) -> float | None:
@@ -53,22 +56,36 @@ def ratio(text: str, limit: int = 12000) -> float | None:
     at = [m.start() for m in re.finditer(r"american deposit[ao]ry (?:shares?|receipts?)", cover, re.I)]
     if not at:
         return 1.0
+    found = _said(cover, at)
+    return found[0] if found and len(set(found)) == 1 else None          # a None among them: bundles, not plain shares
+
+
+def _said(text: str, at: list[int]) -> list:
+    """Every "each representing N shares" near one of the places `at`. None: one receipt for a bundle ("units") of several kinds of
+    shares, or for a slice of a preferred share, which is not a plain ratio."""
     found = []
-    for m in _EACH.finditer(cover):
-        if not any(m.start() - 400 <= a <= m.end() for a in at):
+    for m in _EACH.finditer(text):
+        k = bisect_right(at, m.end()) - 1
+        if k < 0 or at[k] < m.start() - 400:
             continue
         what = m.group("what").lower()
         noun = re.search(r"\b(shares?|stock|units?|cpos?|certificates?|adss?)\b", what)
-        # one receipt for a bundle ("units") of several kinds of shares, or a slice of a preferred share: not a plain ratio
+        n, per = _number(m), m.group("per")
         if not noun or not re.match(r"shares?|stock", noun.group(1)) or re.search(r"\binterest in\b", what):
-            return None
-        n = _number(m)
-        per = m.group("per")
+            found.append(None)
+            continue
         if n and per:
             n /= float(per) if per.isdigit() else ONES[per.lower()]
         if n and 0.001 <= n <= 10000:
             found.append(round(n, 6))
-    return found[0] if found and len(set(found)) == 1 else None
+    return found
+
+
+def ratio_in_text(text: str) -> float | None:
+    """The ratio from the whole report, for a cover that doesn't give it: said at least twice, and the same in three of four places."""
+    found = _said(text, [m.start() for m in re.finditer(_RECEIPT, text, re.I)])
+    top = Counter(found).most_common(1)
+    return top[0][0] if top and top[0][0] and top[0][1] >= 2 and top[0][1] >= 0.75 * len(found) else None
 
 
 def of_company(http, cik: int, filings: dict, words=None) -> float | None:
@@ -85,7 +102,8 @@ def of_company(http, cik: int, filings: dict, words=None) -> float | None:
         raw = http.get(f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc.replace('-', '')}/{doc}", cache=False, timeout=120)
         if not raw:
             raise LookupError("the annual report could not be read")
-        value = ratio(plain(raw.decode("utf-8", errors="replace")))
+        html = raw.decode("utf-8", errors="replace")
+        value = ratio(plain(html)) or ratio_in_text(plain(html, None))
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"shares_per_receipt": value}))
         return value
@@ -108,9 +126,10 @@ def per_receipt(fund, value: float | None):
     return fund
 
 
-def fix_thousands(fund):
+def fix_counts(fund):
     """A few companies file their share count 1,000 (or a million) times too high or too low. The profit and the profit per share
-    of the same report give the count too: where the two differ by about 1,000 or a million, the filed count is put right."""
+    of the same report give the count too: where the two differ by about 1,000 or a million, the filed count is put right. The same
+    for a count that is 10 or 100 times off, but only when the count of the report before agrees with the profit per share."""
     if fund is None or not len(fund):
         return fund
     fund = fund.copy()
@@ -123,8 +142,9 @@ def fix_thousands(fund):
             continue
         base = k if k == k else known          # no profit per share in this report: the last count that was checked
         if base and base == base:
-            for f in (1e3, 1e6, 1e-3, 1e-6):
-                if 0.4 < n / base / f < 2.5:
+            tens = (10, 100, 0.1, 0.01) if k == k and known and 0.6 < known / k < 1.6 else ()
+            for f in (1e3, 1e6, 1e-3, 1e-6) + tens:
+                if (0.8 < n / base / f < 1.25) if f in tens else (0.4 < n / base / f < 2.5):
                     n = n / f
                     fund.at[i, "shares_outstanding"] = n
                     break

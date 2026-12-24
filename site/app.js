@@ -498,18 +498,36 @@
   // the numbers people look up first; only what the site's own files have
   function keyNumbers(r, p, lq) {
     const M = window.METRICS, d = p && p.d, n = d && d.c ? d.c.length - 1 : -1, w = (x) => M.price(r, x), tile = (a, b, v, s) => `<div class="stat"><div class="label">${L(a, b)}</div><div class="value">${v}</div>${s ? `<div class="muted small">${s}</div>` : ""}</div>`;
-    const fresh = lq && lq.date > r.price_date && lq.high > 0 && lq.low > 0, out = [];
+    const day = lq && lq.date > r.price_date && lq.session !== "pre", fresh = day && lq.high > 0 && lq.low > 0, out = [];
     if (fresh) out.push(tile("Day range", "Lowest and highest today", `${w(lq.low)} – ${w(lq.high)}`)); else if (n >= 0) out.push(tile("Day range", "Lowest and highest that day", `${w(d.l[n])} – ${w(d.h[n])}`, longDay(isoDay(d.t[n]))));
-    if (n > 200) { const from = d.t[n] - 365; let lo = Infinity, hi = -Infinity; for (let i = n; i >= 0 && d.t[i] > from; i--) { lo = Math.min(lo, d.l[i]); hi = Math.max(hi, d.h[i]); }
+    const from = n >= 0 ? M.yearFrom(d.t) : -1;                  // the same window as the signals card
+    if (from >= 0) { let lo = Infinity, hi = -Infinity; for (let i = from; i <= n; i++) { lo = Math.min(lo, d.l[i]); hi = Math.max(hi, d.h[i]); }
       if (fresh) { lo = Math.min(lo, lq.low); hi = Math.max(hi, lq.high); }
-      out.push(tile("52-week range", "Lowest and highest in a year", `${w(lo)} – ${w(hi)}`, r.price > 0 ? L(`${pct(r.price / hi - 1, 0, true)} from the high`, `now ${pct(r.price / hi - 1, 0, true)} from the highest`) : "")); }
-    if (n >= 0) { const v = d.v[n]; out.push(tile("Volume", "Shares traded that day", v > 0 ? compact(v) : L("none", "none"))); }
-    if (isNum(r.market_cap)) out.push(tile("Market value", "What the whole company costs", compact(r.market_cap, r.currency)));
+      const now = day && lq.price > 0 ? lq.price : r.price;
+      out.push(tile("52-week range", "Lowest and highest in a year", `${w(lo)} – ${w(hi)}`, now > 0 ? L(`${pct(now / hi - 1, 0, true)} from the high`, `now ${pct(now / hi - 1, 0, true)} from the highest`) : "")); }
+    const before = day ? lq.prev : n >= 0 ? prevClose(r, d) : null;
+    if (before > 0) out.push(tile("Previous close", "Closing price the day before", w(before)));
+    if (day && lq.volume > 0) out.push(tile("Volume today", "Shares traded today", compact(lq.volume), L("so far", "so far")));
+    else if (n >= 0) { const v = d.v[n]; out.push(tile("Volume", "Shares traded that day", v > 0 ? compact(v) : L("none", "none"), longDay(isoDay(d.t[n])))); }
+    const rc = r.shares_per_receipt, whole = isNum(r.market_cap);
+    if (whole) out.push(tile("Market value", "What the whole company costs", compact(r.market_cap, r.currency), rc && rc !== 1 ? L(`last close; 1 US receipt (ADS) = ${rc} shares`, `at the last close. What you buy in the US is a receipt (ADS): one stands for ${rc} shares`) : L("at the last close", "at the last close")));
+    // price to earnings: the company's price over the profit of its last full year (both from its own reports)
+    const f = r.financials || {}, y = (f.years || []).slice(-1)[0], ni = y && isNum(y.net_income) ? y.net_income * (f.fx_to_trading || 1) : null;
+    if (whole && ni !== null && (r.market === "HK" || rc !== undefined)) out.push(tile("P/E, last full year", "Price compared with a year's profit (P/E)", ni > 0 ? `${(r.market_cap / ni).toLocaleString(undefined, { maximumFractionDigits: 1, minimumFractionDigits: 1 })}×` : L("n/a: loss", "none: it made a loss"), `${L("year to", "year to")} ${longDay(y.year)}`));
     const dy = (r.forecast || {}).dividend_yield;
     if (isNum(dy)) out.push(tile("Dividend yield", "Dividends a year", dy > 0 ? pct(dy, 1) : L("none", "none"), dy > 0 ? L("of the price", "of the price") : ""));
     const nx = (r.short_term || {}).next_results_date;
     if (nx) out.push(tile("Next results (expected)", "Next results come out around", esc(longDay(nx))));
-    return out.length ? `<div class="card" id="key-numbers"><h2>${L("Key numbers", "Key numbers")}</h2><div class="grid kn">${out.join("")}</div></div>` : "";
+    const gone = n < 0 ? `<p class="small muted">${p === undefined ? L("Price range and volume: unavailable, the price file could not be loaded.", "The highest, lowest and traded numbers are not available right now: the price file could not be loaded.") : L("Price range and volume: unavailable, no price history yet.", "The highest, lowest and traded numbers are not available yet: this site has no price history for it.")}</p>` : "";
+    return `<div class="card" id="key-numbers"><h2>${L("Key numbers", "Key numbers")}</h2>${gone}<div class="grid kn">${out.join("")}</div></div>`;
+  }
+  // the close of the trading day before the last close. A file in which that day is missing doesn't give it: a change over two days
+  // would be shown as one day's
+  function prevClose(r, d) {
+    const days = d.t.map(isoDay), i = days.lastIndexOf(r.price_date);
+    if (i < 1) return null;
+    let k = d.t[i] - 1; while (window.CALENDAR && window.CALENDAR.closed(isoDay(k), r.market)) k--;
+    return window.CALENDAR && r.price_date >= "2026-12-01" && days[i - 1] !== isoDay(k) ? null : d.c[i - 1];          // from where the calendar knows every holiday
   }
   const isoDay = (t) => new Date(t * 86400000).toISOString().slice(0, 10);
 
@@ -647,10 +665,10 @@
       if (!alive()) return;
       if (f && f.d && f.d.c) {
         file = me.file = f;
-        const d = f.d, i = d.t.map(isoDay).lastIndexOf(r.price_date), slot = $("key-slot");
-        if (i > 0) prev = d.c[i - 1];
+        const slot = $("key-slot");
+        prev = prevClose(r, f.d);
         if (slot) slot.outerHTML = keyNumbers(r, f, null);
-      }
+      } else { const slot = $("key-slot"); if (slot) slot.outerHTML = keyNumbers(r, f, null); }
       if (prev === null && LV) { const all = await LV.quotes(r.market), lq = all && all.q[r.id]; if (lq && lq.date === r.price_date && lq.prev > 0) prev = lq.prev; }      // without a price file: the close before, from the live feed
       draw(false);
       // thin trading: daily value traded, 5-minute slots without a trade, estimated spread
