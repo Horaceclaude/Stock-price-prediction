@@ -180,14 +180,14 @@
     box.innerHTML = `<div class="card"><h1>${L("Not covered", "Not on this site yet")}</h1>
       ${t ? `<p>${otherListing(t)}</p>` : L.p(`“${esc(text)}” is not in the coverage universe. ${TRY}`, `We don't cover “${esc(text)}” yet. The site adds more shares over time. ${TRY}`)}
       ${t ? "<div data-list></div>" : xs.length ? `<p><b>${L("Similar names or tickers:", "Did you mean one of these?")}</b></p><div data-list></div>` : ""}
-      <p><button type="button" class="btn primary" data-search>${L("Search again", "Search again")}</button> <a class="btn" href="#/">${L("All rankings", "See the whole list")}</a></p></div>`;
+      <p class="btns"><button type="button" class="btn primary" data-search>${L("Search again", "Search again")}</button> <a class="btn" href="#/">${L("All rankings", "See the whole list")}</a></p></div>`;
     if (xs.length) drawList(box.querySelector("[data-list]"), xs, { short: true });
   }
   // an address that is no page of this site
   function noPage(box) {
     box.innerHTML = `<div class="card"><h1>Page not found</h1>
       ${L.p("There is no page at this address. The link may be outdated or mistyped.", "There is no page at this address. The link may be old, or it has a typing mistake.")}
-      <p><a class="btn primary" href="#/">${L("Go to the rankings (home)", "Go to the home page")}</a> <button type="button" class="btn" data-search>${L("Search a security", "Search a share or fund")}</button></p></div>`;
+      <p class="btns"><a class="btn primary" href="#/">${L("Go to the rankings (home)", "Go to the home page")}</a> <button type="button" class="btn" data-search>${L("Search a security", "Search a share or fund")}</button></p></div>`;
   }
   // something could not be loaded: say so without file names, and offer to try again
   function failed(box, again) {
@@ -1025,7 +1025,7 @@
     const picks = (i, guess) => say.map((g) => `${g[i]} ${guess} in ${both(g[0])}`).join(" and ");
     const rng = (unit) => R.map(([n, m], i) => `${pct(1 - m.evaluation.band_80.fail_rate, 0)}${i ? "" : unit} in ${n}`).join(" and "), near = R.every(([, m]) => Math.abs(0.2 - m.evaluation.band_80.fail_rate) <= 0.05), no = R.filter(([, m]) => m.evaluation.band_80.pass === false);
     const yes = !good.length ? "No." : good.length === T.length ? "Yes." : "Only in part.";
-    const how = T.map(([n, m]) => { const e = m.evaluation, k = `${n}: R² ${pct(e.r2_oos, 2)}, p ${dm(m).pvalue < 0.001 ? "below 0.001" : "= " + num(dm(m).pvalue, 3)}`, none = !(m.selected || []).length;
+    const how = T.map(([n, m]) => { const e = m.evaluation, k = `${n.replace("the ", "")}: R² ${pct(e.r2_oos, 2)}, p ${dm(m).pvalue < 0.001 ? "below 0.001" : "= " + num(dm(m).pvalue, 3)}`, none = !(m.selected || []).length;
       return [k + (none ? "; no signal is validated, so the 1-year forecasts there carry no stock-selection view" : ""), k + (none ? "; no clue passed the test, so the site does not claim to know which shares will win there" : "")]; });
     return `<div class="card plain" id="verdict">${L.p(`<b>${yes} The 1-year stock-selection forecasts were ${picks(1, "a no-skill benchmark")}.</b> The 80% intervals were ${near ? "close to nominal" : "off target"}: they contained ${rng(" of past outcomes")}.`,
       `<b>${yes} At picking which shares would do best over a year, the forecasts were ${picks(2, "a simple guess")}.</b> The ranges called "80% likely" were ${near ? "nearly right" : "not right"}: the price ended inside them ${rng(" of the time")}.`)}
