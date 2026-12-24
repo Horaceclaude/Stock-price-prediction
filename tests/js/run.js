@@ -229,9 +229,9 @@ if (mode === "indicators") {
   out = { count: (d.count || []).map(([t, n]) => NM.count(t, n, C)), points: (d.points || []).map((x) => NM.points(x)), volume: (d.volume || []).map((x) => NM.volume(...x)), W: NM.W, max: NM.MAX,
           heads: (d.heads || []).map(([items, names, since, now]) => NM.headlines(items, names, C, since, now)), patterns: C.en.length + C.zh.length };
 } else if (mode === "newscard") {
-  // the news card (site/news.js): { text: [x for text()], volume: [[doc, now]], items: [[item, now]], papers: [[filings, day's list, id]] }
+  // the news card (site/news.js): { text: [x for text()], volume: [[doc, now]], items: [[item, now]], papers: [[filings, day's list, id]], count: [x for text()] }
   const NW = require(path.join(__dirname, "../../site/news.js"));
-  out = { text: (d.text || []).map((x) => NW.text(x)), volume: (d.volume || []).map((x) => NW.volume(...x)), items: (d.items || []).map((x) => NW.itemHTML(...x)), papers: (d.papers || []).map((x) => NW.papers(...x)) };
+  out = { text: (d.text || []).map((x) => NW.text(x)), volume: (d.volume || []).map((x) => NW.volume(...x)), items: (d.items || []).map((x) => NW.itemHTML(...x)), papers: (d.papers || []).map((x) => NW.papers(...x)), count: (d.count || []).map((x) => NW.count(x)), topicMax: NW.TOPIC_MAX };
 } else if (mode === "brief") {
   // the Trading Signals Brief (site/brief.js): { cards: [x for build()], stamps: [[market, day, live time or null, now]], heads: [rows] }
   const BF = require(path.join(__dirname, "../../site/brief.js")), LV = require(path.join(__dirname, "../../site/live.js")), QG = require(path.join(__dirname, "../../site/quickgrade.js"));
