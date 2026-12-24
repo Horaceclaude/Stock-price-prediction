@@ -1,5 +1,5 @@
 // Runs the website's chart and simulator maths on inputs prepared by tests/test_site_js.py and writes the results.
-//   node tests/js/run.js indicators|chartdata|short|year|stars|livemerge|livemerge2|rng|sell|liveday|livescore|... in.json out.json
+//   node tests/js/run.js indicators|chartdata|short|year|stars|livemerge|livemerge2|rng|sell|liveday|livescore|cards|... in.json out.json
 const fs = require("fs");
 const path = require("path");
 global.window = global.window || {};
@@ -238,6 +238,12 @@ if (mode === "indicators") {
   out = { cards: (d.cards || []).map((x) => { const b = BF.build(x); return b && Object.assign(b, { again: JSON.stringify(BF.build(JSON.parse(JSON.stringify(x)))) === JSON.stringify(b), html: BF.cardHTML(b, "", x) }); }),
           stamps: (d.stamps || []).map(([m, day, live, now]) => BF.stamp(m, QG.dayOf(day), live ? new Date(live) : null, LV.session(m, new Date(now)), (t) => LV.zone(m, t).abbr)),
           heads: (d.heads || []).map((r) => BF.headline(r)) };
+} else if (mode === "cards") {
+  // functions of the tabs Trade, 1 year, Company and Score and of the maths page by name: [["SIMPLE", "check", [arguments]], ...]
+  global.window.SITE = { isNum: (x) => typeof x === "number" && isFinite(x), esc: (x) => String(x == null ? "" : x), pct: (x, n = 1) => (typeof x === "number" && isFinite(x) ? (x * 100).toFixed(n) + "%" : "–"), growthOn: () => false };
+  global.window.PLAIN = { term: (k, pro, plain) => global.window.L(pro, plain || pro) };
+  for (const f of ["pagecore", "metrics", "fees", "simcore", "sellcore", "words", "simple", "sim", "invest", "pro", "equations", "school"]) { const m = require(path.join(__dirname, `../../site/${f}.js`)); if (f === "metrics") global.window.METRICS = m; if (f === "fees") global.window.FEES = m; if (f === "sellcore") global.window.SELLCORE = m; if (f === "pagecore") global.window.PAGECORE = m; }
+  out = d.map(([o, f, a]) => { const r = o.split(".").reduce((x, k) => x[k], global.window)[f](...(a || [])); return r === undefined ? null : r; });
 } else if (mode === "rng") {
   const R = SIM.makeRng(d.seed), u = [], z = [], t = [], p = [];
   for (let i = 0; i < d.n; i++) { u.push(R()); z.push(R.normal()); t.push(R.t(d.nu)); p.push(R.poisson(d.lam)); }

@@ -19,11 +19,12 @@
   const LS = window.LIVESCORE;
   let GRADES = null;                                    // the closing scores' file: also the test results and the market's state
 
-  function account() {
+  // before the reader has typed anything: an amount in the currency of the share on show
+  function account(r) {
     let a = {};
     try { a = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (e) { a = {}; }
-    return { amount: isNum(a.amount) && a.amount > 0 ? a.amount : 10000, currency: a.currency === "HKD" ? "HKD" : "USD",
-             riskPct: isNum(a.riskPct) && a.riskPct > 0 && a.riskPct <= 0.05 ? a.riskPct : 0.01 };
+    const cur = a.currency === "HKD" || a.currency === "USD" ? a.currency : r && r.currency === "HKD" ? "HKD" : "USD";
+    return { amount: isNum(a.amount) && a.amount > 0 ? a.amount : cur === "HKD" ? 100000 : 10000, currency: cur, riskPct: isNum(a.riskPct) && a.riskPct > 0 && a.riskPct <= 0.05 ? a.riskPct : 0.01 };
   }
   function saveAccount(a) { try { localStorage.setItem(KEY, JSON.stringify(a)); } catch (e) { /* private mode */ } }
   // the closing scores and one market's live ones (or both markets')
@@ -84,24 +85,32 @@
   };
   const both = (pair) => L(esc(pair[0]), esc(pair[1]));
 
-  function sizeHTML(g, r, row) {
-    const a = account(), QG = window.QUICKGRADE, p = g.plan, gap = isNum(row.od.rs) ? Math.max(1, -row.od.rs / (1 - p.stop / p.entry)) : 1;
+  function sizeText(g, r, row) {
+    const a = account(r), QG = window.QUICKGRADE, p = g.plan, gap = isNum(row.od.rs) ? Math.max(1, -row.od.rs / (1 - p.stop / p.entry)) : 1;
     const z = QG.size(g, r, { amount: a.amount, currency: a.currency, riskPct: a.riskPct }, gap);
     const c = r.currency;
     if (!z) return "";
     const from = a.currency === "USD" ? "US dollars" : "HK dollars", lot = z.lot > 1;
     const fx = c !== a.currency ? [`; ${from} converted at the HKD peg, 7.8 per USD`, `; your ${from} turned into ${c === "HKD" ? "HK dollars" : "US dollars"} at the fixed rate of 7.8 HK dollars per US dollar`] : ["", ""];
     const sh = `<b>${num(z.shares)} shares</b>${lot ? ` (${num(z.lots)} board lot${z.lots === 1 ? "" : "s"} of ${num(z.lot)})` : ""}`, u = lot ? "board lot" : "share", one = `${c} ${num(z.oneLotRisk)}`, bud = `${c} ${num(z.budget)}`;
+    // how much money one share or one lot needs: enough for the risk limit, and enough to pay for it
+    const lotCost = z.lot * p.entry * (1 + g.cost.buy), need = Math.max(z.oneLotRisk / a.riskPct, lotCost) * (z.accountLocal > 0 ? a.amount / z.accountLocal : 1), mag = Math.pow(10, Math.max(0, Math.floor(Math.log10(need)) - 2));
+    const enough = `${a.currency} ${num(Math.ceil(need / mag) * mag)}`, buys = `${lot ? `One lot (${num(z.lot)} shares)` : "One share"} costs about ${c} ${num(lotCost)}`;
     const res = z.shares > 0
       ? L(`Buy ${sh} for about ${c} ${num(z.notional)}. Loss at ${z.gap > 1.005 ? `a clean stop: about ${c} ${num(z.riskClean)}; at the average past stop fill including gaps (${z.gap.toFixed(2)}× the planned loss)` : "the stop"}: about <b>${c} ${num(z.risk)}</b> (risk budget: ${bud}, ${pct(a.riskPct, 1)} of the account${fx[0]})${z.cashCapped ? ". Available cash, not the risk budget, is the binding constraint" : ""}.`,
           `Buy ${sh} for about ${c} ${num(z.notional)}. If it sells at your stop, you lose about ${z.gap > 1.005 ? `${c} ${num(z.riskClean)}. In the past, prices sometimes jumped past the stop, so an average stopped trade lost ${z.gap.toFixed(2)}× as much: about <b>${c} ${num(z.risk)}</b>` : `<b>${c} ${num(z.risk)}</b>`} (your limit: ${bud}, ${pct(a.riskPct, 1)} of the account${fx[1]})${z.cashCapped ? ". The size is set by how much cash you have, not by your risk limit" : ""}.`)
-      : L(`<b>No whole ${u} fits the risk budget</b>: one ${lot ? `lot (${num(z.lot)} shares)` : "share"} risks about ${one}, above the budget of ${bud}.`,
-          `<b>Not even one ${u} fits</b>: one ${lot ? `lot (${num(z.lot)} shares)` : "share"} could lose about ${one}, more than your limit of ${bud}.`);
-    return `<div class="controls fee-in qt-acc">
-        <label>${L("Account size", "How much money you trade with")}<input data-qa="amount" type="number" min="0" step="1000" value="${a.amount}"></label>
+      : !(z.oneLotRisk > z.budget) ? L(`<b>The account does not cover one ${u}.</b> ${buys}, so it needs about <b>${enough}</b>.`, `<b>Your money is not enough for one ${u}.</b> ${buys}, so you would need about <b>${enough}</b> to trade with.`)
+      : L(`<b>No whole ${u} fits the risk budget</b>: one ${lot ? `lot (${num(z.lot)} shares)` : "share"} risks about ${one}, above the budget of ${bud}. ${buys}; at ${pct(a.riskPct, 1)} risk per trade it needs an account of about <b>${enough}</b>.`,
+          `<b>Not even one ${u} fits</b>: one ${lot ? `lot (${num(z.lot)} shares)` : "share"} could lose about ${one}, more than your limit of ${bud}. ${buys}. To keep the loss at ${pct(a.riskPct, 1)} of your money, you would need about <b>${enough}</b> to trade with.`);
+    return `${res} ${L("A large gap through the stop (overnight news) can still cause a larger loss.", "A big jump past the stop (for example after overnight news) can still lose more than this.")}`;
+  }
+  function sizeHTML(g, r, row) {
+    const a = account(r), text = sizeText(g, r, row);
+    return !text ? "" : `<div class="controls fee-in qt-acc">
+        <label>${L("Account size", "How much money you trade with")}<input data-qa="amount" type="number" min="1" step="1000" value="${a.amount}"></label>
         <label>${L("Currency", "In")}<select data-qa="currency"><option value="USD" ${a.currency === "USD" ? "selected" : ""}>US dollars</option><option value="HKD" ${a.currency === "HKD" ? "selected" : ""}>HK dollars</option></select></label>
         <label>${L("Risk per trade (% of account)", "The most you accept to lose per trade (%)")}<input data-qa="risk" type="number" min="0.1" max="5" step="0.1" value="${+(a.riskPct * 100).toFixed(2)}"></label></div>
-      <p class="small">${res} ${L("A large gap through the stop (overnight news) can still cause a larger loss.", "A big jump past the stop (for example after overnight news) can still lose more than this.")}</p>`;
+      <p class="small qt-res">${text}</p>`;
   }
 
   // the one quick-trade rating in the page header: score, label, and the question it answers
@@ -374,6 +383,7 @@
   // the page's header and its short answers show this score too; row(r) fills them again when they are drawn later than the card
   let HEAD = null;
   const row = (r) => { if (HEAD && HEAD.id === r.id) HEAD.fill(); };
+  const now = (r) => (HEAD && HEAD.id === r.id ? { label: HEAD.g.label, score: HEAD.g.score, net: HEAD.g.net } : null);      // null until the card has been drawn
   async function render(el, r) {
     if (!el || !window.QUICKGRADE || !r || r.is_etf === undefined) return;
     const QG = window.QUICKGRADE, FE = window.FEES, title = `<h2>⚡ ${L("Quick-trade check", "Quick-trade check")}</h2>`;
@@ -410,12 +420,16 @@
           `What is happening now: ${kb}. It could rise to ${v(p.t1)}–${v(p.target)} (${up[0]} to ${up[1]}) within 5 trading days; the chance of getting there before the stop is ${pct(od.p1, 0)} for the lower price and ${pct(od.pt, 0)} for the higher one. Sell at ${v(p.stop)} (${pct(p.stop / p.entry - 1, 1, true)}) to limit the loss. Average result after costs: ${pct(g.net, 2, true)}. Details: ${link}.`);
       }
       };
-      HEAD = { id: r.id, fill }; fill();
+      HEAD = { id: r.id, fill, g }; fill();
+      document.dispatchEvent(new CustomEvent("qt:score", { detail: { id: r.id } }));      // for the cards that show this score too
       const box = el.querySelector(".qt-size");
       const bindAcc = () => box.querySelectorAll("[data-qa]").forEach((i) => { i.onchange = () => {
-        const a = account(), v = (k) => box.querySelector(`[data-qa="${k}"]`);
-        a.amount = Math.max(0, parseFloat(v("amount").value) || 0); a.currency = v("currency").value; a.riskPct = Math.min(0.05, Math.max(0.001, (parseFloat(v("risk").value) || 1) / 100));
-        saveAccount(a); box.innerHTML = sizeHTML(g, r, row); bindAcc();
+        // a value outside the limits stays in its box, with a message; the sum goes on with the value before it
+        const a = account(r), k = i.dataset.qa, F = window.SIMPLE.field;
+        if (k === "currency") a.currency = i.value;
+        else if (k === "amount") { const q = F(i, { min: 1, max: 1e10, keep: `${a.currency} ${num(a.amount)}` }); if (!q.ok) return; a.amount = q.v; }
+        else { const q = F(i, { min: 0.1, max: 5, unit: "%", keep: `${+(a.riskPct * 100).toFixed(2)}%` }); if (!q.ok) return; a.riskPct = q.v / 100; }
+        saveAccount(a); box.querySelector(".qt-res").innerHTML = sizeText(g, r, row);
       }; });
       bindAcc();
       return true;
@@ -424,9 +438,11 @@
     const again = () => {
       const a = document.activeElement;
       if (a && el.contains(a) && a.matches("input, select, textarea")) { a.addEventListener("blur", () => setTimeout(again, 0), { once: true }); return; }
-      const key = (x) => ((x.querySelector("summary") || {}).textContent || "").trim(), open = new Set([...el.querySelectorAll("details")].filter((x) => x.open).map(key));
+      const key = (x) => ((x.querySelector("summary") || {}).textContent || "").replace(/ \(if [^)]*\)/g, "").trim(), open = new Set([...el.querySelectorAll("details")].filter((x) => x.open).map(key));
+      const bad = [...el.querySelectorAll("[data-qa][aria-invalid]")].map((x) => [x.dataset.qa, x.value]);      // refused, still in their boxes
       draw();
       el.querySelectorAll("details").forEach((x) => { if (open.has(key(x))) x.open = true; });
+      bad.forEach(([k, v]) => { const i = el.querySelector(`[data-qa="${k}"]`); if (i) { i.value = v; i.onchange(); } });
     };
     draw();
     if (el._qtLive) el._qtLive();
@@ -438,9 +454,9 @@
     });
     // the reader's trading costs (Short-term outlook) change the score: redraw
     if (el._qtFees) document.removeEventListener("fees:change", el._qtFees);
-    el._qtFees = (e) => { if (!e.detail || e.detail.market === r.market) { if (!draw()) document.removeEventListener("fees:change", el._qtFees); } };
+    el._qtFees = (e) => { if (!e.detail || e.detail.market === r.market) { if (!document.body.contains(el)) document.removeEventListener("fees:change", el._qtFees); else again(); } };
     document.addEventListener("fees:change", el._qtFees);
   }
 
-  window.QTUI = { exBits, render, row, priced, grades, lowBits, lowMark, methodHTML, day, LABEL };
+  window.QTUI = { exBits, render, row, now, account, priced, grades, lowBits, lowMark, methodHTML, day, LABEL };
 })();

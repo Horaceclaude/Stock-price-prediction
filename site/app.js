@@ -343,9 +343,10 @@
   }
 
   // ---------------------------------------------------------------- fan chart
-  function fanChart(el, fan, price, ccy, fmtP) {
+  // it starts from the last official close, the price the nightly forecast knows (day: its date)
+  function fanChart(el, fan, price, ccy, fmtP, day) {
     fmtP = fmtP || ((v) => num(v, 2));     // a price with the stock's own decimals
-    const W = 720, H = 320, ml = 70, mr = 18, mt = 14, mb = 38;
+    const W = Math.round(Math.max(290, Math.min(720, el.clientWidth || 720))), slim = W < 560, H = slim ? 270 : 320, ml = slim ? 46 : 70, mr = slim ? 6 : 18, mt = 14, mb = 38;      // as wide as its place, so the letters keep their size on a phone
     const pts = [{ day: 0, q25: price, q50: price, q100: price, q250: price, q500: price, q750: price, q900: price, q950: price, q975: price }].concat(fan);
     const lo = Math.min(...pts.map((p) => p.q25), price) * 0.97, hi = Math.max(...pts.map((p) => p.q975), price) * 1.03;
     const x = (d) => ml + (d / 252) * (W - ml - mr), y = (v) => mt + (1 - (v - lo) / (hi - lo)) * (H - mt - mb);
@@ -357,7 +358,7 @@
     el.innerHTML = `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" role="img"${L.attr("aria-label", "1-year price forecast: fan chart of the simulated distribution", "Chart of the possible prices over the next year: darker bands are more likely")}>
       ${ticks.map((v) => `<line x1="${ml}" x2="${W - mr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--border)" stroke-width="1"/>
         <text x="${ml - 8}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="var(--text-secondary)">${num(v, v < 10 ? 2 : 0)}</text>`).join("")}
-      ${months.map((m) => `<text x="${x(m * 21)}" y="${H - 12}" text-anchor="${m === months[months.length - 1] ? "end" : "middle"}" font-size="12" fill="var(--text-secondary)">${m === 0 ? "Today" : L.svg("+" + m + "m", m + " months")}</text>`).join("")}
+      ${months.map((m) => `<text x="${x(m * 21)}" y="${H - 12}" text-anchor="${m === months[months.length - 1] ? "end" : "middle"}" font-size="12" fill="var(--text-secondary)">${m === 0 ? "Last close" : L.svg("+" + m + "m", m + (slim ? " mo." : " months"))}</text>`).join("")}
       <polygon points="${area("q25", "q975")}" fill="var(--band-95)" stroke="var(--surface-1)" stroke-width="1"/>
       <polygon points="${area("q100", "q900")}" fill="var(--band-80)" stroke="var(--surface-1)" stroke-width="1"/>
       <polygon points="${area("q250", "q750")}" fill="var(--band-50)" stroke="var(--surface-1)" stroke-width="1"/>
@@ -369,7 +370,7 @@
     </svg><div class="tooltip"></div></div>
     <div class="legend"><span><i style="background:var(--median);height:3px"></i>${L("Median path", "Middle path")}</span><span><i style="background:var(--band-50)"></i>${L("50% interval", "50% range: half of the simulated futures")}</span>
       <span><i style="background:var(--band-80)"></i>${L("80% interval", "80% range: 8 out of 10 futures")}</span><span><i style="background:var(--band-95)"></i>${L("95% interval", "95% range: 19 out of 20 futures")}</span>
-      <span><i style="background:none;border-top:2px dashed var(--ref-line);height:0"></i>${L("Current price", "Today's price")} ${money(price, ccy)}</span></div>`;
+      <span><i style="background:none;border-top:2px dashed var(--ref-line);height:0"></i>${L("Last close", "Last closing price")}${day ? `, ${esc(day)}:` : ""} ${money(price, ccy)}</span></div>`;
     const svg = el.querySelector("svg"), tip = el.querySelector(".tooltip"), xh = el.querySelector(".xh");
     svg.addEventListener("mousemove", (ev) => {
       const r = svg.getBoundingClientRect(), sx = (ev.clientX - r.left) / r.width * W;
@@ -377,7 +378,7 @@
       pts.forEach((p) => { if (Math.abs(x(p.day) - sx) < Math.abs(x(best.day) - sx)) best = p; });
       xh.setAttribute("x1", x(best.day)); xh.setAttribute("x2", x(best.day)); xh.style.display = "";
       const mo = Math.round(best.day / 21);
-      tip.innerHTML = `<b>${best.day === 0 ? "Today" : L("Month " + mo, "In " + mo + " month" + (mo === 1 ? "" : "s"))}</b><br>${L("Median", "Middle")} ${money(best.q500, ccy)}
+      tip.innerHTML = `<b>${best.day === 0 ? "Last close" : L("Month " + mo, "In " + mo + " month" + (mo === 1 ? "" : "s"))}</b><br>${L("Median", "Middle")} ${money(best.q500, ccy)}
         <br>50%: ${num(best.q250)} – ${num(best.q750)}<br>80%: ${num(best.q100)} – ${num(best.q900)}<br>95%: ${num(best.q25)} – ${num(best.q975)}`;
       tip.style.display = "block";
       const px = x(best.day) / W * r.width;
@@ -389,31 +390,6 @@
     const p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
     return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
   }
-
-  // ---------------------------------------------------------------- sizing (mirrors engine/equations/sizing.py)
-  function positionSize(si, sc, profileName, portfolio) {
-    const p = sc.sizing.profiles[profileName];
-    const den = si.sigma2 + Math.max(si.param_var, 0);
-    const full = den > 0 ? si.mu_excess / den : 0;
-    const rf = sc.sizing.rating_factor !== undefined ? sc.sizing.rating_factor : (sc.sizing.allowed ? 1 : 0);
-    const lim = { kelly: full * p.kelly_fraction * Math.min(Math.max(sc.confidence_multiplier, 0), 1) * rf, concentration_cap: p.max_weight };
-    if (si.es99 > 0) lim.expected_shortfall_cap = p.es_budget / si.es99;
-    if (si.adv_value > 0 && portfolio > 0) lim.liquidity_cap = sc.sizing.liquidity_share_of_adv * si.adv_value / portfolio;
-    let binding = Object.keys(lim).reduce((a, b) => lim[a] <= lim[b] ? a : b);
-    let w = Math.max(0, lim[binding]);
-    if (!sc.sizing.allowed) { w = 0; binding = "rating_not_buy"; } else if (full <= 0) binding = "expected_return_below_cash";
-    const lot = Math.max(si.lot_size || 1, 1), lots = Math.floor(w * portfolio / (si.price * lot));
-    const shares = lots * lot;
-    return { full, w, binding, lim, shares, lots, amount: shares * si.price, actual: portfolio > 0 ? shares * si.price / portfolio : 0 };
-  }
-  const BINDING_TEXT = {      // [Pro, Plain]
-    kelly: ["the Kelly fraction (expected excess return relative to risk, Eq 61)", "the Kelly formula (expected gain compared with risk, Eq 61)"],
-    concentration_cap: ["the concentration cap of this risk profile", "the most this risk profile allows in one stock"],
-    expected_shortfall_cap: ["the expected-shortfall budget (Eq 62): a 1-in-100 bad year must not cost more than the profile's risk budget", "the very-bad-year limit (Eq 62): a 1-in-100 bad year must not cost more than this risk profile allows"],
-    liquidity_cap: ["liquidity: at most 2% of the stock's average daily turnover", "trading size: at most 2% of what is traded in it on an average day, so your order doesn't move the price"],
-    rating_not_buy: ["a rating of Reduce or Avoid", "the rating is Reduce or Avoid"],
-    expected_return_below_cash: ["an expected return that does not exceed cash after transaction costs", "the expected return does not beat cash after trading costs"],
-  };
 
   // ---------------------------------------------------------------- equation value formatting
   const PCT = new Set([1, 5, 9, 16, 17, 18, 19, 20, 21, 22, 24, 27, 28, 29, 35, 36, 37, 39, 40, 41, 42, 43, 45, 46, 47, 48, 51, 55, 79, 80, 81]);
@@ -723,11 +699,17 @@
     },
     year(el, me) {
       const { r } = me, sc = r.scorecard, fc = r.forecast, ccy = r.currency, qn = fc.price_quantiles;
+      const SI = window.SIMPLE, closeDay = SI.longDay(r.price_date), mx = SI.mix(r), loss = (v) => (v > 0 ? pct(v, 0) : L("none", "none"));
+      // the amount and the risk choice are kept in this browser, one amount per currency
+      const KEEP = "size:" + ccy; let kept = {};
+      try { kept = JSON.parse(localStorage.getItem(KEEP) || "{}") || {}; } catch (e) { kept = {}; }
+      let pv = isNum(kept.pv) && kept.pv > 0 && kept.pv <= 1e12 ? kept.pv : 100000, from = SI.lastClose(r);
+      const prof0 = sc.sizing.profiles[kept.prof] ? kept.prof : "balanced";
       el.innerHTML = `<div class="grid g2">
         <div class="card" id="year-card"><h2>${L("1-year forecast", "The next year")}</h2>
           <div class="grid g4" style="grid-template-columns:repeat(2,1fr)">
             <div class="stat"><div class="label">${T("expected_return", "Expected total return", "Average expected result (with dividends)")} ${TOTAL_BADGE}</div><div class="value ${cls(fc.expected_total_return)}">${pct(fc.expected_total_return, 1, true)}</div><div class="muted small">${L("price", "price change")} ${pct(fc.expected_price_return, 1, true)} + ${T("dividend", "dividend yield", "dividends")} (${pct(fc.dividend_yield, 1)})</div></div>
-            <div class="stat"><div class="label">${T("median_price", "Median target price", "Middle price in a year")} ${PRICE_BADGE}</div><div class="value">${pxf(r, qn["0.5"])}</div><div class="muted small">${pct(qn["0.5"] / r.price - 1, 1, true)} ${L("vs current price", "compared with today")}</div></div>
+            <div class="stat"><div class="label">${T("median_price", "Median target price", "Middle price in a year")} ${PRICE_BADGE}</div><div class="value">${pxf(r, qn["0.5"])}</div><div class="muted small">${pct(qn["0.5"] / r.price - 1, 1, true)} ${L(`vs the last close (${esc(closeDay)})`, `compared with the last closing price (${esc(closeDay)})`)}</div></div>
             <div class="stat"><div class="label">${L("Probability of a higher price", "Chance the price is higher in a year")} ${PRICE_BADGE}</div><div class="value">${pct(fc.prob_price_up, 0)}</div></div>
             <div class="stat"><div class="label">${L("Probability of outperforming", "Chance of doing better than")} ${T("cash", "cash", "a safe deposit")} (${pct(fc.risk_free, 1)}) ${TOTAL_BADGE}</div><div class="value">${pct(fc.prob_beat_cash, 0)}</div></div>
           </div>
@@ -736,16 +718,16 @@
             <tr><td>${L("80% interval", "80% likely (8 in 10 futures)")}</td><td class="num">${pxf(r, qn["0.1"])}</td><td class="num">${pxf(r, qn["0.9"])}</td></tr>
             <tr><td>${L("95% interval", "95% likely (19 in 20 futures)")}</td><td class="num">${pxf(r, qn["0.025"])}</td><td class="num">${pxf(r, qn["0.975"])}</td></tr>
           </tbody></table>
-          ${L.p(`Downside ${TOTAL_BADGE}: ${T("var", "95% VaR (1-in-20 loss)")} ${pct(fc.var_95, 0)}, ${T("es", "99% expected shortfall (1-in-100 average loss)")} ${pct(fc.es_99, 0)}. ${T("volatility", "Volatility")} (total) ${pct(fc.volatility.sigma_1y, 0)} a year.`,
-            `Bad year ${TOTAL_BADGE}: ${T("var", "1-in-20 loss")} ${pct(fc.var_95, 0)}, ${T("es", "1-in-100 average loss")} ${pct(fc.es_99, 0)}. ${T("volatility", "Volatility", "Swings")} (total, all price moves) ${pct(fc.volatility.sigma_1y, 0)} a year.`, "small muted")}
+          ${L.p(`Downside ${TOTAL_BADGE}: ${T("var", "95% VaR (1-in-20 loss)")} ${loss(fc.var_95)}, ${T("es", "99% expected shortfall (1-in-100 average loss)")} ${loss(fc.es_99)}. ${T("volatility", "Volatility")} (total) ${pct(fc.volatility.sigma_1y, 0)} a year.`,
+            `Bad year ${TOTAL_BADGE}: ${T("var", "1-in-20 loss")} ${loss(fc.var_95)}, ${T("es", "1-in-100 average loss")} ${loss(fc.es_99)}. ${T("volatility", "Volatility", "Swings")} (total, all price moves) ${pct(fc.volatility.sigma_1y, 0)} a year.`, "small muted")}
           ${L.p(`<b>Price only</b>: capital return excluding dividends. <b>Total return</b>: price change plus dividends${isNum(fc.dividend_yield) && fc.dividend_yield > 0 ? ` (yield about ${pct(fc.dividend_yield, 1)} a year)` : ""}. These are 12-month intervals; the fair value below is a multi-year estimate, so the two can differ widely.`,
             `<b>Price only</b>: the share price alone. <b>Total return</b>: the price change plus the dividends paid on the way${isNum(fc.dividend_yield) && fc.dividend_yield > 0 ? ` (about ${pct(fc.dividend_yield, 1)} a year here)` : ""}. These are 12-month ranges; the fair value below is a many-year estimate, so the two can be far apart.`, "small muted")}
         </div>
         <div class="card" id="size-card"><h2>${L("Position size", "How much to buy?")}</h2>
           <div class="controls">
-            <label>${L("Portfolio value", "All the money you invest")} (${esc(ccy)})<input id="pv" type="number" min="0" step="1000" value="100000"></label>
+            <label>${L("Portfolio value", "All the money you invest")} (${esc(ccy)})<input id="pv" type="number" min="1" step="1000" value="${pv}"></label>
             <label>${T("holding_period", "Holding period", "How long you'll keep it")}<select id="hz">${["1", "3", "5", "21", "252"].filter((h) => (r.sizing_by_horizon || { "252": 1 })[h]).map((h) => `<option value="${h}" ${h === "252" ? "selected" : ""}>${window.INVEST.HORIZON_NAME[h]}</option>`).join("")}</select></label>
-            <label>${T("risk_profile", "Risk profile")}<select id="prof">${Object.keys(sc.sizing.profiles).map((k) => `<option value="${k}" ${k === "balanced" ? "selected" : ""}>${PROFILE_NAMES[k]}</option>`).join("")}</select></label>
+            <label>${T("risk_profile", "Risk profile")}<select id="prof">${Object.keys(sc.sizing.profiles).map((k) => `<option value="${k}" ${k === prof0 ? "selected" : ""}>${PROFILE_NAMES[k]}</option>`).join("")}</select></label>
           </div>
           <div id="sizeout"></div>
           ${L.p(`Rationale: more capital goes to securities with a higher expected return relative to risk, but one very bad year in this position must not materially damage the ${T("portfolio", "portfolio")}, and the position never exceeds a fixed share of it, so the portfolio stays ${T("diversification", "diversified")}.`,
@@ -764,46 +746,32 @@
             "Start with the return investors normally demand for this much risk, then adjust it by each model's opinion, but only as much as that kind of opinion has proven reliable in the past.", "small")}
           <table class="small"><tbody>
             <tr><td>${L(`Required return (CAPM${r.is_etf ? ", with the fund's own beta" : " + country risk premium"}, Eq 16${r.is_etf ? "" : ", 41"})`, `Return investors normally ask for (${r.is_etf ? "from how strongly the fund follows the market" : "from its market risk and its country"}, Eq 16${r.is_etf ? "" : ", 41"})`)}</td><td class="num">${pct(fc.prior_expected_return, 2)}</td></tr>
+            ${isNum(mx.prior) ? `<tr><td>${L("The same as a median log return (less half the variance)", "The same as a middle result (half of the swings squared taken off)")}</td><td class="num">${pct(mx.prior, 2, true)}</td></tr>` : ""}
             ${r.is_etf ? `<tr><td>${L("Cross-sectional model alpha", "The stock-ranking model's opinion")}</td><td class="num muted">${L("not used for ETFs", "not used for funds")}</td></tr>` : `<tr><td>${L("Cross-sectional model alpha (Eq 53–56)", "The stock-ranking model's opinion (Eq 53–56)")}</td><td class="num ${cls(fc.alpha_cross_sectional)}">${pct(fc.alpha_cross_sectional, 2, true)}</td></tr>`}
-            <tr><td>${L("Posterior expected log return (Black-Litterman, Eq 31)", "The final mix of all opinions (Eq 31)")}</td><td class="num">${pct(fc.posterior_log_mean, 2, true)}</td></tr>
-            ${Object.entries(fc.view_weights || {}).map(([k, v]) => { const n = { "prior": ["prior (required return)", "the normal required return"], "ARIMA time series": ["ARIMA time series", "the pattern model of its past returns"], "cross-sectional model": ["cross-sectional model", "the stock-ranking model"] }[k] || [k, k];
+            ${mx.weights.map(([k, v]) => { const n = { "prior": ["prior (required return)", "the normal required return"], "ARIMA time series": ["ARIMA time series", "the pattern model of its past returns"], "cross-sectional model": ["cross-sectional model", "the stock-ranking model"] }[k] || [k, k];
               return `<tr><td class="muted">${L(`Weight: ${esc(n[0])}`, `How much it counts: ${esc(n[1])}`)}</td><td class="num">${pct(v, 1)}</td></tr>`; }).join("")}
+            <tr><td>${L("Posterior median log return (Black-Litterman, Eq 31)", "The mix of all opinions: the middle result (Eq 31)")}</td><td class="num">${pct(mx.post, 2, true)}</td></tr>
+            ${isNum(mx.half) ? `<tr><td>${L(`Plus half the variance (½ × ${pct(mx.sigma, 1)}²)`, `Plus half of the swings squared (½ × ${pct(mx.sigma, 1)}²)`)}</td><td class="num">${pct(mx.half, 2, true)}</td></tr>` : ""}
+            <tr><td><b>${L("Expected total return (e^sum − 1): the figure at the top", "Average expected result, as an ordinary percentage (e^sum − 1): the number at the top")}</b></td><td class="num ${cls(mx.total)}"><b>${pct(mx.total, 1, true)}</b></td></tr>
           </tbody></table>
+          ${L.p("The views are combined as median (log) returns. The mean is higher than the median because a few very good years pull it up; adding half the variance makes that step.", "The opinions are mixed as middle results. The average is higher than the middle, because a few very good years pull it up: adding half of the swings squared makes that step.", "small")}
+          ${isNum(mx.merged) ? L.p(`Funds: the stock-ranking model has no view, so the weight reserved for it (${pct(mx.merged, 1)}) stays on the required return and is included there.`, `For funds, the stock-ranking model has no opinion. The part kept for it (${pct(mx.merged, 1)}) stays with the normal required return and is counted there.`, "small muted") : ""}
           ${L.p("Each view's weight derives from its out-of-sample forecasting performance in this market. A weight near zero means the evidence did not support it.",
             "How much each opinion counts comes from how well that kind of forecast did on data it had never seen, in this market. Close to zero means the evidence didn't support it.", "small muted")}
         </div>`;
-      fanChart(el.querySelector("#fan"), fc.fan, r.price, ccy, (v) => window.METRICS.price(r, v));
-    const upd = () => {
-      const pv = parseFloat(document.getElementById("pv").value) || 0, prof = document.getElementById("prof").value;
-      const hz = (document.getElementById("hz") || {}).value || "252";
-      const si = Object.assign({}, r.sizing_inputs, (r.sizing_by_horizon || {})[hz] || {});
-      const s = positionSize(si, sc, prof, pv);
-      const stH = hz === "252" ? null : ((r.short_term || {}).horizons || {})[hz];
-      // after the reader's trading costs, on this position's size (site/fees.js; defaults = the nightly run's)
-      const fx = window.FEES ? window.FEES.afterCosts(r, hz, Object.assign({}, window.FEES.get(r), { position: Math.max(1, s.amount) })) : null;
-      const expRet = fx && isNum(fx.net) ? fx.net : stH ? stH.expected_net : fc.expected_total_return - (fc.round_trip_cost || 0);
-      const badLoss = stH ? stH.es_99 : fc.es_99;
-      const BT = BINDING_TEXT[s.binding] || ["the target is zero", "the target is zero"], hzn = esc(window.INVEST.HORIZON_NAME[hz].toLowerCase()), lot = r.board_lot > 1;
-      document.getElementById("sizeout").innerHTML = s.shares > 0 ? `
-        <div class="grid g4" style="grid-template-columns:repeat(3,1fr)">
-          <div class="stat"><div class="label">${L("Quantity", "Buy")}</div><div class="value">${s.shares.toLocaleString()} shares</div>${lot ? `<div class="muted small">${s.lots} ${L("board lots", "lots")} × ${r.board_lot}</div>` : ""}</div>
-          <div class="stat"><div class="label">${L("Notional", "Amount")}</div><div class="value">${money(s.amount, ccy, 0)}</div></div>
-          <div class="stat"><div class="label">${L("Portfolio weight", "Share of your money")}</div><div class="value">${pct(s.actual, 1)}</div></div></div>
-        ${L.p(`Binding constraint: ${BT[0]}. Full Kelly weight: ${pct(s.full, 0)}; target weight after caps: ${pct(s.w, 1)}.${sc.rating === "Hold" ? " Rated Hold: the size is halved, and it should be held only within a diversified portfolio." : ""}`,
-          `Limited by ${BT[1]}. The full Kelly formula would say ${pct(s.full, 0)}; after the limits, the target is ${pct(s.w, 1)}.${sc.rating === "Hold" ? " Rated Hold, so the size is halved: buy it only as part of a spread-out portfolio." : ""}`, "small")}
-        ${L.p(`Expected P&L on this position over ${hzn}, net of transaction costs: <b class="${cls(expRet)}">${money(s.amount * expRet, ccy, 0)}</b>; in a 1-in-100 adverse scenario the loss could be about ${money(s.amount * badLoss, ccy, 0)}.`,
-          `Average expected gain on this position over ${hzn}, after trading costs: <b class="${cls(expRet)}">${money(s.amount * expRet, ccy, 0)}</b>. In a very bad case (1 in 100) it could lose about ${money(s.amount * badLoss, ccy, 0)}.`, "small")}`
-        : `<div class="stat"><div class="value">0 shares</div></div>${(() => {
-            const small = s.w > 0, unit = lot ? "board lot" : "share", one = money(si.price * Math.max(r.board_lot, 1), ccy, 0), amt = money(s.w * pv, ccy, 0), w = pct(s.w, 1), neg = !sc.sizing.allowed && (sc.rating === "Reduce" || sc.rating === "Avoid");
-            return L.p((small ? `The target allocation of ${amt} (${w} of the portfolio, constrained by ${BT[0]}) is below one ${unit} (${one}), so no purchase.` : `No purchase indicated: ${BT[0]}.`) + (neg ? " For an existing holding, the model's view is negative." : ""),
-              (small ? `The suggested amount, ${amt} (${w} of your money, limited by ${BT[1]}), is less than one ${unit} (${one}), so buy nothing.` : `No purchase suggested: ${BT[1]}.`) + (neg ? " If you already own it, the model's view is negative." : ""), "small");
-          })()}`;
-    };
-    document.getElementById("pv").oninput = upd; document.getElementById("prof").onchange = upd;
-    if (document.getElementById("hz")) document.getElementById("hz").onchange = upd;
-    const updFees = (e) => { if (!document.getElementById("sizeout")) { document.removeEventListener("fees:change", updFees); return; } if (!e.detail || e.detail.market === r.market) upd(); };
-    document.addEventListener("fees:change", updFees);
-    upd();
+      const fan = () => fanChart(el.querySelector("#fan"), fc.fan, r.price, ccy, (v) => window.METRICS.price(r, v), closeDay);
+      fan(); SI.onWidth(el.querySelector("#fan"), fan);
+      // how much to buy: site/invest.js (sizeHTML); for up to a week together with the quick-trade score
+      const pvBox = el.querySelector("#pv"), prof = el.querySelector("#prof"), hz = el.querySelector("#hz"), out = el.querySelector("#sizeout");
+      const upd = () => { out.innerHTML = window.INVEST.sizeHTML(r, { pv, prof: prof.value, hz: hz ? hz.value : "252", quick: window.QTUI ? window.QTUI.now(r) : null, from }); };
+      const keep = () => { try { localStorage.setItem(KEEP, JSON.stringify({ pv, prof: prof.value })); } catch (e) { /* private mode */ } };
+      const typed = (quiet) => { const q = SI.field(pvBox, { above: 0, max: 1e12, keep: `${ccy} ${pv.toLocaleString()}` }, quiet); if (q.ok) { pv = q.v; keep(); upd(); } };
+      pvBox.oninput = () => typed(true); pvBox.onchange = () => typed(false); prof.onchange = () => { keep(); upd(); };
+      if (hz) hz.onchange = upd;
+      const on = (name, mine) => { const f = (e) => { if (!document.body.contains(out)) { document.removeEventListener(name, f); return; } if (!e.detail || mine(e.detail)) upd(); }; document.addEventListener(name, f); };
+      on("fees:change", (d) => d.market === r.market); on("qt:score", (d) => d.id === r.id);
+      upd();
+      SI.priceNow(r).then((x) => { from = x; if (document.body.contains(out)) upd(); });      // the price in the header, for what a share costs now
     },
     async news(el, me) {
       el.innerHTML = `<div id="news-card"></div><div id="experts-card"></div>`;
@@ -845,6 +813,13 @@
             `Company accounts from: ${esc(r.fundamentals_source || "n/a")}${r.fiscal_year_end ? ", for the business year ending " + esc(r.fiscal_year_end) : ""}${r.reporting_currency && r.reporting_currency !== ccy ? `, written in ${esc(r.reporting_currency)} and converted at ${num(r.fx_reporting_to_trading, 4)}` : ""}.`, "small muted")}
         </div>`}`;
       window.PRO.stockCard(el.querySelector("#pro-card"), r, raw);
+      // the years don't all fit on a phone: the newest one is in view first, the older ones are to the left
+      setTimeout(() => {
+        const t = el.querySelector("#report-card table"), w = t && t.parentElement, h = w && w.previousElementSibling;
+        if (!w || !(w.scrollWidth > w.clientWidth + 1)) return;
+        w.scrollLeft = w.scrollWidth;
+        if (h && h.classList.contains("swipe-hint")) h.innerHTML = "← Swipe the table sideways for earlier years";
+      }, 60);
     },
     async score(el, me) {
       const { r, raw } = me, sc = r.scorecard, ccy = r.currency, mm = await loadMarket(r.market);
@@ -855,7 +830,7 @@
           <div class="bar"><span style="width:${(s.score / s.max * 100).toFixed(1)}%"></span></div>
           <table class="small" style="margin-top:6px"><tbody>${s.criteria.map((c) => {
             const k = window.PLAIN.CRITERIA[c.criterion], d = window.WORDS ? window.WORDS.crit(c.criterion, c.description) : [c.description, c.description];
-            return `<tr><td>${k ? L(esc(k[0]), esc(k[1])) : esc(c.description)}<div class="muted" style="font-size:12px">${L(esc(d[0]), esc(d[1]))}</div></td><td class="num" style="white-space:nowrap">${c.points === null ? `<span class="muted">${L("no data", "no data")}</span>` : num(c.points, 1) + " / " + c.max}</td></tr>`;
+            return `<tr><td>${k ? L(esc(k[0]), esc(k[1])) : esc(c.description)}<div class="muted" style="font-size:12px">${L(esc(d[0]), esc(d[1].replace(/\s*\(Eq [^)]*\)/g, "")))}</div></td><td class="num" style="white-space:nowrap">${c.points === null ? `<span class="muted">${L("no data", "no data")}</span>` : num(c.points, 1) + " / " + c.max}</td></tr>`;
           }).join("")}</tbody></table>`).join("")}
         <p class="small">${Object.entries(window.PLAIN.RATING_PLAIN).map(([k, v]) => `<b>${esc(k)}</b>: ${window.PLAIN.both(v)}`).join("<br>")}</p>
         ${L.p("Rating rules: Strong Buy ≥ 75 with positive expected excess return, ≥ 55% probability of outperforming cash and no red flags; Buy ≥ 60 with positive expected excess return; Hold 45–60; Reduce 30–45; Avoid below 30 (or both distress and manipulation flags).",
@@ -910,10 +885,10 @@
   function equationTable(r, ccy) {
     const cats = [];
     window.EQUATIONS.forEach((e) => { if (!cats.includes(e.c)) cats.push(e.c); });
-    const S = window.SIMPLE;
+    const S = window.SIMPLE, res = S.results(r);
     return cats.map((c) => `<h3>${catName(c)}</h3><table class="small eq-table"><thead><tr><th style="width:34px">#</th><th style="width:34%">${L("Method", "Method (what it checks)")}</th><th>${L(`Result for ${esc(r.symbol)}`, `What it says about ${esc(r.symbol)}`)}</th><th class="num">${L("Value", "Number")}</th></tr></thead><tbody>
       ${window.EQUATIONS.filter((e) => e.c === c).map((e) => {
-        const v = r.equations[String(e.n)] || { status: "not available" };
+        const v = res[String(e.n)] || { status: "not available" };
         const ub = (window.USED_BY || {})[e.n], ubp = (window.USED_BY_PLAIN || {})[e.n] || ub, st = (S.STATUS_TITLE || {})[v.status] || [v.status, v.status];
         return `<tr><td>${e.n}</td><td><b>${L(esc(e.name), esc(e.np || e.name))}</b>${tierTag(e.n)}<div class="muted">${L(esc(e.pro || e.p || ""), esc(e.p || ""))}</div>${ub ? `<div class="small used-by">🏦 ${L(esc(ub), esc(ubp))}</div>` : ""}${lessonLink(e.n, r.id)}<details><summary class="small muted">${L("show the maths", "show the maths")}</summary><div class="mono">${esc(e.f)}</div><div class="small muted">Source: ${esc(e.src)}</div>${v.detail ? `<div class="small muted" style="margin-top:4px">${L("Technical detail:", "The numbers behind it:")}</div>${detailList(v.detail)}` : ""}</details></td>
           <td><span${L.attr("title", st[0], st[1])}>${S.STATUS_ICON[v.status] || ""}</span> ${S.explain(e.n, v, r)}</td><td class="num">${eqValue(e.n, v, ccy)}</td></tr>`;
