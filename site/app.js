@@ -241,7 +241,7 @@
     box.innerHTML = `
       <h1>${L("Stocks and ETFs, scored", "Stocks and funds, best first")}</h1>
       <div id="live-strip" class="small muted" style="min-height:44px"></div>
-      ${seen("introClosed") ? "" : `<div class="card plain intro"><p><b>${L("New here?", "New here?")}</b> ${L("Read the <a href=\"#/learn\">Beginner's guide</a> (10 minutes), or search a ticker above.", "Read the <a href=\"#/learn\">Beginner's guide</a> (10 minutes), or type a share's name in the search box.")}</p><button type="button" class="close" data-close-intro aria-label="Close this message">✕</button></div>`}
+      ${seen("introClosed") ? "" : `<div class="card plain intro"><p><b>${L("New here?", "New here?")}</b> ${L("Read the <a href=\"#/learn\">Beginner's guide</a> (10 minutes), or search a ticker above.", "Start with the <a href=\"#/learn\">Beginner's guide</a> (10 minutes).")}</p><button type="button" class="close" data-close-intro aria-label="Close this message">✕</button></div>`}
       <div class="card" id="home-watch"></div>
       <div class="grid g2">
         <div class="card"><h2>${L("Highest scores, 1-year horizon", "Best 5 scores for the next year")}</h2><div id="top-year">${listHTML(best, { short: true })}</div></div>
@@ -548,6 +548,7 @@
     if (cur && at && at !== cur.tab && document.body.contains(cur.box)) { cur.goTo = id; location.hash = C.stockHref(cur.id, at); return; }
     const el = document.getElementById(id === "top" ? "stock-head" : id);
     if (!el) return;
+    if (el.tagName === "DETAILS") el.open = true;
     for (let d = el.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;
     el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
   }
@@ -973,9 +974,9 @@
         'Being advanced isn\'t the goal in itself: a model only gets a say in the forecasts if it forecasts better on data it had not seen. Every equation links to a lesson that works it out step by step (<a href="#/maths">Learn the maths</a>).', "small")}
       ${L.p("<b>Limitations:</b> no model forecasts prices exactly; free data has gaps (delisted stocks are missing, so backtests of the 1-year ranking model are upward-biased: see survivorship bias on the Track record page; some HK reports can't be parsed). Every gap is disclosed on the stock page rather than filled with assumptions.",
         "<b>What it can't do:</b> no model can predict prices exactly. Free data has gaps: companies that left the stock market are missing, so the past tests of the 1-year model look better than real life (see survivorship bias on the Track record page), and some Hong Kong reports can't be read by the computer. Every gap is shown on the share's page instead of being filled with guesses.", "small muted")}</div>
-      ${cats.map((c, i) => `<div class="card" id="m-c${i}"><h2>${catName(c)}</h2><div class="wide"><table class="small stack"><thead><tr><th>#</th><th>${L("Method", "What it does")}</th><th>${L("Rationale", "Why it is used")}</th><th>${L("Institutional use", "Who uses it")}</th><th>Source</th></tr></thead><tbody>
+      ${cats.map((c, i) => `<details class="card tool" id="m-c${i}"><summary><span class="tool-t"><h2>${catName(c)}</h2><span class="small muted">${((n) => L(`${n} method${n === 1 ? "" : "s"}`, `${n} method${n === 1 ? "" : "s"}`))(window.EQUATIONS.filter((e) => e.c === c).length)}</span></span><span class="btn" aria-hidden="true"><span class="t-open">Open</span><span class="t-close">Close</span></span></summary><div class="card"><table class="small stack"><thead><tr><th>#</th><th>${L("Method", "What it does")}</th><th>${L("Rationale", "Why it is used")}</th><th>${L("Institutional use", "Who uses it")}</th><th>Source</th></tr></thead><tbody>
         ${window.EQUATIONS.filter((e) => e.c === c).map((e) => `<tr><td>${e.n}</td><td><b>${L(esc(e.name), esc(e.np || e.name))}</b>${tierTag(e.n)}<div>${L(esc(e.pro || e.p || ""), esc(e.p || ""))}</div>${lessonLink(e.n, "")}<details><summary class="small muted">${L("show the maths", "show the maths")}</summary><div class="mono">${esc(e.f)}</div></details></td><td>${L(esc(e.why), esc(e.wp || e.why))}</td><td>${L(esc((window.USED_BY || {})[e.n] || ""), esc((window.USED_BY_PLAIN || {})[e.n] || (window.USED_BY || {})[e.n] || ""))}</td><td class="muted">${esc(e.src)}</td></tr>`).join("")}
-      </tbody></table></div></div>`).join("")}`;
+      </tbody></table></div></details>`).join("")}`;
   }
   async function trackPage(box) {
     await Promise.all([loadIndex(), need("year")]);
