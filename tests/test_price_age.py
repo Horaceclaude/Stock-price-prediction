@@ -91,7 +91,8 @@ def test_the_front_page_warns_after_the_close_too_until_the_official_close_is_th
 
 def test_closed_today_is_said_only_when_the_job_has_seen_it_today():
     got = js("""const line = (st, now) => V.marketLine("HK", st, at(now)), no = { no_trading_today: true, updated: "2026-12-23T03:00:00Z" };
-        return [line(no, "2026-12-23T03:05:00Z"), line(no, "2026-12-24T01:00:00Z"), line({ no_trading_today: true }, "2026-12-23T03:05:00Z"), line({ ...no, no_trading_today: false }, "2026-12-23T03:05:00Z")]""")
+        return [line(no, "2026-12-23T03:05:00Z"), line(no, "2026-12-24T01:00:00Z"), line({ no_trading_today: true }, "2026-12-23T03:05:00Z"), line({ ...no, no_trading_today: false }, "2026-12-23T03:05:00Z"),
+        line({ ...no, ok: 0, failed: 561 }, "2026-12-23T03:05:00Z")]""")
     assert "no trading today" in got[0] and not any("no trading today" in x for x in got[1:]) and "opens today" in got[1]
 
 
