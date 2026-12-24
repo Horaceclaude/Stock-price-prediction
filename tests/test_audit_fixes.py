@@ -456,3 +456,14 @@ def test_a_half_day_is_not_thin_trading(tmp_path):
     liq = js("audit", {"liq": [[hk, big, bars(eve, 30)], [us, big, bars(eve, 42)], [hk, big, bars(before, 30)], [us, big, bars(before, 42)], [hk, big, bars(eve, 21)]]}, tmp_path)["liq"]
     assert [q["low"] for q in liq] == [False, False, True, True, True]
     assert liq[0]["empty"] == 0 and liq[2]["empty"] == pytest.approx(36 / 66) and liq[4]["empty"] == pytest.approx(0.3)
+
+
+@needs_node
+def test_a_share_that_nobody_trades_does_not_lead_the_calmest(tmp_path):
+    """HK:4336 and HK:4335 never trade, so their price never moves: with the data of 24 December 2026 they stood first."""
+    row = lambda i, move, usd, net=-0.001: {"id": i, "h": {"1": [net, 0.4, move, 0.01, 0]}, "g3": None if usd is None else {"f": {"usd": usd}}}
+    rows = [row("HK:0700", 0.0216, 885994488), row("HK:4336", 0.00003, 0, 0.0001), row("US:BIL", 0.00014, 1076352944, 0.0001), row("HK:4333", 0.0004, 0), row("HK:3152", 0.00029, 850086), row("US:NEW", 0.01, None)]
+    calm, ratio, exp = js("audit", {"quickorder": [[rows, "calm"], [rows, "ratio"], [rows, "exp"]]}, tmp_path)["quickorder"]
+    assert calm == ["US:BIL", "HK:3152", "US:NEW", "HK:0700", "HK:4336", "HK:4333"]          # an unknown turnover is not called thin
+    assert ratio[0] == "US:BIL" and ratio[-2:] == ["HK:4336", "HK:4333"]
+    assert exp[:2] == ["HK:4336", "US:BIL"]                                                    # the other orders stay as they were

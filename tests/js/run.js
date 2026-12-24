@@ -153,6 +153,7 @@ if (mode === "indicators") {
              after: Object.fromEntries(["1", "5", "252"].map((h) => [h, F.afterCosts(r, h, s)])), tradeValue: F.tradeValue(r, s) };
   });
   if (d.rates) out.rates = d.rates.map(([p, n]) => M.rate(p, n));
+  if (d.quickorder) { global.window.QUICKGRADE = require(path.join(__dirname, "../../site/quickgrade.js")); out.quickorder = d.quickorder.map(([rows, sort]) => W.QUICK.order(rows, sort, "1").map((r) => r.id)); }
   if (d.quick) out.quick = d.quick.map((q) => ({ live: W.QUICK.liveTable(q), backtest: W.QUICK.backtestTable(q) }));
   if (d.gate) out.gate = d.gate.map(([r, net]) => M.quickGate(r, net));
   if (d.rank) out.rank = d.rank.map((s) => M.rankText(s));
