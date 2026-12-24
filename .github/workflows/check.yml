@@ -1,0 +1,40 @@
+name: Is the website up to date?
+
+# A small check from outside, some seconds long (scripts/check_site.py): it opens the one alarm (an issue; GitHub e-mails the owner)
+# when the live job doesn't run or can't save its work, when the published website lacks a trading day, or when the news update or the
+# publishing of a new design fails, and closes it again. The live job checks its own prices and scores.
+on:
+  schedule:
+    - cron: "23 5,11,17,23 * * 1-5"   # after Hong Kong's morning, after its close, at noon in New York, after New York's close
+    - cron: "23 11 * * 0,6"           # once a day at the weekend
+  workflow_dispatch:
+
+permissions:
+  contents: read    # status.json on the branch "live"
+  actions: read     # when the other jobs last worked
+  issues: write     # the alarm
+
+concurrency:
+  group: check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            engine
+            scripts
+            site
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install requests==2.34.2
+      - name: Look at the ages of the data
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python scripts/check_site.py

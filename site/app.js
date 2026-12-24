@@ -165,9 +165,9 @@
 
   // ------------------------------------------------------------------ the live feed, and what must be said about it
   // LIVE.health(market): are the live files there, is the market trading, is the last reading too old? (a stand-in for an older live.js)
-  async function health(m) {
+  async function health(m, fresh) {
     const LV = window.LIVE;
-    if (LV.health) return LV.health(m);
+    if (LV.health) return LV.health(m, undefined, fresh);
     const open = LV.session(m).name === "regular", d = await LV.quotes(m);
     return { open, missing: !d, readAt: "", stale: open && !d, note: null };
   }
@@ -178,7 +178,7 @@
   const change = (x, d) => (isNum(x) ? `<span class="${upDown(x)}">${arrow(x)}${pct(x, d === undefined ? 2 : d, true)}</span>` : "");
   // both markets in one line each: open or closed, when the prices were checked, and a warning when they are not today's
   async function marketLines(el, fresh) {
-    const LV = window.LIVE, st = await LV.status(fresh), hs = await Promise.all(["HK", "US"].map(health));
+    const LV = window.LIVE, st = await LV.status(fresh), hs = await Promise.all(["HK", "US"].map((m) => health(m, fresh === "kept" ? fresh : false)));
     if (!document.body.contains(el)) return;
     const ms = (st && st.markets) || {}, pd = (state.meta || {}).price_dates || {};
     el.innerHTML = ["HK", "US"].map((m, i) => {
@@ -195,7 +195,7 @@
     const by = state.live[x.m], qq = by && by.q && by.q[x.id], p = C.rowPrice({ p: x.p, pd: x.pd || ((state.meta || {}).price_dates || {})[x.m] || "" }, qq, by && by.h, window.LIVE ? window.LIVE.session(x.m) : null);
     const T1 = { live: ["Live quote, delayed", "The latest price, a little late"], lunch: ["Last trade before the lunch break", "The last price before the lunch break"], prov: ["Close, provisional", "The closing price, not final yet"], close: ["Official close", "The official closing price"], last: ["Last good price", "The last good price"], pre: ["Pre-market quote", "A price from before the opening"], post: ["After-hours quote", "A price from after the closing"] }[p.kind];
     const ex = p.extra ? [`; ${p.extra.kind === "pre" ? "pre-market" : "after hours"}: ${lp(x, p.extra.price)} (${pct(p.extra.ch, 1, true)}) at ${p.extra.at}`, `; ${p.extra.kind === "pre" ? "before the opening" : "after the closing"}: ${lp(x, p.extra.price)} (${pct(p.extra.ch, 1, true)}), from ${p.extra.at}`] : ["", ""];
-    const when = p.at ? [` at ${p.at}`, `, from ${p.at}`] : [x.pd ? ` of ${x.pd}` : "", x.pd ? ` of ${x.pd}` : ""];
+    const when = p.clock ? [` at ${p.clock}`, `, from ${p.clock}`] : [x.pd ? ` of ${x.pd}` : "", x.pd ? ` of ${x.pd}` : ""];
     return `<span${L.attr("title", T1[0] + when[0] + ex[0], T1[1] + when[1] + ex[1])}><span class="r-px">${p.kind === "last" ? "⚠ " : ""}${lp(x, p.price)}</span><span class="small r-ch">${change(p.ch) || "–"}</span></span>`;
   }
   /* rows of securities, the same everywhere: name and market, price and today's change, score and rating, star. On a phone each
@@ -223,8 +223,8 @@
     reading = (async () => {
       const LV = window.LIVE, ms = ["US", "HK"], qs = [];
       for (const m of ms) { await painted(); qs.push(await LV.quotes(m, fresh)); }
-      const hs = await Promise.all(ms.map(health));
-      ms.forEach((m, i) => { state.live[m] = { q: qs[i] && qs[i].q, h: hs[i] }; });
+      const hs = await Promise.all(ms.map((m) => health(m, fresh === "kept" ? fresh : false)));
+      ms.forEach((m, i) => { state.live[m] = { q: qs[i] && qs[i].q, h: hs[i], mood: mood(m, hs[i]) }; });
     })();
     reading.catch(() => { reading = null; });
     return reading;
@@ -232,12 +232,24 @@
   async function liveRows(fresh) {
     const LV = window.LIVE;
     if (!LV) return;
-    if (!rowWatch) rowWatch = LV.watch(() => { if (document.querySelector("[data-lp]")) liveRows(true); else { rowWatch(); rowWatch = null; } });
+    if (!rowWatch) {
+      const off = [LV.watch(() => { if (document.querySelector("[data-lp]")) liveRows(true); else rowWatch(); }), LV.beat ? LV.beat(judge) : () => {}];
+      rowWatch = () => { off.forEach((f) => f()); rowWatch = null; };
+    }
     await readRows(fresh);
     const idx = state.byId();
     document.querySelectorAll("[data-lp]").forEach((td) => { const x = idx.get(td.dataset.lp); if (x) td.innerHTML = priceCell(x); });
     const strip = document.getElementById("live-strip");
     if (strip) marketLines(strip, fresh);
+  }
+  // once a minute, without a request: the lines on the markets by the clock, and the rows when a market's prices have become old, or it has
+  // opened or closed (writing out 1,000 rows every minute would keep a slow phone busy)
+  const mood = (m, h) => [h.open, h.stale, h.missing, window.LIVE.session(m).name].join();
+  async function judge() {
+    if (!document.querySelector("[data-lp]")) { if (rowWatch) rowWatch(); return; }
+    const ms = Object.keys(state.live), hs = await Promise.all(ms.map((m) => health(m, "kept"))), strip = document.getElementById("live-strip");
+    if (ms.some((m, i) => state.live[m].mood !== mood(m, hs[i]))) return liveRows("kept");
+    if (strip) marketLines(strip, "kept");
   }
   document.addEventListener("click", (e) => {                // the whole row opens the page; the name in it is a real link
     const tr = e.target.closest && e.target.closest("tr[data-id]");
@@ -452,7 +464,7 @@
 
   // the header's price: the newest one, the change of its trading day, when it is from and where it comes from. [Pro, Plain]
   const KIND = {
-    live: ["Live, delayed", "Right now, a little late"], lunch: ["Lunch break: last trade", "Lunch break: the last price of the morning"], prov: ["Close, provisional", "Closing price, not final yet"],
+    live: ["Live, delayed", "Newest price, a little late"], lunch: ["Lunch break: last trade", "Lunch break: the last price of the morning"], prov: ["Close, provisional", "Closing price, not final yet"],
     close: ["Official close", "Closing price"], last: ["Last good price · not current", "Last good price · not the price now"], pre: ["Pre-market", "Before the opening"], post: ["After hours", "After the closing"],
   };
   const P = (r, x) => pxf(r, window.METRICS.snap(x, window.METRICS.step(r)));
@@ -621,11 +633,15 @@
         `The chart's latest bar (${esc(cw[1])}) ended at ${pxf(r, c.close)}, more than one price step (${step}) away from the ${esc(h.what[1])} shown above. They come from different moments or sources (the official closing price is set in the closing auction; the chart's 5-minute bars end with the last trade).`)}</p>`;
     }
     const alive = () => document.body.contains(box);
+    let shownHTML = "";
+    // fresh "kept": judged again by the clock (LIVE.beat), without a request; the page is only touched when something reads differently
     async function draw(fresh) {
-      const q = LV ? await LV.quote(r, fresh) : null, h = LV ? await health(r.market) : null, ses = LV ? LV.session(r.market) : null;
+      const kept = fresh === "kept", q = LV ? await LV.quote(r, fresh) : null, h = LV ? await health(r.market, kept ? fresh : false) : null, ses = LV ? LV.session(r.market) : null;
       if (!alive()) return;
-      const p = C.shown(r, q, h, prev, ses), hero = $("hero-price"), open = !!(hero.querySelector("details") || {}).open, x = p.extra;
-      hero.innerHTML = priceHTML(r, p);
+      const p = C.shown(r, q, h, prev, ses), hero = $("hero-price"), open = !!(hero.querySelector("details") || {}).open, x = p.extra, html = priceHTML(r, p), all = html + JSON.stringify([p.warn, h && h.note]);
+      if (kept && all === shownHTML) return;
+      shownHTML = all;
+      hero.innerHTML = html;
       hero.querySelector("details").open = open;
       $("price-warn").innerHTML = (p.warn ? warnHTML(p.warn) : "") + (h && h.note && !p.warn ? `<p class="small muted">${two(h.note)}</p>` : "");
       const last = x || p, k = KIND[last.kind].map((t) => t.charAt(0).toLowerCase() + t.slice(1));
@@ -634,7 +650,7 @@
       setTitle(`${r.name} ${r.symbol} · ${P(r, p.price)}`, true);
       const mini = document.getElementById("top-mini");
       mini.href = C.stockHref(r.id); mini.innerHTML = `<b>${esc(r.symbol)}</b> <span>${p.warn ? "⚠ " : ""}${window.METRICS.price(r, window.METRICS.snap(p.price, window.METRICS.step(r)))}</span> <span class="small">${change(p.ch)}</span>`;
-      const kn = $("key-numbers"); if (kn && file) kn.outerHTML = keyNumbers(r, file, q);
+      const kn = $("key-numbers"); if (kn && file && !kept) kn.outerHTML = keyNumbers(r, file, q);
     }
     draw(false);
     // the day's change comes from the site's own price file, the one the chart reads
@@ -658,7 +674,7 @@
       const j = (i) => esc(parts.map((y) => y[i]).join("; "));
       el.innerHTML = `<span class="pill pill-warn">${L("Low liquidity", "Hardly traded")}</span> ${L(`${j(0)}. Orders may execute at worse prices than displayed (slippage), and larger orders can move the price.`, `${j(1)}. Your order may be filled at a worse price than shown (slippage), and a bigger order can move the price.`)}`;
     });
-    if (LV) { const off = LV.watch((ch) => { if (!alive()) { off(); return; } if (ch[r.market]) draw(true); }); }
+    if (LV) { const off = LV.watch((ch) => { if (!alive()) { off(); return; } if (ch[r.market]) draw(true); }), stop = LV.beat ? LV.beat(() => { if (alive()) draw("kept"); else stop(); }) : null; }
     const onLast = (e) => { if (!alive()) { document.removeEventListener("pchart:last", onLast); return; } if (e.detail && e.detail.id === r.id) { px.chart = e.detail; check(); } };
     document.addEventListener("pchart:last", onLast);
     // when the price has scrolled away, the top bar shows it instead of the site's name

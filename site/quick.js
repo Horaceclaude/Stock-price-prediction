@@ -285,7 +285,7 @@
   function nowCell(r, g) {
     const S = window.SITE, p = g.plan, own = S.isNum(p.c) ? p.c : p.e, lq = LIVEQ[r.m], q = lq && lq.q[r.id], day = ((DATA.quick || {})[r.m] || {}).day, lv = g.lv;
     const newer = q && q.session !== "regular" && !(day && (q.date < day || (q.date === day && q.session !== "post"))) && !(lv && lv.t && lv.t >= q.time);
-    const old = q && q.stale ? `<div class="small warn-t">⚠ ${L("last good price", "last good price")}</div>` : "";
+    const old = q && q.stale && !(day && q.date <= day) ? `<div class="small warn-t">⚠ ${L("last good price", "last good price")}</div>` : "";
     if (!newer) return `${qp(r, own)}${LS.priceCell(r.id, g)}${old}`;
     const td = q.session === "post", base = td ? (q.reg > 0 ? q.reg : q.date === day ? r.p : q.prev) : q.prev, ch = base > 0 ? q.price / base - 1 : null, pre = q.session === "pre";
     const at = `${q.date === window.LIVE.session(r.m).date ? "" : LS.dayText(q.date) + " "}${LS.hm(LS.minuteOf(q.time, r.m))}`;
