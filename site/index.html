@@ -6,6 +6,17 @@
 <title>Stock Price Prediction - US &amp; Hong Kong</title>
 <link rel="stylesheet" href="style.css">
 <script src="lang.js"></script>
+<script>
+/* the page's own data is asked for at once, while the scripts are still on their way; site/app.js (getJSON) picks it up */
+(function () {
+  var h = location.hash || "#/", m, early = window.EARLY = {};
+  try { h = decodeURIComponent(h); } catch (e) { /* a broken address: app.js says so */ }
+  function ask(p) { early[p] = fetch(p, { cache: "no-cache" }); early[p].catch(function () {}); }
+  if ((m = /^#\/stock\/(US|HK):([A-Z0-9.-]+)(\/|$)/.exec(h))) ask("data/stocks/" + m[1] + "_" + m[2] + ".json");
+  else if (/^#\/quick/.test(h)) ask("data/quick.json");
+  else if (h === "#/" || h === "#") ask("data/index.json");
+})();
+</script>
 </head>
 <body>
 <a class="skip" href="#app" data-skip>Skip the menu</a>

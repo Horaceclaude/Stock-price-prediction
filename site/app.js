@@ -67,12 +67,14 @@
       redraw();
     });
   }
-  window.SITE = { esc, isNum, pct, num, money, cls, badge, ago: C.ago, vmode, growthOn, viewStock, valueSwitch, bindValueSwitch, openPart, need: (...n) => need(...n),
+  window.SITE = { painted: () => painted(), esc, isNum, pct, num, money, cls, badge, ago: C.ago, vmode, growthOn, viewStock, valueSwitch, bindValueSwitch, openPart, need: (...n) => need(...n),
                   meta: () => state.meta || {} };   // shared with the other page scripts
   const T = (k, pro, plain) => window.PLAIN.term(k, pro, plain);
   // ------------------------------------------------------------------ data and scripts
   async function getJSON(path) {
-    const r = await fetch("data/" + path, { cache: "no-cache" });
+    // index.html has already asked for the first page's data; every later call asks again
+    const E = window.EARLY || {}, early = E["data/" + path]; delete E["data/" + path];
+    const r = await (early || fetch("data/" + path, { cache: "no-cache" }));
     if (!r.ok) throw Object.assign(new Error(path + " " + r.status), { status: r.status });
     return r.json();
   }
@@ -208,11 +210,16 @@
   function drawList(el, rows, o) { el.innerHTML = listHTML(rows, o || {}); liveRows(); }
   // the live prices of every list on the page; kept up to date while a list is open
   let rowWatch = null;
+  // after the next picture on the screen (at once when the page is in the background, where nothing is painted)
+  const painted = () => new Promise((ok) => { if (document.hidden) ok(); else requestAnimationFrame(() => setTimeout(ok, 0)); });
   async function liveRows(fresh) {
     const LV = window.LIVE;
     if (!LV) return;
     if (!rowWatch) rowWatch = LV.watch(() => { if (document.querySelector("[data-lp]")) liveRows(true); else { rowWatch(); rowWatch = null; } });
-    const ms = ["US", "HK"], qs = await Promise.all(ms.map((m) => LV.quotes(m, fresh))), hs = await Promise.all(ms.map(health));
+    // writing out the times of some 1,000 prices keeps a slow phone busy for seconds: the page is painted first, and each market gets its own turn
+    const ms = ["US", "HK"], qs = [];
+    for (const m of ms) { await painted(); qs.push(await LV.quotes(m, fresh)); }
+    const hs = await Promise.all(ms.map(health));
     ms.forEach((m, i) => { state.live[m] = { q: qs[i] && qs[i].q, h: hs[i] }; });
     const idx = state.byId();
     document.querySelectorAll("[data-lp]").forEach((td) => { const x = idx.get(td.dataset.lp); if (x) td.innerHTML = priceCell(x); });
@@ -439,7 +446,7 @@
       <div class="hd-top"><div class="hd-name"><h1>${esc(r.name)} <span class="muted">${esc(r.symbol)}</span></h1>
         <div class="muted small">${r.market === "HK" ? "Hong Kong · " + esc(r.symbol) + ".HK" : "United States · " + esc(r.symbol)} · ${r.is_etf ? "ETF · " + esc((r.etf || {}).category || "") : groupLine(r)}</div></div>
         ${window.WATCH.button(r.id, r.name || r.symbol, true)}</div>
-      <div id="hero-price"></div>
+      <div id="hero-price">${priceHTML(r, C.shown(r, null, null, null, null))}</div>
       <div id="price-warn"></div>
       <div class="hd-scores">
         <a class="hd-score" href="${C.stockHref(r.id, "score")}"${L.attr("title", "Score on the 1-year model, 0-100. Opens the scorecard.", "The score for keeping it about a year, 0-100 (higher is better). Opens the score, point by point.")}>${scoreRing(sc.score)}
@@ -509,7 +516,6 @@
       }
       state.stocks[id] = r;
     }
-    await ready;
     if (stop()) return;
     const raw = r;
     r = viewStock(r);
@@ -518,7 +524,12 @@
     box.innerHTML = `${headHTML(r, raw)}
       <div id="tabs-top"></div><nav class="stabs scroll-x" aria-label="Parts of this page">${links}</nav>
       ${C.TABS.map(([k, name]) => `<section class="panel" id="panel-${k}" aria-label="${name}" hidden></section>`).join("")}`;
-    livePrice(cur);
+    // the name, the price and the ratings need no other script: they are on the screen while the chart's are still on their way
+    box.querySelector("#panel-" + tab).innerHTML = `<div class="skel card" style="height:480px"></div>`; box.querySelector("#panel-" + tab).hidden = false;
+    const me = cur;
+    await ready;
+    if (stop() || cur !== me) return;
+    livePrice(me);
     // the quick-trade score belongs to the header too, so its card is made at once and waits on its tab
     box.querySelector("#panel-trade").innerHTML = `<div id="qt-card"></div><div data-rest></div>`;
     window.QTUI.render(box.querySelector("#qt-card"), r);
@@ -604,7 +615,6 @@
     const alive = () => document.body.contains(box);
     async function draw(fresh) {
       const q = LV ? await LV.quote(r, fresh) : null, h = LV ? await health(r.market) : null, ses = LV ? LV.session(r.market) : null;
-      if (prev === null && LV) { const all = await LV.quotes(r.market), lq = all && all.q[r.id]; if (lq && lq.date === r.price_date && lq.prev > 0) prev = lq.prev; }      // until the price file is read
       if (!alive()) return;
       const p = C.shown(r, q, h, prev, ses), hero = $("hero-price"), open = !!(hero.querySelector("details") || {}).open, x = p.extra;
       hero.innerHTML = priceHTML(r, p);
@@ -618,10 +628,9 @@
       mini.href = C.stockHref(r.id); mini.innerHTML = `<b>${esc(r.symbol)}</b> <span>${p.warn ? "⚠ " : ""}${window.METRICS.price(r, window.METRICS.snap(p.price, window.METRICS.step(r)))}</span> <span class="small">${change(p.ch)}</span>`;
       const kn = $("key-numbers"); if (kn && file) kn.outerHTML = keyNumbers(r, file, q);
     }
-    $("hero-price").innerHTML = priceHTML(r, C.shown(r, null, null, null, null));
     draw(false);
     // the day's change comes from the site's own price file, the one the chart reads
-    window.PCHART.files(r).then(([f, five]) => {
+    window.PCHART.files(r).then(async ([f, five]) => {
       if (!alive()) return;
       if (f && f.d && f.d.c) {
         file = me.file = f;
@@ -629,6 +638,7 @@
         if (i > 0) prev = d.c[i - 1];
         if (slot) slot.outerHTML = keyNumbers(r, f, null);
       }
+      if (prev === null && LV) { const all = await LV.quotes(r.market), lq = all && all.q[r.id]; if (lq && lq.date === r.price_date && lq.prev > 0) prev = lq.prev; }      // without a price file: the close before, from the live feed
       draw(false);
       // thin trading: daily value traded, 5-minute slots without a trade, estimated spread
       const el = $("liq-badge"), Q = window.METRICS.liquidity(r, (f || {}).d, five);

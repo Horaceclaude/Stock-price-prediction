@@ -24,11 +24,13 @@
 
   async function load() {
     if (DATA) return DATA;
-    try { const r = await fetch("data/quick.json", { cache: "no-cache" }); DATA = r.ok ? await r.json() : null; } catch (e) { DATA = null; }
+    const scores = LS.load(["US", "HK"]); scores.catch(() => {});                        // both files at the same time, not one after the other
+    const E = window.EARLY || {}, early = E["data/quick.json"]; delete E["data/quick.json"];
+    try { const r = await (early || fetch("data/quick.json", { cache: "no-cache" })); DATA = r.ok ? await r.json() : null; } catch (e) { DATA = null; }
     // the quick-trade score of each security: the current one, live or from the last close
     if (DATA && Array.isArray(DATA.rows)) {
       try {
-        const G = await LS.load(["US", "HK"]);
+        const G = await scores;
         if (G && G.rows) {
           // a security without a short-term forecast still has a quick-trade score: take its name and price from the index
           const have = new Set(DATA.rows.map((x) => x.id));
@@ -473,7 +475,8 @@
     standTimer = setInterval(() => { if (!document.body.contains(app)) { clearInterval(standTimer); return; } const e = document.getElementById("q-stand"), h = e && standLine("HK") + standLine("US"); if (e && e._h !== h) { e._h = h; e.innerHTML = h; } }, 20000);
     if (window.LIVE) {   // the latest delayed prices, when the live feed has them, kept up to date while the page is open
       const fill = async (fresh) => {
-        const got = await Promise.all(["US", "HK"].map((m) => window.LIVE.quotes(m, fresh)));
+        const got = [];
+        for (const m of ["US", "HK"]) { if (window.SITE.painted) await window.SITE.painted(); got.push(await window.LIVE.quotes(m, fresh)); }      // the list is painted first
         LIVEQ = { US: got[0], HK: got[1] };
         if (fresh) { await LS.load(["US", "HK"], true); apply(d); }
         if ((fresh || got.some(Boolean)) && document.querySelector(".qtable")) {
