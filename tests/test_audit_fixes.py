@@ -7,6 +7,7 @@
 - trading costs with a minimum commission, board lots and the exact break-even sell price;
 - win rates hidden below 20 results; the backtest's 95% range, after-cost drawdown and Sharpe ratio.
 The browser parts run in Node.js (skipped where it is missing)."""
+import json
 import math
 
 import numpy as np
@@ -467,3 +468,18 @@ def test_a_share_that_nobody_trades_does_not_lead_the_calmest(tmp_path):
     assert calm == ["US:BIL", "HK:3152", "US:NEW", "HK:0700", "HK:4336", "HK:4333"]          # an unknown turnover is not called thin
     assert ratio[0] == "US:BIL" and ratio[-2:] == ["HK:4336", "HK:4333"]
     assert exp[:2] == ["HK:4336", "US:BIL"]                                                    # the other orders stay as they were
+
+
+@needs_node
+def test_quick_trades_says_why_a_market_has_no_buy(tmp_path):
+    """"0 Buy, 181 Watch, 963 Avoid." alone leaves the reader guessing."""
+    row = lambda i, g, raw=None, v=None: {"id": i, "s": i[3:], "m": i[:2], "g3": {"g": g, "raw": raw or g, "v": v or ("Watch" if g >= 60 else "Avoid"), "ev": {"net": 0.002}}}
+    G = {"history": {"markets": {"US": {"buy_ok": True, "kinds": {"other": {"all": {"n": 6648, "net": 0.0048}}}}, "HK": {"buy_ok": False, "kinds": {"other": {"all": {"n": 724, "net": -0.0004134}}}}}}}
+    better = json.loads(json.dumps(G)); better["history"]["markets"]["HK"]["kinds"]["other"]["all"]["net"] = 0.0004
+    us, hk = [row("US:COST", 65), row("US:GILD", 66)], [row("HK:0939", 69), row("HK:9688", 69, 80)]
+    far, record, plus, held, has, empty = js("audit", {"nobuy": [["US", us + hk, G], ["HK", us + hk, G], ["HK", hk, better], ["US", us + [row("US:KO", 69, 75)], G], ["US", us + [row("US:KO", 72, 72, "Buy")], G], ["US", hk, G]]}, tmp_path)["nobuy"]
+    assert "70 points" in far and "66" in far and "GILD" in far and "COST" not in far
+    assert "lost 0.04% on average after costs (724 trades)" in record and "9688" not in record
+    assert "0.04%" in plus and "not reliably above zero" in plus and "lost" not in plus
+    assert "KO" in held and "its page" in held                               # 75 points, held at 69 by a rule: the page of the share names it
+    assert has == "" and empty == ""
