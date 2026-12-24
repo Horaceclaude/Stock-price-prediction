@@ -1,7 +1,11 @@
 # News and videos for every stock and fund
 
 Every stock page has a card "News and videos of the last 30 days": headline, source, time and link of each article; title, channel, date, link and the channel's own description of each video; the company's
-official papers. "Copy all" puts the whole list on the clipboard as plain text, "Copy only the newest 100" a shorter one, "Save as a text file" a file. No AI is used and nothing is summed up.
+official papers. "Copy all" puts the whole list on the clipboard as plain text, "Copy only the newest 100" a shorter one, "Save as a text file" a file; the button then says what it did. No AI is used and nothing is
+summed up. Times are in the reader's own time zone, and the zone is written down.
+
+If a list can't be loaded, the page says so (that is not the same as "no news"), offers "Try again", and the copied text carries the same warning. The list of what a fund follows holds the newest 150 headlines of
+each topic; when it is full, the page and the copied text say how far back it goes.
 
 ## Who does what
 
@@ -11,6 +15,7 @@ official papers. "Copy all" puts the whole list on the clipboard as plain text, 
 | Which stock is a headline about: fixed names and exceptions | `engine/newsnames.py`, `site/news_names.txt` |
 | List of sources and channels | `site/news_sources.json`, `expert_channels.json` |
 | The card and the text of "Copy all" | `site/news.js` |
+| What experts say (page "What the experts recommend") | `engine/pipeline/experts.py`, `site/experts.js` |
 | News in the score: formula, word lists, explanation on the page | `site/newsmath.js`, `site/news_words.json`, `site/newsbox.js`; `docs/QUICK_TRADE_GRADE.md` ("News points") |
 
 The live job (`scripts/live_keeper.py`) starts the collector every 10 minutes or so, beside the prices, at a lower priority, so it never holds up a price. The lists go to the branch `live`, folder `news/`:
@@ -40,11 +45,27 @@ The honest way is a short e-mail to each of them.
 - **Every video.** Only the channels on the list are followed. A channel's feed holds its 15 newest videos, and YouTube refuses some requests (HTTP 503); a feed that failed is asked again 10 minutes later. With busy
   channels a video can be missed.
 - **A Chinese news list per Hong Kong stock** from AAStocks, etnet or the Hong Kong Economic Journal: their terms forbid it or there is no feed.
-- **Understanding.** A headline that doesn't name the company is missed, and now and then one is filed under the wrong company (4 of about 236 looked at by hand in the first trial; those four causes are repaired).
+- **Understanding.** A headline that doesn't name the company is missed, and now and then one is filed under the wrong company. Check of
+  24 December 2026: of about 1,175 headlines of some 630 names read by hand, 9 were clearly wrong; their causes are repaired too.
+
+## Which company is a headline about?
+
+The rules are in `engine/newsnames.py`; `site/news_names.txt` adds names and exceptions. A name inside another name is not the company: Cathay (國泰) the airline is not the insurer or the fund house of the same name,
+"SPY" is not a spy, and a broker that rates a share is not what the article is about. The same holds for listed subsidiaries, for sponsors of a share sale, and for "listed on Hong Kong Exchanges and Clearing".
+When the rules change, the collector reads its stored lists once more with the new rules (about half a minute, once), so old mistakes leave the lists too.
+
+**Automatic notices** (kind `m`) are written by programs: "shares cross below the 200-day average", "Acme LLC buys 1,200 shares of …", 融资净买入, 沽空, 大宗交易, 月报表. They are shown in their own group and are not counted as
+stories. The patterns are `AUTOMATIC` (English) and `AUTOMATIC_ZH` (Chinese, simplified and traditional) in the same file. In doubt a line stays an article.
+
+## What counts as an expert's call
+
+Only an explicit rating or plain advice on that very share, or a price target at least 10% away from the price (`call_on` and `expert_value` in `engine/pipeline/experts.py`). Orders and purchases by a company, price moves,
+"bullish", watch lists, credit ratings, and values of a part of a company don't count. In doubt a mention is left out of the buy and sell lists; it stays on the page as "mentioned, no call". Older calls are read again every night.
 
 ## Doubles
 
 Articles with the same headline, or at least 80% the same words and the same numbers, within three days are one entry; the others are listed behind it.
+Word-for-word the same headline comes first, then the similar ones. An address with a needless port (`:443`) is the same address.
 
 ## Hours
 
