@@ -398,7 +398,8 @@
     MARKETS.forEach((m) => get(m + "/quotes.json").then((d) => { const p = m + "/quotes.json"; if (d && lastSeen[p] === undefined) lastSeen[p] = d.generated; }));
   }
 
-  W.LIVE = { EVERY, SOURCES, STALE_MIN, health, unread, sourceNote, quote, quotes, bars, status, grades, merge, watch, refresh, day, clock, repo, session, parts, nextOpen, marketLine, marketLineHTML, sessionOfBar, offsetMin,
+  const file = (path) => get(path);            // any other file of the branch "live", such as news/US_NVDA.json; null when there is none
+  W.LIVE = { file, EVERY, SOURCES, STALE_MIN, health, unread, sourceNote, quote, quotes, bars, status, grades, merge, watch, refresh, day, clock, repo, session, parts, nextOpen, marketLine, marketLineHTML, sessionOfBar, offsetMin,
              zone, barUTC, yourTimeOfBar, nextUpdate, whenText, CITY, _poll: poll, _tick: tick, _follow: follow };
   if (node) module.exports = { EVERY, SOURCES, STALE_MIN, unread, origin, sourceNote, merge, session, clock, day, CITY, nextOpen, marketLine, sessionOfBar, offsetMin, parts, withBars, patchBars,
                                                          zone, barUTC, yourTimeOfBar, nextUpdate, whenText };

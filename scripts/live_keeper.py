@@ -15,6 +15,7 @@ What it does, every few minutes on weekdays:
   * US pre-market 04:00-09:30 and after hours 16:00-20:15 New York time: every 10 minutes; regular session every 5;
   * every 10 minutes: the two public news feeds with analysts' actions and bad news (engine/headlines.py), judged by fixed rules
     (scripts/news_rules.js); no AI is asked anywhere;
+  * every 10 minutes: news articles and videos for every stock and fund (engine/newsfeed.py, a process of its own beside the prices);
   * what Yahoo refuses or doesn't answer comes from the backup source in the same round (scripts/live_backup.py);
   * the scores move with the prices of the regular session only; the refreshes at the Hong Kong lunch break (the last one
     before 13:00) and at noon in New York are kept as marked updates of the day;
@@ -62,6 +63,7 @@ NEWS_S = 240                                         # the official company news
 FEED_S = 600                                         # the two news feeds with analysts' actions and bad news: at most this often
 FEED_ALARM_H = 96                                    # the owner is told when a feed has been silent for this long (longer than a weekend)
 FEED_GAP_S, FEED_PAGES, FEED_FIRST = 1.5, HL.PAGES, 130     # seconds between two pages; pages at one visit; pages when the list starts anew
+COLLECT_S, COLLECT_FOR_S, COLLECT_MAX_S = 590, 420, 1200     # news and videos: seconds between two readings; how long one may fill gaps; when it is stopped
 OVERLAP_S = 150                                      # the next run is started this long before the end, so it is ready to take over
 NAMES = {"HK": "Hong Kong", "US": "United States"}
 ALARM, ALARM_MIN, ALARM_CHECK_S = "The website gets no fresh data", 60, 1800      # the title of the alarm; after how many minutes; how often it is checked
@@ -105,11 +107,13 @@ def keep_timers(repo: str, token: str) -> int:
     return n
 
 
-def trouble(now: datetime, markets: dict, closing: dict, feeds_read: str | None = None) -> list[str]:
+def trouble(now: datetime, markets: dict, closing: dict, feeds_read: str | None = None, news_read: str | None = None) -> list[str]:
     """What the owner should know, in simple words: no new prices for an hour while a market trades, or closing prices that are a
     trading day behind. closing: {market: day of the closing prices the scores are built on}, looked at while that market trades.
-    feeds_read: when the news feed with analysts' actions was last read."""
+    feeds_read: when the news feed with analysts' actions was last read; news_read: when the open list of news articles was."""
     out = []
+    if news_read and (now - datetime.fromisoformat(news_read.replace("Z", "+00:00"))).total_seconds() > FEED_ALARM_H * 3600:
+        out.append(f"News articles: the open list of GDELT (https://www.gdeltproject.org) could not be read since {news_read}. The lists of news stay as they were.")
     if feeds_read and (now - datetime.fromisoformat(feeds_read.replace("Z", "+00:00"))).total_seconds() > FEED_ALARM_H * 3600:
         out.append(f"Analysts' actions and news articles: the feed ({HL.FEED}) could not be read since {feeds_read}. They count as neutral until it works again.")
     for m, name in NAMES.items():
@@ -362,7 +366,7 @@ class Branch:
 class SiteData:
     """The closing data the scores are built on: the parts of the branch "data" that scripts/live_grades.js reads, fetched
     again when that branch has changed (after each full update)."""
-    PARTS = ("/site_data/index.json", "/site_data/filings.json", "/site_data/stocks/", "/site_data/prices/")
+    PARTS = ("/site_data/index.json", "/site_data/filings.json", "/site_data/experts.json", "/site_data/stocks/", "/site_data/prices/")
 
     def __init__(self, folder: Path, repo: str, token: str):
         self.folder, self.url, self.sha, self.read_utc = folder, f"https://x-access-token:{token}@github.com/{repo}.git", "", None
@@ -431,6 +435,44 @@ def read_feeds(out: Path, index_rows: list[dict], http: Http, now: datetime) -> 
     res = {"feeds": state["read"], "failed": state["failed"], "names": len(state["names"]), "before": known, "gap": state.get("gap"), "seconds": round(time.time() - t0)}
     print(json.dumps(res), flush=True)
     return res
+
+
+class Collector:
+    """News articles and videos (engine/newsfeed.py), in a process of its own: whatever happens there, the prices go on. It replaces each
+    file in one step, so a round may publish while it works."""
+
+    def __init__(self, out: Path, site: SiteData):
+        self.out, self.site, self.job, self.at = out, site, None, 0.0
+
+    def tend(self) -> bool:
+        """Looks after it, once in every round. True: it has just finished, so there may be something to publish."""
+        done = False
+        if self.job is not None:
+            code = self.job.poll()
+            if code is None and time.time() - self.at > COLLECT_MAX_S:
+                self.stop()
+                print("news and videos: stopped after", COLLECT_MAX_S, "s", flush=True)
+            elif code is not None:
+                self.job, done = None, code == 0
+                if code:
+                    print("news and videos: ended with code", code, flush=True)
+        if self.job is None and self.site.sha and time.time() - self.at >= COLLECT_S:
+            self.at = time.time()
+            try:
+                self.job = subprocess.Popen(["nice", "-n", "10", sys.executable, "-m", "engine.newsfeed", "--data", str((self.site.folder / "site_data").resolve()),
+                                             "--out", str(self.out.resolve()), "--seconds", str(COLLECT_FOR_S)], cwd=Path(__file__).resolve().parents[1])
+            except OSError as exc:
+                print("news and videos not started:", exc, flush=True)
+        return done
+
+    def stop(self):
+        if self.job is not None:
+            self.job.terminate()
+            try:
+                self.job.wait(10)
+            except subprocess.TimeoutExpired:
+                self.job.kill()
+            self.job = None
 
 
 def score(out: Path, market: str, reading: Future, now: datetime) -> dict:
@@ -508,6 +550,7 @@ def main(argv=None):
     backup_http = Http(cache_dir=temp / "live_cache")
     first, second = LB.Switch(status.get("price_source")), LB.Switch(status.get("backup_source"))      # which of the two sources rests after a refusal
     site = SiteData(temp / "live_site_data", repo, token)
+    collector = Collector(Path(a.out), site)
     feed_http = Http(cache_dir=temp / "live_cache", gaps={"www.defenseworld.net": FEED_GAP_S})
     pool, feed_pool = ThreadPoolExecutor(1), ThreadPoolExecutor(1)      # read the official news and the news feeds while the prices are downloaded
     feeds: tuple[float, Future | None] = (0, None)
@@ -525,6 +568,8 @@ def main(argv=None):
     while time.time() < deadline - 20:
         now = datetime.now(timezone.utc)
         changed, promised = [], []
+        if collector.tend():
+            changed.append("news")
         if not handed and time.time() > deadline - OVERLAP_S:
             handed = hand_over(repo, token, me, now, done)
         if time.time() - index_at > 2 * 3600:
@@ -586,7 +631,11 @@ def main(argv=None):
                 feeds_read = json.loads((Path(a.out) / "headlines.json").read_text())["read"].get("us")
             except (OSError, ValueError, KeyError):
                 feeds_read = None
-            checked, bad = time.time(), trouble(now, markets, closing, feeds_read)
+            try:
+                news_read = json.loads((Path(a.out) / "news" / "state.json").read_text())["gdelt"].get("read")
+            except (OSError, ValueError, KeyError):
+                news_read = None
+            checked, bad = time.time(), trouble(now, markets, closing, feeds_read, news_read)
             print("check of the website's data:", bad or "all well", "| alarm:", alarm(repo, token, bad), flush=True)
         for key, inputs in due_updates(now, held(done, tried, now), phase_name):
             try:
@@ -618,6 +667,7 @@ def main(argv=None):
         nxt = min(min(wake), deadline - 20)
         time.sleep(min(max(nxt - time.time(), 5), 600))
 
+    collector.stop()
     if not handed:
         hand_over(repo, token, me, datetime.now(timezone.utc), done)
 

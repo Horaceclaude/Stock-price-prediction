@@ -172,14 +172,14 @@ def parse_latest(text: str) -> list[dict]:
     return out
 
 
-def us_latest(http: Http, since: datetime, seen: set[str] | None = None, forms=LATEST_FORMS, pages: int = 12) -> tuple[list[dict], list[str]]:
+def us_latest(http: Http, since: datetime, seen: set[str] | None = None, forms=LATEST_FORMS, pages: int = 12, timeout: float = 40) -> tuple[list[dict], list[str]]:
     """Every filing of these forms accepted since `since`, for the whole market (newest first), and the forms that could not
     be read. Reads 100 at a time, back to `since` or to a page whose filings were all seen before."""
     out, missed, stamp = [], [], since.astimezone(ZoneInfo("America/New_York")).strftime("%Y-%m-%d %H:%M")
     for form in forms:
         for p in range(pages):
             text = http.get_text(SEC_LATEST, {"action": "getcurrent", "type": form, "company": "", "dateb": "", "owner": "include", "start": str(100 * p),
-                                              "count": "100", "output": "atom"}, max_age=0, cache=False, timeout=40, retries=1)
+                                              "count": "100", "output": "atom"}, max_age=0, cache=False, timeout=timeout, retries=1)
             if not text or "<feed" not in text:
                 missed.append(form)
                 break

@@ -725,5 +725,6 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
            "recent_days": RECENT_DAYS, "channels": channels, "securities": by_sec, "lists": lists,
            "track_record": record, "archive_since": first, "n_archived_mentions": int(len(arch)),
            "rechecked_out": int(rechecked_out),
+           "zh": {s["id"]: s["name_zh"] for s in secs if s["name_zh"]},        # the exchange's Chinese names, for engine/newsfeed.py
            "factors": {"recent": factor_tally(arch, cutoff), "all": factor_tally(arch, None, examples=0)}}
     return add_consensus(out)
