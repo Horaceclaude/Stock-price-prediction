@@ -212,15 +212,26 @@
   let rowWatch = null;
   // after the next picture on the screen (at once when the page is in the background, where nothing is painted)
   const painted = () => new Promise((ok) => { if (document.hidden) ok(); else requestAnimationFrame(() => setTimeout(ok, 0)); });
+  let reading = null, readAt = 0;
+  // writing out the times of some 1,000 prices keeps a slow phone busy for seconds: the page is painted first, each market gets its own
+  // turn, and all lists of a page (and the next filter) share one reading for a minute; new live files are read as soon as they are there
+  function readRows(fresh) {
+    if (reading && !fresh && Date.now() - readAt < 60000) return reading;
+    readAt = Date.now();
+    reading = (async () => {
+      const LV = window.LIVE, ms = ["US", "HK"], qs = [];
+      for (const m of ms) { await painted(); qs.push(await LV.quotes(m, fresh)); }
+      const hs = await Promise.all(ms.map(health));
+      ms.forEach((m, i) => { state.live[m] = { q: qs[i] && qs[i].q, h: hs[i] }; });
+    })();
+    reading.catch(() => { reading = null; });
+    return reading;
+  }
   async function liveRows(fresh) {
     const LV = window.LIVE;
     if (!LV) return;
     if (!rowWatch) rowWatch = LV.watch(() => { if (document.querySelector("[data-lp]")) liveRows(true); else { rowWatch(); rowWatch = null; } });
-    // writing out the times of some 1,000 prices keeps a slow phone busy for seconds: the page is painted first, and each market gets its own turn
-    const ms = ["US", "HK"], qs = [];
-    for (const m of ms) { await painted(); qs.push(await LV.quotes(m, fresh)); }
-    const hs = await Promise.all(ms.map(health));
-    ms.forEach((m, i) => { state.live[m] = { q: qs[i] && qs[i].q, h: hs[i] }; });
+    await readRows(fresh);
     const idx = state.byId();
     document.querySelectorAll("[data-lp]").forEach((td) => { const x = idx.get(td.dataset.lp); if (x) td.innerHTML = priceCell(x); });
     const strip = document.getElementById("live-strip");
