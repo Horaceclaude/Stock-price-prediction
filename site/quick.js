@@ -356,6 +356,19 @@
     return [first, days, rest].filter((q) => q.length).map((q) => `<div class="nw">${q.map(one).join(" · ")}</div>`).join("");
   }
 
+  // why a market has no Buy, in one sentence: its record of scores of 70 or more, or how far its best score is from 70. rows: the rows shown. "" when it has one
+  function noBuy(m, rows, G, now) {
+    const S = window.SITE, mine = rows.filter((r) => r.m === m && r.g3), H = ((G.history || {}).markets || {})[m] || {}, q = ((H.kinds || {}).other || {}).all || {}, name = NAME[m][0];
+    if (!mine.length || mine.some((r) => r.g3.v === "Buy")) return "";
+    if (H.buy_ok === false && q.n) {
+      const a = window.QUICKGRADE.pct(Math.abs(q.net), 2), n = q.n.toLocaleString("en-US");
+      return q.net < 0 ? L(`<b>${name}:</b> no Buy label for now. Past scores of 70 or more lost ${a} on average after costs (${n} trades).`, `<b>${name}:</b> no Buy for now. In the past, scores of 70 or more lost ${a} on average after costs (${n} trades).`)
+        : L(`<b>${name}:</b> no Buy label for now. Past scores of 70 or more returned ${a} on average after costs (${n} trades), not reliably above zero.`, `<b>${name}:</b> no Buy for now. In the past, scores of 70 or more made ${a} on average after costs (${n} trades), which is not reliably above zero.`);
+    }
+    const best = mine.reduce((x, r) => (SSORT.score[1](r.g3) > SSORT.score[1](x.g3) ? r : x)), link = `<a href="#/stock/${encodeURIComponent(best.id)}/trade">${S.esc(best.s)}</a>`, g = best.g3, held = g.raw >= 70 && g.g < 70;
+    return L(`<b>${name}:</b> no Buy ${now[0]}. A Buy requires 70 points; the highest score is ${g.g} (${link}${held ? "; limited, see its page" : ""}).`, `<b>${name}:</b> no Buy ${now[1]}. A Buy needs 70 points, and the best score is ${g.g} (${link}${held ? "; its page says what holds it back" : ""}).`);
+  }
+
   function renderScore(app, d) {
     const S = window.SITE, QG = window.QUICKGRADE, QT = window.QTUI, G = d.grades, P = QG.pct;
     const base = d.rows.filter((r) => r.g3 && (state.m === "ALL" || r.m === state.m) && (state.t === "ALL" || (state.t === "ETF") === (r.t === "ETF")) && (state.lev || !r.li));
@@ -374,6 +387,7 @@
     const why = (c.Buy ? L(`Buy ${nowWord[0]}: ${top}${c.Buy > 10 ? ", …" : ""}. Read the reasons, the risks and the news on its page before you decide.`, `Buy ${nowWord[1]}: ${top}${c.Buy > 10 ? ", …" : ""}. Read the reasons, the risks and the news on its page before you decide.`)
       : L(`No security qualifies as a Buy ${nowWord[0]}, and none is forced: a Buy requires a score of 70 or more and at least 95% confidence that the expected value after costs is positive.`, `Nothing is a Buy ${nowWord[1]}, and we don't force one: a Buy needs a score of 70 or more, and we must be at least 95% sure that the average result after costs is above zero.`))
       + (hkOff && hq.n ? " " + L(`Hong Kong has no Buy label for now: there, scores of 70 or more returned ${P(hq.net, 2, true)} on average after costs in ${hq.n.toLocaleString()} past trades, not reliably above zero.`, `Hong Kong has no Buy label for now: there, scores of 70 or more made ${P(hq.net, 2, true)} on average after costs in ${hq.n.toLocaleString()} past trades, which is not reliably above zero.`) : "");
+    const none = ["US", "HK"].map((m) => noBuy(m, base, G, nowWord)).filter(Boolean);
     const label3 = (v) => `<b>${c[v].toLocaleString()}</b> ${v}`;
     app.innerHTML = `
       ${L.p("One score (0–100) per security for a trade of up to 5 trading days.", "Is now a good moment to buy it for a week? Score 0–100.", "lead")}
@@ -391,7 +405,7 @@
           <label>${L("Today", "Today")}<select id="sday">${Object.entries(TODAY).map(([k, v]) => L.opt(k, v[0][0], v[0][1], k === state.day)).join("")}</select></label>
           <label class="check"><span><input type="checkbox" id="slev" ${state.lev ? "checked" : ""}> ${L("Include leveraged and inverse ETFs", "Also show funds that borrow or bet on falls (leveraged and inverse ETFs)")}</span></label>
         </div></details>
-        <p class="small">${label3("Buy")}, ${label3("Watch")}, ${label3("Avoid")}${c.Buy ? L(`. Buy ${nowWord[0]}: ${top}${c.Buy > 10 ? ", …" : ""}.`, `. Buy ${nowWord[1]}: ${top}${c.Buy > 10 ? ", …" : ""}.`) : "."}</p>
+        <p class="small">${label3("Buy")}, ${label3("Watch")}, ${label3("Avoid")}${c.Buy ? L(`. Buy ${nowWord[0]}: ${top}${c.Buy > 10 ? ", …" : ""}.`, `. Buy ${nowWord[1]}: ${top}${c.Buy > 10 ? ", …" : ""}.`) : "."}${none.map((x) => `<br>${x}`).join("")}</p>
         <div style="overflow:auto"><table class="qtable slist sl-score">
           <thead><tr><th class="num">#</th>${th("", "Security", "Name")}${th("num", "Score; change today", "Score; how it moved today", "Quick-trade score, 0-100", "Quick-trade score, 0-100 (higher is better)")}${th("num", "Price", "Price now")}${th("", "Set-up; how low (0–10)", "What is happening now; how low it is (0–10)", "How low: 5-day and 20-day return, RSI(14), distance to the 20-day moving average and to support", "How low: the change over 5 and 20 trading days, the RSI gauge (under 30 = fell a lot), the distance from its 20-day average price and from the nearest earlier low")}
             ${th("num", "Target range (5 trading days)", "Target price range (within a week) and rise", "First target: 1 ATR above the price; second target: 2 ATR", "The lower target is 1 typical day's move above the price, the higher one 2")}${th("num", "P(target before stop)", "Chance to get there before the stop", "First target / second target", "For the lower / the higher target")}
@@ -498,5 +512,5 @@
     }
   }
 
-  window.QUICK = { page, backtestTable, liveTable, order };
+  window.QUICK = { page, backtestTable, liveTable, order, noBuy };
 })();
