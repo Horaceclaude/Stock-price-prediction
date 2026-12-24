@@ -14,7 +14,13 @@
     document.dispatchEvent(new CustomEvent("watch:change"));
   }
   const has = (id) => list().includes(id);
-  const toggle = (id) => { const v = list(), on = !v.includes(id); save(on ? [id].concat(v) : v.filter((x) => x !== id)); return on; };
+  const was = {};                                      // where a star just taken away stood: a second tap puts it back there
+  const toggle = (id) => {
+    const v = list(), at = v.indexOf(id), on = at < 0;
+    if (on) v.splice(was[id] || 0, 0, id); else { v.splice(at, 1); was[id] = at; }
+    save(v);
+    return on;
+  };
   const label = (on, name) => (on ? `Remove ${name} from the Watchlist` : `Add ${name} to the Watchlist`);
   // the star; wide: with the word next to it (a stock's page)
   function button(id, name, wide) {
