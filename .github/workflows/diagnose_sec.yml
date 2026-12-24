@@ -1,0 +1,24 @@
+name: Diagnose SEC (called by "Diagnose data")
+# The contact address for the SEC comes in as a SECRET of this called workflow, so GitHub hides it in the public job logs also when
+# the owner has stored it as a plain variable.
+on:
+  workflow_call:
+    inputs:
+      tickers: { type: string, required: true }
+    secrets:
+      contact: { required: false }
+permissions:
+  contents: read
+jobs:
+  sec:
+    runs-on: ubuntu-latest
+    env:
+      SEC_CONTACT_EMAIL: ${{ secrets.contact }}
+      TICKERS: ${{ inputs.tickers }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python scripts/diagnose_sec.py $TICKERS
