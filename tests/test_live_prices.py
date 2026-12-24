@@ -669,6 +669,7 @@ def test_the_live_job_starts_with_only_what_it_installs():
     """On 23 December 2026 the job stopped at its first line: it installs requests only, and a new part asked for numpy."""
     root = Path(__file__).resolve().parents[1]
     line = [re.split(r"[><=]", x)[0] for x in re.search(r"run: pip install (.+)", (root / ".github/workflows/live_run.yml").read_text())[1].split()]
+    assert "/live_run.yml)" in (root / ".github/workflows/tests.yml").read_text()        # where the tests on GitHub read this very line
     names = {"scikit-learn": "sklearn"}
     pins = [x.strip() for x in (root / "requirements.txt").read_text().split("\n") if x.strip()]
     assert all(re.fullmatch(r"[\w\-]+==[\d.]+", x) for x in pins)       # exact versions: an outside upgrade can't stop the site one day

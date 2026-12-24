@@ -24,6 +24,6 @@ jobs:
         with:
           python-version: "3.12"
       - run: |
-          $(sed -n 's/^ *run: \(pip install .*\)$/\1/p' .github/workflows/live.yml)
+          $(sed -n 's/^ *run: \(pip install .*\)$/\1/p' .github/workflows/live_run.yml)
           pip install pytest
       - run: python -m pytest -q tests/test_live_prices.py tests/test_filings.py
