@@ -303,6 +303,10 @@ def main(argv=None):
         log.info("Yahoo statements with no figures at all (not cached; retried next run): %s", empties)
 
     bundles = [b for b in (COL.load_bundle(i) for i in uni["id"]) if b is not None]
+    place = {i: k for k, i in enumerate(uni.loc[(uni["market"] == "US") & ~uni["is_etf"] & uni["cik"].notna(), "id"], 1)}
+    for b in bundles:
+        b["meta"]["sec_place"] = place.get(b["meta"]["id"])
+    COL.by_order(bundles)
     # prices up to each market's latest close, however recent the rest of a bundle is (runs follow each close)
     far = COL.out_of_reach(bundles, {m: config.PHASE_SIZES[a.phase][m] for m in markets})
     px_stats = COL.refresh_prices(http, bundles, deadline=t0 + budget * 0.75, skip=far)
@@ -339,6 +343,7 @@ def main(argv=None):
         px = b["prices"]
         v = float((px["close"] * px["volume"]).iloc[-20:].mean())
         return v if np.isfinite(v) else 0.0
+    log.info("company values against the SEC's order by size (billion US$): %s", COL.by_order(bundles))
     keep = []
     for m in markets:
         mb = sorted([b for b in bundles if b["meta"]["market"] == m and not b["meta"]["is_etf"]], key=COL.rank_value, reverse=True)
@@ -391,9 +396,8 @@ def main(argv=None):
             b["meta"]["country_of_risk"] = "United States" if not c or len(c) == 2 or c in ("DE", "NY", "CA") else c
         # sector labels: official SIC code for US; estimated from the results announcement for HK
         if b["meta"]["market"] == "US":
-            sec = sectors.sic_to_sector(b["meta"].get("sic"))
+            sec, b["meta"]["sector_source"] = sectors.us_sector(b["meta"].get("sic"), b["meta"].get("symbol", ""))
             b["meta"]["sector"] = sec or "Mixed / unclear"
-            b["meta"]["sector_source"] = "SEC industry code" if sec else "unknown"
         else:
             ri = b.get("report_info") or {}
             if ri.get("sector"):
@@ -407,7 +411,7 @@ def main(argv=None):
     for b in stocks_only:
         FACTS.check_share_count(b, A.latest_fy(b["fund"])[0], fx_now[b["meta"]["id"]])
     log.info("company value not known (reason: companies): %s", {w: [b["meta"]["id"] for b in stocks_only if b["meta"]["value_unknown"] == w]
-                                                                 for w in ("receipt", "absurd")})
+                                                                 for w in ("receipt", "absurd", "order")})
 
     # the charts' 5-minute bars need one paced request per name (10 minutes in all); they arrive while the models work
     ahead = CH.fetch_ahead([b["meta"].get("yahoo") for b in bundles], until=t0 + budget - 10 * 60)

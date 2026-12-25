@@ -20,14 +20,14 @@ from pathlib import Path
 
 from .. import config
 
-RULES = 2                      # the version of the reading rules below
+RULES = 3                      # the version of the reading rules below
 ONES = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
         "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "eighteen": 18, "twenty": 20, "twenty-five": 25,
         "thirty": 30, "forty": 40, "fifty": 50, "one hundred": 100, "two hundred": 200, "four hundred": 400, "two thousand": 2000}
 PARTS = {"half": 2, "third": 3, "quarter": 4, "fourth": 4, "fifth": 5, "sixth": 6, "eighth": 8, "tenth": 10, "twentieth": 20, "hundredth": 100}
 _ONES = "|".join(sorted(ONES, key=len, reverse=True))
 _PARTS = "|".join(PARTS)
-NUM = (rf"(?:(?P<n1>{_ONES})[\s-](?P<d1>{_PARTS})s?|(?P<n2>\d+)\s*/\s*(?P<d2>\d+)(?:th|rd|nd)?|(?P<dec>\d[\d,]*(?:\.\d+)?)|(?P<word>{_ONES}))"
+NUM = (rf"(?:(?P<n1>{_ONES})[\s\u2010-\u2013-]{{1,3}}(?P<d1>{_PARTS})s?|(?P<n2>\d+)\s*/\s*(?P<d2>\d+)(?:th|rd|nd)?|(?P<dec>\d[\d,]*(?:\.\d+)?)|(?P<word>{_ONES}))"
        r"(?:\s*\(\s*[\d,./]+\s*\))?")
 _RECEIPT = r"american deposit[ao]ry (?:shares?|receipts?)|\badss?\b|\badrs?\b"
 _EACH = re.compile(rf"(?:\beach|\bevery|\bone)\s+(?:(?P<per>{_ONES}|\d+)\s+)?(?:(?:of (?:which|them)|such|{_RECEIPT}|\([^)]{{0,40}}\))[\s,]*){{0,3}}"
@@ -117,7 +117,7 @@ def of_company(http, cik: int, filings: dict, words=None) -> float | None:
         path = Path(config.CACHE) / "sec_receipts" / f"{acc}.json"
         if path.exists():
             kept = json.loads(path.read_text())
-            if kept["shares_per_receipt"] is not None or kept.get("rules") == RULES:       # an unknown one is read again by newer rules
+            if kept.get("rules") == RULES:                          # everything is read again by newer rules
                 return kept["shares_per_receipt"]
         if words is not None and words.get("depositary", 0) + words.get("depository", 0) < 3:
             return 1.0

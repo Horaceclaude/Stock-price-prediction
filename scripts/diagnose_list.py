@@ -29,7 +29,15 @@ def row(b: dict | None) -> str:
 
 
 def main() -> int:
-    uni = build_universe(Http(), "phase1", ("US",))
+    http = Http()
+    raw = http.get_json("https://www.sec.gov/files/company_tickers_exchange.json", max_age=86400)
+    rows = pd.DataFrame(raw["data"], columns=raw["fields"])
+    ok = set(rows.loc[rows["exchange"].isin(["Nasdaq", "NYSE"]), "cik"])
+    left = rows[~rows["cik"].isin(ok)].head(80)
+    print("SEC rows:", len(rows), "exchanges:", rows["exchange"].value_counts(dropna=False).to_dict())
+    print("first companies without Nasdaq or NYSE:", [(int(k) + 1, r["ticker"], r["exchange"]) for k, r in left.iterrows()])
+    print("asked for:", rows[rows["ticker"].isin(sys.argv[1:])].to_dict("records"))
+    uni = build_universe(http, "phase1", ("US",))
     uni = uni[~uni["is_etf"]].reset_index(drop=True)
     bundles = {i: COL.load_bundle(i) for i in uni["id"]}
     have = [b for b in bundles.values() if b is not None and b.get("prices") is not None and len(b["prices"])]

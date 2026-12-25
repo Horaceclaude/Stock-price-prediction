@@ -1,6 +1,8 @@
 """Sector labels (11 GICS-style sectors).
 
-US: from the SEC Standard Industrial Classification (SIC) code - official.
+US: from the SEC Standard Industrial Classification (SIC) code - official, but from the 1970s: Visa and Alibaba are "business services", Alphabet
+    is "computer services", General Electric "electronic equipment". For well-known companies whose code misleads, BY_NAME gives the sector that
+    the common GICS classification gives them.
 HK: there is no free official list, so the sector is ESTIMATED from the company name and the words in its
     latest results announcement. The site labels it as estimated.
 """
@@ -13,6 +15,25 @@ SECTORS = ["Financials", "Real Estate", "Utilities", "Energy", "Materials", "Ind
            "Consumer Staples", "Health Care", "Information Technology", "Communication Services"]
 
 
+BY_NAME = {t: sector for sector, names in {
+    "Financials": "V MA PYPL FISV FI FIS GPN CPAY XYZ SPGI MCO MSCI BN TOST",
+    "Communication Services": "GOOGL GOOG META RBLX TTWO EA NTES BIDU PINS SNAP ZG MTCH",
+    "Consumer Discretionary": "ABNB BKNG EXPE TCOM DASH EBAY MELI BABA PDD SE GRMN SONY TM RCL CCL VIK NCLH HLT MAR",
+    "Consumer Staples": "COST WMT TGT DG DLTR KR CASY SYY KMB BJ USFD PFGC",
+    "Industrials": "GE GEV EMR AME ROK OTIS TT VRT VLTO VRSK HUBB CARR JCI ADP PAYX PAYC MMM CTAS CPRT FAST GWW PCAR TRI RELX EFX UBER HWM BE",
+    "Health Care": "A DHR TMO WAT MTD ILMN IQV RVTY BRKR",
+    "Information Technology": "ACN CTSH IT GLW ASML LRCX KLAC TER ROP TDY FLEX JBL SNX EPAM",
+    "Energy": "BKR CCJ TS LNG VG KMI WMB OKE TRGP EPD ET ENB TRP MPLX PBA PAA WES DTM",
+    "Materials": "SHW", "Utilities": "SRE ATO CNP NI NGG"}.items() for t in names.split()}
+
+
+def us_sector(sic, ticker: str = "") -> tuple[str | None, str]:
+    """(the sector, where it comes from) of a US-listed company."""
+    known = BY_NAME.get(str(ticker).upper())
+    code = sic_to_sector(sic)
+    return (known, "common classification; the SEC industry code says " + (code or "nothing")) if known and known != code else (code, "SEC industry code" if code else "unknown")
+
+
 def sic_to_sector(sic) -> str | None:
     try:
         s = int(sic)
@@ -21,6 +42,18 @@ def sic_to_sector(sic) -> str | None:
     d2 = s // 100
     if s == 6798:
         return "Real Estate"
+    if 2840 <= s <= 2844:                                       # soap, cleaners, cosmetics (Procter & Gamble)
+        return "Consumer Staples"
+    if s == 3021 or 3140 <= s <= 3149 or 1520 <= s <= 1531:      # shoes (Nike), home builders
+        return "Consumer Discretionary"
+    if s == 3812:                                               # navigation and defense electronics (Northrop, L3Harris)
+        return "Industrials"
+    if s == 4953:                                               # waste collection
+        return "Industrials"
+    if s in (4610, 4922):                                       # pipelines
+        return "Energy"
+    if s == 6324:                                               # health insurers (UnitedHealth)
+        return "Health Care"
     if 2830 <= s <= 2836 or 3841 <= s <= 3851 or 8000 <= s <= 8099 or s == 5122 or s == 5912:
         return "Health Care"
     if 3570 <= s <= 3579 or 3600 <= s <= 3629 or 3640 <= s <= 3699 or 3810 <= s <= 3829 or 7370 <= s <= 7379:

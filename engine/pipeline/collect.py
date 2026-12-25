@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 import pickle
 import re
 import time
+from bisect import bisect_left
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -288,8 +290,50 @@ def market_value(b: dict) -> float:
 def rank_value(b: dict) -> float:
     """The value that decides which companies are analyzed tonight. A foreign company in the US whose number of shares per receipt isn't
     known has no company value on the site, but it doesn't drop off the site for that: it is ranked with the share count on file. The same for
-    a company whose reports give no share count (Honda, Tencent Music): profit / profit per share is about its number of shares."""
-    return market_value(b) or float(b["prices"]["close"].iloc[-1] * (b["meta"].get("shares_on_file") or shares_from_profit(b.get("fund"))))
+    a company whose reports give no share count (Honda, Tencent Music): profit / profit per share is about its number of shares.
+    Where the SEC's order says that this can't be right (by_order), the value of its neighbors there counts."""
+    return b["meta"].get("value_by_order") or market_value(b) or float(b["prices"]["close"].iloc[-1] * (b["meta"].get("shares_on_file") or shares_from_profit(b.get("fund"))))
+
+
+ORDER_K, ORDER_NEAR, ORDER_MIN, ORDER_FIT = 1.6, 5, 100, 0.85
+
+
+def expected_values(values: list[float]) -> list[tuple[float, bool]]:
+    """values: company values in the SEC's order (the largest first), 0 where one isn't known. For each place the value to expect there, from
+    the five known ones before and after it, and whether the company's own value fits (within a factor of 1.6 of those neighbors). Nothing
+    comes back when the list isn't in order of size: when fewer than 85% of at least 100 known values fit.
+
+    December 25, 2026, 787 companies: half of the values were within 2% of their neighbors' and nine of ten within 12%; the 28 that were off by
+    more than 1.6 times all had a share count that is wrong or only a part (Berkshire's class A shares: 1 instead of about 1,280 billion)."""
+    known = [i for i, x in enumerate(values) if x > 0]
+    mid = lambda js: float(np.median([values[j] for j in js])) if js else None        # noqa: E731
+    out = []
+    for i, x in enumerate(values):
+        at = bisect_left(known, i)
+        before, after = mid(known[max(0, at - ORDER_NEAR): at]), mid(known[at + (x > 0):][:ORDER_NEAR])
+        if before is None and after is None:
+            return []
+        fits = x > 0 and (before is None or x <= ORDER_K * before) and (after is None or x >= after / ORDER_K)
+        out.append((math.sqrt((before or after) * (after or before)), fits))
+    good = sum(f for (_, f), x in zip(out, values) if x > 0)
+    return out if len(known) >= ORDER_MIN and good >= ORDER_FIT * len(known) else []
+
+
+def by_order(bundles: list[dict]) -> dict:
+    """Checks the values of the US companies against the SEC's own list, which runs from the largest company to the smallest ("sec_place").
+    meta["value_by_order"]: the value its place stands for, only where our own is missing or doesn't fit: it decides who is among the largest and
+    is never shown. meta["value_off"]: our own value exists and doesn't fit, so it is not shown either (facts.check_share_count)."""
+    us = sorted((b for b in bundles if b["meta"].get("sec_place") and not b["meta"].get("is_etf")), key=lambda b: b["meta"]["sec_place"])
+    for b in us:
+        b["meta"]["value_by_order"], b["meta"]["value_off"] = None, False
+    out: dict = {"checked": 0, "missing": [], "off": []}
+    for b, (value, fits) in zip(us, expected_values([rank_value(b) for b in us])):
+        out["checked"] += 1
+        if not fits:
+            own = market_value(b)
+            b["meta"]["value_by_order"], b["meta"]["value_off"] = value, own > 0
+            out["off" if own > 0 else "missing"].append(f"{b['meta']['id'][3:]} {own / 1e9:.1f} -> {value / 1e9:.1f}" if own > 0 else b["meta"]["id"][3:])
+    return out
 
 
 def shares_from_profit(fund) -> float:
@@ -310,7 +354,7 @@ def out_of_reach(bundles: list[dict], places: dict[str, int], margin: float = 1.
     company data, later the same evening. A price older than ten days, or an unknown value, is never a reason to leave one out."""
     out: set[str] = set()
     for m, n in places.items():
-        v = {b["meta"]["id"]: market_value(b) for b in bundles
+        v = {b["meta"]["id"]: b["meta"].get("value_by_order") or market_value(b) for b in bundles
              if b["meta"].get("market") == m and not b["meta"].get("is_etf") and b.get("prices") is not None and len(b["prices"])}
         if len(v) <= n:
             continue

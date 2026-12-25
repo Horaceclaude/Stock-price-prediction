@@ -8,6 +8,7 @@ import pytest
 from engine import config
 from engine.data import receipts as R
 from engine.pipeline import collect as COL
+from engine.pipeline import facts as FACTS
 
 COVER = "Securities registered pursuant to Section 12(b) of the Act: Title of each class Trading Symbol Name of each exchange "
 
@@ -180,8 +181,8 @@ def test_an_unknown_ratio_is_read_again_by_newer_rules(tmp_path, monkeypatch):
     assert R.of_company(http, 1, rep) == 1.0 and len(asked) == 1 and R.of_company(http, 1, rep) == 1.0 and len(asked) == 1
     f.write_text(json.dumps({"shares_per_receipt": None, "rules": R.RULES}))        # these rules can't read it either: not asked every night
     assert R.of_company(http, 1, rep) is None and len(asked) == 1
-    f.write_text('{"shares_per_receipt": 8.0}')
-    assert R.of_company(http, 1, rep) == 8.0 and len(asked) == 1
+    f.write_text('{"shares_per_receipt": 8.0}')                                     # and a ratio read by the old rules (POSCO's "one -fourth" as 1)
+    assert R.of_company(http, 1, rep) == 1.0 and len(asked) == 2
 
 
 def test_a_company_without_a_share_count_stays_among_the_largest():
@@ -190,3 +191,57 @@ def test_a_company_without_a_share_count_stays_among_the_largest():
     assert COL.rank_value(b(net_income=[9e11, 8e11], eps_diluted=[np.nan, 500.0])) == pytest.approx(35 * 1.6e9)
     assert COL.rank_value(b(net_income=[9e11, -8e11], eps_diluted=[np.nan, np.nan], eps_basic=[600.0, -400.0])) == pytest.approx(35 * 2e9)
     assert COL.rank_value(b(net_income=[9e11, 8e11], eps_diluted=[0.0, 0.0])) == 0 and COL.rank_value(b()) == 0 and COL.market_value(b(net_income=[9e11, 8e11], eps_diluted=[1.0, 500.0])) == 0
+
+
+def test_a_fraction_that_the_page_cuts_in_two():
+    say = lambda n: R.ratio(f"American Depositary Shares, each representing {n} of one share of common stock")          # noqa: E731
+    assert say("one -fourth") == say("one-fourth") == say("one \u2013 fourth") == 0.25 and say("two-tenths") == 0.2 and say("one half") == 0.5
+
+
+# ------------------------------------------------------------------ the SEC's list by size as an independent check (December 25, 2026)
+def ordered(n=200, **own):
+    """n companies in the SEC's order, the first worth 1,000 billion, each 2% less than the one before; own: other values by place."""
+    out = []
+    for k in range(1, n + 1):
+        v = own.get(f"p{k}", 1000e9 * 0.98 ** k)
+        out.append({"meta": {"id": f"US:P{k}", "market": "US", "is_etf": False, "sec_place": k, "cik": k}, "prices": pd.DataFrame({"close": [100.0]}, index=[pd.Timestamp("2026-12-24")]),
+                    "fund": pd.DataFrame({"period_end": [pd.Timestamp("2026-09-30")], "available": [pd.Timestamp("2026-10-30")], "shares_outstanding": [v / 100 if v else np.nan],
+                                          "net_income": [np.nan], "eps_diluted": [np.nan], "eps_basic": [np.nan]})})
+    return out
+
+
+def test_a_company_whose_share_count_is_wrong_or_missing_keeps_its_place():
+    """Berkshire (only the class A shares are counted: 1 billion dollars), BP (no count), Grupo Cibest (four times too much) and TSMC-sized gaps."""
+    bs = ordered(p9=1e9, p60=None, p150=1000e9 * 0.98 ** 150 * 4)
+    got = COL.by_order(list(reversed(bs)))                                               # the order comes from the list, not from the bundles
+    assert got["checked"] == 200 and got["missing"] == ["P60"] and [x.split()[0] for x in got["off"]] == ["P9", "P150"]
+    for k in (9, 60, 150):
+        assert COL.rank_value(bs[k - 1]) == pytest.approx(1000e9 * 0.98 ** k, rel=0.03)
+    assert COL.market_value(bs[8]) == pytest.approx(1e9)                                 # the estimate is never the company's value
+    assert [b["meta"]["value_off"] for b in (bs[8], bs[59], bs[149], bs[0], bs[99], bs[199])] == [True, False, True, False, False, False]
+    assert "US:P9" not in COL.out_of_reach(bs, {"US": 100}) and "US:P190" in COL.out_of_reach(bs, {"US": 100})
+    assert FACTS.check_share_count(bs[8], {}) == "order" and COL.market_value(bs[8]) == 0 and FACTS.check_share_count(bs[99], {}) is None
+    COL.by_order(bs[:150])                                                               # a second look the next evening starts from new
+    assert bs[59]["meta"]["value_by_order"] and not bs[99]["meta"]["value_by_order"]
+
+
+def test_a_list_that_is_not_in_order_of_size_decides_nothing():
+    import random
+    bs = ordered(p9=1e9)
+    places = list(range(1, 201))
+    random.Random(1).shuffle(places)
+    for b, p in zip(bs, places):
+        b["meta"]["sec_place"] = p
+    assert COL.by_order(bs)["checked"] == 0 and not any(b["meta"]["value_off"] or b["meta"]["value_by_order"] for b in bs)
+    assert COL.by_order(ordered(60, p9=1e9))["checked"] == 0 and COL.by_order([])["checked"] == 0 == COL.by_order(ordered(5, p1=None, p2=None, p3=None, p4=None, p5=None))["checked"]
+
+
+def test_sectors_of_companies_whose_old_industry_code_misleads():
+    from engine.data import sectors as SEC
+    of = lambda sic, t="": SEC.us_sector(sic, t)[0]                                      # noqa: E731
+    assert of(2840, "PG") == of(2844, "EL") == of(2621, "KMB") == of(5331, "COST") == "Consumer Staples" and of(3021, "NKE") == of(1531, "DHI") == "Consumer Discretionary"
+    assert of(6324, "UNH") == "Health Care" and of(3812, "NOC") == "Industrials" and of(4922, "WMB") == of(4610, "MPLX") == "Energy" and of(4953, "WM") == "Industrials"
+    assert SEC.us_sector(7389, "V") == ("Financials", "common classification; the SEC industry code says Industrials") and of(7389, "BABA") == "Consumer Discretionary"
+    assert SEC.us_sector(7372, "MSFT") == ("Information Technology", "SEC industry code") and SEC.us_sector(None, "XX") == (None, "unknown")
+    names = [t for t in SEC.BY_NAME]
+    assert set(SEC.BY_NAME.values()) <= set(SEC.SECTORS) and len(names) == len(set(names)) > 90

@@ -31,4 +31,4 @@ jobs:
           key: spp-cache-diagnose-${{ github.run_id }}
           restore-keys: spp-cache-
       - if: inputs.tickers == 'LIST'
-        run: python scripts/diagnose_list.py
+        run: python scripts/diagnose_list.py TSM STLA TRP GRAB BRK-B

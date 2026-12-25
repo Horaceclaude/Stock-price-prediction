@@ -238,6 +238,7 @@
   const MAX_VALUE = { USD: 10e12, HKD: 78e12 }, MAX_PE = 1000, MAX_PB = 100, MAX_PER_ASSETS = 100, HUGE_PE = 200, HUGE_PER_ASSETS = 60;       // the engine's limits, with the reasons there
   const NO_VALUE = {
     receipt: "company value not known: how many ordinary shares one US-traded share (receipt, ADS) stands for is not known",
+    order: "company value not known: the share count on file doesn't fit the company's place in the SEC's list of companies by size, so it is wrong or only a part",
     absurd: "company value not known: the share count on file gives an impossible company value, so it must be wrong",
     shares: "market value unavailable (shares outstanding missing)",
   };

@@ -26,6 +26,7 @@ MAX_PER_ASSETS = 100
 NO_VALUE = {
     "receipt": "company value not known: how many ordinary shares one US-traded share (receipt, ADS) stands for is not known",
     "absurd": "company value not known: the share count on file gives an impossible company value, so it must be wrong",
+    "order": "company value not known: the share count on file doesn't fit the company's place in the SEC's list of companies by size, so it is wrong or only a part",
     "shares": "market value unavailable (shares outstanding missing)",
 }
 
@@ -54,7 +55,9 @@ def check_share_count(b: dict, cur: dict, fx: float = 1.0) -> str | None:
     enter its peers' typical price-to-earnings. The file in the cache stays as it is, so the count is back as soon as it can be trusted.
 
     "receipt": a foreign company in the US (20-F, 40-F or 6-K forms, or accounts in another currency than its price) whose number of
-    ordinary shares per receipt isn't known (engine/data/receipts.py). An ordinary US company without the ratio keeps its count."""
+    ordinary shares per receipt isn't known (engine/data/receipts.py). An ordinary US company without the ratio keeps its count.
+    "order": the value is far from that of its neighbors in the SEC's list by size (collect.by_order): two kinds of shares of which only one is
+    counted (Berkshire, Interactive Brokers), or a split since the last report (SanDisk)."""
     meta, fund = b["meta"], b.get("fund")
     meta["value_unknown"] = None
     if meta.get("is_etf") or fund is None or not len(fund):
@@ -67,6 +70,8 @@ def check_share_count(b: dict, cur: dict, fx: float = 1.0) -> str | None:
     elif impossible_value(float(b["prices"]["close"].iloc[-1]) * share_count(fund), traded,
                           *(cur.get(k, np.nan) * fx for k in ("net_income", "equity", "total_assets"))):
         why = "absurd"
+    elif meta.get("value_off"):
+        why = "order"
     if why:
         b["fund"] = receipts.per_receipt(fund, None)
         meta["value_unknown"] = why
