@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT))
 from engine import config  # noqa: E402
 from engine.data.universe import US_SEED, build_universe  # noqa: E402
 from engine.data.http import Http  # noqa: E402
+from engine.data import prices as PX  # noqa: E402
 from engine.pipeline import collect as COL  # noqa: E402
 
 
@@ -44,6 +45,23 @@ def main() -> int:
     print("not in the file:", sorted(known - set(rows["ticker"])))
     tail = rows[rows["exchange"].isin(["Nasdaq", "NYSE"])].iloc[800:]
     print("around place 800:", tail["ticker"].head(40).tolist(), "last:", tail["ticker"].tail(60).tolist())
+    # where does the order by size end, and which large companies stand behind that place? Share counts of all companies in a few requests
+    real = rows[rows["exchange"].isin(["Nasdaq", "NYSE", "CBOE", "TXSE"])].drop_duplicates("cik")
+    print("steps:", {int(k) + 1: rows["ticker"][k] for k in range(0, len(rows), 250)})
+    count = {}
+    for q in ("CY2025Q3I", "CY2025Q4I", "CY2026Q1I", "CY2026Q2I", "CY2026Q3I"):
+        d = (http.get_json(f"https://data.sec.gov/api/xbrl/frames/dei/EntityCommonStockSharesOutstanding/shares/{q}.json", max_age=86400 * 7) or {}).get("data") or []
+        print("frame", q, len(d))
+        count.update({x["cik"]: x["val"] for x in d})
+    for name, part in (("behind", real[real.index >= 3000]), ("asked", real[real["ticker"].isin(sys.argv[1:])])):
+        part = part.assign(shares=part["cik"].map(count)).sort_values("shares", ascending=False)
+        print(name, len(part), "with a share count:", int(part["shares"].notna().sum()))
+        out = []
+        for k, r in part[(part["shares"] > 1.5e8) | (name == "asked")].head(220).iterrows():
+            p = PX.price_history(http, r["ticker"], max_age_hours=48)
+            c = float(p["close"].iloc[-1]) if p is not None and len(p) else float("nan")
+            out.append((c * r["shares"] / 1e9, f"{int(k) + 1} {r['ticker']} {r['name'][:24]} {r['shares'] / 1e6:.0f}m x {c:.2f} = {c * r['shares'] / 1e9:.1f}"))
+        print("; ".join(x for v, x in sorted(out, key=lambda y: -y[0] if y[0] == y[0] else 0) if v > 3 or v != v))
     uni = build_universe(http, "phase1", ("US",))
     uni = uni[~uni["is_etf"]].reset_index(drop=True)
     bundles = {i: COL.load_bundle(i) for i in uni["id"]}
