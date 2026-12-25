@@ -2,6 +2,7 @@
 close, and the page names the same moment."""
 import gzip
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -284,10 +285,11 @@ def test_an_update_that_was_started_already_is_not_started_again(monkeypatch):
 @needs_node
 def test_a_timed_run_that_is_skipped_never_waits_in_the_queue():
     """GitHub keeps one waiting run per group and cancels an older one: the gate must be outside, or a timed run could push out the company data."""
-    import yaml
-    y = yaml.safe_load((ROOT / ".github/workflows/nightly.yml").read_text())
-    assert "concurrency" not in y and "concurrency" not in y["jobs"]["gate"]
-    assert y["jobs"]["build"]["concurrency"] == {"group": "nightly", "cancel-in-progress": False} and y["jobs"]["build"]["needs"] == "gate"
+    text = (ROOT / ".github/workflows/nightly.yml").read_text()
+    top, jobs = text.split("\njobs:\n")
+    part = dict(re.findall(r"(?ms)^  (\w+):\n(.*?)(?=^  \w+:\n|\Z)", jobs))
+    assert list(part) == ["gate", "build", "deploy"] and "concurrency:" not in top and "concurrency:" not in part["gate"]
+    assert "    needs: gate\n" in part["build"] and "    concurrency:\n      group: nightly\n      cancel-in-progress: false\n" in part["build"]
 
 
 def test_the_close_before_is_the_last_trading_days_or_unknown():
