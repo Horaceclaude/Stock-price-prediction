@@ -21,4 +21,14 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
-      - run: python scripts/diagnose_sec.py $TICKERS
+      - if: inputs.tickers != 'LIST'
+        run: python scripts/diagnose_sec.py $TICKERS
+      # which large companies are missing from the website's list, and why: from what the last full update has downloaded
+      - if: inputs.tickers == 'LIST'
+        uses: actions/cache/restore@v4
+        with:
+          path: cache
+          key: spp-cache-diagnose-${{ github.run_id }}
+          restore-keys: spp-cache-
+      - if: inputs.tickers == 'LIST'
+        run: python scripts/diagnose_list.py

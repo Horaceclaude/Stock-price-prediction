@@ -250,6 +250,7 @@ def main(argv=None):
     ap.add_argument("--collect-markets", default="",
                     help="re-collect company data only for these markets (e.g. HK after the Hong Kong close); every "
                          "market's prices are still brought up to its latest close")
+    ap.add_argument("--max-age", type=float, default=18, help="read a company's data again when it is older than this many hours; 0: all of it")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
     t0 = time.time()
@@ -280,11 +281,11 @@ def main(argv=None):
     mw = COL.market_wide(http, markets)
 
     # ---------------- 1. collect (oldest bundles first, within the time budget)
-    uni["age"] = [0 if COL.bundle_is_fresh(i) else 1 for i in uni["id"]]
+    uni["age"] = [0 if COL.bundle_is_fresh(i, a.max_age) else 1 for i in uni["id"]]
     collected = skipped = 0
     only = {m.strip() for m in a.collect_markets.split(",") if m.strip()}
     for row in uni.sort_values("age", ascending=False).to_dict("records"):
-        if COL.bundle_is_fresh(row["id"]):
+        if COL.bundle_is_fresh(row["id"], a.max_age):
             continue
         if only and row.get("market") not in only and COL.bundle_path(row["id"]).exists():
             continue   # its own market's update re-collects it; its prices are refreshed below

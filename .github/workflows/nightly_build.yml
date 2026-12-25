@@ -5,6 +5,7 @@ on:
   workflow_call:
     inputs:
       collect: { type: string, required: false }
+      max_age: { type: string, required: false }
       phase: { type: string, required: false }
     secrets:
       contact: { required: false }
@@ -50,7 +51,8 @@ jobs:
       - name: Run the model (download, panel, models, forecasts, website data)
         env:
           COLLECT: ${{ inputs.collect }}
-        run: python -m engine.run --phase "$SPP_PHASE" --budget-minutes 290 --collect-markets "$COLLECT"
+          MAX_AGE: ${{ inputs.max_age }}
+        run: python -m engine.run --phase "$SPP_PHASE" --budget-minutes 290 --collect-markets "$COLLECT" --max-age "${MAX_AGE:-18}"
 
       - name: Take the newest page code (a change may have been published while this run worked)
         if: always()

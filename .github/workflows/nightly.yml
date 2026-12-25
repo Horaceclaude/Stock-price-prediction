@@ -26,6 +26,10 @@ on:
         description: "Re-collect company data for: HK, US, none (prices, scores and charts only), or empty for both"
         default: ""
         required: false
+      max_age:
+        description: "Read company data again when it is older than this many hours (0: all of it, after a change of the reading rules)"
+        default: "18"
+        required: false
 
 permissions:
   contents: write   # push the data archive branch
@@ -65,6 +69,7 @@ jobs:
     uses: ./.github/workflows/nightly_build.yml
     with:
       collect: ${{ inputs.collect }}
+      max_age: ${{ inputs.max_age || '18' }}
       phase: ${{ inputs.phase }}
     secrets:
       contact: ${{ secrets.SEC_CONTACT_EMAIL || vars.SEC_CONTACT_EMAIL }}   # the SEC asks automated readers for a contact address; hidden in the logs
