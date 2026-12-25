@@ -293,3 +293,61 @@ def test_the_capm_sum_shows_the_least_premium_where_it_applies(out):
     assert re_ - rf - b * erp > 1e-3 and abs(re_ - rf - 0.03) < 1e-9
     for w in (0, 1):
         assert f"= {(rf + b * erp) * 100:.2f}%. " in les(out[i], "capm", w) and f"less than r_f + 3%, so here it is {re_ * 100:.2f}%" in les(out[i], "capm", w)
+
+
+def test_the_position_size_of_the_lesson_is_the_one_of_the_score(out):
+    """A Hold rating and a low confidence cut the Kelly part only, not the smallest of all the limits (AAPL: 6.3%, not "6.3%, cut in half")."""
+    for i, rec in REC.items():
+        z, texts = rec["scorecard"]["sizing"], [les(out[i], "kelly", w) for w in (0, 1)]
+        w = z["example_100k_balanced"]["weight_target"]
+        for t in texts:
+            assert "halved" not in t and "cut in half" not in t
+            assert (f"→ {w * 100:.1f}% of" in t) == bool(z["allowed"]), (i, w)
+        if not z["allowed"]:
+            assert "the rating precludes a purchase" in texts[0] and "the rating says not to buy it at all" in texts[1]
+    for t in (les(out["US:AAPL"], "kelly", w) for w in (0, 1)):
+        assert "× 0.75" in t and "medium" in t and "× 0.50" in t and "Hold" in t and re.search(r"= 10\.9%\. (These factors apply|Only the Kelly amount)", t)
+    assert "× 0.50" not in les(out["US:SPY"], "kelly", 0).split("Risk budget")[0].split("inputs are uncertain")[1].split("\n", 1)[1]      # High confidence and Buy: no further cut
+
+
+def test_the_altman_lesson_shows_the_formula_that_was_used(out):
+    for i, mfr in (("US:AAPL", True), ("US:COST", False), ("HK:1928", False)):      # the engine's own note says which of the two it was
+        assert REC[i]["equations"]["12"]["note"].startswith("Z (manufacturer)") == mfr
+        for w in (0, 1):
+            t = les(out[i], "health", w)
+            assert ("1.2·X₁ + 1.4·X₂ + 3.3·X₃ + 0.6·X₄ + 1.0·X₅" in t and "above 2.99 safe" in t and "below 1.81" in t) == mfr
+            assert ("6.56·X₁ + 3.26·X₂ + 6.72·X₃ + 1.05·X₄" in t and "above 2.6 safe" in t and "below 1.1 " in t) != mfr
+            assert f"{'Z' if mfr else 'Z″'} = {val(i, 12):.2f}, " in t
+
+
+def test_dupont_reads_the_engines_own_averages(out, tmp_path):
+    """New files hold averages (and say so), older ones year-end figures: the lesson says the same with both."""
+    r = json.loads(json.dumps(REC["US:AAPL"]))
+    d, was = r["equations"]["9"]["detail"], out["US:AAPL"]["dupont"]
+    d.update(dupont_asset_turnover=was["turnover"], dupont_equity_multiplier=was["multiplier"], dupont_roe=d["roe_avg_equity"], dupont_average_assets=True, dupont_average_equity=True)
+    now = js("lessons", {**FX, "records": [r]}, tmp_path)[0]
+    assert now["dupont"] == pytest.approx(was) and les(now, "othervalue", 1) == les(out["US:AAPL"], "othervalue", 1)
+    d.update(dupont_average_assets=False, dupont_average_equity=False)
+    assert "are year-end figures, because the earlier year is missing" in les(js("lessons", {**FX, "records": [r]}, tmp_path)[0], "othervalue", 1)
+
+
+def test_the_risk_premium_names_its_real_source(out):
+    for w, (own, his) in enumerate((("covered companies", "Damodaran's published estimate"), ("Worked out from the prices of", "The published estimate of Professor Aswath Damodaran"))):
+        us, hk = (next(x for x in les(out[i], "capm", w).split("\n") if "ERP = " in x and "Eq 40" in x) for i in ("US:AAPL", "HK:0002"))
+        assert his in us and own not in us and own in hk and his not in hk, (us, hk)
+
+
+def test_the_share_of_right_directions_is_the_measured_one(out, tmp_path):
+    for i, want in (("US:AAPL", "50.7% to 50.9%"), ("HK:0002", "49.2% to 51.2%")):
+        for w in (0, 1):
+            t = les(out[i], "testing", w)
+            assert want in t and "50–54%" not in t
+    ctx = json.loads(json.dumps(FX["ctx"]))
+    ctx["US"]["mk"]["short"]["horizons"] = {"1": {"direction_hit_rate": None}}
+    t = les(js("lessons", {"records": [REC["US:AAPL"]], "ctx": ctx}, tmp_path)[0], "testing", 1)
+    assert "they get no say in that" in t and "of the time in tests" not in t
+
+
+def test_a_p_value_is_never_rounded_onto_the_line_it_is_compared_with(tmp_path):
+    want = {.0488: "0.049", .0512: "0.051", .04996: "0.04996", .05004: "0.05004", .356: "0.36", .979: "0.98", .012: "0.01", .004: "0.004", .0004: "less than 0.001", .05: "0.05"}
+    assert call(tmp_path, *[["SCHOOL", "pval", [p]] for p in want]) == list(want.values())

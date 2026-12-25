@@ -89,6 +89,10 @@ def test_stock_analysis_and_scorecard(world):
     assert oos["t"][-1] == days[-1] and all(v > 0 for v in oos["v"])
     assert 0 <= res["forecast"]["prob_price_up"] <= 1
     assert len(res["equations"]) >= 60
+    # DuPont: the three parts multiply to the ROE that the whole site uses (averages of two year-ends), not to a second one
+    d9 = res["equations"]["9"]["detail"]
+    assert d9["dupont_average_assets"] and d9["dupont_average_equity"] and d9["dupont_roe"] == pytest.approx(d9["roe_avg_equity"])
+    assert d9["dupont_net_margin"] * d9["dupont_asset_turnover"] * d9["dupont_equity_multiplier"] == pytest.approx(d9["roe_avg_equity"])
     sc = SC.scorecard(res, mm)
     assert 0 <= sc["score"] <= 100 and sc["rating"] in ("Strong Buy", "Buy", "Hold", "Reduce", "Avoid")
     assert sum(s["max"] for s in sc["sections"]) == 100
