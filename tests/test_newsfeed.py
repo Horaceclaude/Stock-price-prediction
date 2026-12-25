@@ -403,3 +403,37 @@ def test_the_owner_hears_when_the_list_of_articles_is_silent():
     now = datetime(2026, 12, 27, 3, 0, tzinfo=timezone.utc)
     assert LK.trouble(now, {}, {}, None, "2026-12-26T03:00Z") == []
     assert "GDELT" in LK.trouble(now, {}, {}, None, "2026-12-20T03:00Z")[0]
+
+
+# ------------------------------------------------------------------ broken entries and refusals (found in the review of December 25, 2026)
+def test_one_broken_link_or_file_stops_nothing(data, tmp_path):
+    bbc, bad = "https://feeds.bbci.co.uk/news/business/rss.xml", "https://[bad/x"
+    good = article("Nvidia raises its forecast after strong demand", "cnbc.com")
+    broken = [dict(good, url=bad), dict(good, url=5), dict(good, title=None), dict(good, lang=None), ["no", "article"], dict(good, url=bad, domain="")]
+    rss = RSS.decode().replace("</channel>", f"<item><title>Nvidia broken</title><link>{bad}</link><pubDate>Wed, 23 Dec 2026 11:00:00 GMT</pubDate></item></channel>").encode()
+    cut = gal(Q, [good], minute=2)
+    cut = {u: x[:12] + b"\xff\xff\xff" + x[15:] for u, x in cut.items()}                    # a file damaged on its way
+    collect(data, tmp_path, {bbc: Answer(200, rss), **gal(Q - timedelta(minutes=15), [*broken, good]), **cut})
+    titles = [x["t"] for x in load(tmp_path, "US:NVDA")["items"]]
+    assert good["title"] in titles and "Apple & Nvidia sign chip deal" in titles and "Nvidia broken" not in titles
+    assert not NF.usable(bad) and not NF.usable("") and not NF.usable(None) and NF.usable("https://a.com/x")
+    # damaged for good: after some hours it counts as missing, so it isn't fetched for 30 days
+    c = NF.Collector(data, tmp_path / "later", Q + timedelta(hours=NF.LATE_H + 1), session=Web(cut))
+    c.gdelt(NF.time.time() + 20)
+    assert Q not in c.missing()
+
+
+def test_a_source_that_refuses_is_asked_less_and_less(data, tmp_path):
+    tube = "https://www.youtube.com/feeds/videos.xml?channel_id=UCqoSrYgusd8ZddtMoWhjHYA"
+
+    def asked(code):
+        web, state = Web({tube: Answer(code) if code != 200 else ATOM}), None
+        for k in range(24 * 6):                                                               # a day, every 10 minutes
+            c = NF.Collector(data, tmp_path / str(code), NOW + timedelta(minutes=10 * k), session=web)
+            c.state = state or c.state
+            c.feeds()
+            state = c.state
+        return sum(u == tube for u, _ in web.asked)
+    assert asked(429) <= 7 and asked(403) <= 7 < asked(200)
+    assert [NF.rest({"why": "HTTP 429", "fails": n}, 1500) for n in (1, 2, 3, 9)] == [3000, 6000, 12000, 21600]
+    assert NF.rest({"why": "HTTP 404", "fails": 1}, 7000) == NF.FEED_S and NF.rest({"why": "HTTP 404", "fails": 3}, 7000) == 7000 and NF.rest({}, 7000) == 7000

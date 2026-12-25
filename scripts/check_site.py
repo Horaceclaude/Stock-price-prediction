@@ -55,6 +55,15 @@ def last_close(m: str, now: datetime, days_off=()) -> str:
     return ""
 
 
+def published_since(github, then: str) -> bool:
+    """Has another job put the website online after `then`? Only its own publishing step counts: a timed run that had nothing to do ends well too."""
+    for w in ("news.yml", "nightly.yml"):
+        for r in github(f"/actions/workflows/{w}/runs?per_page=5&status=success")["workflow_runs"] or []:
+            if r["updated_at"] > then and any(j["name"].split(" / ")[0] == "deploy" and j.get("conclusion") == "success" for j in github(f"/actions/runs/{r['id']}/jobs?per_page=50")["jobs"]):
+                return True
+    return False
+
+
 def look(now: datetime, github, site) -> tuple[list[str], list[str]]:
     """(what is wrong, what could not be found out). github(path): an answer of GitHub's API; site(): the published meta.json."""
     bad, unknown, status, ran = [], [], {}, {}
@@ -77,8 +86,12 @@ def look(now: datetime, github, site) -> tuple[list[str], list[str]]:
     if ran.get("news.yml") and age("news.yml") > NEWS_H:
         bad.append(f"The news and videos have not been updated since {ran['news.yml']['updated_at'].replace('T', ' ')[:16]} UTC: the job “Update YouTube & news” fails or does not run.")
     s = ran.get("site.yml") or {}
-    if s.get("conclusion") in ("failure", "timed_out", "startup_failure") and not any(ran.get(w) and age(w) < age("site.yml") for w in ("news.yml", "nightly.yml")):
-        bad.append("The last change of the website's design could not be published (the job “Update website design” failed). The website still shows the version before it.")
+    if s.get("conclusion") in ("failure", "timed_out", "startup_failure"):
+        try:
+            if not published_since(github, s["updated_at"]):
+                bad.append("The last change of the website's design could not be published (the job “Update website design” failed). The website still shows the version before it.")
+        except (RuntimeError, OSError, ValueError, KeyError, TypeError) as exc:
+            unknown.append(f"publishing after site.yml: {type(exc).__name__} {exc}")
     try:
         dates = site().get("price_dates") or {}
         for m, name in LK.NAMES.items():
@@ -86,7 +99,7 @@ def look(now: datetime, github, site) -> tuple[list[str], list[str]]:
             if str(dates.get(m) or "") < want:
                 bad.append(f"{name}: the published website has closing prices up to {dates.get(m) or 'no day'}, and those of {want} are missing. The job “Full update” or the publishing after it fails.")
     except (RuntimeError, OSError, ValueError, AttributeError) as exc:
-        if len(unknown) == 4:                                    # nothing at all could be read: this machine has no network
+        if len(ran) == 0 and len(unknown) == 4:                                    # nothing at all could be read: this machine has no network
             unknown.append(f"website: {type(exc).__name__}")
         else:
             bad.append("The website could not be read: its data file gave no answer three times. If the page does not open for you either, GitHub's pages are down or the last publishing went wrong.")

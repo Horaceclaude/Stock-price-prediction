@@ -145,7 +145,7 @@ def trouble(now: datetime, markets: dict, closing: dict, feeds_read: str | None 
         out.append(f"Analysts' actions and news articles: the feed ({HL.FEED}) could not be read since {feeds_read}. They count as neutral until it works again.")
     for m, name in NAMES.items():
         x, lt = markets.get(m) or {}, LP.local(m, now)
-        if LP.phase(m, now)[0] != "regular" or x.get("no_trading_today") or lt.hour * 60 + lt.minute < LP.regular(m, lt.date().isoformat())[0] + 60:
+        if not judged(m, x, now):
             continue
         quiet, s = minutes_since(x.get("good"), now), x.get("scores") or {}
         if quiet < ALARM_MIN and s.get("failing_since") and minutes_since(s["failing_since"], now) >= ALARM_MIN:
@@ -163,12 +163,19 @@ def trouble(now: datetime, markets: dict, closing: dict, feeds_read: str | None 
     return out
 
 
+def judged(m: str, x: dict, now: datetime) -> bool:
+    """Can this market's prices be judged now? Not while it is closed, not in the first hour after the opening."""
+    lt = LP.local(m, now)
+    return LP.phase(m, now)[0] == "regular" and not x.get("no_trading_today") and lt.hour * 60 + lt.minute >= LP.regular(m, lt.date().isoformat())[0] + 60
+
+
 def health(repo: str, token: str, *facts) -> str:
     """The check of the website's data, and the owner's alarm. Only a check: whatever goes wrong in it, the prices go on (on December 24
     2026 an error here stopped the live job four times in a row at the opening of the US market). The alarm then stays as it was."""
     try:
         bad = trouble(*facts)
-        said = f"check of the website's data: {bad or 'all well'} | alarm: {alarm(repo, token, bad)}"
+        unseen = [name for m, name in NAMES.items() if not judged(m, facts[1].get(m) or {}, facts[0])]
+        said = f"check of the website's data: {bad or 'all well'} | alarm: {alarm(repo, token, bad, unseen=unseen)}{' | not judged now: ' + ', '.join(unseen) if unseen else ''}"
     except Exception as exc:  # noqa: BLE001
         said = f"the check of the website's data failed ({type(exc).__name__}: {exc}); the prices go on"
     print(said, flush=True)
@@ -186,10 +193,15 @@ def issue_text(parts: dict[str, str]) -> str:
               "closed by itself when all is well again. If it stays open for more than two trading days, the program needs a repair.")
 
 
-def alarm(repo: str, token: str, bad: list[str], who: str = "live") -> str:
+LATER = " (Seen while that market was open. It is checked again an hour after its next opening.)"
+
+
+def alarm(repo: str, token: str, bad: list[str], who: str = "live", unseen=()) -> str:
     """One open issue in the repository while something is wrong (GitHub e-mails its owner), closed when all is well again. Two checks share
     it: this job ("live") and the small timed one ("check", scripts/check_site.py). Each writes and clears only its own part, and the
-    issue is closed when both parts are empty, so the two never close and open it against each other."""
+    issue is closed when both parts are empty, so the two never close and open it against each other.
+    unseen: the names of the markets that could not be judged this time. What was said about them stays, and nothing is closed before at least
+    one market has been judged: "nothing was looked at" is not "all is well"."""
     mine = "\n".join(f"- {b}" for b in bad)
     try:
         have = [x for x in gh("GET", f"/repos/{repo}/issues?state=open&per_page=50", token) or [] if isinstance(x, dict) and x.get("title") == ALARM and "pull_request" not in x]
@@ -199,14 +211,17 @@ def alarm(repo: str, token: str, bad: list[str], who: str = "live") -> str:
             gh("POST", f"/repos/{repo}/issues", token, {"title": ALARM, "body": issue_text({who: mine})})
             return "opened"
         path, parts = f"/repos/{repo}/issues/{have[0]['number']}", sections(have[0].get("body"))
-        if not bad and set(parts) <= {who}:
+        kept = [x if x.endswith(LATER) else x + LATER for x in parts.get(who, "").split("\n") if x.startswith(tuple(f"- {n}: " for n in unseen))]
+        if not bad and len(unseen) == len(NAMES):
+            return "open"
+        if not bad and not kept and set(parts) <= {who}:
             for x in have:
                 gh("POST", f"/repos/{repo}/issues/{x['number']}/comments", token, {"body": "All is well again: new prices and closing data have arrived."})
                 gh("PATCH", f"/repos/{repo}/issues/{x['number']}", token, {"state": "closed"})
             return "closed"
         new = {k: v for k, v in parts.items() if k != who}
-        if bad:
-            new[who] = mine
+        if bad or kept:
+            new[who] = "\n".join(([mine] if bad else []) + kept)
         if new != parts:                                               # the text is kept up to date; only a new kind of trouble sends another e-mail
             gh("PATCH", path, token, {"body": issue_text(new)})
             if bad and who not in parts:

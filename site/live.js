@@ -197,7 +197,7 @@
   // today at 09:30 New York time."
   function marketLine(market, st, d) {
     const now = d || new Date(), s = session(market, now), n = NAME[market];
-    if (s.name === "holiday" || (noTrading(market, st, now) && s.name !== "weekend")) return `${n} market: no trading today (a holiday); prices are from the last trading day. It opens ${opens(market, s, now)}.`;
+    if (s.name === "holiday" || (noTrading(market, st, now) && s.name !== "weekend")) return `${n} market: no trading today (a holiday), so no new prices. It opens ${opens(market, s, now)}.`;
     const when = opens(market, s, now);
     const c = s.half ? (market === "HK" ? "12:00" : "13:00") : "16:00";
     if (s.name === "regular") return s.half ? `${n} market open; half day: it closes at ${c} ${CITY[market]}.` : `${n} market open.`;
@@ -210,7 +210,7 @@
   // the same line in plain words
   function marketLinePlain(market, st, d) {
     const now = d || new Date(), s = session(market, now), n = NAME[market];
-    if (s.name === "holiday" || (noTrading(market, st, now) && s.name !== "weekend")) return `${n} stock market: closed today (a holiday), so the prices are from the last trading day. It opens ${opens(market, s, now)}.`;
+    if (s.name === "holiday" || (noTrading(market, st, now) && s.name !== "weekend")) return `${n} stock market: closed today (a holiday), so there are no new prices. It opens ${opens(market, s, now)}.`;
     const when = opens(market, s, now);
     const c = s.half ? (market === "HK" ? "12:00" : "13:00") : "16:00";
     if (s.name === "regular") return s.half ? `${n} stock market: open now, but only for half a day: it closes at ${c} ${CITY[market]}.` : `${n} stock market: open now.`;

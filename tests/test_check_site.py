@@ -20,7 +20,7 @@ utc = lambda *a: datetime(*a, tzinfo=timezone.utc)                              
 iso = lambda t: t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")                                    # noqa: E731
 
 
-def world(now, live_until=None, published_until=None, news=6, site=("success", 50), late=timedelta(0), broken=(), days_off=None, page_until=None):
+def world(now, live_until=None, published_until=None, news=6, site=("success", 50), late=timedelta(0), broken=(), days_off=None, page_until=None, skipped=()):
     """What GitHub and the website answer at `now` when everything has worked: until live_until / published_until, if given."""
     markets = {}
     for m in ("HK", "US"):
@@ -41,7 +41,7 @@ def world(now, live_until=None, published_until=None, news=6, site=("success", 5
                    + timedelta(hours=18) <= min(now, published_until or now)):       # the timer's run, started late, ends within 18 hours
             d -= timedelta(days=1)
         dates[m] = d.isoformat()
-    runs = {"news.yml": {"updated_at": iso(now - timedelta(hours=news)), "conclusion": "success"}, "nightly.yml": {"updated_at": iso(now - timedelta(hours=30)), "conclusion": "success"},
+    runs = {"news.yml": {"id": 1, "updated_at": iso(now - timedelta(hours=news)), "conclusion": "success"}, "nightly.yml": {"id": 2, "updated_at": iso(now - timedelta(hours=30)), "conclusion": "success"},
             "site.yml": {"updated_at": iso(now - timedelta(hours=site[1])), "conclusion": site[0]}}
 
     def github(path):
@@ -49,6 +49,8 @@ def world(now, live_until=None, published_until=None, news=6, site=("success", 5
             raise RuntimeError("GitHub API GET: 502")
         if "status.json" in path:
             return {"content": base64.b64encode(json.dumps(status).encode()).decode()}
+        if "/jobs" in path:                                                              # a skipped run: its publishing step has not run
+            return {"jobs": [{"name": "gate", "conclusion": "success"}, {"name": "deploy", "conclusion": "success" if path.split("/")[3] not in skipped else "skipped"}]}
         return {"workflow_runs": [runs[re.search(r"workflows/(\S+?)/", path)[1]]]}
 
     def page():
@@ -136,3 +138,13 @@ def test_the_check_needs_only_what_its_workflow_installs_and_may_do():
                                            ("US", utc(2026, 12, 25, 1, 15), utc(2026, 12, 28, 9), 0), ("HK", utc(2026, 12, 24, 5), utc(2026, 12, 28, 1, 40), 5)])
 def test_reading_minutes(m, a, b, minutes):
     assert CS.reading_minutes(m, a, b) == minutes
+
+
+def test_a_design_that_was_not_published_is_not_forgotten():
+    """A timed run that had nothing to do ends well too: it has published nothing, so the failed publishing still counts."""
+    now = datetime(2026, 12, 23, 20, 0, tzinfo=timezone.utc)
+    told = lambda **k: [b for b in world(now, site=("failure", 40), **k)[0] if "design" in b]          # noqa: E731
+    assert told(skipped=("1", "2")) and not told(skipped=("1",)) and not told(skipped=("2",)) and not told()
+    assert [b for b in world(now, site=("failure", 2))[0] if "design" in b]                             # nothing ran since
+    bad, unknown = world(now, site=("failure", 40), broken=("/jobs",))
+    assert not bad and any("publishing" in u for u in unknown)

@@ -31,6 +31,7 @@ import json
 import os
 import re
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -47,6 +48,7 @@ GAL = "https://data.gdeltproject.org/gdeltv3/gal/{:%Y%m%d%H%M}00.gal.json.gz"
 MINUTES = (1, 2, 3)                              # a quarter hour's files carry one of these minutes after it
 DAYS, STORY_H = 30, 72                           # how far back; articles at most this many hours apart can be one story
 MAIN_MIN, MAIN_MAX, TOPIC_MAX, OTHERS, SAID_MAX = 150, 250, 150, 12, 40
+REFUSED = ("HTTP 401", "HTTP 403", "HTTP 429", "HTTP 999")          # the source says no: it is asked less and less often, down to every 6 hours
 FEED_S, BUSY_S, QUIET_S = 540, 1500, 7000        # the least time between two readings of a feed (or of anything that failed), of a busy and of a quiet channel
 AGAIN_S = 3                                      # wait before the one repeat of a failed request
 LATE_H = 3                                       # a missing file is asked for again this long
@@ -66,6 +68,14 @@ def moment(s: str) -> datetime:
 
 def hour(s: str) -> int:
     return int(moment(s).timestamp()) // 3600
+
+
+def usable(url) -> bool:
+    """Is this a web address at all? Lists of articles hold broken ones ("https://[bad/x"), and one of them must not stop the others."""
+    try:
+        return isinstance(url, str) and bool(urlsplit(html.unescape(url.strip())).netloc)
+    except ValueError:
+        return False
 
 
 def host(url: str) -> str:
@@ -88,6 +98,15 @@ def key_of(link: str) -> str:
 
 
 STOP = set("a an the of to in on for and or as at by with from is are be it its this that after over into amid s".split())
+
+
+def rest(x: dict, usual: float) -> float:
+    """Seconds until a feed is asked again. After a refusal twice as long as usual, then 4 times ..., at most 6 hours; after another failure
+    soon again (it may be a hiccup), from the third one on as usual."""
+    n = x.get("fails", 1)
+    if x.get("why") in REFUSED:
+        return min(max(usual, BUSY_S) * 2 ** min(n, 8), 6 * 3600)
+    return FEED_S if x.get("why") and n < 3 else usual
 
 
 def words(title: str) -> frozenset[str]:
@@ -406,18 +425,24 @@ class Collector:
             if r.status_code != 200:
                 return at, "error"
             out = []
-            for line in gzip.decompress(r.content).decode("utf-8", "replace").splitlines():
+            try:
+                text = gzip.decompress(r.content)
+            except (OSError, EOFError, zlib.error):
+                return at, "damaged"
+            for line in text.decode("utf-8", "replace").splitlines():
                 if '"lang":"en' not in line.replace(" ", "")[:20000] and '"lang":"zh' not in line.replace(" ", "")[:20000]:
                     continue
                 try:
                     a = json.loads(line)
                 except ValueError:
                     continue
-                site = self.src.site(a.get("domain") or host(a.get("url") or ""))
-                if site and a.get("title") and a.get("url"):
+                if not (isinstance(a, dict) and usable(a.get("url")) and isinstance(a.get("title"), str) and a["title"] and isinstance(a.get("lang"), str)):
+                    continue
+                site = self.src.site(a.get("domain") or host(a["url"]))
+                if site:
                     out.append((a, site))
             return at, out
-        except (requests.RequestException, OSError, EOFError):
+        except (requests.RequestException, OSError):
             return at, "error"
 
     def _articles(self, rows, at: datetime):
@@ -471,7 +496,8 @@ class Collector:
                 for at, rows in pool.map(self._file, [q + timedelta(minutes=k) for q in part for k in MINUTES]):
                     got[at.replace(minute=at.minute // 15 * 15)].append((at, rows))
                 for q in part:
-                    parts = got[q]
+                    late = self.now - q > timedelta(hours=LATE_H)              # a file still damaged then stays so: it counts as missing, not as an error
+                    parts = [(at, (None if late else "error") if r == "damaged" else r) for at, r in got[q]]
                     if any(r == "error" for _, r in parts):
                         failed += 1
                         g["failed"] = stamp(self.now)
@@ -528,11 +554,11 @@ class Collector:
         st, t = self.state.setdefault("feeds", {}), int(self.now.timestamp())
         todo = {}
         for f in self.src.feeds:
-            if t - st.get(f["url"], {}).get("tried", 0) >= FEED_S:
+            if t - st.get(f["url"], {}).get("tried", 0) >= rest(st.get(f["url"], {}), FEED_S):
                 todo[f["url"]] = ("feed", f)
         for c in self.channels():
             url = "https://www.youtube.com/feeds/videos.xml?channel_id=" + c["id"]
-            if t - st.get(url, {}).get("tried", 0) >= (FEED_S if st.get(url, {}).get("why") else BUSY_S if st.get(url, {}).get("busy", True) else QUIET_S):
+            if t - st.get(url, {}).get("tried", 0) >= rest(st.get(url, {}), BUSY_S if st.get(url, {}).get("busy", True) else QUIET_S):
                 todo[url] = ("video", c)
         for url in [u for u in st if u not in {f["url"] for f in self.src.feeds} and "youtube.com" not in u]:
             del st[url]
@@ -542,11 +568,11 @@ class Collector:
                 x = st[url]
                 x["name"], x["tried"] = f["name"], t
                 if isinstance(rows, str):
-                    x["failed"], x["why"] = stamp(self.now), rows
+                    x["failed"], x["why"], x["fails"] = stamp(self.now), rows, x.get("fails", 0) + 1
                     self.note("feeds failed")
                     continue
                 x["read"] = stamp(self.now)
-                x.pop("why", None)
+                x.pop("why", None), x.pop("fails", None)
                 self.note("feeds read")
                 for e in rows or []:
                     if not e["at"]:
@@ -641,7 +667,7 @@ def entries(xml: str) -> list[dict]:
         link = HL._tag(x, "link") or (re.search(r"<link[^>]*href=\"([^\"]+)\"", x) or [None, ""])[1]
         at = HL.when(HL._tag(x, "pubDate") or HL._tag(x, "dc:date") or HL._tag(x, "published") or HL._tag(x, "updated"))
         title, text = HL.text_of(HL._tag(x, "title")), HL._tag(x, "media:description") or HL.text_of(HL._tag(x, "description"))
-        if title and link:
+        if title and usable(link):
             out.append({"title": title, "link": html.unescape(link).strip(), "text": text, "at": at})
     return out
 

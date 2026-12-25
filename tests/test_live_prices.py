@@ -600,7 +600,7 @@ def test_updates_that_cannot_be_saved_and_scores_that_fail_for_an_hour_open_the_
     monkeypatch.setattr(LK, "datetime", Now)
     monkeypatch.setattr(LK, "Branch", lambda folder, repo, token: SimpleNamespace(open=lambda: folder.mkdir(exist_ok=True), publish=lambda *a: not bad["push"]))
     monkeypatch.setattr(LK, "gh", lambda *a, **k: {"workflow_runs": []})
-    monkeypatch.setattr(LK, "alarm", lambda repo, token, x, who="live": told.append((f"{Now.now(timezone.utc):%H:%M}", x)))
+    monkeypatch.setattr(LK, "alarm", lambda repo, token, x, who="live", unseen=(): told.append((f"{Now.now(timezone.utc):%H:%M}", x)))
     monkeypatch.setattr(LK, "read_news", lambda *a: None)
     monkeypatch.setattr(LK, "read_feeds", lambda *a: None)
     monkeypatch.setattr(LK, "score", lambda *a: {"ok": bad["push"], "why": "failed", "from": "2026-12-22"})
@@ -836,3 +836,38 @@ def test_a_file_of_another_form_never_stops_the_live_job(name, text, monkeypatch
                                                                          "refused": False, "share": 1, "asked_backup": 0})
     LK.main(["--out", str(out), "--minutes", "30"])
     assert rounds.count("US") >= 5 and checks
+
+
+def test_nothing_looked_at_is_not_all_well(monkeypatch):
+    """Found in the review of December 25, 2026: while US prices failed for days, the alarm said "All is well again" each evening, because
+    the check ran in Hong Kong's first hour, when no market can be judged yet."""
+    issues, told = {}, []
+
+    def github(method, path, token, body=None, timeout=30):
+        if method == "GET":
+            return [dict(x) for x in issues.values() if x["state"] == "open"]
+        if path.endswith("/issues"):
+            issues[1] = {"number": 1, "title": body["title"], "body": body["body"], "state": "open"}
+        elif path.endswith("/comments"):
+            told.append(body["body"])
+        else:
+            issues[1].update(body)
+        return {}
+    monkeypatch.setattr(LK, "gh", github)
+    dead, utc = {"US": {"good": "2026-12-28T14:40:00Z"}}, timezone.utc
+    at = lambda *t, **m: LK.health("o/r", "x", datetime(2026, 12, *t, tzinfo=utc), {**dead, **m}, {})       # noqa: E731
+    at(28, 18, 0)
+    assert issues[1]["state"] == "open" and "United States: no new prices" in issues[1]["body"] and "no new prices" in issues[1]["body"]
+    at(29, 1, 40)                                                                               # Hong Kong's first ten minutes: no market can be judged
+    assert issues[1]["state"] == "open" and told == []
+    at(29, 3, 0, HK={"good": "2026-12-29T02:58:00Z"})                                           # Hong Kong is fine, New York is closed
+    at(29, 3, 30, HK={"good": "2026-12-29T03:28:00Z"})
+    assert issues[1]["state"] == "open" and told == [] and issues[1]["body"].count(LK.LATER) == 1
+    at(29, 18, 0, US={"good": "2026-12-29T17:58:00Z"})                                          # New York is judged and fine
+    assert issues[1]["state"] == "closed" and "All is well again" in told[-1]
+    # the message of a crashed job has no market: it is closed by the first check that could judge one
+    issues[1] = {"number": 1, "title": LK.ALARM, "body": "The job stopped three times.", "state": "open"}
+    at(29, 1, 40)
+    assert issues[1]["state"] == "open"
+    at(29, 3, 0, HK={"good": "2026-12-29T02:58:00Z"})
+    assert issues[1]["state"] == "closed"
