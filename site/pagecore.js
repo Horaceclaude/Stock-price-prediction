@@ -90,12 +90,31 @@
     const code = normalize(text), id = names && names.same && names.same[code], row = id && (index || []).find((x) => x.id === id);
     return row && !index.some((x) => x.s.toUpperCase() === code) ? { code, row } : null;
   }
-  // names or codes that look like a text that was not found: one letter or digit different, or a word of the name
-  function near(index, text, n) {
-    const t = normalize(text), words = String(text || "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !/^\d+$/.test(w));
-    const off = (s) => { if (Math.abs(s.length - t.length) > 1) return 9; let i = 0; while (i < s.length && s[i] === t[i]) i++; return s.slice(i + 1) === t.slice(i + 1) || s.slice(i + 1) === t.slice(i) || s.slice(i) === t.slice(i + 1) ? 1 : 9; };
-    return (index || []).map((x) => [words.some((w) => (x.n || "").toLowerCase().split(/[^a-z0-9]+/).some((y) => y === w || (w.length > 3 && y.startsWith(w.slice(0, 4))))) ? 2 : off(x.s.toUpperCase()), x])
-      .filter(([d]) => d < 9).sort((a, b) => a[0] - b[0] || (b[1].mc || 0) - (a[1].mc || 0)).slice(0, n || 5).map(([, x]) => x);
+  // how many typing slips lie between two words: a letter wrong, missing, too many, or two swapped; more than `most`: 9
+  function slips(a, b, most) {
+    if (Math.abs(a.length - b.length) > most) return 9;
+    let two = [], one = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const row = [i];
+      for (let j = 1; j <= b.length; j++) {
+        row[j] = Math.min(one[j] + 1, row[j - 1] + 1, one[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) row[j] = Math.min(row[j], two[j - 2] + 1);
+      }
+      two = one; one = row;
+    }
+    return one[b.length] <= most ? one[b.length] : 9;
+  }
+  // names or codes that look like a text that was not found, for "Did you mean ...": one slip in a word of 4 to 6 letters or in a code, two in a
+  // longer word; then names with a word that begins the same. The larger company first
+  function near(index, text, n, names) {
+    const code = normalize(text), words = fold(text, names).split(" ").filter((w) => w.length > 2 && !/^\d+$/.test(w) && !FORM.has(w)), whole = words.join("");
+    const most = (w) => (w.length > 6 ? 2 : w.length > 3 ? 1 : 0);
+    const far = (e) => {
+      const c = slips(code, e.code, 1), w = words.map((x) => Math.min(...e.words.concat(e.core).filter(Boolean).map((y) => (y === x ? 0 : y.length > 3 ? slips(x, y, most(x)) : 9))));
+      const by = Math.min(words.length ? Math.max(...w) : 9, whole.length > 3 ? Math.min(...e.core.map((y) => (y.length > 3 ? slips(whole, y, most(whole)) : 9))) : 9);
+      return by < 9 ? by : c < 9 ? 3 : words.some((x) => x.length > 3 && e.words.some((y) => y.startsWith(x.slice(0, 4)))) ? 4 : words.some((x) => e.words.includes(x)) ? 4 : 9;
+    };
+    return entries(index || [], names).map((e) => [far(e), e.x]).filter(([d]) => d < 9).sort((a, b) => a[0] - b[0] || (b[1].mc || 0) * (b[1].m === "HK" ? 1 / 7.8 : 1) - (a[1].mc || 0) * (a[1].m === "HK" ? 1 / 7.8 : 1)).slice(0, n || 5).map(([, x]) => x);
   }
 
   // nobody trades it: its price stands still, which says nothing about its risk or its chances. td: the days with trades among the last 60

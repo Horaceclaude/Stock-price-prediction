@@ -122,7 +122,7 @@
   // ------------------------------------------------------------------ search
   const q = document.getElementById("q"), sug = document.getElementById("suggest");
   if (window.matchMedia && matchMedia("(max-width: 640px)").matches) for (const k of ["placeholder", "data-lp-placeholder", "data-ln-placeholder"]) q.setAttribute(k, "Search");     // the long hint doesn't fit a phone's bar
-  let active = -1, matches = [], other = null, asked = 0;
+  let active = -1, matches = [], other = null, guess = false, asked = 0;     // guess: nothing was found, the matches only look like it
   const TRY = L("Try a ticker (AAPL, 0700) or part of a company name (Tencent).", "Try a code (AAPL, 0700) or part of a name (Tencent).");
   // other names of the companies (Google, 騰訊): 15 kB, asked for at the first key press. Without them the search knows codes and official names
   let names = null, namesAsked = null;
@@ -132,7 +132,7 @@
     : L(`${esc(t.code)} (US) is not covered. ${esc(t.row.s)} is the same company's Hong Kong listing, quoted in Hong Kong dollars.`, `We don't cover ${esc(t.code)} in the US. ${esc(t.row.s)} is the Hong Kong listing of the same company, with its price in Hong Kong dollars.`));
   function renderSuggest() {
     const text = q.value.trim(), empty = !matches.length && text;
-    sug.innerHTML = (other ? `<p class="small">${otherListing(other)}</p>` : "") + matches.map((x, i) => `<a role="option" id="sg${i}" aria-selected="${i === active}" class="${i === active ? "active" : ""}" href="${C.stockHref(x.id)}">
+    sug.innerHTML = (other ? `<p class="small">${otherListing(other)}</p>` : guess ? `<p class="small">${L(`No match for “${esc(text)}”. Did you mean:`, `Nothing found for “${esc(text)}”. Did you mean:`)}</p>` : "") + matches.map((x, i) => `<a role="option" id="sg${i}" aria-selected="${i === active}" class="${i === active ? "active" : ""}" href="${C.stockHref(x.id)}">
       <span class="sg-n"><b>${esc(x.s)}</b>${x.t === "ETF" ? ' <span class="tag">ETF</span>' : ""} ${esc(x.n)}</span><span class="muted small">${esc(x.m)} · ${esc(x.rt)}</span></a>`).join("")
       + (empty ? `<p class="small"><b>${L(`No match for “${esc(text)}”.`, `Nothing found for “${esc(text)}”.`)}</b> ${TRY}</p>` : "");
     const open = !!(matches.length || empty);
@@ -143,6 +143,8 @@
   const closeSuggest = () => { asked++; sug.style.display = "none"; active = -1; q.setAttribute("aria-expanded", "false"); q.removeAttribute("aria-activedescendant"); };
   function look() {
     other = C.twin(state.index, q.value, names); matches = C.search(state.index, q.value, 12, names);
+    guess = !matches.length && !other;
+    if (guess) { matches = q.value.trim().length > 2 ? C.near(state.index, q.value, 5, names) : []; guess = !!matches.length; }
     if (other) matches = [other.row].concat(matches.filter((x) => x !== other.row));
     active = -1; renderSuggest();
   }
@@ -166,7 +168,7 @@
       if (active >= 0 && matches[active]) { go(matches[active].id); return; }
       if (!await lookup(true)) return;
       const t = q.value.trim();
-      if (matches.length && !other) go(matches[0].id); else { endSearch(); location.hash = "#/stock/" + encodeURIComponent(t); }       // the page of a code that is not covered names the other listing
+      if (matches.length && !other && !guess) go(matches[0].id); else { endSearch(); location.hash = "#/stock/" + encodeURIComponent(t); }       // the page of a code that is not covered names the other listing
     }
   });
   // a result was chosen; the page may be open already, so the address does not always change
@@ -178,7 +180,7 @@
   async function notFound(box, text, stop) {
     await loadNames();                                      // resolves in any case
     if (stop && stop()) return;
-    const t = C.twin(state.index, text, names), found = t ? [] : C.search(state.index, text, 5, names), xs = t ? [t.row] : found.length ? found : C.near(state.index, text, 5);
+    const t = C.twin(state.index, text, names), found = t ? [] : C.search(state.index, text, 5, names), xs = t ? [t.row] : found.length ? found : C.near(state.index, text, 5, names);
     box.innerHTML = `<div class="card"><h1>${L("Not covered", "Not on this site yet")}</h1>
       ${t ? `<p>${otherListing(t)}</p>` : L.p(`“${esc(text)}” is not in the coverage universe. ${TRY}`, `We don't cover “${esc(text)}” yet. The site adds more shares over time. ${TRY}`)}
       ${t ? "<div data-list></div>" : xs.length ? `<p><b>${L("Similar names or tickers:", "Did you mean one of these?")}</b></p><div data-list></div>` : ""}
@@ -211,7 +213,8 @@
   const warnHTML = (p) => `<p class="warnline"><span aria-hidden="true">⚠</span> ${two(p)}</p>`;
   const arrow = (x) => (x > 0 ? "▲ " : x < 0 ? "▼ " : "");
   const upDown = (x) => (isNum(x) ? (x > 0 ? "up" : x < 0 ? "dn" : "") : "");
-  const change = (x, d) => (isNum(x) ? `<span class="${upDown(x)}">${arrow(x)}${pct(x, d === undefined ? 2 : d, true)}</span>` : "");
+  // no arrow and no color at a change that prints as 0.00%
+  const change = (x, d) => { const n = d === undefined ? 2 : d, y = isNum(x) ? +(x * 100).toFixed(n) : null; return y === null ? "" : `<span class="${upDown(y)}">${arrow(y)}${pct(y === 0 ? 0 : x, n, true)}</span>`; };
   // both markets in one line each: open or closed, when the prices were checked, and a warning when they are not today's
   async function marketLines(el, fresh) {
     const LV = window.LIVE, st = await LV.status(fresh), hs = await Promise.all(["HK", "US"].map((m) => health(m, fresh === "kept" ? fresh : false)));
@@ -250,7 +253,7 @@
         <th class="num r-x">${L("1-day volatility (1σ)", "Typical 1-day move")}</th><th class="num r-x">${L("Expected 1-week return, net of costs", "1-week average result (after costs)")}</th><th class="num r-x">${L("Expected 1-year return", "1-year average result")}</th><th class="num r-x">${L("P(price up, 1 year)", "Chance the price is higher in 1 year")}</th>`}<th><span class="sr">Watchlist</span></th></tr></thead>
       <tbody>${rows.map((x) => `<tr class="click" data-id="${esc(x.id)}"><td class="r-n"><a href="${C.stockHref(x.id)}"><b>${esc(x.s)}</b> ${esc(x.n)}</a>${lvTag(x)}<div class="muted small r-sub">${subLine(x)}</div>${thinTag(x)}</td>
         <td class="num r-p" data-lp="${esc(x.id)}">${priceCell(x)}</td><td class="num r-s"><b>${num(x.sc, 0)}</b></td><td class="r-r">${badge(x.rt)}</td>${o.short ? "" :
-        num2("", "Volatility, 1 day", "Typical 1-day move", C.thin(x) ? "unknown" : isNum(x.s1) ? "±" + pct(x.s1, 1) : "–") + num2(cls(x.w1), "1 week, net", "1 week, average", pct(x.w1, 2, true)) + num2(cls(x.er), "1 year", "1 year, average", pct(x.er, 1, true)) + num2("", "P(up), 1 year", "Chance: up in 1 year", C.thin(x) ? "unknown" : pct(x.pu, 0))}
+        num2("", "Volatility, 1 day", "Typical 1-day move", C.thin(x) ? "unknown" : isNum(x.s1) ? "±" + pct(x.s1, 1) : "–") + num2(C.thin(x) ? "" : cls(x.w1), "1 week, net", "1 week, average", C.thin(x) ? "unknown" : pct(x.w1, 2, true)) + num2(C.thin(x) ? "" : cls(x.er), "1 year, with dividends", "1 year, average with dividends", C.thin(x) ? "unknown" : pct(x.er, 1, true)) + num2("", "P(price up), 1 year", "Chance: price up in 1 year", C.thin(x) ? "unknown" : pct(x.pu, 0))}
         <td class="r-w">${window.WATCH.button(x.id, x.n || x.s)}</td></tr>`).join("")}</tbody></table>`;
   }
   document.addEventListener("click", (e) => {
@@ -424,8 +427,8 @@
       ${left > 0 ? `<p><button type="button" class="btn" data-next>${L(`Show ${Math.min(PAGE_ROWS, left)} more (${left.toLocaleString()} remaining)`, `Show ${Math.min(PAGE_ROWS, left)} more (${left.toLocaleString()} left)`)}</button></p>` : ""}
       <details class="small"><summary>${L("Column definitions", "What the columns mean")}</summary>
         ${L.p("Ranked on the 1-year model. For holding periods of up to 5 trading days, see <a href=\"#/quick\">Quick trades</a>: every security ranked by one score, with its set-up, target range, probability and stop-loss.", "These rank by the next year. Trading for up to a week (5 trading days) instead? See <a href=\"#/quick\">Quick trades</a>: every stock and fund, best moment first, with how far it could rise, how likely that is, and when to sell to limit a loss.")}
-        ${L.p("Price: latest live quote with the day's change when the market has traded since the last full update, otherwise the last close and its change on the day before. 1-day volatility is one standard deviation: about two days in three move less than this. The orange tag marks leveraged or inverse ETFs.",
-          "Price: the latest price from the live feed when the market has traded since the last full update, otherwise the last closing price; below it, how much it changed that day. A typical 1-day move is what about 2 days in 3 stay within. The orange tag marks funds that use borrowed money or bet on falls (leveraged or inverse ETFs).")}</details>`;
+        ${L.p("Price: latest live quote with the day's change when the market has traded since the last full update, otherwise the last close and its change on the day before. 1-day volatility is one standard deviation: about two days in three move less than this. The orange tag marks leveraged or inverse ETFs. The expected 1-year return includes dividends and is a mean, pulled up by a few very good outcomes; the probability counts the price alone. So a security can show a positive mean and a probability below 50%.",
+          "Price: the latest price from the live feed when the market has traded since the last full update, otherwise the last closing price; below it, how much it changed that day. A typical 1-day move is what about 2 days in 3 stay within. The orange tag marks funds that use borrowed money or bet on falls (leveraged or inverse ETFs). The 1-year average counts dividends, and a few very good outcomes pull it up; the chance counts the price alone. That is why a stock can have a good average and still a chance below 50%: in the most likely case its price is a little lower, and you get the dividends.")}</details>`;
     el.querySelectorAll("[data-f]").forEach((b) => b.onclick = () => { state[b.dataset.f] = b.dataset.v; state.shown = PAGE_ROWS; drawAll(box); liveRows(); el.querySelector(`[data-f="${b.dataset.f}"][data-v="${b.dataset.v}"]`).focus({ preventScroll: true }); });
     el.querySelector("#sort").onchange = (e) => { state.sort = e.target.value; state.shown = PAGE_ROWS; drawAll(box); liveRows(); el.querySelector("#sort").focus({ preventScroll: true }); };
     el.querySelector(".filters").ontoggle = (e) => { state.filters = e.target.open; keepList(); };

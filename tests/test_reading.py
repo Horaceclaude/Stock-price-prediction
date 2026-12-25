@@ -191,3 +191,15 @@ def test_the_track_record_opens_with_what_the_figures_say():
     part = first(verdict(market(.02, .001, .2, True), market(.01, .3, .35, False)))
     assert part.startswith("Only in part.") and "not right" in part
     assert verdict(None, {"status": "no data"}) == ""
+
+
+def test_a_typing_slip_still_finds_the_company():
+    ix = [{"id": "US:NVDA", "s": "NVDA", "n": "NVIDIA CORP", "m": "US", "mc": 3e12}, {"id": "HK:0700", "s": "0700", "n": "TENCENT", "m": "HK", "mc": 5e12}, {"id": "US:MSFT", "s": "MSFT", "n": "MICROSOFT CORP", "m": "US", "mc": 3e12},
+          {"id": "US:AAPL", "s": "AAPL", "n": "Apple Inc.", "m": "US", "mc": 5e12}, {"id": "US:GOOGL", "s": "GOOGL", "n": "Alphabet Inc.", "m": "US", "mc": 3e12}, {"id": "US:TSLA", "s": "TSLA", "n": "Tesla, Inc.", "m": "US", "mc": 1e12},
+          {"id": "US:KO", "s": "KO", "n": "COCA COLA CO", "m": "US", "mc": 3e11}]
+    names = {"n": {"US:GOOGL": "Google;YouTube"}}
+    for typed, code in {"nvidea": "NVDA", "tecnent": "0700", "mircosoft": "MSFT", "aplle": "AAPL", "goggle": "GOOGL", "tsela": "TSLA", "coca cloa": "KO"}.items():
+        assert core(f"[C.search(ix, {json.dumps(typed)}, 3, names).length, (C.near(ix, {json.dumps(typed)}, 3, names)[0] || {{}}).s]", ix=ix, names=names) == [0, code], typed
+    assert core("C.near(ix, 'zzqqy', 3, names)", ix=ix, names=names) == [] == core("C.near(ix, 'the', 3, names)", ix=ix, names=names)
+    app = (SITE / "app.js").read_text()
+    assert "Did you mean:" in app and "matches.length && !other && !guess" in app      # Enter opens a company only when its name was really found

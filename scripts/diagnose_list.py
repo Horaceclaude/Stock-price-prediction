@@ -9,9 +9,10 @@ from pathlib import Path
 
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 from engine import config  # noqa: E402
-from engine.data.universe import build_universe  # noqa: E402
+from engine.data.universe import US_SEED, build_universe  # noqa: E402
 from engine.data.http import Http  # noqa: E402
 from engine.pipeline import collect as COL  # noqa: E402
 
@@ -36,7 +37,13 @@ def main() -> int:
     left = rows[~rows["cik"].isin(ok)].head(80)
     print("SEC rows:", len(rows), "exchanges:", rows["exchange"].value_counts(dropna=False).to_dict())
     print("first companies without Nasdaq or NYSE:", [(int(k) + 1, r["ticker"], r["exchange"]) for k, r in left.iterrows()])
-    print("asked for:", rows[rows["ticker"].isin(sys.argv[1:])].to_dict("records"))
+    # companies the site knows by name, but which the SEC's file has far from the place their size would give them (TSMC)
+    two = {v["ticker"]: int(k) + 1 for k, v in (http.get_json("https://www.sec.gov/files/company_tickers.json", max_age=86400) or {}).items()}
+    known = {x.split("|")[0].strip()[3:] for x in (ROOT / "site" / "news_names.txt").read_text().splitlines() if x.startswith("US:")} | set(US_SEED) | set(sys.argv[1:])
+    print("place in the file with exchanges, in the other file:", {r["ticker"]: (int(k) + 1, two.get(r["ticker"]), r["exchange"]) for k, r in rows.iterrows() if r["ticker"] in known and (k > 1000 or r["ticker"] in sys.argv[1:])})
+    print("not in the file:", sorted(known - set(rows["ticker"])))
+    tail = rows[rows["exchange"].isin(["Nasdaq", "NYSE"])].iloc[800:]
+    print("around place 800:", tail["ticker"].head(40).tolist(), "last:", tail["ticker"].tail(60).tolist())
     uni = build_universe(http, "phase1", ("US",))
     uni = uni[~uni["is_etf"]].reset_index(drop=True)
     bundles = {i: COL.load_bundle(i) for i in uni["id"]}
