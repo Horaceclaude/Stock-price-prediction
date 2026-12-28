@@ -121,6 +121,21 @@ def test_the_page_judges_its_prices_again_by_the_clock_without_asking_for_anythi
     assert got["seen"][0] == [False, False] and got["seen"][15] == [False, False] and got["seen"][24] == [True, True]
 
 
+def test_the_closing_price_names_its_source_only_when_it_is_known():
+    """In the evening Hong Kong's pages named no source: the file has it now, an older file gets it from the last live price when that is the same price."""
+    close = lambda src, q="null": js(f"""return C.shown({{ price: 100, price_date: "2026-12-24", price_source: {json.dumps(src)}, market: "US" }}, {q}, {{ open: false }}, 99, null)""")      # noqa: E731
+    assert close("Yahoo Finance")["source"] == "Yahoo Finance" and close(None)["source"] == ""
+    late = """{ price: 101, prev: 99, change: .02, date: "2026-12-24", session: "post", at: "17:00", readAt: "17:05", source: "Tencent" }"""
+    x = close("Yahoo Finance", late)
+    assert x["kind"] == "close" and x["source"] == "Yahoo Finance" and x["extra"]["source"] == "Tencent"            # two prices, each with its own source
+    got = js(PAGE + """
+      const t = sec("2026-12-24T04:08:10Z"), hk = (p, ses, src) => [p, 10.35, t, p, ses, 10.4, 10.5, 10.3, 9, t + 900].concat(src === undefined ? [] : [src]);
+      files["HK/quotes.json"] = { generated: "2026-12-24T04:25:00Z", q: { "HK:1": hk(10.45, "regular"), "HK:2": hk(10.45, "regular", 1), "HK:3": hk(10.4, "regular") } };
+      const ask = (id, day) => W.closeSource({ id, market: "HK", price: 10.449999809265137, price_date: day || "2026-12-24" });
+      return [await ask("HK:1"), await ask("HK:2"), await ask("HK:3"), await ask("HK:4"), await ask("HK:1", "2026-12-23")];""")
+    assert got == ["Yahoo Finance", "Tencent", "", "", ""]                                   # another price, no row, another day: not known
+
+
 def test_health_after_the_close_and_on_a_day_without_trading():
     got = js(PAGE + """
       const out = [];

@@ -321,6 +321,12 @@
     out.sameDay = out.date === pd;          // after hours of the day the full update already has
     return out;
   }
+  // who gave a closing price, for a file that doesn't say it (price_source; none before Dec 26, 2026): the source of the last live price, when that is
+  // the same price of the same day. Otherwise it isn't known: ""
+  async function closeSource(r) {
+    const doc = await get(r.market + "/quotes.json"), q = doc && doc.q && doc.q[r.id], x = q && q[0] > 0 && q[2] > 0 ? shape(q, r.market) : null;
+    return x && x.session === "regular" && x.date === r.price_date && Math.abs(x.price / r.price - 1) < 1e-5 ? x.source : "";
+  }
   // every security's latest price for one market (Quick trades and the rankings)
   async function quotes(market, fresh) {
     const doc = await get(market + "/quotes.json", age(fresh));
@@ -453,7 +459,7 @@
     return e.p;
   }
   file.why = {}; file.asked = {};
-  W.LIVE = { file, EVERY, SOURCES, STALE_MIN, health, unread, isOld, sourceNote, quote, quotes, bars, status, grades, merge, watch, beat, refresh, day, clock, when, repo, session, parts, nextOpen, marketLine, marketLineHTML, sessionOfBar, offsetMin,
+  W.LIVE = { file, EVERY, SOURCES, STALE_MIN, health, unread, isOld, sourceNote, quote, closeSource, quotes, bars, status, grades, merge, watch, beat, refresh, day, clock, when, repo, session, parts, nextOpen, marketLine, marketLineHTML, sessionOfBar, offsetMin,
              zone, barUTC, nextUpdate, whenText, halfText, CITY, _poll: poll, _tick: tick, _follow: follow, _beat: beatAll };
   if (node) module.exports = { EVERY, SOURCES, STALE_MIN, unread, isOld, when, origin, sourceNote, merge, session, clock, day, CITY, nextOpen, marketLine, sessionOfBar, offsetMin, parts, withBars, patchBars,
                                                          zone, barUTC, nextUpdate, whenText, halfText };

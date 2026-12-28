@@ -227,6 +227,50 @@ def test_chart_weeks_ranges_and_reference_closes(tmp_path):
     assert r["ref"]["5D"]["ref"] == close[prev] and r["ref"]["5D"]["n"] == 156
 
 
+def test_the_line_under_the_chart_counts_the_regular_session_like_the_header(tmp_path):
+    """Dec 24, 2026, Adobe: 1D said +1.81% (the last trade after the close, 208.77) while the header said +2.07% (the official close, 209.30);
+    the lowest price was one from before the opening. The regular session counts, and the newest trade outside it stands apart."""
+    d0 = 20810                                                     # Dec 23, 2026 is day 20810, Dec 24 the day after
+    P = {"d": {"t": [d0 - 1, d0, d0 + 1], "o": [204.0, 204.5, 206.96], "h": [207.0, 206.0, 210.44], "l": [203.0, 203.5, 206.5], "c": [204.2, 205.05, 209.3], "v": [5, 5, 5]}, "w": None, "div": []}
+    # (minute of the day, high, low, close, outside the regular session)
+    day = {d0: [(570, 205.9, 203.6, 205.0, 0), (955, 205.5, 204.5, 205.0, 0)],
+           d0 + 1: [(480, 205.6, 205.35, 205.5, 1), (570, 210.4, 206.6, 210.0, 0), (775, 210.0, 208.9, 209.25, 0), (990, 208.9, 208.77, 208.77, 1)]}
+
+    def bars(days):
+        b = [(t * 86400 + m * 60, h, lo, c, x) for t, q in days.items() for m, h, lo, c, x in q]
+        return {"t": [x[0] for x in b], "o": [x[3] for x in b], "h": [x[1] for x in b], "l": [x[2] for x in b], "c": [x[3] for x in b], "v": [None] * len(b), "x": [x[4] for x in b]}
+    early = {"d": {k: v[:2] for k, v in P["d"].items()}, "w": None, "div": []}
+    full, no_late = js("chartdata", {"daily": [], "P": P, "I": bars(day), "live": [bars(day), bars({**day, d0 + 1: day[d0 + 1][:3]})]}, tmp_path)["measured"]
+    assert full["1D"] == {"c": 209.3, "hi": 210.44, "lo": 206.5, "x": 208.77}                 # the header's own price, the key numbers' own range
+    assert full["5D"] == {"c": 209.3, "hi": 210.44, "lo": 203.5, "x": 208.77}
+    assert full["1M"] == {"c": 209.3, "hi": 210.44, "lo": 203.0, "x": None}                   # daily bars never had any other
+    assert no_late["1D"] == {"c": 209.3, "hi": 210.44, "lo": 206.5, "x": None}
+    # before the opening: 1 day has only the early trades, and no change of a day that hasn't begun; 5 days end with the last close
+    pre, = js("chartdata", {"daily": [], "P": early, "I": bars(day), "live": [bars({**day, d0 + 1: day[d0 + 1][:1]})]}, tmp_path)["measured"]
+    assert pre["1D"] == {"c": None, "hi": 205.6, "lo": 205.35, "x": 205.5} and pre["5D"] == {"c": 205.05, "hi": 206.0, "lo": 203.5, "x": 205.5}
+    # a day that the daily file doesn't have yet is measured from its 5-minute bars
+    new, = js("chartdata", {"daily": [], "P": early, "I": bars(day), "live": [bars(day)]}, tmp_path)["measured"]
+    assert new["1D"] == {"c": 209.25, "hi": 210.4, "lo": 206.6, "x": 208.77}
+
+
+def test_vwap_leaves_out_trades_outside_the_regular_session(tmp_path):
+    """The live bars before the opening have no volume: they ended the VWAP of the whole day, and the page said that the day's volume was missing."""
+    d0 = 20811
+    P = {"d": {"t": [d0 - 1, d0], "o": [10, 10], "h": [12, 12], "l": [6, 6], "c": [9.0, 12.0], "v": [5, 5]}, "w": None, "div": []}
+    # early trade, three regular bars, late trade; the next day's early trade and a live bar whose volume isn't there yet
+    b = [(d0, 480, 9.0, None, 1), (d0, 570, 10.0, 100, 0), (d0, 575, 11.0, 300, 0), (d0, 580, 12.0, 100, 0), (d0, 990, 8.0, None, 1), (d0 + 1, 480, 7.0, None, 1), (d0 + 1, 570, 6.0, None, 0)]
+    bars = {"t": [t * 86400 + m * 60 for t, m, *_ in b], **{k: [x[2] for x in b] for k in "ohlc"}, "v": [x[3] for x in b], "x": [x[4] for x in b]}
+    r, = js("chartdata", {"daily": [], "P": P, "I": bars, "live": [bars]}, tmp_path)["vwap"]
+    assert r == [None, 10.0, pytest.approx(10.75), pytest.approx(11.0), None, None, None]
+
+
+def test_a_finger_on_the_chart_reads_a_bar_and_still_scrolls_the_page():
+    """A tap showed nothing, and a finger moved up or down on the chart was swallowed by it (tried out in a browser on Dec 25, 2026)."""
+    src = (RUN.parents[2] / "site" / "chart.js").read_text(encoding="utf-8")
+    assert "handleScroll: { vertTouchDrag: false }" in src
+    assert "if (!measuring && finger) pick(" in src and "else rest(); });" in src             # the tapped bar stays; measuring keeps its own taps
+
+
 def test_total_return_mode_matches_the_adjusted_close_method(tmp_path):
     """Adjusted close (CRSP / Yahoo): every close before an ex-dividend day times (1 - dividend / previous close)."""
     from engine.pipeline import charts as CH

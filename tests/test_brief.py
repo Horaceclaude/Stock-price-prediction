@@ -157,6 +157,17 @@ def test_new_listings_and_prices_that_never_move(tmp_path):
     assert "volume" not in quiet["headline"][0] and "buyers" not in quiet["headline"][1] and "RSI" not in quiet["headline"][0]
 
 
+def test_key_levels_of_a_newer_listing_use_all_its_days(tmp_path):
+    """40 days of prices: a high on the 10th day was left out, because only the last 10 and 20 days were searched ("no earlier high ... is above the price")."""
+    def one(n, at):                                                # the price ends just under every high but one
+        c, h = np.full(n, 50.0), np.full(n, 50.5)
+        c[-1], h[at] = 50.4, 60.6
+        return card(c, h=h)
+    young, year, sixty = (row(b, "lvl")["text"] for b in js({"cards": [one(40, 9), one(400, 200), one(60, 9)]}, tmp_path)["cards"])
+    assert "resistance 60.60 (40-day high" in young[0] and "60.60" in young[1]
+    assert "resistance 60.60 (52-week high" in year[0] and "resistance 60.60 (60-day high" in sixty[0]                # as before
+
+
 def test_levels_plan_and_breakouts(tmp_path):
     c = np.concatenate([np.full(200, 50.0), [55.0]])
     fall = np.concatenate([np.full(200, 50.0), [45.0]])

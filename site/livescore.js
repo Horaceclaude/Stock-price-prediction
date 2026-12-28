@@ -58,7 +58,7 @@
     return d.day > c || (d.day === c && d.base === d.day && Date.parse(d.generated) > Date.parse(g.generated));
   }
   const current = (m) => (newer(D[m], G, m) ? D[m] : null);
-  const row = (id) => { const d = current(id.slice(0, 2)); return (d && d.rows[id]) || (G && G.rows ? G.rows[id] : null) || null; };
+  const row = (id) => { const d = current(id.slice(0, 2)), x = (d && d.rows[id]) || (G && G.rows ? G.rows[id] : null); return x ? Object.assign(x, { m: id.slice(0, 2) }) : null; };      // m: its market, for the reasons in words
   // how a score moved on the last trading day, also after the full update's closing score has taken over
   function track(id) {
     const m = id.slice(0, 2), d = D[m], g = d && d.rows[id];

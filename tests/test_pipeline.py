@@ -81,6 +81,8 @@ def test_stock_analysis_and_scorecard(world):
            "fx": 1.0, "hvz_fx": 1.0, "iv": None, "insider_npr": 0.2, "short_ratio": 0.4, "short_note": "test",
            "market_model": mm}
     res = A.analyze(bundles[0], ctx)
+    # the page says where the closing price comes from
+    assert res["price_source"] == "Yahoo Finance" and A.analyze({**bundles[0], "meta": {**bundles[0]["meta"], "price_source": "x"}}, ctx)["price_source"] == "x"
     assert res["forecast"]["price_quantiles"]["0.1"] < res["price"] * 1.5
     # the website's "When to sell" accuracy check gets the out-of-sample variance forecasts and the days they are for
     oos = res["short_term"]["sim"]["oos"]             # 12 years of prices: the out-of-sample test always runs

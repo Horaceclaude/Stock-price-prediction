@@ -137,6 +137,7 @@
   // ------------------------------------------------------------------ which price the header shows
   /* r: the stock's file. q: LIVE.quote(r), a price newer than the official close, or null. h: { open, missing, stale }.
      prev: the official close of the trading day before r.price_date. ses: LIVE.session(market), { name, date }.
+     r.price_source: where the official close comes from (engine); files from before Dec 26, 2026 don't say it.
      Result: price, ch (the change of that trading day), kind (live, lunch, prov = closing price not final yet, close = official,
      last = the last good one, pre, post), extra (a trade before the opening or after the closing), warn ([Pro, Plain] or null),
      at (when it is from; for a live price of 10 minutes or more with its age), clock (the same without the age). now: for the tests */
@@ -151,7 +152,7 @@
   }
   const since = (price, base) => (price > 0 && base > 0 ? price / base - 1 : null);
   function shown(r, q, h, prev, ses, now) {
-    const close = { price: r.price, ch: prev > 0 ? r.price / prev - 1 : null, kind: "close", date: r.price_date, at: "", clock: "", source: "", readAt: "", warn: null, extra: null };
+    const close = { price: r.price, ch: prev > 0 ? r.price / prev - 1 : null, kind: "close", date: r.price_date, at: "", clock: "", source: r.price_source || "", readAt: "", warn: null, extra: null };
     if (!q) {
       if (h && h.open) { close.kind = "last"; close.warn = h.missing || h.stale ? noLive(r.price_date) : notYet(r.price_date); }
       return close;
@@ -160,11 +161,11 @@
     const src = { at: q.at, clock: q.at, source: q.source || "", readAt: q.readAt || "" }, out = (price, ch, kind, more) => Object.assign({ price, ch: isNum(ch) ? ch : null, kind, date: q.date, warn: null, extra: null }, src, more);
     if (q.stale) return out(q.price, change, "last", { warn: oldPrice(q.at, q.readAt) });
     if (q.session === "pre") {
-      const x = { price: q.price, ch: change, kind: "pre", at: q.at };
-      return q.prev > 0 && (base === r.price || Math.abs(q.prev / r.price - 1) < 5e-4) ? Object.assign(close, { extra: x, source: src.source, readAt: src.readAt }) : out(q.price, change, "pre");
+      const x = { price: q.price, ch: change, kind: "pre", at: q.at, source: src.source };
+      return q.prev > 0 && (base === r.price || Math.abs(q.prev / r.price - 1) < 5e-4) ? Object.assign(close, { extra: x, source: close.source || src.source, readAt: src.readAt }) : out(q.price, change, "pre");
     }
     if (q.session === "post") {
-      if (q.date === r.price_date) return Object.assign(close, { source: src.source, readAt: src.readAt, extra: { price: q.price, ch: r.price > 0 ? q.price / r.price - 1 : null, kind: "post", at: q.at } });
+      if (q.date === r.price_date) return Object.assign(close, { source: close.source || src.source, readAt: src.readAt, extra: { price: q.price, ch: r.price > 0 ? q.price / r.price - 1 : null, kind: "post", at: q.at, source: src.source } });
       return q.reg > 0 ? out(q.reg, since(q.reg, base), "prov", { extra: { price: q.price, ch: q.price / q.reg - 1, kind: "post", at: q.at } }) : out(q.price, change, "post");
     }
     const today = ses && q.date === ses.date, live = today && ses.name === "regular";

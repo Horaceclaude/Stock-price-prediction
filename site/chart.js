@@ -170,6 +170,25 @@
     return firstI > 0 ? all[firstI - 1].c : shown[0].o;
   }
 
+  // each day's VWAP over its regular session. US trades before the opening and after the close come without a volume: with the day's own key they
+  // ended its VWAP at the first of them, so they have none. Bars after `known` have no volume yet
+  const vwapOf = (bars, known) => window.IND.vwap(bars.map((b) => b.h), bars.map((b) => b.l), bars.map((b) => b.c), bars.map((b) => (b.t > known ? null : b.v)), bars.map((b) => (b.x ? null : Math.floor(b.t / DAY))));
+
+  /* What the line under the chart says about the bars shown: { c, hi, lo, x }. c: the last price; hi, lo: the highest and the lowest. On 5-minute
+     bars they count the regular session only, with the official closes, highs and lows of the daily bars, so that they are the header's and the key
+     numbers' own; quote pages do the same. US trades before the opening or after the close are few and thin: the newest one stands apart (x). Before
+     the opening of the first day shown there is nothing else: c is null, and hi and lo are those of the early trades */
+  function measured(s, P, shown) {
+    const top = (bars, c, x) => ({ c, hi: Math.max(...bars.map((b) => b.h)), lo: Math.min(...bars.map((b) => b.l)), x }), last = shown[shown.length - 1];
+    if (!s.intraday) return top(shown, last.c, null);
+    const reg = shown.filter((b) => !b.x), day = (b) => Math.floor(b.t / DAY), x = last.x ? last : null;
+    if (!reg.length) return top(shown, null, x);
+    const D = new Map(unpack(P.d).map((b) => [b.t, b])), end = D.get(day(last.x ? reg[reg.length - 1] : last));
+    // a day of which the daily file only knows the close has its highest and lowest from the 5-minute bars
+    const bars = [...new Set(reg.map(day))].flatMap((t) => { const b = D.get(t); return b && b.h > b.l ? [b] : reg.filter((q) => day(q) === t); });
+    return top(bars, end ? end.c : reg[reg.length - 1].c, x);
+  }
+
   // ------------------------------------------------------------------ the card
   async function render(el, r) {
     if (!el) return;
@@ -219,7 +238,7 @@
       <p class="small pc-measure" hidden></p>
       <div class="pc-stats small"></div>
       <div class="pc-status small"></div>
-      <details class="small pc-about"><summary>${L("About this chart", "About this chart")}</summary><p class="pc-note"></p>
+      <details class="small pc-about"><summary>${L("About this chart", "About this chart")}</summary><p>${L("Tap or point at a bar for its figures.", "Tap a bar, or point at it with the mouse, to see its numbers.")}</p><p class="pc-note"></p>
       <p><span class="pc-adj">${L("Prices are split-adjusted but not dividend-adjusted, as on most charting platforms.", "Old prices are corrected for share splits (when one share becomes several), but not for dividends, as on most charting sites.")}</span> Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView Lightweight Charts™</a>, © 2026 TradingView, Inc. (Apache License 2.0).</p></details></div>`;
     const box = el.querySelector(".pc-chart"), legend = el.querySelector(".pc-legend"), stats = el.querySelector(".pc-stats"), note = el.querySelector(".pc-note");
     const statusEl = el.querySelector(".pc-status"), told = el.querySelector(".pc-told");
@@ -228,6 +247,15 @@
     let focus = null, drawnLines = [];                    // what the Trading Signals Brief asked to see (site/brief.js), and its price lines
     const LINE = { Support: "up", Resistance: "down", Target: "blue", "Stop-loss": "orange", "Most calls": "blue", "Most puts": "violet" };      // names in VARS
     let chart = null, prevLine = null, drawGen = 0, userMoved = false, quietUntil = 0;
+    // on a phone nothing hovers: a tap shows the numbers of the bar under the finger, and they stay until the next tap (picked: that bar's time;
+    // pick(time or null): set by draw)
+    let finger = false, picked = null, pick = () => {};
+    box.addEventListener("pointerdown", (e) => { finger = e.pointerType !== "mouse"; }, true);
+    const onTap = (e) => {
+      if (!document.body.contains(box)) { document.removeEventListener("click", onTap); return; }
+      if (picked !== null && !box.contains(e.target)) pick(null);
+    };
+    document.addEventListener("click", onTap);
     const PREV = ["previous close", "last close before today"];
     // texts drawn on the chart itself (a canvas) follow the Pro | Plain switch
     const onWording = () => {
@@ -246,6 +274,7 @@
     async function draw() {
       const gen = ++drawGen;   // a newer drawing (e.g. a quick second click) makes this one stop at its next wait
       if (chart) { chart.remove(); chart = null; }
+      pick = (t) => { picked = t; };                           // a tap while the new picture is on its way
       prevLine = null;
       const s = series(st.range, st.totalReturn ? withDividends(P) : P, I);
       if (!s) {
@@ -284,6 +313,7 @@
         rightPriceScale: { borderColor: COL.border },
         timeScale: { borderColor: COL.border, timeVisible: s.intraday, secondsVisible: false, rightOffset: 2 },
         crosshair: { mode: 0 },
+        handleScroll: { vertTouchDrag: false },                // a finger moved up or down scrolls the page, one moved sideways the chart
       });
       // price format of the price pane (the volume pane keeps its own K / M format)
       // the stock's own price step (HK$0.005 between HK$0.50 and 10, one cent in the US...): the scale, the read-out
@@ -341,8 +371,7 @@
         overlaySeries.boll.vals = bb.up;
       }
       if (st.overlays.includes("vwap") && s.intraday) {
-        const sess = all.map((b) => Math.floor(b.t / DAY));
-        addLine("vwap", I2.vwap(all.map((b) => b.h), all.map((b) => b.l), closes, all.map((b) => (b.t > known ? null : b.v)), sess), { lineWidth: 2 });
+        addLine("vwap", vwapOf(all, known), { lineWidth: 2 });
       }
       // comparison with the index: both drawn as % change from the first bar shown
       let cmpAt = null;
@@ -480,7 +509,7 @@
       const ccy = r.currency || "";
       const fmtT = (t) => { const d = new Date(t * 1000); const ds = L.date(d.toISOString().slice(0, 10), { year: 1 }); const z = s.intraday ? zoneAt(t) : null;
         return s.intraday ? ds + " " + d.toISOString().slice(11, 16) + (z ? " " + z.abbr : "") : ds; };
-      const sessTag = (b) => (window.LIVE && window.LIVE.sessionOfBar(r.market, b.t) === "pre" ? L("Pre-market", "before the opening") : L("After hours", "after the close"));
+      const sessTag = (b, first) => (window.LIVE && window.LIVE.sessionOfBar(r.market, b.t) === "pre" ? L("Pre-market", first ? "Before the opening" : "before the opening") : L("After hours", first ? "After the close" : "after the close"));
       // a day of which the source sent only the close (past half days in Hong Kong): no opening price, high or low is made up for it. Files
       // from before December 2026 have the close in their place and a volume of 0
       const bare = new Set((P0 && P0.close_only) || []), iso = (b) => new Date(b.time * 1000).toISOString().slice(0, 10);
@@ -496,7 +525,9 @@
         const b = all[i];
         if (!b) return;
         const prev = i > 0 ? all[i - 1].c : null, ch = isNum(prev) ? b.c / prev - 1 : null;
-        const ov = Object.entries(overlaySeries).filter(([kk]) => kk !== "bollLo").map(([kk, o]) => !isNum(o.vals[i]) ? ""
+        // after the close the day's VWAP stands: the one of its last regular bar
+        let vi = i; while (vi > 0 && all[vi].x && Math.floor(all[vi - 1].t / DAY) === Math.floor(b.t / DAY)) vi--;
+        const ov = Object.entries(overlaySeries).filter(([kk]) => kk !== "bollLo").map(([kk, o]) => kk === "vwap" && isNum(o.vals[vi]) ? `<span class="pc-ov">${dot(kk)}${L(...overlayLabel(kk, s.unit))} ${num(o.vals[vi])}</span>` : !isNum(o.vals[i]) ? ""
           : kk === "boll" ? `<span class="pc-ov">${dot("boll")}${L(...overlayLabel("boll", s.unit))} ${num(overlaySeries.bollLo.vals[i])} – ${num(o.vals[i])}</span>`
           : `<span class="pc-ov">${dot(kk)}${L(...overlayLabel(kk, s.unit))} ${num(o.vals[i])}</span>`).join(" ");
         const rsiV = [["rsi", 14], ["rsi12", 12]].map(([key, n]) => (paneSeries[key] && isNum(paneSeries[key].vals[i]) ? ` · RSI ${n}: ${num(paneSeries[key].vals[i], 1)}` : "")).join("");
@@ -512,14 +543,20 @@
         const q = noted(b), x3 = (x) => (q.only ? "–" : num(x));
         legend.innerHTML = `<b>${esc(fmtT(b.time))}</b>${tag} ${L("O", "First price")} ${x3(b.o)} ${L("H", "highest")} ${x3(b.h)} ${L("L", "lowest")} ${x3(b.l)} ${L("C", "last")} <b>${num(b.c)}</b> ${isNum(ch) ? pc(ch * 100) : ""} · ${L("Vol", "shares traded")} ${volText(b, q.v)}${q.text}${cmpV} ${ov}${rsiV}${macdV}${stoV}${atrV}${obvV}${cmfV}`;
       };
-      show(all.indexOf(shown[shown.length - 1]));
+      const newest = all.indexOf(shown[shown.length - 1]), rest = () => show(picked !== null ? byTime.get(picked) : newest);
+      pick = (t) => {
+        picked = t !== null && byTime.has(t) && inRange(all[byTime.get(t)]) ? t : null;
+        if (picked === null) chart.clearCrosshairPosition(); else chart.setCrosshairPosition(tf(all[byTime.get(t)].c), t, main);
+        rest();
+      };
+      pick(picked);                                            // also after a redraw with new prices
       {
         const lb = shown[shown.length - 1];
         const what = s.intraday ? [`5-minute bar to ${fmtT(lb.time + 300)}`, `the 5 minutes up to ${fmtT(lb.time + 300)}`] : s.unit === "weekly" ? [`weekly bar to ${fmtT(lb.time)}`, `the week up to ${fmtT(lb.time)}`]
           : [`daily bar ${fmtT(lb.time)}${live && live.daily ? ", provisional" : ""}`, `the day ${fmtT(lb.time)}${live && live.daily ? ", not finished yet" : ""}`];
         if (typeof document !== "undefined") document.dispatchEvent(new CustomEvent("pchart:last", { detail: { id: r.id, close: lb.c, time: lb.time, unit: s.unit, what } }));
       }
-      chart.subscribeCrosshairMove((param) => { if (param && param.time != null && byTime.has(param.time)) show(byTime.get(param.time)); else show(all.indexOf(shown[shown.length - 1])); });
+      chart.subscribeCrosshairMove((param) => { if (param && param.time != null && byTime.has(param.time)) show(byTime.get(param.time)); else rest(); });
 
       // measure: two clicks give the change between two bars (closes), the time between them and the range in between
       let mA = null, mMarks = null;
@@ -541,6 +578,7 @@
         mMarks = mMarks && mMarks.setMarkers ? (mMarks.setMarkers(mk), mMarks) : LC.createSeriesMarkers(main, mk);
       };
       chart.subscribeClick((param) => {
+        if (!measuring && finger) pick(param && param.time != null ? param.time : null);
         if (!measuring || !param || param.time == null || !byTime.has(param.time)) return;
         const i = byTime.get(param.time);
         if (mA === null) { mA = i; setMarks([i]); measureOut.hidden = false; measureOut.innerHTML = L("Click the second point.", "Now click a second point."); return; }
@@ -557,11 +595,10 @@
       if (measuring) { measureOut.hidden = false; measureOut.innerHTML = L("Click the first point on the chart.", "Click a first point on the chart."); }
 
       // range statistics
-      const lastB = shown[shown.length - 1];
-      const hi = Math.max(...shown.map((b) => b.h)), lo = Math.min(...shown.map((b) => b.l));
-      const chg = lastB.c / ref - 1;
+      const lastB = shown[shown.length - 1], { c: end, hi, lo, x: late } = measured(s, P, shown);
+      const pcs = (q) => `<span class="${q >= 0 ? "up" : "dn"}">${window.METRICS.pct(q, 2, true)}</span>`, name = esc((RANGES.find((x) => x[0] === st.range) || [0, ""])[1]);
       const yearAgo = s.intraday ? null : all.filter((b) => b.time > lastB.time - 365 * DAY);
-      stats.innerHTML = `<span><b>${esc((RANGES.find((x) => x[0] === st.range) || [0, ""])[1])}:</b> <span class="${chg >= 0 ? "up" : "dn"}">${window.METRICS.pct(chg, 2, true)}</span></span>
+      stats.innerHTML = `${end === null ? "" : `<span><b>${name}:</b> ${pcs(end / ref - 1)}</span>`}${late ? `<span><b>${sessTag(late, true)}:</b> ${num(late.c)} ${pcs(late.c / (end === null ? ref : end) - 1)}</span>` : ""}
         <span><b>${L("High", "Highest")}</b> ${num(hi)} · <b>${L("Low", "Lowest")}</b> ${num(lo)} ${esc(ccy)}</span>
         ${yearAgo && yearAgo.length && s.unit === "daily" ? `<span><b>${L("52-week range", "Lowest and highest in 52 weeks")}</b> ${num(Math.min(...yearAgo.map((b) => b.l)))} – ${num(Math.max(...yearAgo.map((b) => b.h)))}</span>` : ""}
         <span><b>${L("Bar interval:", "Each bar is:")}</b> ${s.unit === "weekly" ? L("weekly", "a week") : s.intraday ? L("5-minute", "5 minutes") : L("daily", "a day")}</span>`;
@@ -579,12 +616,13 @@
         const upTo = `${esc(new Date(live.upTo * 1000).toISOString().slice(11, 16))} ${esc(zl ? zl.label : "exchange time")}`;
         add(`Includes live quotes up to ${upTo} (refreshed every 5 minutes in regular trading hours${us ? ", every 10 in pre-market and after-hours trading" : ""}, delayed${hk ? " by at least 15 minutes" : ""}; these bars are built from 1-minute prices and carry no volume until the full update after the close).`,
             `Today's newest prices are included up to ${upTo} (refreshed every 5 minutes while the market is open${us ? ", every 10 before the opening and after the close" : ""}, a little late${hk ? ", at least 15 minutes" : ""}; these bars are built from 1-minute prices, and the number of shares traded is added by the full update after the close).`);
-        if (live.extended && s.intraday) add("Faded bars: pre-market (04:00-09:30) and after-hours (16:00-20:00) trading, which is thin; the daily bar uses the regular session only.", "The pale bars are trades before the opening (04:00-09:30) or after the close (16:00-20:00), when few people trade; the daily bar uses only normal trading hours.");
+        if (live.extended && s.intraday) add("Faded bars: pre-market (04:00-09:30) and after-hours (16:00-20:00) trading, which is thin; the daily bar and the figures under the chart (change, high, low) use the regular session only.", "The pale bars are trades before the opening (04:00-09:30) or after the close (16:00-20:00), when few people trade; the daily bar and the numbers under the chart (change, highest, lowest) use only normal trading hours.");
       }
       const vw = overlaySeries.vwap;
       told.innerHTML = [
         st.overlays.includes("vwap") && !s.intraday ? L("VWAP is an intraday line: it shows on 1D, 3D and 5D.", "The average price of the day (VWAP) only shows on the short charts: 1D, 3D and 5D.") : "",
-        vw && !isNum(vw.vals[vw.vals.length - 1]) ? L("No VWAP for today yet: the live bars carry no volume; it comes with the full update after the close.", "The average price of today (VWAP) can't be shown yet: today's trading volume comes with the full update after the close.") : "",
+        vw && !shown.some((b) => !b.x) ? L("VWAP starts with the regular session.", "The average price of the day (VWAP) starts when the stock market opens.")
+          : vw && !isNum(vw.vals[all.map((b) => !b.x).lastIndexOf(true)]) ? L("No VWAP for today yet: the live bars carry no volume; it comes with the full update after the close.", "The average price of today (VWAP) can't be shown yet: today's trading volume comes with the full update after the close.") : "",
         !volOK && ["vol", "cmf", "obv"].some((p) => st.panes.includes(p)) ? L("The volume panels are left out: today's live bars carry no volume until the full update after the close.", "The panels about shares traded are left out: today's numbers come with the full update after the close.") : "",
         focus && st.totalReturn ? L("Shown with dividends taken off earlier prices, like the figures in the Trading Signals Brief; older highs and lows are therefore a little lower than usual.", "While this is shown, dividends are taken off older prices, as in the Trading Signals Brief. So old highs and lows are a little lower than usual.") : "",
       ].filter(Boolean).join(" ");
@@ -667,5 +705,5 @@
     await draw();
   }
 
-  window.PCHART = { render, files, weeklyFrom, series, refClose, closeBefore, monthsBack, withDividends };
+  window.PCHART = { render, files, weeklyFrom, series, refClose, measured, vwapOf, closeBefore, monthsBack, withDividends };
 })();

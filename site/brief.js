@@ -14,8 +14,8 @@
      3 volume           last full day against the 20 days before it, and Chaikin Money Flow over 20 days. CMF from +0.05 = Bullish, to -0.05 =
                         Bearish; Neutral when the volume is under 0.7 of usual or the stock is hardly traded. A half day is not compared:
                         its volume is only shown, it is left out of the 20 days, and the last full day before it counts instead.
-     4 key levels       the nearest low and high of the last 10, 20 and 60 trading days and of the last 365 days. Close above every high of the 60 days before = Bullish; below every low (dividends taken off) = Bearish;
-                        else Neutral.
+     4 key levels       the nearest low and high of the last 10, 20 and 60 trading days and of the last 365 days (a newer listing: of all its days).
+                        Close above every high of the 60 days before = Bullish; below every low (dividends taken off) = Bearish; else Neutral.
      5 news             the news points of the quick-trade score without the point it takes off for a results date: from 6.5 of 10 =
                         Bullish, up to 3.5 = Bearish, else Neutral; one single word gives no label. First the largest reason for the label, then the newest official paper.
    Each row also carries a small tag, "Tested: no clear effect", "Tested: small effect" or "Not tested": what our own test (TEST, below)
@@ -150,7 +150,8 @@
     // the nearest low below and the nearest high above the price that are at least a quarter of a typical day away: prices really
     // traded, as on the chart and on quote pages (the quick-trade score takes dividends off earlier lows first)
     let sup = null, res = null;
-    const y0 = M.yearFrom(raw.t), spans = WINDOWS.filter((w) => n >= w).map((w) => [w, n - w]).concat(y0 >= 0 ? [[YEAR, y0]] : []);
+    // less than a year of prices: all of them count, or a higher price just before the last 20 or 60 days would be left out
+    const y0 = M.yearFrom(raw.t), spans = WINDOWS.filter((w) => n >= w).map((w) => [w, n - w]).concat(y0 >= 0 ? [[YEAR, y0]] : n > 1 && !WINDOWS.includes(n) ? [[n, 0]] : []);
     for (const [w, from] of spans) {
       let lo = from, hi = from;
       for (let i = from; i < n; i++) { if (raw.l[i] <= raw.l[lo]) lo = i; if (raw.h[i] >= raw.h[hi]) hi = i; }
