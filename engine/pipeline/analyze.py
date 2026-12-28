@@ -519,7 +519,11 @@ def analyze(bundle: dict, ctx: dict) -> dict:
         roe = ni / avg_eq if np.isfinite(ni) and np.isfinite(avg_eq) and avg_eq > 0 else np.nan
         divs = g("dividends_paid")
         payout = float(np.clip(divs / ni, 0, 1)) if np.isfinite(divs) and np.isfinite(ni) and ni > 0 else 0.0
-        du = V.dupont(ni, g("revenue"), g("total_assets"), eq)
+        # DuPont on the same averages as the ROE itself, so that the three parts multiply to it (year-end figures gave a second, different ROE)
+        ta, ta_p = g("total_assets"), prev.get("total_assets", np.nan)
+        du = V.dupont(ni, g("revenue"), np.nanmean([ta, ta_p]) if np.isfinite(ta) else np.nan, avg_eq)
+        if du:
+            du.update(average_assets=bool(np.isfinite(ta_p)), average_equity=bool(np.isfinite(eq_p)))
         sg = V.sustainable_growth(roe, payout)
         L.put(9, sg, note="sustainable growth = ROE x (1 - payout)", roe_avg_equity=roe, payout=payout,
               **{f"dupont_{k}": v for k, v in du.items()})

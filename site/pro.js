@@ -313,7 +313,7 @@
         const e = (x.examples || [])[0];
         const v = e ? { evidence: e.quote || e.title, words: e.words, kind: e.kind, url: e.url, title: e.title } : null;
         return `<tr><td><b>${L(esc(x.label), esc(FACTOR_PLAIN[x.key] || x.label))}</b></td><td><div class="bar"><span style="width:${(100 * x.share / max).toFixed(0)}%"></span></div>${pct(x.share, 0)} <span class="muted">(${x.n_items})</span></td><td class="num">${x.n_securities}</td>
-          <td>${v ? `${E.srcIcon ? E.srcIcon(v) : ""} <b>${esc(e.channel)}</b>, ${esc(e.published)}: ${E.vlink ? E.vlink(v) : esc(e.title)}${E.exactQuote ? E.exactQuote(v) : ""}` : ""}</td></tr>`;
+          <td>${v ? `${E.srcIcon ? E.srcIcon(v) : ""} <b>${esc(e.channel)}</b>, ${esc(window.METRICS.day(e.published))}: ${E.vlink ? E.vlink(v) : esc(e.title)}${E.exactQuote ? E.exactQuote(v) : ""}` : ""}</td></tr>`;
       }).join("")}</tbody></table></div>`;
   }
 
@@ -344,7 +344,7 @@
       <div class="card"><h2>${L("What professionals discuss", "What the pros talk about")}</h2>
         ${L.p("Counted from the verbatim text archived with every stock mention (video titles and descriptions, news headlines and summaries) using fixed keyword lists in English and Chinese, not AI. Each video or article counts once per topic and can cover several topics.", "We count topics in the exact words saved with every mention of a stock (video titles and descriptions, news headlines and summaries), with fixed word lists in English and Chinese, not AI. Each video or article counts once for a topic; it can be about several topics.", "small")}
         <h3>${L(`Last ${days} days (${rec.n_items || 0} videos and articles)`, `Last ${days} days (${rec.n_items || 0} videos and articles)`)}</h3>${factorTable(rec, d)}
-        ${all.n_items ? `<details><summary class="small">${L(`Since the start of the archive (${all.n_items} videos and articles, since ${esc((d || {}).archive_since || "–")})`, `Since we started saving them (${all.n_items} videos and articles, since ${esc((d || {}).archive_since || "–")})`)}</summary>${factorTable(all, d)}</details>` : ""}
+        ${all.n_items ? `<details><summary class="small">${L(`Since the start of the archive (${all.n_items} videos and articles, since ${esc(window.METRICS.day((d || {}).archive_since) || "–")})`, `Since we started saving them (${all.n_items} videos and articles, since ${esc(window.METRICS.day((d || {}).archive_since) || "–")})`)}</summary>${factorTable(all, d)}</details>` : ""}
         ${L.p("This measures media coverage, not importance: media select what attracts attention. The next table shows which factors research has found to predict returns.", "Read it as \"what gets talked about\", not \"what matters\": the media pick what catches people's attention. The next table shows what research found really helps to predict returns.", "small muted")}</div>
 
       <div class="card"><h2>What actually predicts returns</h2>

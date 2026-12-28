@@ -235,7 +235,7 @@
     const by = state.live[x.m], qq = by && by.q && by.q[x.id], p = C.rowPrice({ m: x.m, p: x.p, pc: x.pc, pd: x.pd || ((state.meta || {}).price_dates || {})[x.m] || "" }, qq, by && by.h, window.LIVE ? window.LIVE.session(x.m) : null);
     const T1 = { live: ["Live quote, delayed", "The latest price, a little late"], lunch: ["Last trade before the lunch break", "The last price before the lunch break"], prov: ["Close, provisional", "The closing price, not final yet"], close: ["Official close", "The official closing price"], last: ["Last good price", "The last good price"], pre: ["Pre-market quote", "A price from before the opening"], post: ["After-hours quote", "A price from after the closing"] }[p.kind];
     const ex = p.extra ? [`; ${p.extra.kind === "pre" ? "pre-market" : "after hours"}: ${lp(x, p.extra.price)} (${pct(p.extra.ch, 1, true)}) at ${p.extra.at}`, `; ${p.extra.kind === "pre" ? "before the opening" : "after the closing"}: ${lp(x, p.extra.price)} (${pct(p.extra.ch, 1, true)}), from ${p.extra.at}`] : ["", ""];
-    const when = p.clock ? [` at ${p.clock}`, `, from ${p.clock}`] : [x.pd ? ` of ${x.pd}` : "", x.pd ? ` of ${x.pd}` : ""];
+    const when = p.clock ? [` at ${p.clock}`, `, from ${p.clock}`] : [x.pd ? ` of ${L.days(x.pd)}` : "", x.pd ? ` of ${L.days(x.pd)}` : ""];
     // no change to show: the price is a closing price; which day's is said instead
     const day = x.pd && isNum(x.p) ? L.date(x.pd) : "";
     return `<span${L.attr("title", T1[0] + when[0] + ex[0], T1[1] + when[1] + ex[1])}><span class="r-px">${p.kind === "last" ? "⚠ " : ""}${lp(x, p.price)}</span><span class="small r-ch">${C.thin(x) && !p.ch ? "no change" : change(p.ch) || (day ? `close, ${day}` : "–")}</span></span>`;
@@ -714,7 +714,7 @@
 
   // the header's price, its warnings, the small copy in the top bar and the key numbers, kept up to date while the page is open
   function livePrice(me) {
-    const { r, box } = me, LV = window.LIVE, $ = (id) => box.querySelector("#" + id), CLOSE = ["official close " + r.price_date, "official closing price of " + r.price_date];
+    const { r, box } = me, LV = window.LIVE, $ = (id) => box.querySelector("#" + id), CLOSE = ["official close ", "official closing price of "].map((t) => t + L.days(r.price_date));
     const px = { hero: { price: r.price, what: CLOSE }, chart: null };
     let file = null, prev = null;
     // the header's price against the chart's latest bar: more than one price step apart is pointed out, with why
@@ -929,8 +929,8 @@
             if (isNum(fv.market_median_gap) && fv.market_median_gap < -0.15 && !window.METRICS.notBelieved(r)) notes.push(L(`At current interest rates most ${us} stocks appear overvalued by these models (the median one by ${pct(Math.exp(fv.market_median_gap) - 1, 0, true)}), so interpret the gap relative to that; the score does.`, `At today's interest rates most ${us} stocks look expensive by these formulas (the typical one is ${pct(Math.exp(fv.market_median_gap) - 1, 0, true)}), so compare with that rather than reading the gap on its own: the score does.`));
             return notes.length ? `<div class="small" style="margin-top:8px"><b>${L("Notes on this value:", "Good to know about this value:")}</b><ul>${notes.map((n) => `<li>${n}</li>`).join("")}</ul></div>` : "";
           })()}
-          ${L.p(`Financial statements: ${esc(r.fundamentals_source || "n/a")}${r.fiscal_year_end ? ", fiscal year ending " + esc(r.fiscal_year_end) : ""}${r.reporting_currency && r.reporting_currency !== ccy ? `, reported in ${esc(r.reporting_currency)} (converted at ${num(r.fx_reporting_to_trading, 4)})` : ""}.`,
-            `Company accounts from: ${esc(r.fundamentals_source || "n/a")}${r.fiscal_year_end ? ", for the business year ending " + esc(r.fiscal_year_end) : ""}${r.reporting_currency && r.reporting_currency !== ccy ? `, written in ${esc(r.reporting_currency)} and converted at ${num(r.fx_reporting_to_trading, 4)}` : ""}.`, "small muted")}
+          ${L.p(`Financial statements: ${esc(r.fundamentals_source || "n/a")}${r.fiscal_year_end ? ", fiscal year ending " + esc(L.days(r.fiscal_year_end)) : ""}${r.reporting_currency && r.reporting_currency !== ccy ? `, reported in ${esc(r.reporting_currency)} (converted at ${num(r.fx_reporting_to_trading, 4)})` : ""}.`,
+            `Company accounts from: ${esc(r.fundamentals_source || "n/a")}${r.fiscal_year_end ? ", for the business year ending " + esc(L.days(r.fiscal_year_end)) : ""}${r.reporting_currency && r.reporting_currency !== ccy ? `, written in ${esc(r.reporting_currency)} and converted at ${num(r.fx_reporting_to_trading, 4)}` : ""}.`, "small muted")}
         </div>`}`;
       window.PRO.stockCard(el.querySelector("#pro-card"), r, raw);
       // the years don't all fit on a phone: the newest one is in view first, the older ones are to the left
@@ -1143,7 +1143,7 @@
       <div class="card"><h2>${L("Live track record", "How the forecasts turned out, live")}</h2>
       ${lt.status === "ok" ? L.p(`Forecasts issued one year ago: ${pct(lt.inside_80pct_band, 1)} of prices ended inside the 80% interval (target 80%); directional accuracy ${pct(lt.direction_hit_rate, 1)} (n = ${lt.n}).`,
           `Forecasts made one year ago: ${pct(lt.inside_80pct_band, 1)} of prices ended inside the "80% likely" range (it should be about 80%), and the direction was right ${pct(lt.direction_hit_rate, 1)} of the time (${lt.n} forecasts checked).`)
-        : `<p class="muted">${L(`${esc(st[0])}${lt.first_archive ? ` (first archived forecast: ${esc(lt.first_archive)})` : ""}.`, `${esc(st[1])}${lt.first_archive ? ` (the first saved forecasts are from ${esc(lt.first_archive)})` : ""}.`)}</p>`}</div>
+        : `<p class="muted">${L(`${esc(st[0])}${lt.first_archive ? ` (first archived forecast: ${esc(L.days(lt.first_archive))})` : ""}.`, `${esc(st[1])}${lt.first_archive ? ` (the first saved forecasts are from ${esc(L.days(lt.first_archive))})` : ""}.`)}</p>`}</div>
       <div class="card"><h2>${H(true)[0]}</h2>${trackTable(us)}</div>
       <div class="card"><h2>${H(true)[1]}</h2>${ra(us)}<h3>${D}</h3>${window.INVEST.shortTrack(us)}</div>
       <div class="card"><h2>${H(false)[0]}</h2>${trackTable(hk)}</div>

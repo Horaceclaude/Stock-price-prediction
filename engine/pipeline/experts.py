@@ -24,6 +24,7 @@ from .. import config
 from ..data import hkex as HKX
 from ..data import news as NEWS
 from ..data import youtube as YT
+from ..headlines import FIRM, KEYS
 from ..names import (  # noqa: F401  (some only for the tests)
     CJK, HAS_CJK, build_aliases, find_mentions, is_affiliation, is_figure_of_speech, norm, person_of,
 )
@@ -155,8 +156,9 @@ _LOST = re.compile(r"\b(?:drop(?:s|ped)?|remov\w+|los(?:es|t)|replac\w+|former|p
 # a credit rating is about the bonds, not the shares
 CREDIT = re.compile(r"\b(?:moody['’]?s|fitch|s&p(?:['’]s)?(?!\s*500)|credit|debt|bonds?|junk|sovereign|rating agency|investment[- ]grade)\b", re.I)
 _BAD = re.compile(r"(?:strong[- ])?sell(?:ing)?|underperform|underweight|reduce|avoid(?:ing)?|short(?:ing)?|trim(?:ming)?|overvalued|downgrad\w+", re.I)
-# Chinese, in the part of the sentence that names the share. Left out: views and watch lists (看好, 看淡, 可留意, 小心), "keep it" (續持), a stop-loss price (止蝕)
-CALL_ZH = re.compile("(?P<buy>推介|首選|心水|買入|吸納|低吸|增持|跑贏|值博|撈底|加倉|首望|上望|上車|可追|可吸|可買|可博)|(?P<sell>沽出|減持|跑輸|避開|減磅|沽貨|走貨|不宜(?:沾|追|買|吸|入|博|持))")
+# Chinese, in the part of the sentence that names the share. Left out: views and watch lists (看好, 看淡, 可留意, 小心), "keep it" (續持), a stop-loss price
+# (止蝕), and 首望 / 上望 ("first target"): they announce a price target, which counts like every other one only 10% or more away (see verdict)
+CALL_ZH = re.compile("(?P<buy>推介|首選|心水|買入|吸納|低吸|增持|跑贏|值博|撈底|加倉|上車|可追|可吸|可買|可博)|(?P<sell>沽出|減持|跑輸|避開|減磅|沽貨|走貨|不宜(?:沾|追|買|吸|入|博|持))")
 OWNER_ZH = re.compile("股東|主席|董事|高管|行政總裁|創辦人|北水|南下|機構|基金|公司")                                      # "大股東增持": somebody's trade, not advice
 
 
@@ -422,9 +424,11 @@ def analyze_video(v: dict, al: dict, self_ids: set[str], prices: dict) -> dict:
     return out
 
 
-def recheck_calls(arch: pd.DataFrame, al: dict, prices: dict) -> pd.DataFrame:
+def recheck_calls(arch: pd.DataFrame, al: dict, prices: dict, tonight: bool = False) -> pd.DataFrame:
     """Archived calls of videos and articles that have left the feed are read again in their own stored words (quote and title), so the
-    page and the track record never keep a call that tonight's rules would not make. A stated value stays only when it is the share's."""
+    page and the track record never keep a call that tonight's rules would not make. A stated value stays only when it is the share's.
+    The record judges a value by the price of the night it was read; tonight: by tonight's price, for the lists of the page, whose rule is
+    "at least 10% from the current price"."""
     if not len(arch):
         return arch
     arch = arch.copy()
@@ -443,7 +447,7 @@ def recheck_calls(arch: pd.DataFrame, al: dict, prices: dict) -> pd.DataFrame:
                 continue
             s = norm(text)
             named = find_mentions(s, al)
-            r = read_mention(s, sid, named, prices[sid], then=float(up[i]))
+            r = read_mention(s, sid, named, prices[sid], then=None if tonight else float(up[i]))
             if best is None or (r["value"] or r["tone"] not in ("neutral", "question")) and not (best["value"] or best["tone"] not in ("neutral", "question")):
                 best = r
         best = best or {"tone": "neutral", "words": [], "value": None}
@@ -451,8 +455,50 @@ def recheck_calls(arch: pd.DataFrame, al: dict, prices: dict) -> pd.DataFrame:
             continue                                   # decided that night by a value it really states, before the distance was archived
         if best["value"] is None:
             arch.at[i, "upside"] = arch.at[i, "stated"] = arch.at[i, "whole"] = None
+        elif tonight:
+            arch.at[i, "upside"], arch.at[i, "stated"], arch.at[i, "whole"] = best["value"]["upside"], best["value"]["stated"], best["value"]["whole_company"]
         arch.at[i, "tone"], arch.at[i, "words"] = best["tone"], "|".join(best["words"])
     return arch
+
+
+def value_changed(t: str) -> bool:
+    """Does the sentence (marked, see marked) say that the price target or fair value of § was raised or cut? In "why § is still a buy after we
+    lowered its fair value, why we didn't change ours on ¤" it is that of the company named last before the words, or right after them."""
+    if "?" in t or HEDGE.search(t):
+        return False
+    for rx in _CHANGED.values():
+        for m in rx.finditer(t):
+            after = re.match(r"(?:\s+estimates?)?\s+(?:on|for|of)\s+(?:shares\s+of\s+)?([§¤])", t[m.end():])
+            inside = re.findall(r"[§¤]", m.group(0))
+            whose = after.group(1) if after else inside[-1] if inside else next(iter(re.findall(r"[§¤]", t[:m.start()])[::-1]), "")
+            if whose == "§":
+                return True
+    return False
+
+
+def drop_outdated_values(rec: pd.DataFrame, al: dict) -> pd.DataFrame:
+    """A source's older value of a share no longer counts when a newer quote of the same source says that it was changed, without the new
+    number (Dec 14, 2026: "even after Morningstar lowered its fair value estimate"; its $650 of Dec 7 was still shown as +63%). A newsroom
+    reports many analysts: there the newer quote must name the same firm."""
+    if not len(rec) or "stated" not in rec.columns:
+        return rec
+    rec = rec.copy()
+    text = {i: norm(e) if isinstance(e, str) else "" for i, e in rec["evidence"].items()}
+    firms = lambda s: {k for m in re.finditer(FIRM, s) for k, v in zip(KEYS, m.groups()) if v}  # noqa: E731
+    for (sid, _), g in rec.groupby(["id", "channel"]):
+        if len(g) < 2 or not g["stated"].notna().any():
+            continue
+        named = {i: find_mentions(text[i], al) for i in g.index}
+        mark = {i: marked(text[i], [(a, b) for k, a, b in named[i] if k == sid], [(a, b) for k, a, b in named[i] if k != sid]) for i in g.index}
+        changes = [i for i in g.index if pd.isna(g.at[i, "stated"]) and value_changed(mark[i])]
+        for i in g.index[g["stated"].notna()]:
+            if any(g.at[j, "published"] > g.at[i, "published"] and (g.at[j, "kind"] != "news" or firms(text[i]) & firms(text[j])) for j in changes):
+                words = read_mention(text[i], sid, named[i], {})                  # without a price: what its words alone say
+                for c in ("upside", "stated", "whole"):
+                    rec[c] = rec[c].astype(object)
+                    rec.at[i, c] = None
+                rec.at[i, "tone"], rec.at[i, "words"] = words["tone"], "|".join(words["words"])
+    return rec
 
 
 # ---------------------------------------------------------------------------------------------- record
@@ -795,6 +841,9 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
     # recent mentions per security
     cutoff = (today - timedelta(days=RECENT_DAYS)).isoformat()
     rec = arch[arch["published"] >= cutoff] if len(arch) else arch
+    if len(rec):                                    # the lists compare every value with tonight's price, and use none that its own source has changed since
+        left = ~rec["video_id"].isin(fetched)
+        rec = drop_outdated_values(pd.concat([recheck_calls(rec[left], al, info, tonight=True), rec[~left]]) if left.any() else rec, al)
     by_sec = {}
     for sid, g in (rec.groupby("id") if len(rec) else []):
         if sid not in info:

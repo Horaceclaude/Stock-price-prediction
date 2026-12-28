@@ -87,3 +87,9 @@ def test_fully_invested_portfolio_sums_to_one_even_with_negative_returns():
     cov = np.outer(vol, vol) * (np.full((4, 4), 0.2) + 0.8 * np.eye(4))
     w = PF.kelly_portfolio(mu, cov, 0.5, cap=0.4, fully_invested=True)
     assert w.sum() == pytest.approx(1.0) and w.max() <= 0.4 + 1e-6
+
+
+def test_no_holding_can_lose_more_than_was_paid_for_it():
+    """Eq 70: a very volatile holding has simulated returns below -100% (Student-t with 5 degrees of freedom); the loss stops at the money paid."""
+    out = PF.portfolio_monte_carlo(np.array([0.5]), np.array([0.05]), np.array([[0.81]]), np.array([0.003]), 0.02)
+    assert out["quantiles"]["0.01"] >= -0.5 + 0.5 * 0.02 - 1e-9 and out["es_99"] <= 0.49 + 1e-9

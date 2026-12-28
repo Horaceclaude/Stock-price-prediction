@@ -354,7 +354,7 @@ def test_news_feeds_join_the_nightly_step_with_exact_words(tmp_path):
     assert news_v["tone"] == "positive" and news_v["evidence"].startswith("Morgan Stanley upgrades Nvidia")
     assert "upgrades" in news_v["words"] and abs(news_v["upside"] - 1.0) < 1e-9 and news_v["upside_basis"] == "today"
     old_v = next(v for v in vids if v["kind"] == "video")
-    assert old_v["upside_basis"] == "then" and old_v["words"] == []
+    assert old_v["upside_basis"] == "today" and abs(old_v["upside"] - 1.0) < 1e-9 and old_v["words"] == []      # the archive had no value: read from the quote again
     assert "US:C" not in out["securities"] or out["securities"]["US:C"]["positive"] == 0     # a takeover is not a buy call
     arch = pd.read_csv(tmp_path / "experts" / "mentions.csv.gz")
     assert set(arch["kind"].dropna()) == {"news"} and arch["stated"].dropna().tolist() == [250.0]
@@ -470,3 +470,61 @@ def test_factor_groups_count_each_item_once_and_skip_ambiguous_words():
     assert "profitability" not in X.factors_in("Costco COST, Tesla TSLA")   # a ticker is not a topic
     assert X.factors_in("Netanyahu wins a Knesset confidence vote") == {}
     assert "results" not in X.factors_in("China's economic outlook; Reuters reported")
+
+
+def lists_of(tmp_path, rows, price, secs=(("HK:3759", "PHARMARON", "HK"), ("US:AVGO", "Broadcom Inc.", "US"), ("US:TSLA", "Tesla, Inc.", "US")), today=None):
+    """experts.json from an archive only (no feed answers)."""
+    from datetime import date
+
+    class Silent:
+        def get(self, *a, **k):
+            return None
+    res = [{"id": i, "symbol": i[3:], "name": n, "market": m, "price": price[i], "currency": "HKD" if m == "HK" else "USD", "market_cap": 1e12, "scorecard": {"rating": "Hold", "score": 50}, "is_etf": False} for i, n, m in secs if i in price]
+    (tmp_path / "experts").mkdir(exist_ok=True)
+    pd.DataFrame([{"in_title": True, "title": "Market wrap", "whole": False, "words": "", "url": "https://www.youtube.com/watch?v=" + r["video_id"], "kind": "video", **r} for r in rows]).to_csv(tmp_path / "experts" / "mentions.csv.gz", index=False, compression="gzip")
+    out = X.run(Silent(), res, {}, {}, tmp_path, today=today or date(2026, 12, 25))
+    return out["securities"], pd.read_csv(tmp_path / "experts" / "mentions.csv.gz").set_index("video_id")
+
+
+def test_a_target_closer_than_10_percent_is_no_call(tmp_path):
+    """The page's own rule. 首望 ("first target") only announces a target: HK:3759 stood under "What the experts recommend buying" with +7%."""
+    row = lambda v, ev, up, stated, sid="HK:3759", ch="etnet", day="2026-12-08": {"video_id": v, "channel": ch, "id": sid, "tone": "positive", "published": day, "evidence": ev, "upside": up, "stated": stated}
+    s, _ = lists_of(tmp_path, [row("a", "康龍化成(03759)首望40元", .0747, 40.0)], {"HK:3759": 37.2})
+    v = s["HK:3759"]["videos"][0]
+    assert s["HK:3759"]["positive"] == 0 and v["tone"] == "neutral" and v["stated"] == 40.0 and abs(v["upside"] - .0753) < 1e-3
+    s, _ = lists_of(tmp_path, [row("a", "康龍化成(03759)首望40元", .0747, 40.0)], {"HK:3759": 34.0})      # far enough: a call
+    assert s["HK:3759"]["positive"] == 1
+    # the price has come close to the value since: no call for the lists any more, still one for the record of that night
+    s, arch = lists_of(tmp_path, [row("b", "Why Broadcom Stock Is Worth $650", .63, 650.0, "US:AVGO", "Morningstar, Inc.")], {"US:AVGO": 620.0})
+    assert s["US:AVGO"]["positive"] == 0 and arch.loc["b", "tone"] == "positive" and arch.loc["b", "upside"] == .63
+    # plain advice counts without a target
+    s, _ = lists_of(tmp_path, [row("a", "中芯(00981)可待51元吸納", None, None, "HK:0981")], {"HK:0981": 44.0}, (("HK:0981", "SMIC", "HK"),))
+    assert s["HK:0981"]["positive"] == 1
+
+
+def test_an_older_value_is_dropped_when_its_source_says_it_changed_it(tmp_path):
+    """Morningstar's $650 of Dec 7 was shown as +63% although its newer video of Dec 14 says that the estimate was lowered."""
+    old = {"video_id": "a", "channel": "Morningstar, Inc.", "id": "US:AVGO", "tone": "positive", "published": "2026-12-07", "evidence": "Bonus Episode: Why Broadcom Stock Is Worth $650", "upside": .63, "stated": 650.0}
+    new = {**old, "video_id": "b", "published": "2026-12-14", "upside": None, "stated": None, "words": "buy",
+           "evidence": "Tune in to find out why Broadcom is still a buy even after Morningstar lowered its fair value estimate on stock, why we didn’t change our fair values on Tesla after merger talks broke down"}
+    P = {"US:AVGO": 398.0, "US:TSLA": 400.0}
+    s, arch = lists_of(tmp_path, [old, new], P)
+    v = {x["published"]: x for x in s["US:AVGO"]["videos"]}
+    assert v["2026-12-07"]["upside"] is None and "stated" not in v["2026-12-07"] and v["2026-12-07"]["tone"] == "neutral"
+    assert v["2026-12-14"]["tone"] == "positive" and s["US:AVGO"]["positive"] == 1            # "still a buy" stays
+    assert arch.loc["a", "stated"] == 650.0                                                    # the archive keeps what was said
+    for change in ({"published": "2026-12-01"}, {"channel": "Another"}, {"evidence": "Why Broadcom is still a buy"}, {"evidence": "Did Morningstar lower its fair value estimate on Broadcom?"},
+                   {"evidence": "Why Broadcom is still a buy, and why Morningstar lowered its fair value estimate on Tesla"}):
+        s, _ = lists_of(tmp_path, [old, {**new, **change}], P)
+        assert any(x.get("stated") == 650.0 for x in s["US:AVGO"]["videos"]), change
+    al = X.build_aliases(CALL_SECS)
+
+    def changed(t, sid):
+        n = X.find_mentions(t, al)
+        return X.value_changed(X.marked(t, [(a, b) for i, a, b in n if i == sid], [(a, b) for i, a, b in n if i != sid]))
+    assert changed(new["evidence"], "US:AVGO") and not changed(new["evidence"], "US:TSLA")
+    # a newsroom reports many analysts: only the same firm's change counts
+    news = {**old, "kind": "news", "channel": "Reuters", "evidence": "Citi raises Broadcom price target to $650"}
+    for firm, kept in (("Goldman Sachs", True), ("Citi", False)):
+        s, _ = lists_of(tmp_path, [news, {**news, "video_id": "b", "published": "2026-12-14", "upside": None, "stated": None, "evidence": f"{firm} cuts Broadcom price target after results"}], P)
+        assert any(x.get("stated") == 650.0 for x in s["US:AVGO"]["videos"]) == kept, firm

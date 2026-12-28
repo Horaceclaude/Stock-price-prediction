@@ -132,8 +132,8 @@
     const m = Math.max(0, Math.round(((now === undefined ? Date.now() : now) - new Date(d).getTime()) / 60000)), h = Math.round(m / 60), days = Math.round(h / 24);
     return m < 1 ? "just now" : m < 60 ? m + " min ago" : h < 36 ? h + (h === 1 ? " hour ago" : " hours ago") : days + (days === 1 ? " day ago" : " days ago");
   }
-  const noLive = (day) => [`Last good price: official close of ${day}. Live prices are not available now.`, `Last good price: the official closing price of ${day}. Live prices are not available now.`];
-  const notYet = (day) => [`Last good price: official close of ${day}. No trade of today has reached this site yet.`, `Last good price: the official closing price of ${day}. No price of today has reached this site yet.`];
+  const noLive = (iso, day = L.days(iso)) => [`Last good price: official close of ${day}. Live prices are not available now.`, `Last good price: the official closing price of ${day}. Live prices are not available now.`];
+  const notYet = (iso, day = L.days(iso)) => [`Last good price: official close of ${day}. No trade of today has reached this site yet.`, `Last good price: the official closing price of ${day}. No price of today has reached this site yet.`];
   // read: the last reading; its day is left out when it is the day of the price
   const oldPrice = (at, read) => {
     const d = (/^[A-Z][a-z]{2} [A-Z][a-z]+ \d+, /.exec(at) || [""])[0], r = read && d && read.startsWith(d) ? read.slice(d.length) : read;
@@ -149,7 +149,7 @@
   // close. After the close (or in the lunch break) it warns too when the readings stopped before the end and that day's official close is not there
   function marketWarning(h, day) {
     if (!h || (!h.open && !(h.stale && h.readAt && h.ended > day))) return null;
-    if (h.missing || (h.stale && !h.readAt)) return [`Last good prices: official closes of ${day}. Live prices are not available now.`, `Last good prices: the official closing prices of ${day}. Live prices are not available now.`];
+    if (h.missing || (h.stale && !h.readAt)) return [`Last good prices: official closes of ${L.days(day)}. Live prices are not available now.`, `Last good prices: the official closing prices of ${L.days(day)}. Live prices are not available now.`];
     return h.stale ? [`Last good prices, read ${h.readAt}. No newer ones have been delivered.`, `Last good prices, read ${h.readAt}. No newer ones have come in since then.`] : null;
   }
 

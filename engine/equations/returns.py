@@ -41,7 +41,8 @@ def adf_test(log_prices, regression: str = "ct") -> dict:
 
 
 def variance_ratio(returns, q: int) -> dict:
-    """Eq 3: VR(q) = Var(r_t + ... + r_{t-q+1}) / (q Var(r_t)), with Lo-MacKinlay z* statistic.
+    """Eq 3: VR(q) = Var(r_t + ... + r_{t-q+1}) / (q Var(r_t)), with the Lo-MacKinlay (1988) statistic that allows for changing
+    volatility: z* = sqrt(n) (VR - 1) / sqrt(theta), theta = sum over j of [2(q - j)/q]^2 delta_j.
 
     VR > 1 means the series trends (momentum), VR < 1 means it mean-reverts.
     """
@@ -63,7 +64,7 @@ def variance_ratio(returns, q: int) -> dict:
     for j in range(1, q):
         delta = n * np.sum(dev2[j:] * dev2[:-j]) / denom
         theta += (2.0 * (q - j) / q) ** 2 * delta
-    z = (vr - 1.0) / np.sqrt(theta) if theta > 0 else np.nan
+    z = np.sqrt(n) * (vr - 1.0) / np.sqrt(theta) if theta > 0 else np.nan
     p = 2.0 * (1.0 - stats.norm.cdf(abs(z))) if np.isfinite(z) else np.nan
     return {"q": q, "vr": float(vr), "z": float(z), "pvalue": float(p)}
 

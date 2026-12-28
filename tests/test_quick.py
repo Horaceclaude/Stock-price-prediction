@@ -1,5 +1,10 @@
 """Quick trades ranking file: one compact row per security with the same short-term numbers as its own page."""
 import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
 
 from engine.pipeline import quick
 
@@ -46,3 +51,17 @@ def test_rebuild_from_published_folder(tmp_path):
     (tmp_path / "meta.json").write_text(json.dumps({"generated_utc": "2026-12-10T22:00"}))
     d = quick.from_site_data(tmp_path)
     assert d["generated"] == "2026-12-10T22:00" and len(d["rows"]) == 1 and d["accuracy"]["US"]["1"]["direction"] == 0.5
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_nothing_is_listed_as_a_big_rise_when_no_score_moved():
+    """On a day without trading "Biggest rise in score today" showed AAPL, GOOGL, MSFT with no word that nothing had moved."""
+    code = """global.window = global; const s = %s; require(s + "/lang.js"); window.METRICS = require(s + "/metrics.js"); window.LIVESCORE = require(s + "/livescore.js"); window.SITE = {}; require(s + "/quick.js");
+    const Q = window.QUICK, g = (id, now, cl) => ({ id, g3: { g: now, raw: now, ev: { net: 0 }, lv: cl === undefined ? undefined : { cl, hi: [[600, now]] } } });
+    const still = [g("a", 40), g("b", 70), g("c", 55)], day = [g("a", 40, 60), g("b", 70), g("c", 55, 50), g("d", 65, 50)];
+    console.log(JSON.stringify([["up", still], ["down", still], ["up", day], ["down", day], ["score", still]].map(([k, r]) => [Q.inOrder(r, k).map((x) => x.id).join(""), Q.quiet(r, k)])));"""
+    r = subprocess.run(["node", "-e", code % json.dumps(str(Path(__file__).resolve().parents[1] / "site"))], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-600:]
+    up0, down0, up, down, score = json.loads(r.stdout)
+    assert up0[0] == down0[0] == score[0] == "bca" and up[0] == "dcba" and down[0].startswith("ab")
+    assert "No score in this list has gone up" in up0[1] and "No score in this list has gone down" in down0[1] and up[1] == down[1] == score[1] == ""

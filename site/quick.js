@@ -271,9 +271,13 @@
     net: [["Expected value after costs (high to low)", "Best average result after costs"], (g) => g.ev.net],
     rr: [["Reward-to-risk (high to low)", "Most possible gain for each 1 risked"], (g) => g.plan.rr],
     drop: [["5-day return (low to high)", "Biggest fall in 5 days"], (g) => -g.f.r5],
-    up: [["Score change today (largest rise first)", "Biggest rise in score today"], (g) => (g.lv && LS.moved(g) ? g.g - g.lv.cl : -999)],
-    down: [["Score change today (largest drop first)", "Biggest drop in score today"], (g) => (g.lv && LS.moved(g) ? g.lv.cl - g.g : -999)],
+    up: [["Score change today (largest rise first)", "Biggest rise in score today"], (g) => (g.lv && LS.moved(g) ? g.g - g.lv.cl : 0)],
+    down: [["Score change today (largest drop first)", "Biggest drop in score today"], (g) => (g.lv && LS.moved(g) ? g.lv.cl - g.g : 0)],
   };
+  // the list in one of these orders; equal ones by score
+  const inOrder = (rows, k) => { const key = SSORT[k][1], score = SSORT.score[1]; return rows.slice().sort((a, b) => key(b.g3) - key(a.g3) || score(b.g3) - score(a.g3)); };
+  // "biggest rise (drop) in score today" while no score has risen (fallen), as on a day without trading: say so instead of showing the first names as if they had
+  const quiet = (rows, k) => ((k !== "up" && k !== "down") || !rows.length || rows.some((r) => SSORT[k][1](r.g3) > 0) ? "" : L.p(`No score in this list has ${k === "up" ? "risen" : "fallen"} since the last close, so the list below is ordered by score.`, `No score in this list has gone ${k === "up" ? "up" : "down"} since the last closing price. So the list below starts with the best scores.`, "small"));
   // what happened today, as a filter: [Pro, Plain], test
   const TODAY = {
     ALL: [["All", "All"], () => true],
@@ -374,8 +378,7 @@
   function renderScore(app, d) {
     const S = window.SITE, QG = window.QUICKGRADE, QT = window.QTUI, G = d.grades, P = QG.pct;
     const base = d.rows.filter((r) => r.g3 && (state.m === "ALL" || r.m === state.m) && (state.t === "ALL" || (state.t === "ETF") === (r.t === "ETF")) && (state.lev || !r.li));
-    const rows = base.filter((r) => (state.lab === "ALL" || r.g3.v === state.lab) && (TODAY[state.day] || TODAY.ALL)[1](r.g3, r.id)), key = SSORT[state.ssort][1];
-    rows.sort((a, b) => key(b.g3) - key(a.g3));
+    const rows = inOrder(base.filter((r) => (state.lab === "ALL" || r.g3.v === state.lab) && (TODAY[state.day] || TODAY.ALL)[1](r.g3, r.id)), state.ssort);
     const cnt = (v) => base.filter((r) => r.g3.v === v).length, c = Object.fromEntries(QG.LABELS.map((v) => [v, cnt(v)]));
     const tab = (attr, v, txt, on) => `<button type="button" data-${attr}="${v}" aria-pressed="${!!on}" class="${on ? "on" : ""}">${txt}</button>`;
     const ref = (id) => { const r = byId.get(id); return r ? `<a href="#/stock/${encodeURIComponent(id)}">${S.esc(r.s)}</a>` : S.esc(id); }, byId = new Map(d.rows.map((r) => [r.id, r]));
@@ -408,6 +411,7 @@
           <label class="check"><span><input type="checkbox" id="slev" ${state.lev ? "checked" : ""}> ${L("Include leveraged and inverse ETFs", "Also show funds that borrow or bet on falls (leveraged and inverse ETFs)")}</span></label>
         </div></details>
         <p class="small">${QG.LABELS.map(label3).join(", ")}${c.Buy ? L(`. Buy ${nowWord[0]}: ${top}${c.Buy > 10 ? ", …" : ""}.`, `. Buy ${nowWord[1]}: ${top}${c.Buy > 10 ? ", …" : ""}.`) : "."}${none.map((x) => `<br>${x}`).join("")}</p>
+        ${quiet(rows, state.ssort)}
         <div style="overflow:auto"><table class="qtable slist sl-score">
           <thead><tr><th class="num">#</th>${th("", "Security", "Name")}${th("num", "Score; change today", "Score; how it moved today", "Quick-trade score, 0-100", "Quick-trade score, 0-100 (higher is better)")}${th("num", "Price", "Price now")}${th("", "Set-up; how low (0–10)", "What is happening now; how low it is (0–10)", "How low: 5-day and 20-day return, RSI(14), distance to the 20-day moving average and to support", "How low: the change over 5 and 20 trading days, the RSI gauge (under 30 = fell a lot), the distance from its 20-day average price and from the nearest earlier low")}
             ${th("num", "Target range (5 trading days)", "Target price range (within a week) and rise", "First target: 1 ATR above the price; second target: 2 ATR", "The lower target is 1 typical day's move above the price, the higher one 2")}${th("num", "P(target before stop)", "Chance to get there before the stop", "First target / second target", "For the lower / the higher target")}
@@ -514,5 +518,5 @@
     }
   }
 
-  window.QUICK = { page, backtestTable, liveTable, order, noBuy };
+  window.QUICK = { page, backtestTable, liveTable, order, noBuy, inOrder, quiet };
 })();

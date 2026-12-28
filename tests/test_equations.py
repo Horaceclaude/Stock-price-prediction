@@ -41,6 +41,28 @@ def test_variance_ratio_random_walk_vs_trend():
     assert returns.variance_ratio(ar, 10)["vr"] > 1.3
 
 
+def test_variance_ratio_statistic_has_the_size_of_a_normal_one():
+    """Lo and MacKinlay: for a random walk z* is standard normal, whatever the volatility does; so about 95% of random walks are called random
+    (until Dec 25, 2026 the square root of n was missing and every one of 1,144 securities was), and a series that trends is found."""
+    rng = np.random.default_rng(5)
+
+    def walk(n=1260):      # volatility clusters, tails are fat
+        e, v, r = rng.standard_t(6, n) * np.sqrt(4 / 6), 1.0, np.empty(n)
+        for t in range(n):
+            r[t] = np.sqrt(v) * e[t]
+            v = 0.05 + 0.08 * r[t] ** 2 + 0.87 * v
+        return r
+    z = np.array([returns.variance_ratio(walk(), 5)["z"] for _ in range(300)])
+    assert 0.90 < np.mean(np.abs(z) < 1.96) < 0.985 and 0.85 < z.std() < 1.15
+    trend = []
+    for _ in range(40):
+        e = rng.normal(0, 1, 1260)
+        for t in range(1, 1260):
+            e[t] += 0.2 * e[t - 1]
+        trend.append(returns.variance_ratio(e, 5)["pvalue"])
+    assert np.mean(np.array(trend) < 0.05) > 0.9
+
+
 def test_adf_detects_unit_root():
     walk = np.cumsum(RNG.normal(0, 0.01, 800))
     assert returns.adf_test(walk)["unit_root"] is True

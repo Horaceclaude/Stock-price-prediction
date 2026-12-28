@@ -199,6 +199,14 @@ def test_a_gain_is_never_called_a_loss_and_the_two_very_bad_cases_are_told_apart
         assert "-HKD" not in t and "no loss" in t and re.search(r"gain of (about )?HKD 264", t) and "HKD 278" in t
 
 
+def test_a_mix_cannot_lose_more_than_the_money_in_it_and_its_average_is_that_of_the_table(tmp_path):
+    # USD 50 in two very volatile stocks showed "their average is a loss of about USD 55" (Dec 24, 2026)
+    hold = [{"i": i, "amount": 25, "expected_gross": .10 + .02 * i, "sigma": .75, "cost": .001} for i in (0, 1)]
+    s = call(tmp_path, ["INVEST", "simulate", [hold, [[1, .7], [.7, 1]], .04, 50, 6000]])[0]
+    assert .7 < s["es_99"] <= 1 and s["quantiles"]["0.01"] >= -1
+    assert s["expected"] == pytest.approx(.11 - .001)      # the sum of the holdings' own averages, not the luck of the draws
+
+
 def test_the_amount_for_every_holding_really_buys_every_holding(tmp_path):
     P = {"max_weight": .10, "sector_cap": .25, "corr": [], "positions": [
         {"id": "US:A", "weight": .10, "price": 90, "sector": "a", "expected_gross": .08, "sigma": .2, "cost": .001}, {"id": "US:B", "weight": .05, "price": 700, "sector": "b", "expected_gross": .08, "sigma": .2, "cost": .001},
