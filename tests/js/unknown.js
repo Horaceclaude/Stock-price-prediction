@@ -29,11 +29,12 @@ function render(rec, P) {
   for (const n in res) out["eq: " + n] = S.STATUS_ICON[res[n].status] + " " + text(S.explain(+n, res[n], r));
   const card = global.PLAIN.financialCard(r);
   (card.match(/<li>.*?<\/li>/gs) || []).forEach((x, i) => { out["report: " + i] = text(x); });
-  for (const row of card.match(/<tr>.*?<\/tr>/gs) || []) { const t = text(row); if (/^Return on equity|^Debt \/ equity/.test(t)) out["row: " + t.split(" (")[0].slice(0, 16)] = t; }
+  for (const row of card.match(/<tr>.*?<\/tr>/gs) || []) { const t = text(row); if (/^Return on equity|^Debt \/ equity|^Cash conversion/.test(t)) out["row: " + t.split(" (")[0].slice(0, 16)] = t; }
   const sw = global.PLAIN.strengthsWeaknesses(r.scorecard, r);
   out.strengths = sw.strong.map((x) => x.join(" | ")).join("; "); out.weaknesses = sw.weak.map((x) => x.join(" | ")).join("; ");
   for (const t of keyNumbers(r, P, null).split('<div class="stat">').slice(1)) { const s = text(t); out["key: " + s.replace(/ .*/, "")] = s; }
   const st = S.stars(r); out.stars = st ? st.text : "";
+  if (r.scorecard && r.scorecard.sections) out.grades = text(S.gradesCard(r));
   return out;
 }
 const at = (r, p) => p.split(".").reduce((o, k) => (o == null ? o : Array.isArray(o) && k === "-1" ? o[o.length - 1] : o[k]), r);
@@ -59,6 +60,7 @@ if (d.every) {
   }
 }
 if (d.changes) out.changes = d.changes.map((r) => { const x = M.profitChange(r); return x && x.say; });
+if (d.tally) out.tally = recs.map((r) => global.PRO.tally(global.PRO.checks(r, r)));
 if (d.why) out.why = recs.map((r) => M.valueUnknown(r));
 out.notes = M.NO_VALUE;
 fs.writeFileSync(process.argv[3], JSON.stringify(out));

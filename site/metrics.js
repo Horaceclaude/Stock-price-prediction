@@ -229,8 +229,7 @@
   const DEBT = {
     unknown: ["no debt figure on file, so this can't be worked out", "our data has no debt figure for this company, so this can't be worked out"],
     value: ["Debt is not known and counted as zero here, so the value may be too high.", "Our data has no figure for its debt. We count it as zero here, so the value may be too high."],
-    roic: ["Debt is not known and counted as zero here, so the return may look too high.", "Our data has no figure for its debt. We count it as zero here, so what it earns on its money may look too high."],
-    growth: ["Debt is not known and counted as zero here, so the implied growth may look too low.", "Our data has no figure for its debt. We count it as zero here, so the growth that the price needs may look too low."],
+    check: ["Can't be checked: debt not known (no debt figure on file).", "Can't be checked: debt not known. Our data has no figure for it, and this check needs one."],
   };
 
   // The company's value (price x number of shares): why it isn't known, or null when it is. The engine decides it (engine/pipeline/facts.py)
@@ -283,6 +282,19 @@
   }
   // points that were worked out with a company value nobody should trust (only until the next update of the data)
   const VALUE_POINTS = ["fair_value_upside", "icc_spread", "earnings_yield"], ROE_POINTS = ["roe_vs_cost", "sustainable_growth"];
+
+  // A value of more than 3 times the price is no bargain (engine/pipeline/score.py has the same limit, with the reason): it is not counted as
+  // cheap, so it gets no stars, no margin of safety and no points of its own
+  const MAX_VALUE_TO_PRICE = 3;
+  const notBelieved = (r) => { const v = ((r || {}).fair_value || {}).value; return isNum(v) && r.price > 0 && v > MAX_VALUE_TO_PRICE * r.price; };
+  const wildWhy = (r) => [`<b>Not counted as undervalued:</b> a value more than 3 times the price usually indicates that the models omit something the market sees${r.financial ? " (for a bank, doubts about asset quality and hence book value)" : ""}`,
+    `<b>We don't count this as cheap:</b> when our value is more than 3 times the price, the formulas usually miss something the market sees${r.financial ? " (for a bank, doubts about its loans, and so about what it really owns)" : ""}`];
+  // a score from a file made before one of these rules still holds points it shouldn't: says so, or null
+  function oldScore(r) {
+    if (r.old_score) return ["This score still contains points worked out with a company value that may be wrong. The next update of the data works it out again without that value.", "Some points in this score come from a company value that may be wrong. The next update of the data works the score out again without it."];
+    const has = (((r.scorecard || {}).sections) || []).some((s) => (s.criteria || []).some((c) => VALUE_POINTS.includes(c.criterion) && isNum(c.points)));
+    return has && notBelieved(r) ? ["This score still contains valuation points from a fair value more than 3 times the price, which is not counted as undervalued. The next update of the data works it out again without them.", "Some points in this score, and its grade for cheapness, still come from a value of more than 3 times the price, which we don't count as cheap. The next update of the data works the score out again without them."] : null;
+  }
 
   // Profit against a year earlier. A percentage only makes sense when the earlier figure was a profit; the engine cuts it at 300%.
   // Returns null when it isn't known, else { up: did it get better, loss: is it a loss now (null: not known), say: [Pro, Plain] }. Without the two profits themselves (files from
@@ -359,7 +371,7 @@
 
   const API = { pct, day, optionVol, tableTick, step, decimals, decimalsOf, snap, fmt, price, listPrice, roundToStep, apart, volYear, volFor, volOwn, volPeriod,
                 liquidity, yearFrom, median, rankText, quickGate, signalToNoise, rate, rateHTML, MIN_N, DAYS,
-                say, debtKnown, debtAsZero, DEBT, NO_VALUE, valueUnknown, valueWhy, SHORT, NO_DEBT, honest, VALUE_POINTS, ROE_POINTS, profitChange, roe, healthTests, dividends };
+                say, debtKnown, debtAsZero, DEBT, NO_VALUE, valueUnknown, valueWhy, SHORT, NO_DEBT, honest, VALUE_POINTS, ROE_POINTS, notBelieved, wildWhy, oldScore, profitChange, roe, healthTests, dividends };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   if (root) root.METRICS = API;
 })(typeof window !== "undefined" ? window : null);

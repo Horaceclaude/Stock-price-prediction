@@ -197,10 +197,10 @@
   const both = (x, f = esc) => (x ? L(f(x[0]), f(x[1])) : "");
 
   // points that rest on a figure without a meaning are neither a strength nor a weakness: a ROE without shareholders' money on the books, or
-  // a company value that isn't known (site/metrics.js)
+  // a company value that isn't known or a value too high to be believed (site/metrics.js)
   function strengthsWeaknesses(sc, r) {
     const items = [], M = window.METRICS;
-    const out = r && M ? [...(M.roe(r).ok ? [] : M.ROE_POINTS), ...(M.valueUnknown(r) ? M.VALUE_POINTS : [])] : [];
+    const out = r && M ? [...(M.roe(r).ok ? [] : M.ROE_POINTS), ...(M.valueUnknown(r) || M.notBelieved(r) ? M.VALUE_POINTS : [])] : [];
     sc.sections.forEach((s) => s.criteria.forEach((c) => {
       if (!isNum(c.points) || !CRITERIA[c.criterion] || out.includes(c.criterion)) return;
       const frac = c.points / c.max;
@@ -393,7 +393,9 @@
       const w = last.debt_to_equity > 2 ? ["high; normal for banks and insurers, a risk factor for others", "high; normal for banks and insurers, risky for others"] : last.debt_to_equity < 0.5 ? ["low", "low"] : null;
       notes.push(L(`Debt-to-equity: <b>${last.debt_to_equity.toFixed(2)}×</b>${w ? ` (${w[0]})` : ""}.`, `It owes <b>${last.debt_to_equity.toFixed(2)}×</b> as much as its shareholders have in the company (its equity)${w ? ` (${w[1]})` : ""}.`));
     }
-    if (isNum(last.cash_conversion)) notes.push(last.cash_conversion >= 0.9 ? L("Earnings are backed by operating cash flow (cash conversion of 0.9 or more).", "Profits are backed by real cash coming in (at least 90% of profit).")
+    // cash compared with profit says nothing about a loss, and a bank's cash flow follows its loans and deposits, not its profit
+    if (isNum(last.cash_conversion) && last.net_income > 0 && !r.financial) notes.push(last.cash_conversion < 0 ? L("Operating cash flow was negative although it reported a profit: monitor earnings quality.", "It reported a profit, but more cash left the business than came in, so check how solid that profit is.")
+      : last.cash_conversion >= 0.9 ? L("Earnings are backed by operating cash flow (cash conversion of 0.9 or more).", "Profits are backed by real cash coming in (at least 90% of profit).")
       : L(`Only ${p1(last.cash_conversion)} of profit was converted into operating cash flow: monitor earnings quality.`, `Only ${p1(last.cash_conversion)} of its profit came in as real cash from the business, so check how solid that profit is.`));
     if (isNum(lc.net_issuance) && Math.abs(lc.net_issuance) > 0.01) notes.push(lc.net_issuance > 0
       ? L(`Share count increased about <b>${p1(Math.exp(lc.net_issuance) - 1)}</b> year over year (dilution).`, `It issued about <b>${p1(Math.exp(lc.net_issuance) - 1)}</b> more shares in a year (dilution: each existing share owns a smaller slice).`)
@@ -406,6 +408,8 @@
     }
     const row = (pro, plain, f, fmt) => `<tr><td>${L(pro, plain)}</td>${ys.map((y) => `<td class="num">${fmt(y[f], y)}</td>`).join("")}</tr>`;
     const roeCell = (x, y) => { const z = M.roe(r, y); return !isNum(x) || z.ok ? p1(x) : `<span class="muted"${L.attr("title", z.say[0], z.say[1])}>${L("n.m.", "no meaning")}</span>`; };
+    const ccCell = (x, y) => (isNum(x) && r.financial ? `<span class="muted"${L.attr("title", "Not meaningful for banks and insurers: their cash flow follows loans and deposits, not profit", "This says nothing about banks and insurers: their cash flow follows loans and deposits, not profit")}>${L("n.m.", "no meaning")}</span>`
+      : isNum(x) && y.net_income <= 0 ? `<span class="muted"${L.attr("title", "Not meaningful: a net loss that year", "No meaning: it made a loss that year")}>${L("n.m.", "no meaning")}</span>` : x2(x));
     const x2 = (x) => isNum(x) ? x.toFixed(2) : "–", cur = "(" + esc(c) + ")";
     return `<div class="card"><h2>${L("Financial statement analysis", "Financial report analysis")}</h2>
       <ul class="small">${notes.map((n) => `<li>${n}</li>`).join("")}</ul>
@@ -414,7 +418,7 @@
         ${row("Gross margin", "Share of sales left after making the product (gross margin)", "gross_margin", p1)}${row("Operating margin", "Share of sales left after all running costs, before interest and tax (operating margin)", "operating_margin", p1)}${row("Net margin", "Share of sales kept as profit (net margin)", "net_margin", p1)}
         ${row("Return on equity (ROE)", "Profit for each 100 of shareholders' money (ROE)", "roe", roeCell)}${row("Return on assets (ROA)", "Profit for each 100 of everything it owns (ROA)", "roa", p1)}
         ${row("Debt / equity", "Debt for each 1 of shareholders' money (debt / equity)", "debt_to_equity", x2)}${row("Current ratio", "What it can turn into cash within a year, for each 1 it must pay within a year (current ratio)", "current_ratio", x2)}
-        ${row("Cash conversion (operating cash flow / net income)", "Cash in for each 1 of profit (cash conversion)", "cash_conversion", x2)}${row(`Free cash flow ${cur}`, `Cash left after running and investing in the business ${cur}`, "free_cash_flow", big)}
+        ${row("Cash conversion (operating cash flow / net income)", "Cash in for each 1 of profit (cash conversion)", "cash_conversion", ccCell)}${row(`Free cash flow ${cur}`, `Cash left after running and investing in the business ${cur}`, "free_cash_flow", big)}
         ${row("Dividend payout ratio", "Share of profit paid out as dividends (payout)", "payout", p1)}
       </tbody></table></div>
       ${L.p(`Source: ${esc(F.source || "company reports")}${F.last_results ? `; latest results published ${esc(F.last_results)}` : ""}. Figures in the reporting currency (${esc(c)}).`,

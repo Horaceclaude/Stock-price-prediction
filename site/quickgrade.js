@@ -417,8 +417,9 @@
   // ------------------------------------------------------------------ costs: half the spread + fees, each way
   // defaults are the site's published assumptions (the nightly ranking uses them); a reader's own settings
   // (site/fees.js) can be passed as { exchange, brokerage, minComm, value }
+  const halfSpread = (r) => { const sp = (r.short_term || {}).spread; return (isNum(sp) ? sp : (r.market === "HK" ? 0.001 : 0.0005)) / 2; };
   function costs(r, fs) {
-    const st = r.short_term || {}, half = (isNum(st.spread) ? st.spread : (r.market === "HK" ? 0.001 : 0.0005)) / 2;
+    const st = r.short_term || {}, half = halfSpread(r);
     let fee = isNum(st.fees_per_side) ? st.fees_per_side : (r.market === "HK" ? 0.0014 : 0.00001);
     if (fs && isNum(fs.exchange)) {
       const v = isNum(fs.value) && fs.value > 0 ? fs.value : 10000;
@@ -682,7 +683,8 @@
   }
 
   // ------------------------------------------------------------------ how many shares, risking a set share of an account
-  // account: { amount, currency ("USD" or the stock's), riskPct (0.01 = 1%), fx (HK dollars per US dollar) }
+  // account: { amount, currency ("USD" or the stock's), riskPct (0.01 = 1%), fx (HK dollars per US dollar),
+  //            fees: the reader's own { exchange, brokerage, minComm }, if any: the broker's fee is then the one for this order's size }
   // gap: how much worse than the stop an average stop-out was in past weeks (1.09 = 9% further, from opening gaps);
   // the size is set so that an average stop-out, not just a clean one, stays within the limit
   function size(g, r, account, gap) {
@@ -692,13 +694,17 @@
     const toLocal = (v) => (account.currency === r.currency ? v : r.currency === "HKD" && account.currency === "USD" ? v * fx : r.currency === "USD" && account.currency === "HKD" ? v / fx : v);
     const accountLocal = toLocal(account.amount), budget = accountLocal * account.riskPct;
     const lot = r.board_lot > 1 ? r.board_lot : 1, p = g.plan, c = g.cost;
-    const clean = p.entry * (1 + c.buy) - p.stop * (1 - c.sell);
-    if (!(clean > 0)) return null;
-    const perShare = clean * gf;
-    const byRisk = Math.floor(budget / perShare / lot + 1e-9) * lot, byCash = Math.floor(accountLocal / (p.entry * (1 + c.buy)) / lot + 1e-9) * lot;
+    // what grows with every share; and the broker's fee per order on top, a percentage or the minimum, whichever is more
+    const fs = account.fees, up = fs ? halfSpread(r) + fs.exchange : c.buy, down = fs ? halfSpread(r) + fs.exchange : c.sell, pc = (fs || {}).brokerage || 0, min = (fs || {}).minComm || 0;
+    const each = p.entry * (1 + up) - p.stop * (1 - down), fee = (n, x) => Math.max(min, pc * n * x);
+    if (!(each > 0)) return null;
+    const loss = (n) => (n > 0 ? n * each + fee(n, p.entry) + fee(n, p.stop) : 0), pay = (n) => n * p.entry * (1 + up) + fee(n, p.entry);
+    // the most shares within a limit: a fee is the higher of two lines, so the limit holds when it holds for every mix of them
+    const most = (limit, slope, orders) => Math.floor(Math.min(...orders.reduce((a, x) => a.flatMap(([s, f]) => [[s + pc * x, f], [s, f + min]]), [[slope, 0]]).map(([s, f]) => (limit - f) / s)) / lot + 1e-9) * lot;
+    const byRisk = most(budget / gf, each, [p.entry, p.stop]), byCash = most(accountLocal, p.entry * (1 + up), [p.entry]);
     const shares = Math.max(0, Math.min(byRisk, byCash));
-    return { shares, lots: shares / lot, lot, notional: shares * p.entry, risk: shares * perShare, riskClean: shares * clean, budget, perShare, clean, gap: gf,
-             oneLotRisk: lot * perShare, cashCapped: byCash < byRisk, accountLocal, currency: r.currency };
+    return { shares, lots: shares / lot, lot, notional: shares * p.entry, risk: loss(shares) * gf, riskClean: loss(shares), budget, gap: gf, minFee: shares > 0 && min > pc * shares * p.entry ? min : 0,
+             oneLotRisk: loss(lot) * gf, oneLotCost: pay(lot), cashCapped: byCash < byRisk, accountLocal, currency: r.currency };
   }
 
   const API = { grade, core, finish, fromRow, modelEvidence, facts, adjust, breakout, lowPoints, isLow, stopDist, marketNow, stateOf, beta, official, setups, setupKind, SETUP, ranUp, momentPart, strengthPart, situation, expected, tilt, odds, curveAt, newsPart,

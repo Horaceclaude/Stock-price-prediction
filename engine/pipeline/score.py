@@ -16,7 +16,8 @@ RUBRIC = [
     ("A. Valuation", 20, [
         ("fair_value_upside", 10, "Price vs fair value, relative to this market's typical gap: full marks when the price is below "
                                   "the value by the margin of safety for its uncertainty (Low 20%, Medium 30%, High 40%, "
-                                  "Very high 50%, Extreme 75%), none when it is that far above (Eq 4-10, 89)"),
+                                  "Very high 50%, Extreme 75%), none when it is that far above; a value "
+                                  "above 3 times the price is not counted (Eq 4-10, 89)"),
         ("icc_spread", 5, "Implied cost of capital minus required return: -3% = 0, +5% = full (Eq 39)"),
         ("earnings_yield", 5, "Earnings yield, percentile within the market"),
     ]),
@@ -83,6 +84,16 @@ RATING_FACTOR = {"Strong Buy": 1.0, "Buy": 1.0, "Hold": 0.5, "Reduce": 0.0, "Avo
 MARGIN_OF_SAFETY = {"Low": 0.20, "Medium": 0.30, "High": 0.40, "Very high": 0.50, "Extreme": 0.75}
 
 
+# A value of more than 3 times the price is no bargain: the formulas are then missing something the market sees (for a bank, doubts
+# about its loans). The site doesn't count it as cheap (site/metrics.js has the same limit), so it earns no value points either.
+MAX_VALUE_TO_PRICE = 3.0
+
+
+def value_believed(value, price) -> bool:
+    """False when the fair value is too far above the price to be taken as cheap. No value at all is "unknown", not "not believed"."""
+    return not (value and price and price > 0 and value > MAX_VALUE_TO_PRICE * price)
+
+
 def _clip01(x):
     return float(min(1.0, max(0.0, x)))
 
@@ -122,6 +133,9 @@ def criterion_scores(res: dict, fv_key: str = "fair_value", level: str | None = 
     re_ = _eqv(res, 16)
     s["icc_spread"] = _clip01((icc - re_ + 0.03) / 0.08) if icc is not None and re_ is not None else None
     s["earnings_yield"] = pct.get("ep")
+    if not value_believed(fvd.get("value"), res.get("price")):
+        # the same as for a company whose value isn't known: all three compare the price with those accounts, so half of the points
+        s["fair_value_upside"] = s["icc_spread"] = s["earnings_yield"] = None
     f = res["equations"].get("11", {})
     nt = sum(1 for k in (f.get("detail") or {}))
     s["piotroski"] = (f["value"] / nt) if f.get("value") is not None and nt >= 5 else None

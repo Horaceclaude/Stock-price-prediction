@@ -28,6 +28,7 @@ from ..equations import microstructure as MS
 from ..equations import stress as STRESS
 from . import facts as FACTS
 from . import financials as FIN
+from . import score as SC
 from .panel import interim_eps
 from .shortterm import margin_call_level, short_term, sim_garch
 
@@ -954,7 +955,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
               "slope": ev_m.get("calibration_slope_ml", 0.0)}]
     c = (mm.get("ou") or {}).get("closure_1y") or 0.0
     sel = set(mm.get("selected", []))
-    if fv and c > 0 and not ({"fv_gap", "icc_spread"} & sel):
+    if fv and c > 0 and SC.value_believed(fv, price) and not ({"fv_gap", "icc_spread"} & sel):
         gap = math.log(fv / price) - ctx.get("median_fv_gap", 0.0)
         views.append({"name": "valuation (fair value x closure speed)", "value": prior_mean + c * gap,
                       "slope": ev_m.get("calibration_slope_valuation", 0.0)})

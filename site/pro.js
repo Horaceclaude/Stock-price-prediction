@@ -52,7 +52,8 @@
     const eq = r.equations || {}, sig = r.signals || {}, fc = r.forecast || {}, st = r.short_term || {};
     const yrs = (fin.years || []).filter((y) => isNum(y.revenue)).length;
     const M = window.METRICS, noValue = M.valueUnknown(r), zeroDebt = M.debtAsZero(r);      // facts that may be missing (site/metrics.js)
-    const caveat = (k) => (zeroDebt ? ` <span class="muted">${M.say(M.DEBT[k])}</span>` : "");
+    // sums that need the debt can't be checked without it: no tick, no cross, and not counted (a bank's value hardly uses it)
+    const noDebtFig = !r.financial && M.debtKnown(r) === false, cant = M.say(M.DEBT.check);
     const out = [];
     // 1. growth
     {
@@ -77,8 +78,8 @@
     // 3. return on capital vs its cost
     {
       const roic = det.roic, w = (r.dcf_steps || {}).wacc;
-      out.push({ q: "Does it earn more on its money than that money costs?", pq: "Return on invested capital (ROIC) vs cost of capital (WACC)", m: r.financial ? "nu" : !(isNum(roic) && isNum(w)) ? "na" : roic >= w + 0.02 ? "pass" : roic < w ? "fail" : "mid",
-        v: r.financial ? L("Not used for banks and insurers (capital is their raw material)", "Not used for banks and insurers (money is what they work with, so this sum doesn't fit them)") : isNum(roic) && isNum(w) ? L(`Return on invested capital ${pct(roic, 0)} vs cost of capital ${pct(w, 1)}.`, `It earns ${pct(roic, 0)} a year on the money put into the business; that money costs ${pct(w, 1)} a year.`) + caveat("roic")
+      out.push({ q: "Does it earn more on its money than that money costs?", pq: "Return on invested capital (ROIC) vs cost of capital (WACC)", m: r.financial ? "nu" : noDebtFig || !(isNum(roic) && isNum(w)) ? "na" : roic >= w + 0.02 ? "pass" : roic < w ? "fail" : "mid",
+        v: r.financial ? L("Not used for banks and insurers (capital is their raw material)", "Not used for banks and insurers (money is what they work with, so this sum doesn't fit them)") : noDebtFig && !noValue ? cant : isNum(roic) && isNum(w) ? L(`Return on invested capital ${pct(roic, 0)} vs cost of capital ${pct(w, 1)}.`, `It earns ${pct(roic, 0)} a year on the money put into the business; that money costs ${pct(w, 1)} a year.`)
           : noValue ? M.say(M.SHORT)
           : det.model === "value driver" ? L("Not meaningful here: invested capital is zero or negative (for example after large buybacks)", "Can't be measured here: on paper there is no money left in the business, or less than none (for example because it bought back many of its own shares)")
           : (r.dcf_steps || {}).model ? L("Not available (no operating profit on file)", "Not available (we don't have its operating profit)") : L("Available after the next nightly update", "Appears after the next nightly update"),
@@ -99,7 +100,8 @@
         : det.model === "value driver" ? L("Cannot be derived for this company (for example, net cash exceeds its market value)", "Can't be worked out for this company (for example, because it holds more cash, after its debts, than all its shares cost)")
         : dm === "fcff" ? L("Not derived for this company: no operating profit on file, so the simpler free-cash-flow model is used", "Not worked out for this company: we don't have its operating profit, so a simpler cash-flow method is used")
         : dm ? L("Not available", "Not available") : L("Available after the next nightly update", "Appears after the next nightly update");
-      if (isNum(ig)) {
+      if (noDebtFig && !noValue) v = cant;
+      else if (isNum(ig)) {
         const gap = isNum(ref) ? ig - ref : NaN, rel = isNum(gap) && isNum(med) ? gap - med : gap;
         m = b === "below" ? "pass" : b === "above" ? "fail" : !isNum(rel) ? "info" : rel < -0.02 ? "pass" : rel > 0.05 ? "fail" : "mid";
         v = b === "below" ? L("Even if operating profit halved every year, the model value would exceed the current price", "Even if its operating profit halved every year, our formula would still say it is worth more than today's price")
@@ -108,7 +110,6 @@
               `The last closing price only makes sense if operating profit grows about <b>${pct(ig, 0)}</b> ${held[1]}, down to ${pct(src.growth_terminal, 0)} by year 10${isNum(ref) ? `. Its sales have recently grown ${pct(ref, 0)} a year` : ""}.`)
             + (isNum(gap) && isNum(med) ? ` ${L(`For the median stock, implied growth is ${pts(med)} ${med >= 0 ? "above" : "below"} recent growth (current interest rates make most prices demanding); this one is ${pts(rel)} ${rel >= 0 ? "more" : "less"} demanding than that.`,
               `For the typical stock, the price asks for growth ${pts(med)} ${med >= 0 ? "higher" : "lower"} than it had lately (today's interest rates make most prices ask for a lot). This one asks for ${pts(rel)} ${rel >= 0 ? "more" : "less"} than the typical stock.`)}` : "");
-        v += caveat("growth");
       }
       out.push({ q: "What growth does the price already assume?", pq: "Growth implied by the price (reverse DCF)", m: r.financial ? "nu" : m, v,
         why: L("Professionals ask “what's priced in?” before “is it a good company?” (Rappaport &amp; Mauboussin, <i>Expectations Investing</i>, 2001): the same valuation model is solved backwards from the price. A great company is a poor investment if the price already discounts more than it can deliver. ✅ when the excess growth required is at least 2 points below the median stock's, ❌ when it is 5 points above.",
@@ -117,14 +118,14 @@
     // 5. cheap or dear (relative to the market, as the score does)
     {
       const uv = fv.upside_vs_market;
-      // a value more than 3 times the price is not a bargain signal: the formulas are probably missing what the
-      // market sees (for a bank, doubts about its loans and so its book value), so it is never counted as a pass
-      const wild = isNum(fv.upside) && fv.upside > 2;
-      out.push({ q: "Is it cheap or expensive?", m: !isNum(uv) ? "na" : wild ? "mid" : uv > 0.10 ? "pass" : uv < -0.10 ? "fail" : "mid",
+      // a value more than 3 times the price is not a bargain signal, so it is never counted as a pass (site/metrics.js). Counted without its
+      // debt, a value can only look too high: a pass proves nothing then, but a price above even that value stays a fail
+      const wild = M.notBelieved(r), expensive = uv < -0.10, unsure = zeroDebt && isNum(uv) && !expensive;
+      out.push({ q: "Is it cheap or expensive?", m: !isNum(uv) || unsure ? "na" : wild ? "mid" : uv > 0.10 ? "pass" : expensive ? "fail" : "mid",
         wild,
         v: isNum(fv.value) ? (() => { const val = `${r.currency ? r.currency + " " : ""}${window.METRICS ? window.METRICS.price(r, fv.value) : num(fv.value)}`, up = pct(fv.upside, 0, true), med = pct(Math.expm1(fv.market_median_gap), 0, true), rl = pct(uv, 0, true);
-          return L(`Fair value per share ${val} (${up} vs the price; median stock ${med} on the same models, so ${rl} relative)${wild ? `. <b>Not counted as undervalued:</b> a value more than 3 times the price usually indicates that the models omit something the market sees${r.financial ? " (for a bank, doubts about asset quality and hence book value)" : ""}` : ""}`,
-            `We think one share is worth ${val} (${up} compared with the price; the typical stock is at ${med} by the same formulas, so ${rl} compared with it)${wild ? `. <b>We don't count this as cheap:</b> when our value is more than 3 times the price, the formulas usually miss something the market sees${r.financial ? " (for a bank, doubts about its loans, and so about what it really owns)" : ""}` : ""}`) + (zeroDebt ? "." : "") + caveat("value"); })() : noValue ? M.valueWhy(r) : L("No fair-value estimate (insufficient data)", "We have no value for it (not enough figures)"),
+          return L(`Fair value per share ${val} (${up} vs the price; median stock ${med} on the same models, so ${rl} relative)${wild ? `. ${M.wildWhy(r)[0]}` : ""}`,
+            `We think one share is worth ${val} (${up} compared with the price; the typical stock is at ${med} by the same formulas, so ${rl} compared with it)${wild ? `. ${M.wildWhy(r)[1]}` : ""}`) + (zeroDebt ? `. <span class="muted">${M.say(M.DEBT.value)}</span>` : "") + (unsure ? L(" So this can't be checked: debt not known.", " So this can't be checked: debt not known.") : ""); })() : noValue ? M.valueWhy(r) : L("No fair-value estimate (insufficient data)", "We have no value for it (not enough figures)"),
         pq: "Valuation relative to fair value",
         why: L(`Buying below intrinsic value provides a margin of safety (Graham). Undervalued stocks have outperformed expensive ones over long periods (${cite("ff")}), though not every year. Measured relative to the median stock, because current interest rates make most shares appear expensive on these models.`,
           `Paying less than the business is worth leaves room for mistakes: the "margin of safety" of the famous investor Benjamin Graham. Cheap stocks have done better than expensive ones over long periods (${cite("ff")}), though not every year. We compare with the typical stock, because today's interest rates make almost every share look expensive by these formulas.`) });
@@ -136,13 +137,13 @@
       const az = lease ? undefined : (((eq["12"] || {}).detail) || {}).zone, dd = eq["83"] || {}, pd = ((dd.detail || {}).default_probability_1y);
       const noDebt = dd.status === "not applicable" && /no debt/i.test(dd.note || "") && M.debtKnown(r) !== false;      // no figure is not "no debt"
       const ddOk = isNum(dd.value) && dd.status === "used";
-      const m = r.financial ? "nu" : az === "distress" || (isNum(pd) && pd > 0.01) ? "fail" : az === "safe" || noDebt || (ddOk && dd.value >= 3) ? (az === "gray" ? "mid" : "pass") : az === "gray" || ddOk ? "mid" : "na";
+      const m = r.financial ? "nu" : az === "distress" || (isNum(pd) && pd > 0.01) ? "fail" : noDebtFig ? "na" : az === "safe" || noDebt || (ddOk && dd.value >= 3) ? (az === "gray" ? "mid" : "pass") : az === "gray" || ddOk ? "mid" : "na";
       out.push({ q: "Could it survive a bad year?", m,
         pq: "Solvency and default risk",
         v: r.financial ? L("Bank and insurer balance sheets require regulatory capital data (not used)", "To judge a bank or insurer you need special safety figures that they report to their regulators; we don't use those")
           : `${lease ? L("Altman Z-score: not used (leasing or financing business; the formula is calibrated on manufacturers)", "Bankruptcy test (Altman Z-score): not used (it rents things out or lends money; the test was made for factories)") : L(`Altman Z-score: ${esc(az || "–")} zone`, `Bankruptcy test (Altman Z-score): ${esc({ safe: "safe zone", gray: "gray zone (unclear)", distress: "danger zone" }[az] || "–")}`)}; ${noDebt ? L("almost no debt", "almost no debt")
             : ddOk ? L(`distance to default ${num(dd.value, 1)} (1-year default probability ${pct(pd, 2)})`, `safety distance from failing to pay its debts: ${num(dd.value, 1)}, higher is safer (chance that it fails to pay within a year: ${pct(pd, 2)})`)
-            : M.debtKnown(r) === false ? L("debt: ", "debt: ") + M.say(M.DEBT.unknown) : noValue ? L("distance to default: not available, because the company's value is not known", "safety distance from failing to pay its debts: can't be worked out, because we don't know what the whole company costs") : L("distance to default –", "safety distance from failing to pay its debts: –")}`,
+            : noDebtFig ? (m === "fail" ? L("debt: ", "debt: ") + M.say(M.DEBT.unknown) : L(...M.DEBT.check.map((x) => x[0].toLowerCase() + x.slice(1)))) : noValue ? L("distance to default: not available, because the company's value is not known", "safety distance from failing to pay its debts: can't be worked out, because we don't know what the whole company costs") : L("distance to default –", "safety distance from failing to pay its debts: –")}`,
         why: L(`Leverage turns a setback into a disaster. The Altman Z-score (1968) and the Merton model (1974, used by Moody's KMV) measure how far a company is from distress; distressed stocks have performed poorly (${cite("chs")}).`, `Debt can turn a bad year into a disaster. Two well-known tests measure how far a company is from trouble: the Altman Z-score (1968) and the Merton model (1974, used by Moody's KMV). Shares of companies in trouble have done badly (${cite("chs")}).`) });
     }
     // 7. accounts
@@ -238,7 +239,10 @@
     if (st.next_results_date) { const dt = esc(window.METRICS.day(st.next_results_date)), g = pct(lc.rev_growth, 0, true); t.push(L(`Results around <b>${dt}</b>: ${isNum(lc.rev_growth) ? `latest reported revenue growth was ${g} year on year` : "the latest report had no year-on-year revenue figure on file"}. A clear deceleration would weaken the growth case; a clear acceleration would strengthen it.`, `Results around <b>${dt}</b>: ${isNum(lc.rev_growth) ? `last time, sales were ${g} compared with a year earlier` : "we have no sales figure from the last report to compare with a year earlier"}. If growth clearly slows down, the reason to own it for growth gets weaker; if it clearly speeds up, stronger.`)); }
     const lo = [f1, f2].filter(isNum), hi = lo.length ? Math.max(...lo) : NaN, low = lo.length ? Math.min(...lo) : NaN;
     if (isNum(hi) && r.price > hi) t.push(L(`The price (${px}) is above even the highest fair-value estimate (${money(hi, c)}): a purchase needs a rationale that the figures do not yet show.`, `The price (${px}) is above even our friendliest estimate of what a share is worth (${money(hi, c)}): to buy it, you need a reason that the numbers don't show yet.`));
-    if (isNum(low) && r.price < low) t.push(L(`The price (${px}) is below even the most conservative fair-value estimate (${money(low, c)}): if the fundamentals are intact, that is a margin of safety.`, `The price (${px}) is below even our most careful estimate of what a share is worth (${money(low, c)}): if nothing is broken in the business, that leaves room for mistakes (a margin of safety).`));
+    // a value of more than 3 times the price leaves no margin of safety: it is not believed (site/metrics.js)
+    const wild = isNum(low) && M.notBelieved({ price: r.price, fair_value: { value: low } });
+    if (wild) t.push(L(`The price (${px}) is below even the most conservative fair-value estimate (${money(low, c)}). ${M.wildWhy(r)[0]}.`, `The price (${px}) is below even our most careful estimate of what a share is worth (${money(low, c)}). ${M.wildWhy(r)[1]}.`));
+    else if (isNum(low) && r.price < low) t.push(L(`The price (${px}) is below even the most conservative fair-value estimate (${money(low, c)}): if the fundamentals are intact, that is a margin of safety.`, `The price (${px}) is below even our most careful estimate of what a share is worth (${money(low, c)}): if nothing is broken in the business, that leaves room for mistakes (a margin of safety).`));
     if (!t.length) return "";
     return `<h3>What would change the view</h3><ul class="small">${t.map((x) => `<li>${x}</li>`).join("")}</ul>
       ${L.p("Professionals define in advance what would invalidate their thesis, so that a falling price does not turn into hope.", "Professionals write down in advance what would prove them wrong, so a falling price doesn't turn into hoping.", "small muted")}`;
