@@ -14,13 +14,13 @@ or ETF it gives:
   calculator (Black-Scholes, Kelly, Basel traffic light, deflated Sharpe, DCF sensitivity, a 2,000-path Monte Carlo
   and more), names the banks and funds that use it, and ends with a check-yourself question. The last lesson walks
   through a whole analysis the way an investment-bank analyst does, with a valuation "football field" chart;
-- a **beginner slide deck**, [docs/Investing-from-Zero.pptx](docs/Investing-from-Zero.pptx) (314 slides, for complete
+- a **beginner slide deck**, [docs/Investing-from-Zero.pptx](docs/Investing-from-Zero.pptx) (318 slides, for complete
   beginners) in 9 parts:
   - why investing confuses people, with 10 confusing things and 10 common mistakes, why people make them and what to do instead;
   - what stocks, ETFs, indexes and dividends really are, how to stay safe and how buying works;
   - a tour of the website with real screenshots;
   - how to read the price chart: every setting and indicator, with candle drawings, a quiz and a 60-second routine;
-  - every function of the website, one slide each, including the When-to-sell tool;
+  - every function of the website, one slide each, including the quick-trade score with its 5 parts, the 5 checks before you buy, the Reality check and the When-to-sell tool;
   - a full worked example and a checklist;
   - a dictionary of 125 professional terms, each with an example, why it confuses people and the usual mistake, and an A-Z index;
 - a **"Quick trades" page**: is now a good moment to buy for up to a week? Every stock and ETF ranked by one score, with its price,
