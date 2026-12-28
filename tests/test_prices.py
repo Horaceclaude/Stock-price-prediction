@@ -297,3 +297,46 @@ def test_the_list_of_lost_days_reaches_the_file_unchanged():
     assert len(given) == 1
     handed = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "export"]
     assert len(handed) == 1 and any(isinstance(a, ast.Name) and a.id == "lost_days" for a in handed[0].args)
+
+
+# ------------------------------------------------------------------ share splits that the source did not work into its older prices (December 28, 2026)
+def _fund(jump_open, jump_close, before=300, after=100, start=100.0):
+    n = before + after
+    rng = np.random.default_rng(3)
+    c = start * np.exp(np.cumsum(rng.normal(0, .005, n)))
+    o = c * (1 + rng.normal(0, .001, n))
+    c[before:] *= jump_close
+    o[before:] *= jump_close
+    o[before] = c[before - 1] * jump_open
+    idx = pd.bdate_range("2025-05-01", periods=n)
+    return pd.DataFrame({"open": o, "high": np.maximum(o, c), "low": np.minimum(o, c), "close": c, "adjclose": c, "volume": 1000.0, "dividend": 0.0}, index=idx)
+
+
+def test_a_split_that_the_source_missed_is_worked_into_the_older_prices():
+    from engine.data.prices import clean_prices, split_factor
+    df = _fund(.2, .2)                                                                      # 3081: 105.55, then 21.12
+    df.loc[df.index[10], "dividend"] = 5.0
+    out, info = clean_prices(df, "etf")
+    assert len(out) == len(df) and info["splits"] == [[str(df.index[300].date()), 0.2]] and not info["broken"] and info["history_cut"] is None
+    assert np.abs(np.diff(np.log(out["close"]))).max() < .05 and out["close"].iloc[-1] == df["close"].iloc[-1] and out["close"].iloc[0] == pytest.approx(df["close"].iloc[0] / 5)
+    assert out["volume"].iloc[0] == 5000 and out["volume"].iloc[-1] == 1000 and out["dividend"].iloc[10] == pytest.approx(1.0)
+    assert split_factor(21.12 / 105.55) == .2 and split_factor(2.954 / .603) == 5 and split_factor(1.356 / .059) is None and split_factor(1.6) is None and split_factor(1 / 7.8) is None
+    # leveraged fund, 23 times: 1 for 20 or 1 for 25? Not known, and too little history after it: the fund is left out; with a year of history the rest is kept
+    assert clean_prices(_fund(23, 20), "li")[1]["broken"] and not clean_prices(_fund(23, 20), "li")[1]["splits"]
+    out, info = clean_prices(_fund(23, 20, after=280), "li")
+    assert len(out) == 280 and info["history_cut"] and not info["broken"]
+    a, info = clean_prices(_fund(1, 1), "etf")                                              # nothing to repair
+    assert len(a) == 400 and not info["splits"] and not info["broken"] and info["history_cut"] is None
+
+
+def test_the_first_quote_of_a_code_that_belonged_to_another_company():
+    from engine.data.prices import clean_prices
+    df = _fund(1, 1)
+    first = df.iloc[:1].copy()
+    first.index = [pd.Timestamp("2025-02-01")]
+    first[["open", "high", "low", "close", "adjclose"]], first["volume"] = 2.49, 0.0        # 0300: 2.49 in July 2024, 93.30 in October
+    out, info = clean_prices(pd.concat([first, df]), "stock")
+    assert len(out) == len(df) and info["history_cut"] == "2025-05-01"
+    assert len(clean_prices(df, "stock")[0]) == len(df)
+    jump = _fund(4, 4)                                                                      # a company's own large move stays (1396 in May 2024)
+    assert len(clean_prices(jump, "stock")[0]) == len(jump) and not clean_prices(jump, "stock")[1]["splits"]

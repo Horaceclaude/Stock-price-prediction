@@ -245,7 +245,8 @@
         `Over the last year the price changed about ${P(Math.expm1(v), 0, true)}; it swings about ${P(d.vol_annual)} in a typical year.`);
       case 2: return v > 0.05 ? L("Consistent with a random walk, like almost all stocks, so the models forecast returns, not price levels.", "The price wanders without returning to a fixed level, like almost all shares, so the models forecast changes, not levels.")
         : L("The random walk is rejected: the price has tended to revert toward a level, which is unusual for a stock.", "The price has tended to drift back toward a level, which is unusual for a share.");
-      case 3: return v > 1.1 ? L("Positive autocorrelation: returns have tended to continue for a while (trending).", "Moves have tended to continue for a while (a trending price).")
+      case 3: if (isNum(d.p21) && d.p21 > 0.05) return L("Month-to-month returns can't be told apart from a random walk (21-day variance ratio, p > 0.05).", "Its month-to-month moves can't be told apart from chance.");       // the size alone says nothing: a ratio of 0.8 is often luck
+        return v > 1.1 ? L("Positive autocorrelation: returns have tended to continue for a while (trending).", "Moves have tended to continue for a while (a trending price).")
         : v < 0.9 ? L("Negative autocorrelation: returns have tended to partly reverse later.", "Moves have tended to partly reverse later.") : L("Month-to-month returns look essentially random.", "Month-to-month moves look mostly random.");
       case 4: return isNum(v) ? (v > 0 ? L(`Free cash flow to the firm of about ${big(v, c)} a year: cash left after running and investing in the business.`, `The business has produced about ${big(v, c)} a year of free cash: money left after running and investing in the business.`)
         : L(`Negative free cash flow to the firm: ${big(v, c)} a year.`, `The business has used more cash than it produced (${big(v, c)} a year).`)) : "–";

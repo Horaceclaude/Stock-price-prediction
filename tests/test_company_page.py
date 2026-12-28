@@ -173,3 +173,15 @@ def test_the_size_in_words(tmp_path):
 def test_whole_sentences():
     simple = (ROOT / "site/simple.js").read_text()
     assert "the extra risk justify" not in simple and "is too small to pay" in simple
+
+
+def test_topics_have_names_and_a_variance_ratio_needs_proof():
+    """Coca-Cola's list of topics showed "capital_return"; a ratio of 0.8 with a p-value of 0.5 was called a reversing price."""
+    from engine.pipeline import experts as X
+    from pathlib import Path
+    pro = (Path(__file__).resolve().parents[1] / "site" / "pro.js").read_text(encoding="utf-8")
+    line = next(x for x in pro.splitlines() if "const FACTOR_NAMES = " in x)
+    topics = next(v for v in vars(X).values() if isinstance(v, (list, tuple)) and v and isinstance(v[0], tuple) and len(v[0]) == 4 and any(q[0] == "capital_return" for q in v))
+    assert len(topics) >= 10 and all(f'{k}: "{name}"' in line for k, name, *_ in topics)
+    simple = (Path(__file__).resolve().parents[1] / "site" / "simple.js").read_text(encoding="utf-8")
+    assert "case 3: if (isNum(d.p21) && d.p21 > 0.05)" in simple

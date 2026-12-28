@@ -479,6 +479,19 @@ def adjusted_ohlc(df: pd.DataFrame) -> pd.DataFrame:
     return out.dropna()
 
 
+SPLITS = (2, 3, 4, 5, 10, 15, 20, 25, 30, 40, 50, 100)          # without 8: a jump of 7.8 times is the US-dollar counter of a Hong Kong fund
+
+
+def split_factor(ratio: float, room: float = 0.12) -> float | None:
+    """The share split that a jump of a fund's price stands for: new price / old price for one share held before, e.g. 0.2 for a split of 1 into 5.
+    None when no usual split is within 12%, or when two of them could be meant (a jump of 23 times: 20 or 25?)."""
+    q = ratio if ratio > 1 else 1 / ratio
+    near = sorted((abs(np.log(q / n)), n) for n in SPLITS)
+    if near[0][0] > room or near[1][0] < 2 * near[0][0] or near[1][0] < room:
+        return None
+    return float(near[0][1]) if ratio > 1 else 1 / near[0][1]
+
+
 def clean_prices(df: pd.DataFrame, kind: str = "stock") -> tuple[pd.DataFrame, dict]:
     """Remove obvious data errors from a daily price history (Yahoo occasionally mixes in another
     trading counter's price, e.g. a US-dollar counter's price inside a Hong Kong-dollar series, or
@@ -488,9 +501,13 @@ def clean_prices(df: pd.DataFrame, kind: str = "stock") -> tuple[pd.DataFrame, d
        same amount is a bad print, and is removed (repeated until none is left).
     2. A bad last print (a jump that cannot be confirmed yet) is dropped for funds.
     3. Level breaks in funds: a one-day move larger than any real fund move (plain: 50% up or 33% down;
-       leveraged: 150% up or 60% down) marks a data break; only the history after the last break is kept.
+       leveraged: 150% up or 60% down) marks a data break. When it is a share split that the source hasn't worked into its older prices
+       (December 29, 2025: Hong Kong's 3081 from 105.55 to 21.12), those are brought to today's scale. Otherwise only the history after
+       the last break is kept, and where that is less than a year the prices can't be used ("broken": the fund is left out).
+    4. A share's first quotes without any trade, at less than half or more than twice the price of its first real trading day, are another
+       company's (Hong Kong gives codes a second time) and are left out.
     Genuine large moves of company shares are kept."""
-    info = {"spikes_removed": 0, "last_print_dropped": False, "history_cut": None}
+    info = {"spikes_removed": 0, "last_print_dropped": False, "history_cut": None, "splits": [], "broken": False}
     if df is None or len(df) < 30 or "adjclose" not in df:
         return df, info
     thr = {"stock": 0.5, "etf": 0.3, "li": 0.6}.get(kind, 0.5)
@@ -514,12 +531,30 @@ def clean_prices(df: pd.DataFrame, kind: str = "stock") -> tuple[pd.DataFrame, d
             info["last_print_dropped"] = True
         brk = np.log(1.5) if kind == "etf" else np.log(2.5)
         r = np.diff(np.log(out["adjclose"].values))
-        big = np.where(np.abs(r) > brk)[0]
-        if len(big):
-            cut = big[-1] + 1
+        for cut in np.where(np.abs(r) > brk)[0][::-1] + 1:                       # the newest first
+            f = split_factor(float(out["open"].iloc[cut] / out["close"].iloc[cut - 1])) if "open" in out else None
+            if f:
+                old = out.index[:cut]
+                for c in ("open", "high", "low", "close", "adjclose", "dividend"):
+                    if c in out:
+                        out[c] = out[c].astype(float)
+                        out.loc[old, c] *= f
+                if "volume" in out:
+                    out["volume"] = out["volume"].astype(float)
+                    out.loc[old, "volume"] /= f
+                info["splits"].append([str(out.index[cut].date()), round(f, 4)])
+                continue
             if len(out) - cut >= 260:
                 info["history_cut"] = str(out.index[cut].date())
                 out = out.iloc[cut:]
+            else:
+                info["broken"] = True
+            break
+    if kind == "stock" and "volume" in out:
+        k = int(np.argmax(out["volume"].fillna(0).values > 0))
+        if 0 < k <= 5 and abs(np.log(out["close"].iloc[k] / out["close"].iloc[k - 1])) > np.log(2):
+            info["history_cut"] = str(out.index[k].date())
+            out = out.iloc[k:]
     # the same distribution recorded twice a few days apart (seen in Yahoo data for some Hong Kong funds)
     if "dividend" in out:
         d = out["dividend"].fillna(0.0)

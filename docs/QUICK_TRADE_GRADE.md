@@ -347,6 +347,34 @@ the close of the 5th trading day after; `scripts/research/midday.py`):
 - **The year's losers did badly in the only two year ends of this test** (December 2024 and 2025), much worse than in the longer history.
 - Scores from before 10:30 could not be tested: the data has one price an hour.
 
+## Longer trades in Hong Kong: tested on December 28, 2026, not added
+
+A Hong Kong trade of up to 5 days doesn't earn its costs of about 0.40%. A longer trade pays them once for a longer way, so the owner asked for a test of a
+"2 to 4 weeks" score. The plan was saved in the code before the test ran (`scripts/research/hk_longer.py`, first commit): two rules, two lengths, with and
+without a stop. **Rule A** buys at 60 points or more of the score above. **Rule B** is a new score made for the longer trade: the effects of the same signs on the
+10- or 20-day result, measured only in the years before. **The bar:** a gain after costs in the earlier years *and* in 2020-2026, and there with a t of 3 or more
+(not 2, because 8 versions are tried). Bought at the next open, sold at the close after 10 or 20 trading days, or at the stop. Results are after costs:
+
+| Rule | Days held | Stop | Earlier years (A: 2015-2019, B: 2017-2019) | Trades 2020-2026 | Average result 2020-2026 | t | Lead over the average stock of the same days (t) | Without trades open in the last 10 trading days of a year (t) | Years with a gain | Passed |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A | 10 | no | +1.14% | 28,175 | **+0.49%** | 1.2 | +0.53% (2.8) | +0.26% (0.6) | 4 of 7 | no |
+| B | 10 | no | +0.42% | 59,120 | **+0.12%** | 0.3 | +0.48% (2.2) | +0.03% (0.1) | 2 of 7 | no |
+| A | 10 | yes | +0.84% | 28,117 | **+0.23%** | 0.6 | +0.42% (2.4) | -0.03% (-0.1) | 4 of 7 | no |
+| B | 10 | yes | -0.36% | 30,777 | **-0.56%** | -1.6 | +0.09% (0.4) | -0.63% (-1.7) | 2 of 7 | no |
+| A | 20 | no | +1.51% | 28,054 | **+1.32%** | 1.8 | +0.82% (2.4) | +0.73% (1.1) | 5 of 7 | no |
+| B | 20 | no | -0.42% | 87,614 | **+0.75%** | 1.1 | +0.92% (2.3) | +0.32% (0.4) | 4 of 7 | no |
+| A | 20 | yes | +1.37% | 28,032 | **+0.83%** | 1.2 | +0.69% (2.2) | +0.19% (0.3) | 3 of 7 | no |
+| B | 20 | yes | -2.63% | 78,134 | **+0.48%** | 0.7 | +0.78% (2.0) | +0.03% (0.0) | 3 of 7 | no |
+
+**None of the 8 versions passes, so there is no "2 to 4 weeks" score.** The best one, 60 points or more held 20 days without a stop, made +1.32% on average, but its t is
+1.8: luck can explain that. By year: 2020 +5.3%, 2021 +0.1%, 2022 +0.4%, 2023 -2.0%, 2024 +1.8%, 2025 +4.8%, 2026 -2.7%. Two of the seven years, 2020 and 2025, carry the average, and without the trades that
+were open in the last 10 trading days of a year it is +0.73%. Fewer than half of its trades ended with a gain (48%).
+
+What the test does show: scores of 60 or more did better than the average Hong Kong stock of the same days (+0.82% in 20 days, t 2.4). That is a hint and no proof, and
+a lead over a falling market is still a loss. Held 40 days (only for information): rule A without a stop +2.25% (t 1.7), rule B without a stop +2.25% (t 1.5), rule A with a stop +1.63% (t 1.3), rule B with a stop +1.59% (t 1.1). Companies
+that were delisted are missing from the prices, so all these averages are a little too good, more so for longer trades. Before the plan was written, rule A without a stop had already
+been looked at for 2020-2026. All numbers: `docs/hk_longer.json`.
+
 ## Which signals worked, and which did not
 
 The same trade after 14 well-known signals, all years, after costs (cases with results due within the week are left out, except in the line about them). "Extra": against the average stock of the same day. "Alike":

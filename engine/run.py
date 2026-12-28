@@ -338,6 +338,10 @@ def main(argv=None):
         # remove obvious data errors (mixed-in prices of another trading counter, unadjusted splits)
         kind = ("li" if b["meta"].get("leveraged_inverse") else "etf") if b["meta"]["is_etf"] else "stock"
         b["prices"], b["meta"]["price_cleaning"] = clean_prices(b["prices"], kind)
+    changed = {b["meta"]["id"]: q for b in bundles if (q := b["meta"]["price_cleaning"]).get("splits") or q.get("broken") or q.get("history_cut")}
+    if changed:
+        log.info("price histories with a break: %s", changed)
+    bundles = [b for b in bundles if not b["meta"]["price_cleaning"].get("broken")]
 
     # phase cut: keep the largest companies by market value, and the most traded ETFs
     def adv_of(b):

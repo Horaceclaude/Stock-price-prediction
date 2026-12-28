@@ -164,7 +164,7 @@
       const n = t && t.n ? ` In our test on 2020–${String(H.last || "").slice(0, 4)}, ${pct(t.gain, 0)} of the ${end ? "year-end Buys" : "Buys outside the year-end days"} ended with a gain, so about ${Math.round(100 * (1 - t.gain))} in 100 lost money; the average was ${pct(t.net, 2, true)} after costs${late ? ` (the last two: ${late})` : ""}.` : "";
       return L(`All Buy conditions are met. This is not a guarantee.${n}`, `Every Buy condition is met. That is not a promise.${n}`);
     }
-    const F = (s, pre, plainPre) => { const [a, b] = L.split(s); return L(`${pre}: ${esc(a)}.`, `${plainPre}: ${esc(b)}.`); };
+    const F = (s, pre, plainPre) => { const [a, b] = L.split(L.days(s)); return L(`${pre}: ${esc(a)}.`, `${plainPre}: ${esc(b)}.`); };
     if (g.hard.length) return F(g.hard[0], "Cannot score above 49", "It can't score above 49");
     // held at 69 because this kind of moment has no good record here: say that first, it is the reason that stays
     const H = past(m, G), K = (H.kinds || {})[(row.lift || [])[0] === "loser" ? "yearend" : "other"], q = K && !K.ok ? K.oos : null;
@@ -219,7 +219,7 @@
   }
 
   function cardHTML(g, g0, row, r) {
-    const QG = window.QUICKGRADE, M = window.METRICS, c = r.currency, p = g.plan, f = row.f, od = row.od, ev = row.ev, nw = row.nw, D = L.dual, fund = !!r.is_etf;
+    const QG = window.QUICKGRADE, M = window.METRICS, c = r.currency, p = g.plan, f = row.f, od = row.od, ev = row.ev, nw = row.nw, D = (s, f) => L.days(L.dual(s, f)), fund = !!r.is_etf;
     const lv = (x) => (x === p.entry || x === p.close ? M.price(r, x) : QG.show(r, x)), P = (x) => `${esc(c)} ${lv(x)}`, up1 = p.t1 / p.entry - 1, up2 = p.target / p.entry - 1, dnS = p.stop / p.entry - 1;
     const bar = (v, m) => `<span class="qt-bar"><span style="width:${Math.round(100 * Math.max(0, Math.min(1, v / m)))}%"></span></span>`;
     const rrNet = (p.target * (1 - g.cost.sell) - p.entry * (1 + g.cost.buy)) / (p.entry * (1 + g.cost.buy) - p.stop * (1 - g.cost.sell));
@@ -314,7 +314,7 @@
       tr(L("Typical daily turnover (US$200,000 earns nothing, US$5 million earns all)", "Traded on a typical day (US$200,000 earns nothing, US$5 million earns all)"), isNum(f.usd) ? `US$${num(f.usd)}` : L("not reported", "not known"), pts(row.sf.turnover, SF.turnover)),
     ]);
     const knife = [
-      s ? L(`Nearest support: <b>${P(s[0])}</b>, ${s[1].toFixed(1)} ATR below the price (${s[2]}-day low, ${s[3]}). A close below it would signal that a decline is continuing`, `The nearest price where buyers stepped in before (support) is <b>${P(s[0])}</b>, ${s[1].toFixed(1)} typical days' moves below (its lowest price in ${s[2]} days, on ${s[3]}). A close below it is a sign that a fall goes on`)
+      s ? L(`Nearest support: <b>${P(s[0])}</b>, ${s[1].toFixed(1)} ATR below the price (${s[2]}-day low${s[3] ? `, ${L.days(s[3])}` : ""}). A close below it would signal that a decline is continuing`, `The nearest price where buyers stepped in before (support) is <b>${P(s[0])}</b>, ${s[1].toFixed(1)} typical days' moves below (its lowest price in ${s[2]} days, on ${L.days(s[3])}). A close below it is a sign that a fall goes on`)
         : L("<b>No support below</b>: the price is at its lowest of the past 250 trading days, so there is no earlier low to stop a fall", "<b>No earlier low below it</b>: the price is at its lowest of the past 250 trading days, so there is no old floor (support) that could stop a fall"),
       isNum(f.d50) && isNum(f.d200) && f.d50 < 0 && f.d200 < 0 ? L(`Below its 50-day (${pct(f.d50, 1, true)}) and 200-day (${pct(f.d200, 1, true)}) moving averages: the longer trend is down`, `It is below its average price of the last 50 days (${pct(f.d50, 1, true)}) and of the last 200 days (${pct(f.d200, 1, true)}): the longer trend points down`) : "",
       row.due ? (row.due.after ? L(`<b>Results came out after this price</b> (${row.due.date}): the next price can jump`, `<b>Its results came out after this price</b> (${row.due.date}), so the next price can jump`)
@@ -394,7 +394,7 @@
       <ul class="small">${knife.map((x) => `<li>${x}.</li>`).join("")}</ul></details>
       ${window.NEWSBOX ? window.NEWSBOX.html(r, row) : ""}
       <details class="small"><summary>${L("Scoring methodology", "How this score works")}</summary>${methodHTML(GRADES)}
-        ${L.p(`Prices: ${tr0 ? `last trade of ${esc(row.d)}, ${tr0} ${zone}` : `close of ${esc(row.d)}`}${mk.day ? `; index 5-day return ${pct(mk.r5, 1, true)}` : ""}. Not investment advice.`, `${tr0 ? `The price is the last trade of ${esc(row.d)}, ${tr0} ${zone}` : `Prices are the closing prices of ${esc(row.d)}`}${mk.day ? `; the whole market moved ${pct(mk.r5, 1, true)} in 5 trading days` : ""}. This is not advice on what to buy.`)}</details>
+        ${L.p(`Prices: ${tr0 ? `last trade of ${day(row.d)}, ${tr0} ${zone}` : `close of ${day(row.d)}`}${mk.day ? `; index 5-day return ${pct(mk.r5, 1, true)}` : ""}. Not investment advice.`, `${tr0 ? `The price is the last trade of ${day(row.d)}, ${tr0} ${zone}` : `Prices are the closing prices of ${day(row.d)}`}${mk.day ? `; the whole market moved ${pct(mk.r5, 1, true)} in 5 trading days` : ""}. This is not advice on what to buy.`)}</details>
     </div>`;
   }
 
@@ -463,7 +463,7 @@
       if (rowEl) {
         const lt = rowEl.querySelector(".light"), ans = rowEl.querySelector(".answer");
         if (lt) lt.textContent = LIGHT[(LABEL[g.label] || [])[1]] || "🟠";
-        const rs = g.label === "Buy" ? ["all Buy conditions met", "every Buy condition is met"] : L.split(g.hard[0] || g.gates[0] || ""), hd = `${esc(g.label)}: ${g.score}/100`;
+        const rs = g.label === "Buy" ? ["all Buy conditions met", "every Buy condition is met"] : L.split(L.days(g.hard[0] || g.gates[0] || "")), hd = `${esc(g.label)}: ${g.score}/100`;
         if (ans) ans.innerHTML = rs[0] ? L(`${hd} — ${esc(rs[0])}`, `${hd} — ${esc(rs[1])}`) : hd;
         const why = rowEl.querySelector(".muted"), p = g.plan, od = row.od, v = (x) => esc(QG.show(r, x)), up = [p.t1, p.target].map((x) => pct(x / p.entry - 1, 1, true)), link = `<a href="#qt-card">${L("Quick-trade check", "Quick-trade check")}</a>`;
         const [ka, kb] = L.split(QG.SETUP[row.kind] || QG.SETUP.none).map(esc);
