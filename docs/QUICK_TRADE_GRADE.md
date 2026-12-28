@@ -405,6 +405,34 @@ The two scores ask different questions (the next 5 trading days, or about a year
 
 So "both high" did not make quick trades better. It can still suit a careful reader, because a stock with a good 1-year rating is easier to hold; the list has a box for it, which keeps Buy and Watch names with a Buy for 1 year. It changes no score and no label.
 
+## A year of following this page: who lost, and what prevents it (December 28, 2026)
+
+The owner asked for one person who made no profit with this tool, what happened to them, and how to prevent it. `people()` in `scripts/research/quick_stats.py` replays
+one year of following the page for everybody who could have started since January 2020: one start every 5th trading day (300 in the US, 293 in Hong Kong), five
+random draws per start where names are drawn, bought at the next open, sold by the plan, after costs, everything put back in every week.
+
+| What they did for a year | US: lost money | US: middle person | Hong Kong: lost money | Hong Kong: middle person |
+|---|---|---|---|---|
+| One name a week with 60 points or more, all the money in it | 46% | +3% | 78% | -30% |
+| The same with as much borrowed money on top (6% a year) | 56% | -9% | 87% | -62% |
+| Five names a week with 60 points or more | 35% | +6% | 88% | -21% |
+| The five highest scores every week | 20% | +24% | 94% | -25% |
+| Only names that say Buy (five at most), otherwise cash | 0% | +3% | no Buy was given: 0% | 0% |
+| Only names that say Buy, otherwise the index fund | 17% | +18% | - | - |
+| The index fund (SPY, 2800), bought once and held | 17% | +17% | 53% | -2% |
+
+- Hong Kong: the costs decide. A round trip costs 0.40%, about 20% of the traded money in a year of weekly trades. Without costs 64% of those with five names a week would have lost, not 88%.
+- US: the costs are small. One name instead of five hurts more: 1 in 10 did worse than -29% with one name, -15% with five. The five highest scores did well, but their lead over
+  the day's average (+0.09% per trade, t 1.1) could be luck.
+- The price paid (`chased()`): names with 60 points or more that opened over a quarter of a typical day above the last close did 0.85% worse than the others of the same morning in Hong Kong (t -2.6),
+  0.24% in the US (t -1.4, not reliable). We looked at about 40 such splits, so a t of 2 to 3 is a hint, not a proof. It sets no points.
+- What the site does with this: the table "Reality check" above the list, and the checks "Before you buy" on the page of every stock with 60 points or more: is it a Buy, the highest price to pay, the
+  most shares for a loss of 1%, no borrowed money, and what a trade a week costs in a year. They change no score and no label.
+- Tried for a better score, and not used: (1) weights of the five parts learned only from the years before (2017 on), with and without 7 more facts. In Hong Kong the five highest names did worse than today's in
+  2020-2022 (-0.13% against +0.10% above the average stock of the day), better in 2023-2026 (+0.11% against -0.09%); in the US better in both, but within luck (t -0.6 and 1.1). (2) A waiting order below the last close: at a quarter of a typical day lower
+  about 6 of 10 orders were filled, and the average trade was 0.06% to 0.16% better, in both markets and both periods; no market or label passes a test because of it.
+- Limits: only about 7 separate years, neighbors share most of their result; the site's rules were chosen with these years in view; companies that left the market are missing; no dividends, for the trades or the fund.
+
 ## Which signals worked, and which did not
 
 The same trade after 14 well-known signals, all years, after costs (cases with results due within the week are left out, except in the line about them). "Extra": against the average stock of the same day. "Alike":

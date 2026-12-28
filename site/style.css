@@ -528,5 +528,7 @@ input, select, textarea { font-size: 16px !important; }
 .rec-p { border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; margin: 10px 0; background: var(--surface-0); max-width: 760px; }
 .rec-p > summary { cursor: pointer; line-height: 1.7; } .rec-p .tag { white-space: nowrap; } .tag.rec-mid { border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn-text); }
 .rec-t { width: 100%; margin: 8px 0; border-collapse: collapse; } .rec-t td, .rec-t th { padding: 6px 4px; vertical-align: top; } .rec-t th.num, .rec-t td.num { text-align: right; } .rec-sub td:first-child { padding-left: 14px; }
+.qt-checks { border: 1px solid var(--border); border-left: 4px solid var(--good); border-radius: 10px; padding: 10px 14px; margin: 10px 0; background: var(--surface-0); } .qt-checks.stop { border-left-color: var(--warn-line); }
+.qt-checks p { margin: 0 0 6px; } .qt-checks ul { list-style: none; margin: 0; padding: 0; } .qt-checks li { display: flex; gap: 8px; padding: 3px 0; font-size: 14px; line-height: 1.45; } .qt-checks li > span:first-child { flex: 0 0 14px; font-weight: 700; }
 .rec-years { display: block; width: 100%; max-width: 440px; height: auto; margin: 4px 0; } .s-yr { margin-top: 2px; }
 @media (max-width: 640px) { .rec-p { padding: 10px; } .rec-t th { font-size: 11.5px; line-height: 1.25; } .rec-sub td:first-child { padding-left: 8px; } }

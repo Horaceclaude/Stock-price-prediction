@@ -85,10 +85,13 @@
   };
   const both = (pair) => L(esc(pair[0]), esc(pair[1]));
 
+  // how many shares the owner's money and loss limit allow, with the owner's own fees when they were filled in
+  function sized(g, r, row) {
+    const a = account(r), FE = window.FEES, fees = FE && !FE.isDefault(r, FE.get(r)) ? FE.get(r) : null, p = g.plan, gap = isNum(row.od.rs) ? Math.max(1, -row.od.rs / (1 - p.stop / p.entry)) : 1;
+    return window.QUICKGRADE.size(g, r, { amount: a.amount, currency: a.currency, riskPct: a.riskPct, fees }, gap);
+  }
   function sizeText(g, r, row) {
-    const a = account(r), QG = window.QUICKGRADE, FE = window.FEES, fees = FE && !FE.isDefault(r, FE.get(r)) ? FE.get(r) : null, p = g.plan, gap = isNum(row.od.rs) ? Math.max(1, -row.od.rs / (1 - p.stop / p.entry)) : 1;
-    const z = QG.size(g, r, { amount: a.amount, currency: a.currency, riskPct: a.riskPct, fees }, gap);
-    const c = r.currency;
+    const a = account(r), p = g.plan, z = sized(g, r, row), c = r.currency;
     if (!z) return "";
     const from = a.currency === "USD" ? "US dollars" : "HK dollars", lot = z.lot > 1;
     const fx = c !== a.currency ? [`; ${from} converted at the HKD peg, 7.8 per USD`, `; your ${from} turned into ${c === "HKD" ? "HK dollars" : "US dollars"} at the fixed rate of 7.8 HK dollars per US dollar`] : ["", ""];
@@ -182,6 +185,57 @@
       ${ys.length > 1 ? `<details class="small"><summary>${L("Watch by year, and how this was tested", "Each year, and how we tested it")}</summary>${L.p(`Watch in ${in_}: mean result after costs by year.`, `Watch in ${in_}: the average result after costs, year by year.`, "small muted")}${yearBars(ys, `Watch in ${in_}`)}
         ${L.p(`Every past day of ${y} with such a score counts as one trade: bought at the next open, sold at the target, at the stop or after 5 trading days. Each year was scored only with averages of the years before it. The score had put the chance of a gain at ${pct(b.said_gain, 0)}; ${pct(b.gain, 0)} came true. Before costs: ${pct(b.gross, 2, true)}. Costs: ${costs} for a share, ${pct((H.cost || [])[1], 2)} for a fund, both ways. Delisted companies are missing, so real results were probably somewhat worse.`,
           `Every day of ${y} with such a score counts as one trade: bought at the next opening price, sold at the target, at the stop or after 5 trading days. Each year was scored only with what the years before it had shown. The score had said that ${pct(b.said_gain, 0)} would end with a gain; it was ${pct(b.gain, 0)}. Before costs the average was ${pct(b.gross, 2, true)}. Costs counted: ${costs} for a share and ${pct((H.cost || [])[1], 2)} for a fund, to buy and sell. Companies that have left the stock market since are missing, so the real results were probably a little worse.`)}</details>` : ""}</details>`;
+  }
+  // One year of following the page, replayed for everybody who could have started since 2020 (people() of scripts/research/quick_stats.py):
+  // how many lost money with each habit. The line that is always visible says it for the habit most people have, several names a week
+  const WHO = {
+    list1: ["One name a week from the 60+ list, the whole account in it", "One name a week from this list (score 60 or more), with all the money in it"],
+    list1x2: ["The same, with 2:1 leverage", "The same, with as much borrowed money on top (2 times)"],
+    list5: ["Five names a week from the 60+ list", "Five names a week from this list"],
+    best5: ["The five highest scores every week", "The five highest scores every week"],
+    buy5: ["Buys only (max. five at a time), otherwise cash", "Only names that say Buy (five at most), and cash the rest of the time"],
+    buy5fund: ["Buys only, otherwise the index fund", "Only names that say Buy, and an index fund the rest of the time"],
+    fund: ["Index fund, bought once and held", "Just an index fund, bought once and kept"] };
+  const peopleOf = (m, G) => { const Q = past(m, G).people || {}; return { ...Q, row: (k) => (Q.rows || []).find((x) => x.k === k) || null }; };
+  const in100 = (x) => (x >= .995 ? "all of them" : `${Math.round(100 * x)} in 100`);
+  function peoplePanel(m, G, open) {
+    const g = G || GRADES || {}, Q = peopleOf(m, g), five = Q.row("list5"), fund = Q.row("fund"), buy = Q.row("buy5"), mk = market(m), in_ = m === "US" ? "the US" : mk, F = m === "US" ? "SPY" : "2800";
+    if (!five || !fund) return "";
+    const none = !buy || !buy.trades, luck = (Q.best5_lead || [])[1] < 2 && (Q.row("best5") || {}).mid > 0, tr = (x) => `<tr><td>${L(...WHO[x.k])}${x.k === "fund" ? ` (${F})` : ""}${x.k === "best5" && luck ? `<div>${badge(["rec-mid", "not significant", "could be luck"])}</div>` : ""}</td><td class="num">${x.k === "fund" ? 1 : x.trades}</td><td class="num"><b>${pct(x.lost, 0)}</b></td><td class="num"><b class="${x.mid > 0 ? "pos" : x.mid < 0 ? "neg" : ""}">${pct(x.mid, 0, true)}</b></td><td class="num">${pct(x.bad, 0, true)}</td></tr>`;
+    const rows = Q.rows.filter((x) => WHO[x.k] && !(none && x.k.startsWith("buy"))).map(tr).join(""), MY = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" }), y = `${MY(Q.from)} to ${MY(Q.to)}`, cost = (past(m, g).cost || [])[0], yr = 50 * cost;
+    const wait = none ? `<tr><td>${L("Waits for a Buy (none was given): cash", "Waits for a Buy. There was none, so the money stayed in cash")}</td><td class="num">0</td><td class="num"><b>0%</b></td><td class="num"><b>0%</b></td><td class="num">0%</td></tr>` : "";
+    // the reason, from the same numbers: where costs decide (Hong Kong), and where they don't (US: one name instead of several)
+    const one = Q.row("list1"), costly = five.free && five.lost - five.free[0] >= .1;
+    const why = costly ? [`<b>Why:</b> one round trip in a share costs about ${pct(cost, 2)} in ${in_}; one a week turns that into about ${pct(yr, 0)} of the traded capital per year. Without costs, ${pct(five.free[0], 0)} would have lost (median ${pct(five.free[1], 0, true)}).`,
+      `<b>Why?</b> Buying and selling a share once costs about ${pct(cost, 2)} in ${in_}. Do that every week, and about ${pct(yr, 0)} of the money you trade with is gone in a year, before any gain or loss. Without the costs of buying and selling, ${in100(five.free[0])} would have lost instead of ${in100(five.lost)}.`]
+      : [`<b>Why:</b> costs are small in ${in_} (about ${pct(cost, 2)} per round trip${five.free ? `; without them ${pct(five.free[0], 0)} would have lost` : ""}). A single name hurts more: worst decile ${pct(one.bad, 0, true)} against ${pct(five.bad, 0, true)} with five names.`,
+        `<b>Why?</b> Costs are small in ${in_}: about ${pct(cost, 2)} to buy and sell${five.free ? `. Without them, ${in100(five.free[0])} would have lost instead of ${in100(five.lost)}` : ""}. Putting everything in one name hurts more: with one name, 1 in 10 people did worse than ${pct(one.bad, 0, true)}; with five names, worse than ${pct(five.bad, 0, true)}.`];
+    return `<details class="rec-p" data-who="${m}"${open ? " open" : ""}><summary><b>${L(`Reality check: ${mk}`, `Reality check: ${mk}`)}</b> <span class="small">${L(`${pct(five.lost, 0)} of one-year followers buying five 60+ names a week lost money`, `${in100(five.lost)} people lost money when they bought five names a week with 60 points or more for a year`)}</span></summary>
+      ${L.p(`One-year followers simulated from ${Q.starts} start dates, one every 5th trading day (${y}; ${Q.n / Q.starts} random draws per date where names are drawn), with the scores the page would have shown then. Results after costs; index and trades without dividends.`, `We replayed one year of following this page, for people who start in ${Q.starts} different weeks (${y}). They see only the scores the page would have shown on that day. After costs, without dividends.`, "small")}
+      <div style="overflow:auto"><table class="small rec-t"><thead><tr><th>${L("Strategy", "What they did for a year")}</th><th class="num">${L("Trades", "Trades")}</th><th class="num">${L("Lost money", "Lost money")}</th><th class="num">${L("Median", "The middle person")}</th><th class="num">${L("Worst decile", "1 in 10 did worse than")}</th></tr></thead><tbody>${rows}${wait}</tbody></table></div>
+      ${L.p(why[0], why[1], "small")}
+      ${L.p(`Limits: only ${Math.round((Date.parse(Q.to) - Date.parse(Q.from)) / 315576e5)} separate years, so neighbors share most of their result; the rules were chosen with these years in view; delisted companies are missing (results are too good); borrowed money costs ${pct(Q.loan, 0)} a year. Names from the 60+ list are drawn at random.`, `Keep in mind: these are only about ${Math.round((Date.parse(Q.to) - Date.parse(Q.from)) / 315576e5)} separate years, so people who start close together have nearly the same result. We chose the site's rules after seeing these years, and companies that have disappeared since are missing. So real people probably did a little worse. Names with 60 points or more are picked at random, and borrowed money costs ${pct(Q.loan, 0)} a year.`, "small muted")}</details>`;
+  }
+  // The five checks before money moves, for a Buy or a Watch: what went wrong for the followers who lost, turned round. true = fine, false = stop, null = up to the owner
+  function checks(g, r, row, G) {
+    if (g.score < 60 || !g.plan) return [];
+    const m = r.market, p = g.plan, f = row.f || {}, lv = row.lv || {}, live = isNum(lv.pc) && lv.t, base = live ? lv.pc : p.close, top = base * (1 + .25 * f.atrp), c = esc(r.currency), P = (x) => `${c} ${window.METRICS.price(r, x)}`, H = past(m, G), b = (H.test_oos || []).find((x) => x.label === "Watch") || {}, Q = peopleOf(m, G), a5 = Q.row("list1"), x2 = Q.row("list1x2"), in_ = m === "US" ? "the US" : market(m);
+    const out = [], ch = H.chased || {}, a = account(r), z = sized(g, r, row), cost = g.cost.roundTrip;
+    out.push(g.label === "Buy" ? [true, "<b>Label:</b> Buy.", "<b>It says Buy.</b>"] : [false, `<b>Label:</b> Watch, not Buy${b.n ? `; past Watch trades in ${in_}: ${pct(b.net, 2, true)} on average after costs` : ""}. No trade now.`, `<b>It says Watch, not Buy.</b> Watch means: look at it, but don't buy it now.${b.n ? ` In ${in_}, past Watch trades ${b.net < 0 ? `lost ${pct(-b.net, 2)}` : `made only ${pct(b.net, 2)}`} on average after costs.` : ""}`]);
+    if (isNum(top) && isNum(f.atrp)) {
+      const ok = !live ? null : p.entry <= top, worse = ch.t <= -2 ? [` In ${in_}, 60+ names bought above it did ${pct(-ch.diff, 1)} worse than the others bought the same day.`, ` In ${in_}, names bought above it did ${pct(-ch.diff, 1)} worse on average than the others bought the same morning.`] : ["", ""];
+      out.push([ok, `<b>Maximum entry:</b> ${P(top)} (last close + ¼ ATR)${live ? `; now ${P(p.entry)}` : ""}. Use a limit order.${worse[0]}`, `<b>Don't run after the price.</b> Pay ${P(top)} at most (the last closing price plus a quarter of a typical day's move).${live ? (ok ? ` It is ${P(p.entry)} now, so that is fine.` : ` It is ${P(p.entry)} now: too late for today.`) : ""} A "limit order" at your broker makes sure of it.${worse[1]}`]);
+    }
+    if (z) { const cur = esc(a.currency), amt = `${cur} ${num(a.amount)}`; out.push([null, `<b>Loss limit:</b> ${z.shares ? `at most ${num(z.shares)} shares for an account of ${amt}` : `one ${z.lot > 1 ? "board lot" : "share"} is too much for an account of ${amt}`} (${+(100 * a.riskPct).toFixed(1)}% risk); place the stop order at ${P(p.stop)} right after the purchase.`, `<b>Decide first how much you can lose.</b> With ${amt}, ${z.shares ? `buy ${num(z.shares)} share${z.shares === 1 ? "" : "s"} at most` : `even one ${z.lot > 1 ? "board lot" : "share"} is too much`}, so that a bad trade costs about ${+(100 * a.riskPct).toFixed(1)}% of your money. Right after you buy, place the order to sell at the stop, ${P(p.stop)}. You can change the amount under "How much to buy".`]); }
+    if (a5 && x2) out.push([null, `<b>No leverage:</b> in the replay of one-year followers it raised the share of losers from ${pct(a5.lost, 0)} to ${pct(x2.lost, 0)}.`, `<b>Use only your own money.</b> In our replay, ${in100(a5.lost)} people lost money. With borrowed money on top, it was ${in100(x2.lost)}, and the middle person ended at ${pct(x2.mid, 0, true)} instead of ${pct(a5.mid, 0, true)}.`]);
+    out.push([null, `<b>Frequency:</b> one round trip costs ${pct(cost, 2)}; one a week costs about ${pct(50 * cost, 1)} of the traded capital per year.`, `<b>Trade rarely.</b> Buying and selling this once costs ${pct(cost, 2)}. Doing that every week costs about ${50 * cost < .02 ? pct(50 * cost, 1) : pct(50 * cost, 0)} of the money in a year. No trade is also a good decision.`]);
+    return out;
+  }
+  function checksHTML(g, r, row, G) {
+    const C = checks(g, r, row, G), stop = C.filter((x) => x[0] === false).length;
+    if (!C.length) return "";
+    const mark = (v) => (v === true ? `<span class="pos"${L.attr("aria-label", "met", "fine")}>✓</span>` : v === false ? `<span class="neg"${L.attr("aria-label", "not met", "stop")}>✗</span>` : `<span class="muted" aria-label="your part">•</span>`);
+    return `<div class="qt-checks${stop ? " stop" : ""}"><p><b>${L(`Pre-trade checklist: ${stop ? "do not trade now" : "nothing against it so far"}`, `Before you buy: ${C.length} checks. ${stop ? "Result now: don't buy." : "Nothing says stop so far; the points with a dot are up to you."}`)}</b></p><ul>${C.map(([v, x, y]) => `<li>${mark(v)}<span>${L(x, y)}</span></li>`).join("")}</ul></div>`;
   }
   // a high quick-trade score beside a low 1-year rating looks like a contradiction: say why it isn't one, and what it means for the trade
   function twoQuestions(g, row, sc) {
@@ -360,6 +414,7 @@
     return `<div class="card qt"><h2>⚡ ${L("Quick-trade check: up to 5 trading days", "Quick-trade check: a good moment to buy it for up to a week (5 trading days)?")}</h2>
       <p><span class="pill ${pill}" style="font-size:13px">${esc(g.label)}</span> <b style="font-size:18px">${g.score}/100</b> <span class="small">${headline(g, S, r.market, row)}</span></p>
       <p class="notice small warn-t" id="qt-below" hidden></p>
+      ${checksHTML(g, r, row)}
       ${twoQuestions(g, row, r.scorecard)}
       ${g.score >= 60 ? recordPanel(r.market) : ""}
       ${LS.boxHTML(r, row, (x) => M.price(r, x))}
@@ -546,5 +601,5 @@
     document.addEventListener("fees:change", el._qtFees);
   }
 
-  window.QTUI = { exBits, render, row, now, account, priced, grades, lowBits, lowMark, methodHTML, day, LABEL, warnOf, headline, recordPanel, twoQuestions, yearendHTML, sizeText };
+  window.QTUI = { exBits, render, row, now, account, priced, grades, lowBits, lowMark, methodHTML, day, LABEL, warnOf, headline, recordPanel, peoplePanel, checks, twoQuestions, yearendHTML, sizeText };
 })();

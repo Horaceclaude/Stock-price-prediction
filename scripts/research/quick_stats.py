@@ -85,6 +85,7 @@ CALM = .6                                                       # the average re
 # falling (index above -3% over 5 days). Otherwise the score stops at 69.
 CONF = .95
 BUY, WATCH = 70, 60
+PEOPLE, DRAWS, LOAN, CHASE = 250, 5, .06, .25                                         # people(): one year in trading days, people per start date, what borrowed money costs a year; chased(): a quarter of a typical day
 RANGES = ((0, 30), (30, 40), (40, 50), (50, 60), (60, 70), (70, 101))
 
 
@@ -693,6 +694,66 @@ def tested(D, R, X, J, cost):
     return out
 
 
+def people(D, R, X, sc, cost, first=2020, who=None):
+    """What became of people who followed the page for one year (250 trading days): one starts every 5th trading day since `first`, buys
+    at the next open, once a week, and sells by the plan (target, stop, 5th close). Everything is put back in each week. sc: the score as
+    the page would have shown it (unseen years, held at 69 where the kind of moment has not earned the Buy label). Names from the list
+    "60 or more" are drawn at random (seed = the start date and the person), because nobody can buy them all: DRAWS people per start. The
+    fund that follows the index is held for the same days, with no trading; no dividends on either side. who: also returns that row's people."""
+    m, T, C, s, ok = D["m"], D["T"], D["c"], np.floor(sc + .5), np.isfinite(R) & np.isfinite(sc) & (D["S"] | D["E"])
+    N, O1, days = R - cost, lead(D["o"], 1), len(T)
+    ix = list(D["ids"]).index("US:SPY" if m == "US" else "HK:2800")
+    starts = [i for i in range(int(np.argmax(D["yr"] >= first)), days - PEOPLE - 6)][::H]
+    held = C[:, ix].copy()                                      # a day without a price in the fund: its last one
+    for i in range(1, days):
+        held[i] = held[i] if np.isfinite(held[i]) else held[i - 1]
+    paid = np.where(np.isfinite(O1[:, ix]), O1[:, ix], held)
+    fund, week = np.array([held[i + PEOPLE] / paid[i] - 1 for i in starts]), np.r_[held[H:], np.full(H, np.nan)] / paid - 1
+
+    lives = []
+
+    def one(least, n, best=False, borrow=1, idle=False, Y=N):
+        lives.clear()
+        out = []
+        for i0, one_of in ((i, q) for i in starts for q in range(1 if best else DRAWS)):
+            rng, v, k, log = np.random.default_rng([int(T[i0]), one_of]), 1.0, 0, []
+            for i in range(i0, i0 + PEOPLE, H):
+                a = np.where(ok[i] & (s[i] >= least))[0]
+                a = (a[np.argsort(-sc[i, a], kind="stable")] if best else rng.permutation(a))[:n]
+                g = float(Y[i, a].sum()) / n * borrow - (borrow - 1) * LOAN * H / PEOPLE * (len(a) > 0)
+                if idle and np.isfinite(week[i]):
+                    g += (1 - len(a) / n) * float(week[i])
+                v, k = v * max(0.0, 1 + g), k + len(a)
+                log.append((i, a))
+            out.append((v - 1, k))
+            lives.append((i0, v - 1, log))
+        return np.array(out)
+
+    def row(key, q, free=None):
+        v = q[:, 0]
+        return {"k": key, "trades": round(float(q[:, 1].mean())), "lost": round(float((v < -1e-9).mean()), 3), "mid": round(float(np.median(v)), 4), "bad": round(float(np.quantile(v, .1)), 4),
+                "under": round(float((v < np.repeat(fund, len(v) // len(fund))).mean()), 3), **({} if free is None else {"free": [round(float((free[:, 0] < -1e-9).mean()), 3), round(float(np.median(free[:, 0])), 4)]})}
+    if who:
+        one(*who)
+        return lives, fund
+    order = np.argsort(np.argsort(-np.where(ok, sc, -1.), 1), 1)
+    lead5 = tstat(X, ok & np.isfinite(X) & (order < 5) & (D["yr"] >= first)[:, None])                              # the five highest scores against the average security of the day: a real lead, or luck?
+    rows = [row("list1", one(WATCH, 1), one(WATCH, 1, Y=R)), row("list1x2", one(WATCH, 1, borrow=2)), row("list5", one(WATCH, 5), one(WATCH, 5, Y=R)), row("best5", one(0, 5, best=True), one(0, 5, best=True, Y=R)),
+            row("buy5", one(BUY, 5, best=True)), row("buy5fund", one(BUY, 5, best=True, idle=True)), row("fund", np.c_[fund, np.ones(len(fund))])]
+    day = lambda i: str(np.datetime64(int(T[i]), "D"))
+    return {"n": len(starts) * DRAWS, "starts": len(starts), "best5_lead": [round(float(lead5[0]), 5), round(float(lead5[1]), 2)], "from": day(starts[0] + 1), "to": day(starts[-1] + PEOPLE), "loan": LOAN, "rows": rows}
+
+
+def chased(D, R, sc, cost, late):
+    """the price paid: names scoring 60 or more that opened more than a quarter of a typical day above the last close, against the other
+    names scoring 60 or more bought the same morning. Five neighboring days share most of their 5-day results, so they count as one."""
+    s, N, up = np.floor(sc + .5), np.where(D["S"] | D["E"], R - cost, np.nan), (lead(D["o"], 1) - D["c"]) / D["A"] >= CHASE
+    g = np.isfinite(N) & (s >= WATCH) & late[:, None]
+    a, b = g & up, g & ~up
+    d = np.array([N[i, a[i]].mean() - N[i, b[i]].mean() for i in np.where(a.any(1) & b.any(1))[0]])
+    return {"n": int(a.sum()), "net": round(float(N[a].mean()), 5), "others": round(float(N[b].mean()), 5), "days": len(d), "diff": round(float(d.mean()), 5), "t": round(float(d.mean() / (d.std() / np.sqrt(len(d) / H))), 2)}
+
+
 def prepare(folder: Path, m: str) -> SimpleNamespace:
     """everything the tests need: the data, the trade's results, and the two steps "measure the averages" and "score the days"."""
     D = load(folder, m)
@@ -742,6 +803,8 @@ def run(folder: Path, m: str) -> dict:
         out["kinds"][k], proven = {"ok": ok, **a}, proven | (w & ok)
     for t, (sc, P, test) in tests.items():
         out["test_" + t] = bands(D, R, np.where(proven, sc, np.minimum(sc, 69)), P, test, Z.cost)
+    out["people"] = people(D, R, Z.X, np.where(proven, tests["oos"][0], np.minimum(tests["oos"][0], 69)), Z.cost)
+    out["chased"] = chased(D, R, tests["oos"][0], Z.cost, Z.late)
     out["buy_ok"] = bool(proven.any())
     sc, P, _ = tests["all"]
     sc = np.where(proven, sc, np.minimum(sc, 69))

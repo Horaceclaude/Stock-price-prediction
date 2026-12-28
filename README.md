@@ -119,6 +119,7 @@ or ETF it gives:
   the list says so once (Hong Kong: not proven), and a market gets the word Buy only after its scores earned it; that is not Hong Kong for now. A Buy also needs 95% confidence that the average result after costs is above zero, a known date of
   the next results that is not within the week, no bad company news, and a kind of moment whose past Buys really made money: at the
   moment only the year's losers in the last 5 trading days of the year in the US, none in Hong Kong. It is never forced. The score follows the market every 5 minutes during the day.
+  The table "Reality check" shows how many people would have lost money by following the page for a year, and "Before you buy" lists the checks that would have protected them.
   Method, tests and limits: `docs/QUICK_TRADE_GRADE.md`; how 116 other websites rank: `docs/RANKING_100_SITES.md`.
 - **Official company news, read every night and three times a day** for every stock: SEC filings and HKEXnews announcements
   (results, new shares, investigations, takeovers, buybacks) and Hong Kong ex-dividend dates from the exchange's dividend forms.

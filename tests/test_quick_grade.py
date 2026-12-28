@@ -889,6 +889,57 @@ def test_a_past_trade_is_played_out_as_stated(research):
     assert math.isnan(trade([[96, 97, 95, 96]] + [quiet] * 4)[0]) and math.isnan(trade([[105, 106, 104, 105]] + [quiet] * 4)[0])       # opens beyond a level: no trade
 
 
+def test_a_year_of_following_the_page_is_replayed_as_stated(research):
+    """four securities with one result each on all days: the index fund (score 50), a Buy (+1% after costs) and two from the list (-1%, +0%)"""
+    days = np.arange(np.datetime64("2020-01-01"), np.datetime64("2021-03-01")).astype(int)
+    n, one = len(days), np.ones((len(days), 4), np.float32)
+    c = one * 100
+    c[:, 0] = 100 + np.arange(n) * .1                                                          # the fund rises 10 cents a day
+    o = c.copy()
+    c[250, 0] = np.nan                                                                         # a day without a price in the fund: the day before counts
+    D = {"m": "US", "ids": np.array(["US:SPY", "US:A", "US:B", "US:C"]), "T": days, "yr": np.array([np.datetime64(int(d), "D").astype(object).year for d in days]), "c": c, "o": o, "h": c, "l": c,
+         "A": one * 2, "S": np.array([[False, True, True, True]]).repeat(n, 0), "E": np.array([[True, False, False, False]]).repeat(n, 0)}
+    R, sc, cost = one * np.array([0, .0105, -.0095, .0005], np.float32), one * np.array([50, 75, 65, 61], np.float32), np.full((1, 4), .0005, np.float32)
+    P = research.people(D, R, R, sc, cost)
+    q, starts = {r["k"]: r for r in P["rows"]}, len(range(0, n - 256, 5))
+    assert P["starts"] == starts and P["n"] == 5 * starts and list(q) == ["list1", "list1x2", "list5", "best5", "buy5", "buy5fund", "fund"]
+    r4 = lambda x: round(x, 4)
+    assert q["buy5"] == {"k": "buy5", "trades": 50, "lost": 0, "mid": pytest.approx(r4((1 + .01 / 5) ** 50 - 1), abs=2e-4), "bad": pytest.approx(r4((1 + .01 / 5) ** 50 - 1), abs=2e-4), "under": 1.0}
+    assert q["list5"]["trades"] == 150 and q["list5"]["mid"] == pytest.approx(0, abs=2e-4)       # all three from the list, a fifth of the money in each: +1%, -1%, 0%
+    assert q["best5"]["mid"] == pytest.approx((1 - .0005 / 5) ** 50 - 1, abs=2e-4)                  # the fund is the fourth name, without a gain but with its costs
+    assert q["list1x2"]["mid"] < q["list1"]["mid"] and q["buy5fund"]["mid"] > q["buy5"]["mid"]
+    assert q["fund"]["lost"] == 0 and .2 < q["fund"]["mid"] < .26 and q["fund"]["trades"] == 1
+    assert q == {r["k"]: r for r in research.people(D, R, R, sc, cost)["rows"]}                  # the draws are fixed: same data, same people
+    # the price paid: B opens half a typical day higher every morning, and costs 1% against the others
+    o[:, 2], R[-1] = 101, np.nan                                                                # the last day has no next morning
+    C = research.chased(D, R, sc, cost, np.ones(n, bool))
+    assert C["n"] == C["days"] and C["net"] == pytest.approx(-.01, abs=1e-5) and C["others"] == pytest.approx(.005, abs=1e-5) and C["diff"] == pytest.approx(-.015, abs=1e-5)
+
+
+def test_the_reality_check_and_the_five_checks_say_what_was_measured(tmp_path):
+    M, pc = STATS["markets"], lambda x: f"{100 * x:.0f}"
+    for m in ("US", "HK"):
+        q = {r["k"]: r for r in M[m]["people"]["rows"]}
+        assert list(q) == ["list1", "list1x2", "list5", "best5", "buy5", "buy5fund", "fund"] and all(0 <= r["lost"] <= 1 and 0 <= r["under"] <= 1 and r["bad"] <= r["mid"] and r["mid"] == r["mid"] for r in q.values()), m
+        assert q["list1x2"]["lost"] > q["list1"]["lost"] and q["list5"]["free"][0] <= q["list5"]["lost"]                        # borrowing and costs only hurt
+        assert (q["buy5"]["trades"] == 0) == (not M[m]["buy_ok"])                                                                # no Buy label, no trades of the one who waits for it
+    plan = {"entry": 100, "close": 100, "stop": 96, "t1": 102, "target": 104}
+    g = {"score": 75, "raw": 75, "cap": None, "label": "Buy", "hard": [], "gates": [], "plan": plan, "cost": {"roundTrip": .0005, "buy": .00025, "sell": .00025}}
+    row = {"f": {"atrp": .02}, "od": {"rs": -.04}, "lift": [], "kind": "none", "state": "other", "ev": {"st": []}}
+    low = {**g, "score": 65, "raw": 65, "label": "Watch", "cost": {"roundTrip": .004, "buy": .002, "sell": .002}}
+    calm, live, ran, hk, avoid = js("audit", {"card": [{"m": "US", "g": g, "row": row}, {"m": "US", "g": g, "row": {**row, "lv": {"pc": 99.6, "t": 1}}}, {"m": "US", "g": g, "row": {**row, "lv": {"pc": 99, "t": 1}}},
+                                                       {"m": "HK", "g": low, "row": row}, {"m": "HK", "g": {**low, "score": 59, "label": "Avoid"}, "row": row}]}, tmp_path)["card"]
+    assert [x[0] for x in calm["checks"]] == [True, None, None, None, None] and "100.50 at most" in calm["checks"][1][2]        # a quarter of a typical day of 2 above the last close
+    assert live["checks"][1][0] is True and ran["checks"][1][0] is False and "too late for today" in ran["checks"][1][2] and "99.49" in ran["checks"][1][2]
+    assert "worse" not in calm["checks"][1][2] and "0.9% worse" in hk["checks"][1][2] and M["HK"]["chased"]["t"] <= -2 < M["US"]["chased"]["t"]         # said only where it was measured
+    assert "buy 24 shares at most" in calm["checks"][2][2] and "costs about 1% of your money" in calm["checks"][2][2]         # 100 dollars at risk, 4 dollars and the costs per share
+    assert hk["checks"][0][0] is False and "Watch, not Buy" in hk["checks"][0][2] and "about 20% of the money in a year" in hk["checks"][4][2] and avoid["checks"] == []
+    for m, c in (("US", calm), ("HK", hk)):
+        q = {r["k"]: r for r in M[m]["people"]["rows"]}
+        assert f"{pc(q['list5']['lost'])} in 100 people lost money" in c["people"] and all(f"{pc(r['lost'])}%" in c["people"] for k, r in q.items() if m == "US" or not k.startswith("buy")), m
+    assert "Waits for a Buy" in hk["people"] and "Waits for a Buy" not in calm["people"] and "about 20% of the money you trade with is gone" in hk["people"] and "Costs are small in the US" in calm["people"]
+
+
 def test_model_rank_is_reported_by_its_own_test(tmp_path):
     passed = {"weights": {"1": 0, "3": 2.9, "5": 0}, "tests": {"3": {"top_decile": {"net_mean": .0035, "net_se": .0014}}}}
     failed = {"weights": {"1": 1.5, "3": 3.2, "5": 2.6}, "tests": {h: {"top_decile": {"net_mean": -.003, "net_se": .001}} for h in "135"}}

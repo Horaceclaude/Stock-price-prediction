@@ -10,7 +10,7 @@
   const L = window.L;        // both wordings of every text (site/lang.js)
   const LS = window.LIVESCORE;   // which score is the current one, its age, today's history
   let DATA = null, LIVEQ = {}, quickWatch = null, standTimer = null;
-  const state = { view: "score", h: "1", m: "ALL", t: "ALL", li: false, pos: false, ok: false, sort: "grade", n: 50, lab: "ALL", day: "ALL", ssort: "score", lev: true, sn: 50, filters: false, both: false, rec: {}, open: new Set() };
+  const state = { view: "score", h: "1", m: "ALL", t: "ALL", li: false, pos: false, ok: false, sort: "grade", n: 50, lab: "ALL", day: "ALL", ssort: "score", lev: true, sn: 50, filters: false, both: false, rec: {}, who: {}, open: new Set() };
   const HLABEL = { "1": "next day", "3": "3 days", "5": "1 week" };
   const HPRO = { "1": "1 day", "3": "3 days", "5": "1 week" };
   const SORTS = {      // [Pro, Plain], order
@@ -368,7 +368,7 @@
     const losers = (K.yearend || {}).ok === true, end = losers && ((G.market || {})[m] || {}).state === "yearend";                   // the year's losers in its last 5 trading days have a record of their own
     if ((K.other || {}).ok === false && !end && q.n) {
       const y = `2020–${String(H.last || "").slice(0, 4)}`, a = QG.pct(Math.abs(q.net), 2), n = q.n.toLocaleString("en-US"), but = losers ? L(" Exception: the year's losers in its last 5 trading days.", " The only exception: the year's losers, in its last 5 trading days.") : "";
-      return (q.net < 0 ? L(`<b>${name}:</b> no Buy label for now. Past scores of 70 or more lost ${a} on average after costs (${n} trades, ${y}).`, `<b>${name}:</b> no Buy for now. In the past, scores of 70 or more lost ${a} on average after costs (${n} trades, ${y}).`)
+      return (q.net < 0 ? L(`<b>${name}:</b> no Buy label for now: no trade. Past scores of 70 or more lost ${a} on average after costs (${n} trades, ${y}).`, `<b>${name}:</b> no Buy for now, so don't buy here today. In the past, scores of 70 or more lost ${a} on average after costs (${n} trades, ${y}).`)
         : L(`<b>${name}:</b> no Buy label for now. Past scores of 70 or more returned ${a} on average after costs (${n} trades, ${y}), not reliably above zero.`, `<b>${name}:</b> no Buy for now. In the past, scores of 70 or more made ${a} on average after costs (${n} trades, ${y}), but that could still be luck.`)) + but;
     }
     const best = mine.reduce((x, r) => (SSORT.score[1](r.g3) > SSORT.score[1](x.g3) ? r : x)), link = `<a href="#/stock/${encodeURIComponent(best.id)}/trade">${S.esc(best.s)}</a>`, g = best.g3, held = g.raw >= 70 && g.g < 70;
@@ -418,6 +418,7 @@
         </div></details>
         <p class="small">${QG.LABELS.map(label3).join(", ")}${c.Buy ? L(`. Buy ${nowWord[0]}: ${top}${c.Buy > 10 ? ", …" : "."}`, `. Buy ${nowWord[1]}: ${top}${c.Buy > 10 ? ", …" : "."}`) + (twice.length ? `<br>${L(`Also Buy or Strong Buy for 1 year: ${twice.length} of ${c.Buy} (${both2}).`, `Also a Buy for 1 year: ${twice.length} of ${c.Buy} (${both2}).`)}` : `<br>${L("None of them is also a Buy for 1 year.", "None of them is also a Buy for 1 year.")}`) : "."}${none.map((x) => `<br>${x}`).join("")}</p>
         ${["HK", "US"].filter((m) => state.m === "ALL" || m === state.m).map((m) => QT.recordPanel(m, G, m in state.rec ? state.rec[m] : state.m === m && window.innerWidth > 640)).join("")}
+        ${["HK", "US"].filter((m) => state.m === "ALL" || m === state.m).map((m) => QT.peoplePanel(m, G, !!state.who[m])).join("")}
         ${quiet(rows, state.ssort)}
         <div style="overflow:auto"><table class="qtable slist sl-score">
           <thead><tr><th class="num">#</th>${th("", "Security", "Name")}${th("num", "Score; change today", "Score; how it moved today", "Quick-trade score, 0-100", "Quick-trade score, 0-100 (higher is better)")}${th("num", "Price", "Price now")}${th("", "Set-up; how low (0–10)", "What is happening now; how low it is (0–10)", "How low: 5-day and 20-day return, RSI(14), distance to the 20-day moving average and to support", "How low: the change over 5 and 20 trading days, the RSI gauge (under 30 = fell a lot), the distance from its 20-day average price and from the nearest earlier low")}
@@ -468,6 +469,7 @@
     go("sday", (el) => { el.onchange = () => { state.day = el.value; state.sn = 50; renderScore(app, d); }; });
     go("sboth", (el) => { el.onchange = () => { state.both = el.checked; state.sn = 50; renderScore(app, d); }; });
     app.querySelectorAll("[data-rec]").forEach((x) => { x.ontoggle = () => { state.rec[x.dataset.rec] = x.open; }; });
+    app.querySelectorAll("[data-who]").forEach((x) => { x.ontoggle = () => { state.who[x.dataset.who] = x.open; }; });
     go("slev", (el) => { el.onchange = () => { state.lev = el.checked; renderScore(app, d); }; });
     go("smore", (el) => { el.onclick = () => { state.sn += 50; renderScore(app, d); }; });
     go("sall", (el) => { el.onclick = () => { state.sn = 1e6; renderScore(app, d); }; });
