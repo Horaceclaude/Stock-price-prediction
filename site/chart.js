@@ -206,7 +206,7 @@
     }
     if (!P || !P.d) {
       const failed = P0 === undefined;
-      el.innerHTML = `<div class="card pchart"><h2>Price chart</h2>${failed ? `<p>⚠ ${L("The price history could not be loaded. Check the connection and try again.", "We couldn't load the prices for this chart. Check your internet connection and try again.")}</p><button type="button" class="btn" data-again>Try again</button>`
+      el.innerHTML = `<div class="card pchart"><h2>Price chart</h2>${failed ? `<p>⚠ ${L("The price history could not be loaded. Check the connection and try again.", "We couldn't load the prices for this chart. Check your internet connection and try again.")} ${window.PAGECORE ? window.PAGECORE.lastUpdate() : ""}</p><button type="button" class="btn" data-again>Try again</button>`
         : `<p class="small muted">${L("The chart becomes available after the next nightly update.", "The chart appears after the next nightly update.")}</p>`}</div>`;
       document.dispatchEvent(new CustomEvent("pchart:none", { detail: { id: r.id, failed } }));                                      // the signals card says so too
       if (failed) el.querySelector("[data-again]").onclick = () => render(el, r);

@@ -168,8 +168,11 @@
     const tv = [], whole = P.partial ? n - 1 : n;                                                                         // a volume of null: not known, so the day doesn't count
     for (let i = Math.max(0, whole - 20); i < whole; i++) if (isNum(d.c[i]) && isNum(d.v && d.v[i])) tv.push(d.c[i] * d.v[i]);
     const paid = (w) => (P.div || []).reduce((s, [t, amt]) => s + (t > d.t[Math.max(0, k - w)] && t <= d.t[k] && amt > 0 ? amt : 0), 0);
+    // the 12-month change at the last full close: it decides who is one of the year's losers, as in the test, so that a price moving around
+    // the 20% line during the day doesn't switch a label on and off
+    const kf = P.partial && !skip ? k - 1 : k, j250 = Math.min(kf, kf - 250 + skip), y250 = j250 >= 0 && c[j250] > 0 && c[kf] > 0 ? c[kf] / c[j250] - 1 : null;
     const s20 = avg(20), s50 = avg(50), s200 = avg(200), rel = (s) => (isNum(s) ? c[k] / s - 1 : null);
-    return { close: c[k], atr, atrPct: atr / c[k], rsi, r1: ret(1), r5: ret(5), r20: ret(20), r250: ret(250), s20, s50, s200, d20: rel(s20), d50: rel(s50), d200: rel(s200),
+    return { close: c[k], atr, atrPct: atr / c[k], rsi, r1: ret(1), r5: ret(5), r20: ret(20), r250: ret(250), y250, s20, s50, s200, d20: rel(s20), d50: rel(s50), d200: rel(s200),
              rsi2: IND.rsi(c, 2)[k], above200: isNum(s200) && c[k] > s200, trend50: isNum(s50) && isNum(s200) && s50 > s200, brk: skip ? { on: false, vr: null } : breakout(a, k), top: n >= 250 && c[k] >= 0.97 * hi,
              mom: n > 252 && c[k - 252] > 0 && c[k - 21] > 0 ? c[k - 21] / c[k - 252] - 1 : null,        // 12 months without the last one
              support: sup, high: hi, dd: c[k] / hi - 1, div5: paid(5), div20: paid(20), turnover: M.median(tv), idle: [tv.filter((v) => !(v > 0)).length, tv.length], day: skip ? flat[skip - 1] : d.t[k], days: skip ? d.t.concat(flat) : d.t };
@@ -208,11 +211,12 @@
     return { day: iso(x.day), r5: x.r5, left, state: stateOf(x.r5, left) };
   }
   const stateOf = (r5, left) => (r5 <= -0.05 ? "fall5" : r5 <= -0.03 ? "fall3" : left <= 9 ? "yearend" : "normal");
+  const lostYear = (x) => (isNum(x.y250) ? x.y250 : isNum(x.r250) ? x.r250 : 0);
   // the moments professionals trade. rs: the share of the market's stocks with a lower 12-month return (scripts/quick_grades.js)
   function setups(x, o) {
     const { fund, market, left, rs, news } = o, trend = !!(x.above200 && x.trend50), bad = !fund && !!(news.bad || news.shares);
     const good = !fund && !!news.results && x.r5 >= 0.05 && !bad, brk = !fund && !!(x.brk && x.brk.on);
-    return { trend, bad, good, brk, dip: trend && x.rsi2 < 5 && isNum(rs) && rs >= (fund ? 0.5 : 0.7), loser: market === "US" && !fund && left <= 4 && x.r250 <= -0.20,
+    return { trend, bad, good, brk, dip: trend && x.rsi2 < 5 && isNum(rs) && rs >= (fund ? 0.5 : 0.7), loser: market === "US" && !fund && left <= 4 && lostYear(x) <= -0.20,
              hot: !fund && (x.r5 >= 0.08 || x.rsi > 75) && !good && !brk, high: !fund && !!x.top && trend && !brk };
   }
 
@@ -465,7 +469,7 @@
     const { x, fund, market, state, left, low, news, web } = o, pts = [], why = [], us = market === "US";
     const add = (text, p, link, key) => pts.push([text, p, link || null].concat(key ? [key] : []));
     const kind = (q) => KIND[q.k] || J(q.k, q.k), two = (s) => { const i = s.indexOf("\u2063"); return i < 0 ? [s, s] : [s.slice(0, i), s.slice(i + 1)]; };
-    const src = us ? "SEC" : "HKEXnews", said = (q) => two(kind(q)), sell = state === "fall3" || state === "fall5", loser = us && !fund && x.r250 <= -0.20, set = o.set || {};
+    const src = us ? "SEC" : "HKEXnews", said = (q) => two(kind(q)), sell = state === "fall3" || state === "fall5", loser = us && !fund && lostYear(x) <= -0.20, set = o.set || {};
     let cause = null;                                                 // why it is low: [kind, text, link]
     if (low || set.dip || o.lowScore >= EXPLAIN) {
       if (news.bad) { const [a, b] = said(news.bad); cause = ["lasting", J(`company-specific bad news: ${a} (${src}, ${news.bad.d})`, `probably lasting: bad company news, ${b} (${src}, ${news.bad.d})`), news.bad.u]; }

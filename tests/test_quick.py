@@ -56,7 +56,7 @@ def test_rebuild_from_published_folder(tmp_path):
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_nothing_is_listed_as_a_big_rise_when_no_score_moved():
     """On a day without trading "Biggest rise in score today" showed AAPL, GOOGL, MSFT with no word that nothing had moved."""
-    code = """global.window = global; const s = %s; require(s + "/lang.js"); window.METRICS = require(s + "/metrics.js"); window.LIVESCORE = require(s + "/livescore.js"); window.SITE = {}; require(s + "/quick.js");
+    code = """global.window = global; const s = %s; require(s + "/lang.js"); window.METRICS = require(s + "/metrics.js"); window.LIVESCORE = require(s + "/livescore.js"); window.PAGECORE = require(s + "/pagecore.js"); window.SITE = {}; require(s + "/quick.js");
     const Q = window.QUICK, g = (id, now, cl) => ({ id, g3: { g: now, raw: now, ev: { net: 0 }, lv: cl === undefined ? undefined : { cl, hi: [[600, now]] } } });
     const still = [g("a", 40), g("b", 70), g("c", 55)], day = [g("a", 40, 60), g("b", 70), g("c", 55, 50), g("d", 65, 50)];
     console.log(JSON.stringify([["up", still], ["down", still], ["up", day], ["down", day], ["score", still]].map(([k, r]) => [Q.inOrder(r, k).map((x) => x.id).join(""), Q.quiet(r, k)])));"""

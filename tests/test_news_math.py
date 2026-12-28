@@ -241,7 +241,8 @@ def test_words_that_are_not_about_the_company(tmp_path):
         ("美国银行调查：12月全球基金经理情绪仍偏乐观", ["美国银行"], 0, 0), ("汇丰调查：逾九成内地企业看好未来两年贸易", H, 0, 0), ("Why HSBC is overweight on India", H, 0, 0), ("Kalyan jumps 2% on HSBC's 'Buy' call", H, 0, 0),
         ("GAIL shares plunge as Citi downgrades stock to Neutral", C, 0, 0), ("华泰证券：看好全球海工需求增长", J, 0, 0), ("HSBC shares jump after profit beats forecasts", H, 1, 0), ("Citi downgraded by HSBC as profit falls", C, 0, 1),
         ("HSBC investigated over fees", H, 0, 1), ("汇丰遭调查", H, 0, 1), ("华泰证券净利润增长", J, 1, 0),                      # a bank's own news still counts
-        ("旭辉遭汇丰提出清盘呈请", H, 0, 0), ("Start-up sued by Ford over patents", F, 0, 0), ("Ford sued by families over leak", F, 0, 1),
+        ("旭辉遭汇丰提出清盘呈请", H, 0, 0), ("旭辉控股收到汇丰提出的清盘呈请", H, 0, 0), ("旭辉控股集团遭香港上海汇丰银行有限公司提出清盘呈请", H, 0, 0), ("旭輝:已收匯豐清盤呈請副本", H, 0, 0), ("加仓腾讯及汇丰控股抛售中芯国际", H, 0, 0),
+        ("汇丰控股遭大股东减持", H, 0, 1), ("汇丰减持5%股份", H, 0, 1), ("汇丰抛售压力加大", H, 0, 1), ("汇丰收到法院清盘呈请", H, 0, 2), ("Start-up sued by Ford over patents", F, 0, 0), ("Ford sued by families over leak", F, 0, 1),
         ("Cerebras Stock Surges on Nvidia Deal", V, 0, 0), ("Nvidia Stock Surges on Meta Deal", V, 1, 0), ("Nvidia rejects claims of a slowdown", V, 0, 1), ("Court rejects Nvidia appeal", V, 0, 1),
         ("Ford falls to a new low", F, 0, 1), ("国内首个智驾险落地，首批覆盖小米、理想、蔚来等车企", X, 0, 0), ("蔚来销售表现理想", X, 1, 0), ("蔚来第三季亏损大幅收窄", X, 1, 0), ("蔚来原材料成本持续上涨", X, 0, 0),
         ("华泰证券某高管获批出任总裁", J, 0, 0), ("Nvidia CEO warns AI could change work", V, 0, 0), ("Nvidia warns of lower sales", V, 0, 1), ("Approval for solid tumor drug of Nvidia", V, 1, 0)]

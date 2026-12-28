@@ -213,6 +213,17 @@ def test_the_news_label_needs_clear_points_and_names_the_reason(tmp_path):
     assert row(fund, "news")["stance"] == "Bullish" and row(fund, "news")["text"][0] == "Headline tone: P 6, N 0. A fund files no company news; its price follows the holdings it tracks."
 
 
+def test_the_news_row_has_two_sentences_at_most(tmp_path):
+    c, when = np.linspace(50, 51, 100), {"date": "2027-01-05", "sure": True}
+    word = {"at": 7, "p": 1, "n": 0, "pts": [["headline tone: P 1\u2063words: 1 good one", 1, None, "words"]]}
+    good = {"at": 7, "pts": [["headline tone: P 6, N 0\u2063six good words, no bad one", 2, None]]}
+    for x in js({"cards": [card(c, news=n, due=d) for n in (word, good, None) for d in (when, None)]}, tmp_path)["cards"]:
+        for t in row(x, "news")["text"]:
+            assert len(re.findall(r"\.(?= [A-Z])|\.$", t)) <= 2 and t.endswith("."), t
+    both = row(js({"cards": [card(c, news=good, due=when)]}, tmp_path)["cards"][0], "news")["text"]
+    assert "; results due on " in both[0] and "; its next results come out on " in both[1]
+
+
 def test_the_year_is_365_days_and_old_dates_carry_their_year(tmp_path):
     days = [t for t in range(DAY0, DAY0 + 600) if (t + 3) % 7 < 5]                    # weekdays
     c = np.full(len(days), 50.0)

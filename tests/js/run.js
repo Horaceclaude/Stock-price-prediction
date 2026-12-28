@@ -5,6 +5,7 @@ const path = require("path");
 global.window = global.window || {};
 require(path.join(__dirname, "../../site/lang.js"));      // both wordings of every text (Pro and Plain)
 global.window.METRICS = require(path.join(__dirname, "../../site/metrics.js"));      // as in index.html: before every other part of the page
+global.window.PAGECORE = require(path.join(__dirname, "../../site/pagecore.js"));
 const IND = require(path.join(__dirname, "../../site/indicators.js"));
 const SIM = require(path.join(__dirname, "../../site/simcore.js"));
 const [mode, inp, outp] = process.argv.slice(2);
@@ -162,8 +163,9 @@ if (mode === "indicators") {
     const QG = global.window.QUICKGRADE = require(path.join(__dirname, "../../site/quickgrade.js")), plain = (h) => String(h).replace(/<[^>]*>/g, "");
     global.window.LIVESCORE = require(path.join(__dirname, "../../site/livescore.js")) || global.window.LIVESCORE;
     require(path.join(__dirname, "../../site/quicktrade.js"));
+    const market = W.LIVESCORE.state;                          // st: a state of the market in place of the real one
     const stats = JSON.parse(fs.readFileSync(path.join(__dirname, "../../scripts/quick_stats.json"), "utf8")), G = { history: stats, market: { HK: { state: "yearend" }, US: { state: "yearend" } } }; W.LIVESCORE._set(G);
-    out.card = d.card.map(({ m, g, row, sc }) => ({ head: plain(W.QTUI.headline(g, 100, m, row, G)), record: plain(W.QTUI.recordPanel(m, G)), people: plain(W.QTUI.peoplePanel(m, G)), checks: g.plan && row.od ? W.QTUI.checks(g, { market: m, currency: m === "US" ? "USD" : "HKD", board_lot: m === "US" ? 1 : 100 }, row, G).map((x) => [x[0], plain(x[1]), plain(x[2])]) : null, two: plain(W.QTUI.twoQuestions(g, row, sc)), year: plain(W.QTUI.yearendHTML(g, row, m, G)), pill: W.LIVESCORE.pill(g.label, m) + W.QTUI.warnOf(g, m, G), known: Object.keys(W.QTUI.LABEL).sort().join() === QG.LABELS.slice().sort().join() }));
+    out.card = d.card.map(({ m, g, row, sc, st }) => (W.LIVESCORE.state = st ? () => st : market, { head: plain(W.QTUI.headline(g, 100, m, row, G)), record: plain(W.QTUI.recordPanel(m, G)), people: plain(W.QTUI.peoplePanel(m, G)), checks: g.plan && row.od ? W.QTUI.checks(g, { market: m, currency: m === "US" ? "USD" : "HKD", board_lot: m === "US" ? 1 : 100 }, row, G).map((x) => [x[0], plain(x[1]), plain(x[2])]) : null, two: plain(W.QTUI.twoQuestions(g, row, sc)), year: plain(W.QTUI.yearendHTML(g, row, m, G)), pill: W.LIVESCORE.pill(g.label, m) + W.QTUI.warnOf(g, m, G), known: Object.keys(W.QTUI.LABEL).sort().join() === QG.LABELS.slice().sort().join() }));
   }
   if (d.goodboth) out.goodboth = d.goodboth.map((x) => W.QUICK.goodBoth(...x));
   if (d.nobuy) { global.window.QUICKGRADE = require(path.join(__dirname, "../../site/quickgrade.js")); out.nobuy = d.nobuy.map(([m, rows, G]) => W.QUICK.noBuy(m, rows, G, ["now", "now"])); }

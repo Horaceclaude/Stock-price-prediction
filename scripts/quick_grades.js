@@ -88,7 +88,7 @@ function build(items, opts) {
     let ahead = null;
     if (m === "US" && !g.core.fund && n > WINDOW && n <= 9) {
       const flat = Array.from({ length: n - WINDOW }, (_, i) => QG.tradingDay(QG.dayOf(mk.day), i + 1, m)), a = one(x, WINDOW, flat);
-      if (a && a.core.x.r250 <= -0.20) ahead = { day: QG.iso(flat[flat.length - 1]), score: a.score, label: a.label, net: a.net, win: a.win, p1: a.core.odds.p1, pt: a.core.odds.pt, ps: a.core.odds.ps };
+      if (a && a.core.x.y250 <= -0.20) ahead = { day: QG.iso(flat[flat.length - 1]), score: a.score, label: a.label, net: a.net, win: a.win, p1: a.core.odds.p1, pt: a.core.odds.pt, ps: a.core.odds.ps };
     }
     return { id: x.r.id, it: x.it, r: x.r, g, ahead };
   });
@@ -97,6 +97,7 @@ function build(items, opts) {
 
 const r1 = (x) => (isNum(x) ? Math.round(x * 10) / 10 : null), r2 = (x) => (isNum(x) ? Math.round(x * 100) / 100 : null);
 const r4 = (x) => (isNum(x) ? Math.round(x * 1e4) / 1e4 : null), r5 = (x) => (isNum(x) ? Math.round(x * 1e5) / 1e5 : null);
+const r7 = (x) => (isNum(x) ? Math.round(x * 1e7) / 1e7 : null);            // an average that is shown with two decimals in %: rounded only once
 const r6 = (x) => (isNum(x) ? +x.toPrecision(6) : null);
 const map = (o, f) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v)]));
 
@@ -129,7 +130,7 @@ function row(x) {
   };
   const q = QG.finish(QG.fromRow(out), { roundTrip: out.cost.rt });
   out.pts.odds = r2(q.points.odds); out.rise = map(q.rise, r2);
-  Object.assign(out.ev, { net: r5(q.net), conf: r4(q.conf), win: r4(q.win) });
+  Object.assign(out.ev, { net: r7(q.net), conf: r4(q.conf), win: r4(q.win) });
   return Object.assign({ g: q.score, v: q.label, raw: q.raw, cap: q.cap }, out);
 }
 

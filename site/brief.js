@@ -199,10 +199,15 @@
     const single = seen !== FLAT && sort === "words" && Math.abs((N.p || 0) - (N.n || 0)) < 2, stance = single ? FLAT : seen;
     if (seen !== FLAT) {
       const [p, q] = L.split(t || "").map((w) => cap(w.replace(/( \((?:key words|found by key words)\)): .*$/s, "$1").replace(/^(\d{4}-\d\d-\d\d)/, (d) => md(QG.dayOf(d))).replace(/\.$/, "")));
-      if (t) { say(`${p}${single ? ": one word alone gives no label" : ""}.`, `${q}${single ? ". One word alone is too little to call the news good or bad" : ""}.`); if (u) link.push([u, "Open the source", "Open the source"]); }
+      if (t) { say(`${p}${single ? ": one word alone gives no label" : ""}.`, `${q}${single ? ": one word alone is too little to call the news good or bad" : ""}.`); if (u) link.push([u, "Open the source", "Open the source"]); }
     } else if (parts.length) say(`Headlines and analysts give ${f1(at)} of 10 news points: too close to the middle for a label.`, `The headlines and analysts give ${f1(at)} of 10 news points: too close to the middle to call it good or bad.`);
     const F = x.filings, mk = x.market, src = mk === "HK" ? "HKEX" : "SEC", T = x.a.t, from = T[Math.max(0, T.length - 1 - 5)];
-    const next = () => { if (x.due && x.due.date) say(`Results due ${x.due.sure ? "on" : "around"} ${mdy(x.due.date)}.`, `Its next results come out ${x.due.sure ? "on" : "around"} ${mdy(x.due.date)}.`); };
+    const next = () => {                                                       // two sentences at most: the date goes into the second one when there are two already
+      if (!x.due || !x.due.date) return;
+      const on = `${x.due.sure ? "on" : "around"} ${mdy(x.due.date)}`, k = text[0].length - 1;
+      if (k < 1) return say(`Results due ${on}.`, `Its next results come out ${on}.`);
+      text[0][k] = text[0][k].replace(/\.$/, `; results due ${on}.`); text[1][k] = text[1][k].replace(/\.$/, `; its next results come out ${on}.`);
+    };
     const done = (none, tag) => ({ key: "news", stance, tags: ["news"].concat(tag ? [tag] : []), none: none && !parts.length, text: [text[0].join(" "), text[1].join(" ")], link, at });
     if (x.fund) { say("A fund files no company news; its price follows the holdings it tracks.", "A fund has no company news of its own: its price follows what it holds."); return done(false); }
     if (!F || !F.checked) { const was = F && F.asked ? [` (last checked ${F.asked})`, `; last tried ${F.asked}`] : ["", ""]; say(`${src} filings unavailable for this company${was[0]}.`, `We could not read this company's official papers (${src})${was[1]}.`); next(); return done(true); }

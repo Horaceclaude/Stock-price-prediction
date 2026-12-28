@@ -82,7 +82,9 @@
   const MOVES = /^(?:surg|soar|jump|rall|climb|gain|ris|rose|rebound|pop|plung|tumbl|slump|sink|sank|slid|drop|fall|fell|declin|crash|plummet)/i;
   function aside(t, at, w, zh) {
     const pre = t.slice(0, at).replace(/\u0000/g, "_"), post = t.slice(at + w.length).replace(/\u0000/g, "_");
-    if (zh) return zhRe("(?:获|遭|被|受)\\u0002+[^，,。；;]{0,6}$").test(pre)                                    // 2. 旭辉遭汇丰提出清盘呈请: the company is the one who acts
+    if (zh) return zhRe("(?:获|遭|被|受|收到|已收|接获|接到)\\u0002+[^，,。；;]{0,6}$").test(pre)                                    // 2. 旭辉遭汇丰提出清盘呈请: the company is the one who acts
+      || zhRe("(?:遭|被|收到|已收|接获|接到)[^，,。；;\\u0002]{0,6}\\u0002+[^，,。；;]{0,8}提(?:出|起)?的?_*$").test(pre)            //    收到汇丰提出的清盘呈请, 遭香港上海汇丰银行有限公司提出…
+      || (/^(?:抛售|拋售|沽售|沽出|减持|減持)/.test(w) && /\u0002[^，,。；;、]{0,2}$/.test(pre) && /^(?!压|壓|潮|股|盘|盤)[\u4e00-\u9fff]/.test(post))      // 4. 汇丰控股减持中国平安: it sells another company's shares
       || (/^(?:拒绝|拒絕)/.test(w) && /\u0002[^，,。；;、]{0,6}$/.test(pre));                               // 4. 苹果拒绝…: its own refusal
     return /^(?:\s+[\w'-]+){0,2}\s+by\s+(?:the\s+)?\u0002/i.test(post)                                        // 2. "sued by Google", "beaten by Tesla"
       || (MOVES.test(w) && !pre.includes("\u0002") && /[A-Z][\w.&'’-]+(?:\s+(?:[Ss]tocks?|[Ss]hares))?\s+$/.test(pre) && !/\b(?:why|its?|the|these|and)\s*(?:stocks?|shares)?\s*$/i.test(pre) && /^[^\u0002;:]{0,24}\b(?:on|after|with|via|from|following)\s+(?:[\w'’$.-]+\s+){0,2}\u0002/i.test(post))      // 3. "Cerebras stock surges on Nvidia deal"

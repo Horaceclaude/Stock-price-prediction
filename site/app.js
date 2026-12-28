@@ -197,6 +197,7 @@
   function failed(box, again) {
     box.innerHTML = `<div class="card"><h1>${L("This page could not be loaded", "This page could not be loaded")}</h1>
       ${L.p("Its data did not arrive. Check the internet connection and try again. If the site has just been updated, wait a minute first.", "Its numbers did not arrive. Check your internet connection, then try again. If that doesn't help, wait a minute: the site may be updating.")}
+      <p class="small muted">${C.lastUpdate()}</p>
       <p><button type="button" class="btn primary" data-retry>${L("Try again", "Try again")}</button></p></div>`;
     box.querySelector("[data-retry]").onclick = again;
   }
@@ -399,12 +400,13 @@
       await need("lists");
       const LS = window.LIVESCORE, G = await LS.load(["US", "HK"]);
       if (!document.body.contains(el)) return;
-      const rows = G && G.rows ? state.index.filter((x) => !x.li).map((x) => [LS.row(x.id), x]).filter(([g, x]) => g && isNum(g.g) && !C.thin(x)).sort((a, b) => (b[0].g + (b[0].raw || 0) / 1000) - (a[0].g + (a[0].raw || 0) / 1000)).slice(0, 5) : [];
+      const rows = G && G.rows ? state.index.filter((x) => !x.li).map((x) => [LS.row(x.id), x]).filter(([g, x]) => g && isNum(g.g) && !C.thin(x)).sort((a, b) => C.best(b[0]) - C.best(a[0])).slice(0, 5) : [];
+      if (!G || !G.rows) { el.innerHTML = C.gone("Quick-trade scores", "The quick-trade scores"); return; }
       if (!rows.length) { el.innerHTML = `<p class="muted small">${L("Quick-trade scores appear after the next update.", "The quick-trade scores appear after the next update.")}</p>`; return; }
       const html = `<table class="rows short"><thead><tr><th>${L("Security", "Name")}</th><th class="num">Price</th><th class="num">Score</th><th>Label</th><th><span class="sr">Watchlist</span></th></tr></thead><tbody>${rows.map(([g, x]) => `<tr class="click" data-id="${esc(x.id)}"><td class="r-n"><a href="${C.stockHref(x.id, "trade")}"><b>${esc(x.s)}</b> ${esc(x.n)}</a><div class="muted small r-sub">${subLine(x)}</div></td><td class="num r-p" data-lp="${esc(x.id)}">${priceCell(x)}</td><td class="num r-s"><b>${g.g}</b></td><td class="r-r">${LS.pill(g.v, x.m)}</td><td class="r-w">${window.WATCH.button(x.id, x.n || x.s)}</td></tr>`).join("")}</tbody></table>
         <p class="small"><a href="#/quick">${L("All quick trades, with target range and stop-loss", "See all quick trades, with target price and stop")}</a></p>`;
       fill(el, () => { el.innerHTML = html; el.style.minHeight = ""; });
-    } catch (e) { el.innerHTML = `<p class="muted small">${L("Quick-trade scores could not be loaded.", "The quick-trade scores could not be loaded.")} <a href="#/quick">Quick trades</a></p>`; }
+    } catch (e) { el.innerHTML = C.gone("Quick-trade scores", "The quick-trade scores"); }
   }
   // the whole list with its filters; only this block is drawn again when a filter changes
   function drawAll(box) {

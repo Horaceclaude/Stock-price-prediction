@@ -273,7 +273,7 @@
 
   // ------------------------------------------------------------------ the quick-trade score's list
   const SSORT = {      // [Pro, Plain], order
-    score: [["Quick-trade score (high to low)", "Quick-trade score (best first)"], (g) => g.g + g.raw / 1000 + g.ev.net / 10],
+    score: [["Quick-trade score (high to low)", "Quick-trade score (best first)"], (g) => window.PAGECORE.best(g)],
     moment: [["Entry timing (points, high to low)", "Best moment to buy (most points)"], (g) => g.pts.moment],
     strong: [["Relative strength, 12 months (high to low)", "Strongest over 12 months"], (g) => (g.f.rs == null ? -1 : g.f.rs)],
     low: [["How low (0–10, high to low)", "Lowest now"], (g) => g.lp],

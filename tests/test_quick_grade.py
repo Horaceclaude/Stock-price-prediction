@@ -272,6 +272,20 @@ def test_facts_behind_the_moment_and_the_strength(tmp_path):
     assert f["mom"] is None and f["r250"] is None                                         # less than a year of prices: strength unknown
 
 
+def test_a_years_loser_is_decided_at_the_last_full_close(tmp_path):
+    """December 28, 2026: one stock moved around -20% all day and its label jumped between Buy and Avoid. The group is the one of the last full close, as in the test"""
+    d = {k: list(v) for k, v in path(seed=11, n=300, year=0, noise=.004).items()}
+    for k in "chlo":
+        d[k][-251] = d[k][-252] = 100.0
+    for last, before, partial, want in ((79.9, 80.3, True, False), (80.3, 79.9, True, True), (79.9, 80.3, False, True), (80.3, 79.9, False, False)):
+        for k in "chlo":
+            d[k][-2], d[k][-1] = before, last
+        (f,) = call(tmp_path, ("facts", [{"d": d, "partial": partial}]))
+        assert f["r250"] == pytest.approx(last / 100 - 1) and f["y250"] == pytest.approx((before if partial else last) / 100 - 1)
+        (s,) = call(tmp_path, ("setups", [f, {"market": "US", "fund": False, "left": 3, "rs": .1, "news": NO_NEWS}]))
+        assert s["loser"] is want, (last, before, partial)
+
+
 def test_looking_ahead_at_an_unchanged_price(tmp_path):
     """facts() with P.flat: the changes over 5, 20 and 250 days as if the price stayed where it is on those trading days"""
     ahead = [day("2026-12-23"), day("2026-12-24")]
@@ -472,9 +486,10 @@ def test_the_card_says_what_a_label_is_worth(tmp_path):
     pc = lambda x, d=2: f"{x * 100:+.{d}f}%".replace("-", "−")      # noqa: E731
     g = {"score": 69, "raw": 82, "cap": 69, "gates": ["x"], "hard": [], "points": {}, "label": "Watch", "net": .00843, "usual": .0005}
     row = {"state": "yearend", "lift": None, "ev": {"st": [["market", .00836]]}, "kind": None}
-    hk, us, low, buy = js("audit", {"card": [
+    hk, us, low, buy, year = js("audit", {"card": [
         {"m": "HK", "g": g, "row": {**row, "f": {"r250": -.24}}, "sc": {"score": 39.1, "rating": "Reduce"}}, {"m": "US", "sc": {"score": 64.1, "rating": "Buy"}, "g": {**g, "score": 64, "raw": 64, "cap": None, "gates": [], "label": "Watch"}, "row": {**row, "state": "other"}},
-        {"m": "HK", "sc": {"score": 39.1, "rating": "Reduce"}, "g": {**g, "score": 40, "raw": 40, "cap": None, "gates": [], "label": "Avoid"}, "row": row}, {"m": "US", "g": {**g, "score": 72, "raw": 72, "cap": None, "gates": [], "label": "Buy"}, "row": row}]}, tmp_path)["card"]
+        {"m": "HK", "sc": {"score": 39.1, "rating": "Reduce"}, "g": {**g, "score": 40, "raw": 40, "cap": None, "gates": [], "label": "Avoid"}, "row": row}, {"m": "US", "g": {**g, "score": 72, "raw": 72, "cap": None, "gates": [], "label": "Buy"}, "row": row},
+        {"m": "US", "g": g, "row": {**row, "kind": "loser", "f": {"r250": -.24}}, "sc": {"score": 39.1, "rating": "Reduce"}}]}, tmp_path)["card"]
     assert all(x["known"] for x in (hk, us, low, buy))
     # Hong Kong: the reason for the limit first, then the record of the range, then how much of the result is the time of year
     seven = STATS["markets"]["HK"]["kinds"]["other"]["oos"]
@@ -490,7 +505,8 @@ def test_the_card_says_what_a_label_is_worth(tmp_path):
     assert abs(sum(x[0] * x[2] for x in ph.values()) / H["HK"]["Watch"]["n"] - H["HK"]["Watch"]["net"]) < 1e-6 and abs(H["HK"]["Watch"]["gross"] - H["HK"]["Watch"]["net"] - .0039) < 2e-4
     assert "Watch" in us["pill"] and "not proven" not in us["pill"]
     # two horizons: the text comes for a good quick-trade score beside a weak 1-year rating, and only then
-    assert "39/100, Reduce" in hk["two"] and "lost 24%" in hk["two"] and us["two"] == low["two"] == buy["two"] == ""
+    assert "39/100, Reduce" in hk["two"] and "bounce" not in hk["two"] and "39/100, Reduce" in year["two"] and "lost 24%" in year["two"] and "bounce" in year["two"]          # the rebound was found for the US losers of the year only
+    assert us["two"] == low["two"] == buy["two"] == ""
 
 
 # the rules of a Buy are tested as if ordinary US moments had a reliable record; whether they have one is up to the real tables
@@ -931,10 +947,17 @@ def test_the_reality_check_and_the_five_checks_say_what_was_measured(tmp_path):
     g = {"score": 75, "raw": 75, "cap": None, "label": "Buy", "hard": [], "gates": [], "plan": plan, "cost": {"roundTrip": .0005, "buy": .00025, "sell": .00025}}
     row = {"f": {"atrp": .02}, "od": {"rs": -.04}, "lift": [], "kind": "none", "state": "other", "ev": {"st": []}}
     low = {**g, "score": 65, "raw": 65, "label": "Watch", "cost": {"roundTrip": .004, "buy": .002, "sell": .002}}
-    calm, live, ran, hk, avoid = js("audit", {"card": [{"m": "US", "g": g, "row": row}, {"m": "US", "g": g, "row": {**row, "lv": {"pc": 99.6, "t": 1}}}, {"m": "US", "g": g, "row": {**row, "lv": {"pc": 99, "t": 1}}},
+    t = 1798477200                                                                                                           # December 28, 2026, 12:00 New York time
+    lv, st = lambda pc: {"pc": pc, "t": t, "s": "live"}, lambda minutes, **kw: {"today": True, "ses": "regular", "old": False, "now": 1000 * (t + 60 * minutes), **kw}      # noqa: E731
+    calm, live, ran, late, slow, ended, hk, avoid = js("audit", {"card": [{"m": "US", "g": g, "row": row}, {"m": "US", "g": g, "row": {**row, "lv": lv(99.6)}, "st": st(3)}, {"m": "US", "g": g, "row": {**row, "lv": lv(99)}, "st": st(3)},
+                                                       {"m": "US", "g": g, "row": {**row, "lv": lv(99.6)}, "st": st(45)}, {"m": "US", "g": g, "row": {**row, "lv": lv(99.6)}, "st": st(3, old=True)}, {"m": "US", "g": g, "row": {**row, "lv": lv(99.6)}, "st": st(300, ses="post")},
                                                        {"m": "HK", "g": low, "row": row}, {"m": "HK", "g": {**low, "score": 59, "label": "Avoid"}, "row": row}]}, tmp_path)["card"]
     assert [x[0] for x in calm["checks"]] == [True, None, None, None, None] and "100.50 at most" in calm["checks"][1][2]        # a quarter of a typical day of 2 above the last close
     assert live["checks"][1][0] is True and ran["checks"][1][0] is False and "too late for today" in ran["checks"][1][2] and "99.49" in ran["checks"][1][2]
+    for x in (late, slow, ended):                                                                                            # an old price is never called the price now, and gets no tick
+        assert x["checks"][1][0] is None and "now, so that is fine" not in x["checks"][1][2] and "; now" not in x["checks"][1][1]
+    assert "is from Dec 28, 2026, 12:00 New York time. It isn't the price now" in late["checks"][1][2] and "It isn't the price now" in slow["checks"][1][2] and "Trading has ended for today" in ended["checks"][1][2] and "100.50 at most" in ended["checks"][1][2]
+    assert not re.search(r"\d\.\d\d%", hk["checks"][0][2])                                                                    # the record of the market stands once, in its own box
     assert "worse" not in calm["checks"][1][2] and "0.9% worse" in hk["checks"][1][2] and M["HK"]["chased"]["t"] <= -2 < M["US"]["chased"]["t"]         # said only where it was measured
     assert "buy 24 shares at most" in calm["checks"][2][2] and "costs about 1% of your money" in calm["checks"][2][2]         # 100 dollars at risk, 4 dollars and the costs per share
     assert hk["checks"][0][0] is False and "Watch, not Buy" in hk["checks"][0][2] and "about 20% of the money in a year" in hk["checks"][4][2] and avoid["checks"] == []

@@ -215,19 +215,25 @@
     return [`Score limited to ${sc.score.toFixed(0)} (the points add up to ${sc.points.toFixed(1)}): ${why(0)}.`, `The points add up to ${sc.points.toFixed(1)}, but the score stops at ${sc.score.toFixed(0)}: ${why(1)}.`];
   }
 
+  // the order "best quick-trade score first", the same on every page: the score, then the points before a limit, then the average result
+  const best = (g) => g.g + (g.raw || 0) / 1000 + (((g.ev || {}).net) || 0) / 10;
+
   // a file of the site that could not be loaded: "data unavailable" and the time of the last full update, never "not yet".
   // updated: that time, set by app.js; a page that doesn't know it yet asks for the small file with it and fills the gap
   const lastFull = () => (API.updated ? `Last full update: ${safe(siteTime(API.updated))}.` : "The time of the last full update isn't known.");
   let asked = null;
-  function gone(what, plain, more) {
+  function lastUpdate() {
     if (!API.updated && typeof document !== "undefined") asked = asked || fetch("data/meta.json", { cache: "no-cache" }).then((x) => (x.ok ? x.json() : null)).catch(() => null).then((m) => {
       API.updated = API.updated || (m || {}).generated_utc || null; asked = null;
       document.querySelectorAll("[data-last-full]").forEach((e) => { e.textContent = lastFull(); });
     });
-    const when = `<span data-last-full>${lastFull()}</span>`;
+    return `<span data-last-full>${lastFull()}</span>`;
+  }
+  function gone(what, plain, more) {
+    const when = lastUpdate();
     return `<p class="warn-text">⚠ ${L(`${what}: data unavailable, the file could not be loaded.`, `${plain || what}: data unavailable. We couldn't load the file.`)} ${when}${more ? " " + L(...more) : ""} ${L("Reload the page to try again.", "Reload the page to try again.")}</p>`;
   }
 
-  const API = { gone, updated: null, limited, TABS, PLACE, address, stockHref, normalize, search, twin, near, thin, ago, age, siteTime, marketWarning, dayBefore, shown, rowPrice, belowStop };
+  const API = { gone, lastUpdate, best, updated: null, limited, TABS, PLACE, address, stockHref, normalize, search, twin, near, thin, ago, age, siteTime, marketWarning, dayBefore, shown, rowPrice, belowStop };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else window.PAGECORE = API;
 })();
