@@ -431,7 +431,8 @@ random draws per start where names are drawn, bought at the next open, sold by t
 - Tried for a better score, and not used: (1) weights of the five parts learned only from the years before (2017 on), with and without 7 more facts. In Hong Kong the five highest names did worse than today's in
   2020-2022 (-0.13% against +0.10% above the average stock of the day), better in 2023-2026 (+0.11% against -0.09%); in the US better in both, but within luck (t -0.6 and 1.1). (2) A waiting order below the last close: at a quarter of a typical day lower
   about 6 of 10 orders were filled, and the average trade was 0.06% to 0.16% better, in both markets and both periods; no market or label passes a test because of it.
-- Limits: only about 7 separate years, neighbors share most of their result; the site's rules were chosen with these years in view; companies that left the market are missing; no dividends, for the trades or the fund.
+- Limits: only about 7 separate years, neighbors share most of their result; the site's rules were chosen with these years in view, also the rule which kinds of moment may say Buy: the US Buys come from 6 year ends
+  that went well, so "0% lost" proves little; the news points know only official news and the market, not the headlines; companies that left the market are missing; no dividends, for the trades or the fund.
 
 ## Which signals worked, and which did not
 

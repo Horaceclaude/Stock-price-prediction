@@ -699,7 +699,8 @@ def people(D, R, X, sc, cost, first=2020, who=None):
     at the next open, once a week, and sells by the plan (target, stop, 5th close). Everything is put back in each week. sc: the score as
     the page would have shown it (unseen years, held at 69 where the kind of moment has not earned the Buy label). Names from the list
     "60 or more" are drawn at random (seed = the start date and the person), because nobody can buy them all: DRAWS people per start. The
-    fund that follows the index is held for the same days, with no trading; no dividends on either side. who: also returns that row's people."""
+    fund that follows the index is held for the same days, with no trading; no dividends on either side. Hindsight that stays: the points and the rule
+    which kinds of moment may say Buy were made after looking at these years. who: also returns that row's people."""
     m, T, C, s, ok = D["m"], D["T"], D["c"], np.floor(sc + .5), np.isfinite(R) & np.isfinite(sc) & (D["S"] | D["E"])
     N, O1, days = R - cost, lead(D["o"], 1), len(T)
     ix = list(D["ids"]).index("US:SPY" if m == "US" else "HK:2800")
@@ -741,7 +742,7 @@ def people(D, R, X, sc, cost, first=2020, who=None):
     rows = [row("list1", one(WATCH, 1), one(WATCH, 1, Y=R)), row("list1x2", one(WATCH, 1, borrow=2)), row("list5", one(WATCH, 5), one(WATCH, 5, Y=R)), row("best5", one(0, 5, best=True), one(0, 5, best=True, Y=R)),
             row("buy5", one(BUY, 5, best=True)), row("buy5fund", one(BUY, 5, best=True, idle=True)), row("fund", np.c_[fund, np.ones(len(fund))])]
     day = lambda i: str(np.datetime64(int(T[i]), "D"))
-    return {"n": len(starts) * DRAWS, "starts": len(starts), "best5_lead": [round(float(lead5[0]), 5), round(float(lead5[1]), 2)], "from": day(starts[0] + 1), "to": day(starts[-1] + PEOPLE), "loan": LOAN, "rows": rows}
+    return {"n": len(starts) * DRAWS, "starts": len(starts), "best5_lead": [round(float(lead5[0]), 5), round(float(lead5[1]), 2)], "from": day(starts[0] + 1), "last": day(starts[-1] + 1), "to": day(starts[-1] + PEOPLE), "loan": LOAN, "rows": rows}
 
 
 def chased(D, R, sc, cost, late):
