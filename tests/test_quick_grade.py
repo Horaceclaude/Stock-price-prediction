@@ -897,3 +897,13 @@ def test_trading_days_to_the_results_leave_out_holidays(tmp_path):
     assert got == [5, 5, 22, 0, 22, None, None]
     from engine.data import prices as PX
     assert [PX.trading_days(dt.date(2026, 12, 24), dt.date(2027, 1, 28), "US"), PX.trading_days(dt.date(2026, 12, 24), dt.date(2027, 1, 4), "HK"), PX.trading_days(dt.date(2026, 12, 24), dt.date(2026, 12, 25), "US")] == [22, 5, 0]
+
+
+def test_older_files_get_the_news_volume_of_zero_back():
+    """The live job works with the code it started with for up to 6 hours: without this its V = 0 stayed "not known"."""
+    code = """
+      const LS = require(process.argv[1]), eq = (q) => ({ v: 'Avoid', g: 50, nw: { eq: q } });
+      const g = { rows: { a: eq({ at: 'T1', v: 2, last: 2, month: 30 }), b: eq({ at: 'T1', month: 9 }), c: eq({ at: 'T1' }), d: eq({ at: 'T2', month: 9 }), e: eq({ month: 9 }) } };
+      LS._set(g); console.log(JSON.stringify(Object.values(LS.closing().rows).map((x) => [x.nw.eq.v ?? null, x.nw.eq.last ?? null])));"""
+    out = subprocess.run([NODE, "-e", code, str(ROOT / "site" / "livescore.js")], capture_output=True, text=True, check=True)
+    assert json.loads(out.stdout) == [[2, 2], [0, 0], [None, None], [None, None], [None, None]]

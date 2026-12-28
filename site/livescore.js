@@ -26,6 +26,10 @@
   // files from before December 28, 2026 call a Watch without a tested gain "No tested gain after costs"
   function named(g) {
     for (const x of Object.values((g || {}).rows || {})) if (x.v === QG.UNPROVEN) x.v = "Watch";
+    // files from before December 28, 2026 left out V = 0 (no story in 24 hours). Certain where stories of the 30 days are counted and the same
+    // reading gave other names a V (the same rule as in scripts/news_log.py)
+    const E = Object.values((g || {}).rows || {}).map((x) => (x.nw || {}).eq).filter((e) => e && e.at), read = new Set(E.filter((e) => e.v > 0).map((e) => e.at));
+    for (const e of E) if (read.has(e.at) && e.month > 0 && e.v === undefined && e.last === undefined) e.v = e.last = 0;
     for (const z of Object.values((g || {}).snaps || {})) if (z && z.counts && z.counts[QG.UNPROVEN]) { z.counts.Watch = (z.counts.Watch || 0) + z.counts[QG.UNPROVEN]; delete z.counts[QG.UNPROVEN]; }
     return g;
   }
