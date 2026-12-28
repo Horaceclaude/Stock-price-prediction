@@ -488,7 +488,10 @@ def check_hk_prices(http: Http, bundles: list[dict], today: date | None = None, 
         rows = {d: q[code] for d, q in quotes.items() if code in q}
         # an old day counts only when both sources show the same close: after a share split the archive has another scale
         rows.update({d: o for d, q in past.items() if (o := q.get(code)) and o["c"] and (t := pd.Timestamp(d)) in px.index and abs(px.loc[t, "close"] / o["c"] - 1) < 0.002})
-        b["prices"], info = repair_from_exchange(b["prices"], rows)
+        b["prices"], info = repair_from_exchange(px, rows)
+        last = b["prices"].index[-1]
+        if last not in px.index or b["prices"].loc[last, "close"] != px.loc[last, "close"]:
+            b["meta"]["price_source"] = "Hong Kong stock exchange (HKEX)"          # the page names where its closing price comes from
         for k in ("equal", "corrected", "added"):
             out[k] += info[k]
         if info["unclear"]:

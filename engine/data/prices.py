@@ -25,6 +25,9 @@ EARLIER = {"HK": 4, "US": 3}            # hours earlier on a half day (Hong Kong
 HK_INDEXES = {"^HSI", "^VHSI", "^HSCE", "^HSTECH"}
 
 
+SOURCE = "Yahoo Finance"                # where every daily price comes from (price_history); what the exchange's own file replaces is noted by check_hk_prices
+
+
 def symbol_market(symbol: str) -> str | None:
     """HK or US for a Yahoo symbol; None for a currency (traded around the clock)."""
     s = str(symbol or "").upper()

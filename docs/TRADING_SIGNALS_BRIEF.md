@@ -10,9 +10,9 @@ words. It changes no score and no rating; the scores above it are worked out els
 |---|---|---|
 | 1 Moving averages | `prices/<name>.json`: daily closes, splits and dividends taken into account; today's bar from the live prices | MA5 with MA20, MA10 with MA60, MA50 with MA200. All pairs up = Bullish, all down = Bearish. Two of three: only with a cross that way in the last 5 trading days. Else Neutral |
 | 2 Bollinger Bands (20, 2) and RSI(12) | the same closes | Above the upper band and RSI above 70 = Bearish. Below the lower band, RSI below 30 today or the day before, and rising = Bullish. Else Neutral |
-| 3 Volume (a stand-in for order flow) | the last **full** day in `prices/<name>.json` (today's volume is not complete, so it is never used) | Money flow CMF-20 from +0.05 = Bullish, to -0.05 = Bearish. Neutral when volume is under 0.7 of its 20-day average or the share is hardly traded |
-| 4 Key levels | real traded lows and highs of 10, 20, 60 and 250 days; the target and stop-loss of the quick-trade score | Above every high of 60 days = Bullish; below every low (dividends taken off) = Bearish. Else Neutral |
-| 5 Official papers and news | `filings.json` (SEC, HKEXnews), last 5 trading days; the news part of the quick-trade score | Follows the news part: below 5 points = Bearish, above = Bullish, 5 = Neutral |
+| 3 Volume (a stand-in for order flow) | the last **full** day in `prices/<name>.json` against the 20 days before it. Today's volume is not complete, so it is not used while the market trades. A half day is only shown, never compared: the last full day before it counts | Money flow CMF-20 from +0.05 = Bullish, to -0.05 = Bearish. Neutral when volume is under 0.7 of its 20-day average or the share is hardly traded |
+| 4 Key levels | real traded lows and highs of the last 10, 20 and 60 trading days and of the last 365 days (a newer listing: of all its days); the target and stop-loss of the quick-trade score | Above every high of the 60 days before = Bullish; below every low (dividends taken off) = Bearish. Else Neutral |
+| 5 Official papers and news | `filings.json` (SEC, HKEXnews), last 5 trading days; the news points of the quick-trade score, without the point it takes off for a results date | From 6.5 of 10 points = Bullish, up to 3.5 = Bearish, else Neutral. One single word gives no label |
 
 CMF = sum over 20 days of `((close - low) - (high - close)) / (high - low) x volume`, divided by the sum of the volume.
 %B = `(close - lower band) / (upper band - lower band)`. RSI uses Wilder's smoothing.

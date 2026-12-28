@@ -443,6 +443,20 @@ def test_older_files_still_show_a_watch():
     assert "Watch</span>" in hk and "Hong Kong: lost 0.20% after costs" in hk and "after costs" not in us + low and OLD_WORD not in hk
 
 
+def test_where_no_score_earns_a_buy_the_reason_is_not_the_number(tmp_path):
+    """Hong Kong, Dec 24, 2026: "it scores 67; at least 70 is needed", but 70 would not have been a Buy there either. The text follows the evidence table."""
+    c = {"moment": 17.0, "strength": 17.5, "news": 5.0, "safety": 13.0, "gross": .0035, "se": .001, "usual": None, "gain": [.52 - 4 * q for q in GRID], "up": .08, "hard": [], "gates": []}
+    cost = {"roundTrip": .001}
+    us, hk, watch, unnamed, limited = call(tmp_path, ("finish", [{**c, "no": [], "m": "US"}, cost]), ("finish", [{**c, "no": ["Buy", "Watch"], "m": "HK"}, cost]), ("finish", [{**c, "no": ["Watch"], "m": "HK"}, cost]),
+                                           ("finish", [{**c, "no": ["Buy"]}, cost]), ("finish", [{**c, "no": ["Buy", "Watch"], "m": "HK", "gates": ["x"], "moment": 26.0}, cost]))
+    assert 60 <= us["score"] < 70 and hk["points"] == us["points"] and hk["score"] == us["score"] and hk["label"] != "Buy" and us["label"] == "Watch"
+    assert "at least 70 is needed" in us["gates"][0] and "at least 70 is needed" in watch["gates"][0]
+    assert len(hk["gates"]) == 1 and "70" not in hk["gates"][0]
+    assert f"it scores {hk['raw']}, but in Hong Kong no score gives a Buy for now: past trades with high scores made no reliable gain after costs" in hk["gates"][0]
+    assert "no score earns a Buy label in Hong Kong at present" in hk["gates"][0] and "in this market no score gives a Buy" in unnamed["gates"][0]
+    assert limited["gates"] == ["x"]                                                             # a broken Buy condition stays the reason
+
+
 def test_the_card_says_what_a_label_is_worth(tmp_path):
     H = {m: {x["label"]: x for x in STATS["markets"][m]["test_oos"]} for m in ("US", "HK")}
     pc = lambda x, d=2: f"{x * 100:+.{d}f}%".replace("-", "−")      # noqa: E731

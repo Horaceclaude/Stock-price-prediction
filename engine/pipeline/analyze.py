@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from .. import config
-from ..data.prices import close_before, trading_days
+from ..data.prices import SOURCE, close_before, trading_days
 from ..equations import combine as C
 from ..equations import factors as FA
 from ..equations import quality as Q
@@ -265,7 +265,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     etp, stamp = MS.cost_flags(meta)
     out = {"id": meta["id"], "symbol": meta["symbol"], "yahoo": meta.get("yahoo"), "name": meta.get("name"), "market": meta["market"],
            "currency": meta.get("price_currency") or meta.get("trading_currency"), "price": price,
-           "price_date": str(px.index[-1].date()), "prev_close": close_before(px, meta["market"]), "board_lot": int(meta.get("board_lot") or 1),
+           "price_date": str(px.index[-1].date()), "price_source": meta.get("price_source") or SOURCE, "prev_close": close_before(px, meta["market"]), "board_lot": int(meta.get("board_lot") or 1),
            "stale_days": int(meta.get("stale_days") or 0), "is_etf": is_etf,
            # the step its last 40 days' prices actually use (site/metrics.js shows prices to that many decimals)
            "price_step": MS.observed_step(px[["open", "high", "low", "close"]].iloc[-40:].to_numpy(float).ravel(),

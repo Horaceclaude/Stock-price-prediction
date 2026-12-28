@@ -25,6 +25,7 @@ if (mode === "indicators") {
                               return Math.sqrt(t.reduce((a, b) => a + (b - m) ** 2, 0) / n); })() };
 } else if (mode === "chartdata") {
   global.window = global.window || {};
+  global.window.IND = IND;
   require(path.join(__dirname, "../../site/chart.js"));
   const PC = global.window.PCHART;
   out = { weekly: PC.weeklyFrom(d.daily), ranges: {}, ref: {} };
@@ -38,6 +39,9 @@ if (mode === "indicators") {
     const s = PC.series(rg, d.P, d.I);
     out.ref[rg] = { ref: PC.refClose(s, d.P, s.all, s.bars, s.all.indexOf(s.bars[0]), d.I), n: s.bars.length, first: s.bars[0].t };
   }
+  out.vwap = (d.live || []).map((I) => PC.vwapOf(PC.series("5D", d.P, I).bars, Infinity));
+  // the line under the chart: { 1D, 5D, 1M } for each set of 5-minute bars
+  out.measured = (d.live || []).map((I) => Object.fromEntries(["1D", "5D", "1M"].map((rg) => { const s = PC.series(rg, d.P, I), q = PC.measured(s, d.P, s.intraday ? s.bars : s.all.filter((b) => b.time >= s.from)); return [rg, { c: q.c, hi: q.hi, lo: q.lo, x: q.x && q.x.c }]; })));
 } else if (mode === "stars") {
   global.window = global.window || {};
   require(path.join(__dirname, "../../site/simple.js"));

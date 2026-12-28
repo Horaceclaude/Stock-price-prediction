@@ -554,18 +554,19 @@
   };
   const P = (r, x) => pxf(r, window.METRICS.snap(x, window.METRICS.step(r)));
   function priceHTML(r, p) {
-    const hk = r.market === "HK", k = KIND[p.kind], x = p.extra, when = p.kind === "close" || (p.kind === "last" && !p.at) ? longDay(p.date) : p.kind === "prov" ? longDay(p.date) : esc(p.at);
+    const hk = r.market === "HK", k = KIND[p.kind], x = p.extra, apart = !!(x && x.source && x.source !== p.source), when = p.kind === "close" || (p.kind === "last" && !p.at) ? longDay(p.date) : p.kind === "prov" ? longDay(p.date) : esc(p.at);
     const upd = hk ? "16:40 HKT, on a half day 12:40" : "16:25 New York time, on a half day 13:25";
     const hh = (window.CALENDAR && window.CALENDAR.half(r.price_date, r.market)) ? (hk ? "12:08–12:10" : "13:00") : hk ? "16:08–16:10" : "16:00";       // on a half day the auction comes earlier
     const auction = hk ? [`closing auction, ends ${hh} HKT`, `set in the closing auction, which ends ${hh} Hong Kong time`] : [`closing auction, ${hh} New York time`, `set in the closing auction at ${hh} New York time`];
     return `<div class="px"><b class="px-now">${P(r, p.price)}</b> <b class="px-ch">${change(p.ch)}</b></div>
       <div class="small muted">${two(k)} · ${when}${p.source ? ` · Source: ${esc(p.source)}` : ""}</div>
-      ${x ? `<div class="small">${two(KIND[x.kind])}: <b>${P(r, x.price)}</b> ${change(x.ch)} <span class="muted">${esc(x.at)}</span></div>` : ""}
+      ${x ? `<div class="small">${two(KIND[x.kind])}: <b>${P(r, x.price)}</b> ${change(x.ch)} <span class="muted">${esc(x.at)}${apart ? ` · Source: ${esc(x.source)}` : ""}</span></div>` : ""}
       ${r.stale_days > 1 ? `<div class="small flag">${L(`price ${r.stale_days} days old`, `this price is ${r.stale_days} days old`)}</div>` : ""}
       <details class="small px-more"><summary>ⓘ ${L("About this price", "About this price")}</summary>
         ${L.p(`Official close of ${esc(longDay(r.price_date))}: ${P(r, r.price)} (${auction[0]}). The change is measured against the previous trading day's close${x ? `, that of the ${x.kind === "pre" ? "pre-market" : "after-hours"} price against the close shown above it` : ""}.`,
           `The official closing price of ${esc(longDay(r.price_date))} is ${P(r, r.price)}, ${auction[1]}. The change is since the closing price of the trading day before${x ? `; for the price ${x.kind === "pre" ? "before the opening" : "after the closing"} it is since the closing price above it` : ""}.`)}
-        ${p.source ? L.p(`Source: ${esc(p.source)}${p.readAt ? `; last read at ${esc(p.readAt)}` : ""}.`, `The price comes from ${esc(p.source)}${p.readAt ? `; this site last read it at ${esc(p.readAt)}` : ""}.`) : ""}
+        ${p.source ? L.p(`Source: ${esc(p.source)}${p.readAt && !apart ? `; last read at ${esc(p.readAt)}` : ""}.`, `The price comes from ${esc(p.source)}${p.readAt && !apart ? `; this site last read it at ${esc(p.readAt)}` : ""}.`) : ""}
+        ${apart ? L.p(`Source of the ${x.kind === "pre" ? "pre-market" : "after-hours"} price: ${esc(x.source)}${p.readAt ? `; last read at ${esc(p.readAt)}` : ""}.`, `The price ${x.kind === "pre" ? "before the opening" : "after the closing"} comes from ${esc(x.source)}${p.readAt ? `; this site last read it at ${esc(p.readAt)}` : ""}.`) : ""}
         ${L.p(`Live quotes are delayed${hk ? " by at least 15 minutes" : ""}. The quick-trade score is recalculated with every price update in trading hours; the other ratings use official closing prices, recalculated by the full update after each close (${upd}).`,
           `Live prices are a little late${hk ? " (at least 15 minutes)" : ""}. The quick-trade score is worked out again with every price update in trading hours; the other ratings use official closing prices, and the full update after each day's close (${upd}) works them out again.`)}
         <div id="price-check"></div></details>`;
@@ -731,7 +732,9 @@
     async function draw(fresh) {
       const kept = fresh === "kept", q = LV ? await LV.quote(r, fresh) : null, h = LV ? await health(r.market, kept ? fresh : false) : null, ses = LV ? LV.session(r.market) : null;
       if (!alive()) return;
-      const p = C.shown(r, q, h, prev, ses), hero = $("hero-price"), open = !!(hero.querySelector("details") || {}).open, x = p.extra, html = priceHTML(r, p), all = html + JSON.stringify([p.warn, h && h.note]);
+      const p = C.shown(r, q, h, prev, ses);
+      if (LV && p.kind === "close" && !p.source) { p.source = await LV.closeSource(r); if (!alive()) return; }
+      const hero = $("hero-price"), open = !!(hero.querySelector("details") || {}).open, x = p.extra, html = priceHTML(r, p), all = html + JSON.stringify([p.warn, h && h.note]);
       if (kept && all === shownHTML) return;
       shownHTML = all;
       hero.innerHTML = html;

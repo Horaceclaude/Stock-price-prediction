@@ -623,7 +623,7 @@
 
   // ------------------------------------------------------------------ the score, with costs (default or the reader's)
   // c: { moment, strength, news, safety (points), gross, se, usual ([average, standard error] with an ordinary week's odds, or null),
-  //      gain (curve), up, hard[], danger[], gates[], no: words this market's scores have not earned }
+  //      gain (curve), up, hard[], danger[], gates[], no: words this market's scores have not earned, m: the market (or not given) }
   function finish(c, cost) {
     const net = c.gross - cost.roundTrip, sure = (g, se) => (se > 0 ? Phi((g - cost.roundTrip) / se) : g > cost.roundTrip ? 1 : 0);
     const now = sure(c.gross, c.se), usual = c.usual ? sure(c.usual[0], c.usual[1]) : 1, conf = Math.min(now, usual), win = curveAt(CURVE, c.gain, Math.max(0, cost.roundTrip));
@@ -642,7 +642,12 @@
     let score = raw, cap = null;
     const most = hard.length ? CAP_HARD : danger.length ? CAP_NEWS : gates.length ? CAP_GATE : 100;
     if (score > most) { score = most; cap = most; }
-    if (!hard.length && score < BUY && !cap) gates.unshift(J(`score ${raw}: at least ${BUY} is required`, `it scores ${raw}; at least ${BUY} is needed`));
+    if (!hard.length && score < BUY && !cap) {
+      // where the scores have not earned the word Buy (unearned), 70 would not be enough either: that is the reason, not the number
+      const there = c.m === "HK" ? "in Hong Kong" : c.m === "US" ? "in the US" : "in this market";
+      gates.unshift((c.no || []).includes("Buy") ? J(`score ${raw}; no score earns a Buy label ${there} at present: past trades with high scores returned no reliable gain after costs`, `it scores ${raw}, but ${there} no score gives a Buy for now: past trades with high scores made no reliable gain after costs`)
+        : J(`score ${raw}: at least ${BUY} is required`, `it scores ${raw}; at least ${BUY} is needed`));
+    }
     // usual: the average result after costs in an ordinary week (at the turn of the year only)
     return { score, raw, sum, cap, label: label(score, c.no), points, rise: odds, net, conf, seasonal: !!c.usual && usual < now, usual: c.usual ? c.usual[0] - cost.roundTrip : null, plain: c.usual && isNum(c.usual[2]) ? c.usual[2] - cost.roundTrip : null, win, hard, gates };
   }
@@ -652,11 +657,11 @@
     const c = core(r, P, ctx);
     if (!c) return null;
     const cost = costs(r, fees);
-    return Object.assign({ id: r.id, core: c, plan: c.plan, cost }, finish({ moment: c.moment.score, strength: c.strength.score, news: c.news.score, safety: c.safety.score, gross: c.ev.gross, se: c.ev.se, usual: c.ev.usual, gain: c.odds.gain, up: c.odds.up, hard: c.hard, danger: c.danger, gates: c.gates, no: c.no }, cost));
+    return Object.assign({ id: r.id, core: c, plan: c.plan, cost }, finish({ moment: c.moment.score, strength: c.strength.score, news: c.news.score, safety: c.safety.score, gross: c.ev.gross, se: c.ev.se, usual: c.ev.usual, gain: c.odds.gain, up: c.odds.up, hard: c.hard, danger: c.danger, gates: c.gates, no: c.no, m: r.market }, cost));
   }
 
   // the numbers finish() needs, from a row of quick_grades.json
-  const fromRow = (row) => ({ moment: row.pts.moment, strength: row.pts.strength, news: row.pts.news, safety: row.pts.safety, gross: row.ev.g, se: row.ev.se, usual: row.ev.u || null, gain: row.od.gain, up: row.od.up, hard: row.hard || [], danger: row.danger || [], gates: row.gates || [], no: row.no || [] });
+  const fromRow = (row) => ({ moment: row.pts.moment, strength: row.pts.strength, news: row.pts.news, safety: row.pts.safety, gross: row.ev.g, se: row.ev.se, usual: row.ev.u || null, gain: row.od.gain, up: row.od.up, hard: row.hard || [], danger: row.danger || [], gates: row.gates || [], no: row.no || [], m: row.m });
 
   // does a market's short-term model (Eq 90) pass its own test? q: quick.json "quick"[market] (horizon weights and the
   // out-of-sample test of buying its top 10% against the average share). Passes when the weighted average of the z-scores of

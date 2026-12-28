@@ -160,6 +160,11 @@ def test_nightly_check_of_hong_kong_prices(monkeypatch):
     assert out["days"] == ["2026-12-21", "2026-12-22"] and out["added"] == 1 and out["repaired"] == ["HK:2822"]
     assert all(d.weekday() < 5 for d in asked) and len(b[0]["prices"]) == 3 and b[1]["prices"] is px
     assert asked[0] == date(2026, 12, 22) and asked == sorted(asked, reverse=True)           # the newest day first
+    # the page names where its closing price comes from: the price source, unless the exchange's file gave the last day
+    assert "price_source" not in b[0]["meta"] and "price_source" not in b[1]["meta"]         # only an earlier day was added
+    late = [{"meta": {"id": "HK:2822", "market": "HK", "hk_code": 2822}, "prices": px.iloc[:1]}]
+    COL.check_hk_prices(None, late, today=date(2026, 12, 22), days=5)
+    assert late[0]["prices"]["close"].iloc[-1] == 12.98 and late[0]["meta"]["price_source"] == "Hong Kong stock exchange (HKEX)"
     # a site that hangs costs a limited time: after the budget no further day is asked for
     asked.clear()
     assert COL.check_hk_prices(None, b, today=date(2026, 12, 22), days=5, budget=-1)["days"] == [] and not asked
