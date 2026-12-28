@@ -255,7 +255,7 @@ def test_the_lesson_about_scores_shows_the_published_score_and_its_sum(out):
         for w in (0, 1):
             t = les(out[i], "score", w)
             assert f"= {s:.2f}, rounded {row['raw']}." in t and f"{row['g']} of 100: {lab}" in t and ("A limit applies: %s at most" % row["cap"] in t) == bool(row["cap"])
-            assert re.search(rf"score is {row['g']}, and the label is {lab}(?: \((?:US|Hong Kong): (?:too few past trades|[^)]*after costs)\))?\.|Score {row['g']}, label {lab}(?: \((?:US|Hong Kong): (?:too few past trades|[^)]*after costs)\))?\.", t)
+            assert re.search(rf"score is {row['g']}, and the label is {lab}(?: \((?:too few past trades|not proven) in (?:the US|Hong Kong)\))?\.|Score {row['g']}, label {lab}(?: \((?:too few past trades|not proven) in (?:the US|Hong Kong)\))?\.", t)
             assert "must be earned in each market's own test" in t
             assert f"{REC[i]['scorecard']['score']:.0f} of 100: {REC[i]['scorecard']['rating']}" in t
     assert None in caps and len(caps) >= 2

@@ -219,12 +219,11 @@
     const c = p / lv.pc - 1, old = LV.day(lv.t, m) !== d.day;
     return `<div class="small nw"><span class="${c > 0 ? "pos" : c < 0 ? "neg" : ""}"${L.attr("title", "Change since the last close", "Change since the last closing price")}>${pct(c, 1, true)}</span> <span class="muted">${old ? dayText(LV.day(lv.t, m)) + " " : ""}${hm(minuteOf(lv.t, m))}</span></div>`;
   }
-  // the label in a list, m: the market. Where past trades with such scores made no money after costs, the warning stands under every Watch
+  // the label in a list, m: the market. What such scores were worth in the past stands once above the list (QTUI.recordPanel), and in the title
   const PILL = { Buy: "pill-total", Watch: "pill-warn", Avoid: "pill-na" };
   const warn = (m) => QG.warning((((G || {}).history || {}).markets || {})[m], m === "HK" ? "Hong Kong" : "US");
   const warnText = (v, m) => (v === "Watch" && m && (warn(m) || [])[0]) || "";      // the same words for a sentence; "" without
-  const warnHTML = (v, m) => { const w = v === "Watch" && m ? warn(m) : null; return w ? `<div class="small warn-t rec"${L.attr("title", ...L.split(w[1]))}>${esc(w[0])}</div>` : ""; };
-  const pill = (v, m) => `<span class="pill ${PILL[v] || "pill-na"}">${esc(v)}</span>${warnHTML(v, m)}`;
+  const pill = (v, m) => { const w = v === "Watch" && m ? warn(m) : null; return `<span class="pill ${PILL[v] || "pill-na"}"${w ? L.attr("title", ...L.split(w[1])) : ""}>${esc(v)}</span>`; };
   const markHTML = (x) => `<span class="tag${x[0] ? " " + x[0] : ""}"${L.attr("title", x[3], x[4])}>${L(x[1], x[2])}</span>`;
 
   // ------------------------------------------------------------------ today's scores: a small chart, a line for the list, a table
@@ -268,7 +267,7 @@
   function listHTML(lv, m, no) {
     const word = (v) => QG.label(v, no), rows = lv.hi.map(([t, v], i) => [t, v, i ? lv.hi[i - 1][1] : lv.cl]).reverse();
     const told = [lv.cl, ...lv.hi.map((x) => x[1])].some((v) => word(v) === "Watch") && warnText("Watch", m);      // once above the table, for every Watch in it
-    return `${told ? `<p class="small warn-t rec">Watch in ${esc(told)}</p>` : ""}<div style="overflow:auto"><table class="small ls-list"><thead><tr><th>${L("Time", "Time")} (${LV.CITY[m]})</th><th class="num">${L("Score", "Score")}</th><th class="num">${L("Change", "Change")}</th><th>${L("Label", "Label")}</th></tr></thead><tbody>
+    return `${told ? `<p class="small muted">${L(`Watch: ${esc(told)}.`, `“Watch” is ${esc(told)}.`)}</p>` : ""}<div style="overflow:auto"><table class="small ls-list"><thead><tr><th>${L("Time", "Time")} (${LV.CITY[m]})</th><th class="num">${L("Score", "Score")}</th><th class="num">${L("Change", "Change")}</th><th>${L("Label", "Label")}</th></tr></thead><tbody>
       ${rows.map(([t, v, p]) => `<tr><td>${hm(t)}</td><td class="num">${v}</td><td class="num">${v === p ? "0" : sg(v - p)}</td><td>${word(v)}${word(v) !== word(p) ? ` <span class="tag">${L(`was ${word(p)}`, `was ${word(p)}`)}</span>` : ""}</td></tr>`).join("")}
       <tr><td>${L("last close", "last closing price")}</td><td class="num">${lv.cl}</td><td></td><td>${word(lv.cl)}</td></tr></tbody></table></div>`;
   }
@@ -347,15 +346,15 @@
       if (no.length) out.push(`<div class="ls-note bad">${L(`<b>${n}: no longer a Buy (${no.length}):</b> ${list(no, f, 12)}.`, `<b>${n}: stopped being a Buy today (${no.length}):</b> ${list(no, f, 12)}.`)}</div>`);
       const was = (g) => QG.label(g.lv.cl), is = (g) => QG.label(g.g);
       const up = E.filter(([, g]) => is(g) === "Watch" && was(g) === "Avoid").sort((a, b) => b[1].g - a[1].g), down = E.filter(([, g]) => is(g) === "Avoid" && was(g) === "Watch").length, low = E.filter(([, g]) => g.lv.lo && g.lv.lo[1] && g.lv.s !== "off").sort((a, b) => b[1].lv.lo[0] - a[1].lv.lo[0]);
-      const g1 = ([id, g]) => `${name(id)} ${g.g}`, bits = [], told = warnText("Watch", m), say = told ? ` (Watch in ${esc(told)})` : "";
+      const g1 = ([id, g]) => `${name(id)} ${g.g}`, bits = [];
       if (!yes.length && !no.length && m === "US") bits.push(pair("no Buy has appeared or disappeared today", "nothing has become a Buy today, and nothing has stopped being one"));
-      bits.push(pair(`Watch: ${up.length} new since the last close${up.length ? ` (${list(up, g1, 5)})` : ""}, ${down} dropped to Avoid${say}`, `${up.length} moved up to Watch since the last closing price${up.length ? ` (${list(up, g1, 5)})` : ""}, and ${down} dropped from Watch to Avoid${say}`));
+      bits.push(pair(`Watch: ${up.length} new since the last close${up.length ? ` (${list(up, g1, 5)})` : ""}, ${down} dropped to Avoid`, `${up.length} moved up to Watch since the last closing price${up.length ? ` (${list(up, g1, 5)})` : ""}, and ${down} dropped from Watch to Avoid`));
       bits.push(low.length ? pair(`${low.length} fell to a low level today: ${list(low, ([id, g]) => `${name(id)} (${hm(g.lv.lo[0])}, score ${g.g})`, 6)}`, `the price of ${low.length} fell to a low level today: ${list(low, ([id, g]) => `${name(id)} (${hm(g.lv.lo[0])}, score ${g.g})`, 6)}`) : pair("no new low price levels today", "no price has newly fallen to a low level today"));
       out.push(`<p class="small">${L(`<b>${n} today:</b> ${bits.map((x) => x[0]).join("; ")}.`, `<b>${n} today:</b> ${bits.map((x) => x[1]).join("; ")}.`)}</p>`);
       for (const [k, a, b] of [["lunch", "Hong Kong lunch-break update", "Update at Hong Kong's lunch break"], ["noon", "New York noon update", "Update at noon in New York"]]) {
         const z = (d.snaps || {})[k];
         if (!z) continue;
-        const q = QG.LABELS.map((k) => `${z.counts[k] || 0} ${k}${k === "Watch" && told ? ` (${esc(told)})` : ""}`).join(", "), top = z.top.slice(0, 5).map(([id, v]) => `${name(id)} ${v}`).join(", "), when = `${hm(z.min)} ${c}`, upto = z.asof ? hm(minuteOf(z.asof, m)) : "–";
+        const q = QG.LABELS.map((k) => `${z.counts[k] || 0} ${k}`).join(", "), top = z.top.slice(0, 5).map(([id, v]) => `${name(id)} ${v}`).join(", "), when = `${hm(z.min)} ${c}`, upto = z.asof ? hm(minuteOf(z.asof, m)) : "–";
         out.push(`<p class="small">${L(`<b>${a}</b> (${when}, prices up to ${upto}): ${q}; ${z.moved} labels changed since the last close. Highest: ${top}.`, `<b>${b}</b> (${when}, with prices up to ${upto}): ${q}; ${z.moved} labels had changed since the last closing price. The highest: ${top}.`)}</p>`);
       }
     }

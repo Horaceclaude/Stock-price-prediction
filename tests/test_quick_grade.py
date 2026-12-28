@@ -14,6 +14,7 @@ import datetime as dt
 import importlib.util
 import json
 import math
+import re
 import subprocess
 from pathlib import Path
 from statistics import NormalDist
@@ -424,11 +425,11 @@ def test_each_market_must_earn_a_buy_and_a_weak_watch_says_so(tmp_path):
     c = {"moment": 26.0, "strength": 17.5, "news": 5.0, "safety": 13.0, "gross": .0035, "se": .001, "usual": None, "gain": [.52 - 4 * q for q in GRID], "up": .08, "hard": [], "gates": []}
     a, b = call(tmp_path, ("finish", [c, {"roundTrip": .001}]), ("finish", [{**c, "no": ["Buy", "Watch"]}, {"roundTrip": .001}]))
     assert a["label"] == "Buy" and b["label"] == "Watch" and {**a, "label": 0} == {**b, "label": 0}
-    # the warning: the numbers of the market's own table, none where Watch is earned
+    # the note: "not proven" with the numbers of the market's own table behind it, none where Watch is earned
     hk, us, flat, few, none = call(tmp_path, *[("warning", [s, "Hong Kong"]) for s in ("@HK", "@US", {"last": "2026-12-22", "test_oos": [t("Watch", 5000, -.00001)]}, {"test_oos": [t("Watch", 200, .01)]}, None)])
     w = next(x for x in STATS["markets"]["HK"]["test_oos"] if x["label"] == "Watch")
-    assert w["net"] < 0 and hk[0] == f"Hong Kong: lost {-100 * w['net']:.2f}% after costs" and hk[0].endswith("lost 0.20% after costs") and f"{w['n']:,} trades, 2020–2026" in hk[1] and us is None
-    assert flat[0] == "Hong Kong: no gain after costs" and few[0] == none[0] == "Hong Kong: too few past trades"
+    assert w["net"] < 0 and hk[0] == "not proven in Hong Kong" and f"lost {-100 * w['net']:.2f}%" in hk[1] and f"{w['n']:,} trades, 2020–2026" in hk[1] and us is None
+    assert flat[0] == "not proven in Hong Kong" and "made nothing" in flat[1] and few[0] == none[0] == "too few past trades in Hong Kong"
     assert call(tmp_path, ("monotonic", [[{"score": 75, "label": "Watch"}, {"score": 69, "label": "Watch"}, {"score": 40, "label": "Avoid"}]]), ("monotonic", [[{"score": 69, "label": "Avoid"}, {"score": 62, "label": "Watch"}]]))[0] == []
 
 
@@ -440,7 +441,9 @@ def test_older_files_still_show_a_watch():
       console.log(JSON.stringify([g.rows['HK:1'].v, g.rows['HK:2'].v, d.HK.rows['HK:1'].v, d.HK.snaps.lunch.counts, LS.pill('Watch', 'HK'), LS.pill('Watch', 'US'), LS.pill('Avoid', 'HK')]))"""
     a, b, c, n, hk, us, low = json.loads(subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, timeout=30).stdout)
     assert [a, b, c] == ["Watch", "Avoid", "Watch"] and n == {"Buy": 0, "Watch": 98, "Avoid": 462}
-    assert "Watch</span>" in hk and "Hong Kong: lost 0.20% after costs" in hk and "after costs" not in us + low and OLD_WORD not in hk
+    # one average of a whole market is no stock's own number: a list shows the label alone, the numbers are in its title
+    text = lambda h: re.sub(r"<[^>]*>", "", h)                       # noqa: E731
+    assert text(hk) == text(us) == "Watch" and text(low) == "Avoid" and "28,077 trades" in hk and "title" not in us + low and OLD_WORD not in hk
 
 
 def test_where_no_score_earns_a_buy_the_reason_is_not_the_number(tmp_path):
@@ -463,16 +466,24 @@ def test_the_card_says_what_a_label_is_worth(tmp_path):
     g = {"score": 69, "raw": 82, "cap": 69, "gates": ["x"], "hard": [], "points": {}, "label": "Watch", "net": .00843, "usual": .0005}
     row = {"state": "yearend", "lift": None, "ev": {"st": [["market", .00836]]}, "kind": None}
     hk, us, low, buy = js("audit", {"card": [
-        {"m": "HK", "g": g, "row": row}, {"m": "US", "g": {**g, "score": 64, "raw": 64, "cap": None, "gates": [], "label": "Watch"}, "row": {**row, "state": "other"}},
-        {"m": "HK", "g": {**g, "score": 40, "raw": 40, "cap": None, "gates": [], "label": "Avoid"}, "row": row}, {"m": "US", "g": {**g, "score": 72, "raw": 72, "cap": None, "gates": [], "label": "Buy"}, "row": row}]}, tmp_path)["card"]
+        {"m": "HK", "g": g, "row": {**row, "f": {"r250": -.24}}, "sc": {"score": 39.1, "rating": "Reduce"}}, {"m": "US", "sc": {"score": 64.1, "rating": "Buy"}, "g": {**g, "score": 64, "raw": 64, "cap": None, "gates": [], "label": "Watch"}, "row": {**row, "state": "other"}},
+        {"m": "HK", "sc": {"score": 39.1, "rating": "Reduce"}, "g": {**g, "score": 40, "raw": 40, "cap": None, "gates": [], "label": "Avoid"}, "row": row}, {"m": "US", "g": {**g, "score": 72, "raw": 72, "cap": None, "gates": [], "label": "Buy"}, "row": row}]}, tmp_path)["card"]
     assert all(x["known"] for x in (hk, us, low, buy))
     # Hong Kong: the reason for the limit first, then the record of the range, then how much of the result is the time of year
     seven = STATS["markets"]["HK"]["kinds"]["other"]["oos"]
     assert "82" in hk["head"] and "69" in hk["head"] and pc(abs(seven["net"]))[1:] in hk["head"] and f"{seven['n']:,}" in hk["head"] and ("lost" in hk["head"]) == (seven["net"] < 0)
+    assert "−0.20%" not in hk["pill"].split(">", 1)[1].split("<")[0] and "not proven in Hong Kong" in hk["pill"]
     assert pc(H["HK"]["60-69"]["net"]) in hk["record"] and f"{H['HK']['60-69']['n']:,}" in hk["record"] and pc(H["HK"]["all"]["net"]) in hk["record"] and pc(abs(H["HK"]["60-69"]["extra"]))[1:] in hk["record"]
     assert "+0.84%" in hk["year"] and "+0.05%" in hk["year"] and "28 of 39 years" in hk["year"]
-    assert pc(H["US"]["60-69"]["net"]) in us["record"] and pc(H["US"]["all"]["net"]) in us["record"] and "luck" in us["record"] and us["year"] == ""
-    assert low["record"] == buy["record"] == "" and "Watch" in hk["pill"] and "Hong Kong: lost 0.20% after costs" in hk["pill"] and "Watch" in us["pill"] and "after costs" not in us["pill"]
+    assert pc(H["US"]["60-69"]["net"]) in us["record"] and pc(H["US"]["all"]["net"]) in us["record"] and "could be luck" in us["record"] and "passed the test" in us["record"] and us["year"] == ""
+    # the same label on days like today's stands apart from ordinary weeks, each with its own number of trades
+    ph = H["HK"]["Watch"]["by_state"]
+    assert all(pc(ph[k][2]) in hk["record"] and f"{ph[k][0]:,}" in hk["record"] for k in ("yearend", "normal")) and "lost after costs" in hk["record"] and pc(ph["fall5"][2]) not in hk["record"]
+    assert sum(x[0] for x in ph.values()) == H["HK"]["Watch"]["n"] == sum(x[0] for x in H["HK"]["Watch"]["by_year"].values())
+    assert abs(sum(x[0] * x[2] for x in ph.values()) / H["HK"]["Watch"]["n"] - H["HK"]["Watch"]["net"]) < 1e-6 and abs(H["HK"]["Watch"]["gross"] - H["HK"]["Watch"]["net"] - .0039) < 2e-4
+    assert "Watch" in us["pill"] and "not proven" not in us["pill"]
+    # two horizons: the text comes for a good quick-trade score beside a weak 1-year rating, and only then
+    assert "39/100, Reduce" in hk["two"] and "lost 24%" in hk["two"] and us["two"] == low["two"] == buy["two"] == ""
 
 
 # the rules of a Buy are tested as if ordinary US moments had a reliable record; whether they have one is up to the real tables

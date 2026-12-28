@@ -644,6 +644,7 @@ def record(D, R, P, test, cost):
     N = np.where(D["S"] | D["E"], R - cost, np.nan)            # after costs
     g = np.isfinite(N) & test[:, None]
     X, J = against(R, D["S"], D["n"])                           # against the day's average stock, and against its equally jumpy stocks
+    st = np.broadcast_to(market_state(D)[:, None], N.shape)
 
     def one(name, z, by_year=False):
         z = z & g
@@ -651,9 +652,12 @@ def record(D, R, P, test, cost):
             return {"label": name, "n": 0}
         t1, t2, t3 = tstat(N, z), tstat(X, z), tstat(J, z & np.isfinite(J))
         yr = {str(int(y)): [int(q.sum()), round(float(N[q].mean()), 4)] for y in np.unique(D["yr"]) if (q := z & (D["yr"] == y)[:, None]).any()} if by_year else None
+        # by the market's phase on the day: trades, days, result after costs, its t, share with a gain, share the score had said
+        ph = {k: [int(q.sum()), int(q.any(1).sum()), round((t := tstat(N, q))[0], 7), round(t[1], 2), round(float((N[q] > 0).mean()), 4), round(float(np.nanmean(P["win"][q])), 4)]
+              for i, k in enumerate(STATES) if (q := z & (st == i)).sum() >= 30} if by_year else None
         return {"label": name, "n": int(z.sum()), "days": int(z.any(1).sum()), "of_days": int(g.any(1).sum()), "years": int(len(np.unique(D["yr"][z.any(1)]))), "net": float(N[z].mean()), "net_t": t1[1] if t1[2] >= 30 else None,
                 "extra": float(np.nanmean(X[z])), "extra_t": t2[1] if t2[2] >= 30 else None, "alike": t3[0] if t3[2] >= 30 else None, "alike_t": t3[1] if t3[2] >= 30 else None, "gain": float((N[z] > 0).mean()), "said_gain": float(np.nanmean(P["win"][z])), "up8": float((D["up"][z] >= .08).mean()),
-                "said_up8": float(np.nanmean(P["big"][z])), "dn8": float((D["dn"][z] <= -.08).mean()), "said_net": float(P["net"][z].mean()), "by_year": yr}
+                "said_up8": float(np.nanmean(P["big"][z])), "dn8": float((D["dn"][z] <= -.08).mean()), "said_net": float(P["net"][z].mean()), "by_year": yr, **({"gross": float(R[z].mean()), "by_state": ph} if by_year else {})}
     return one, g
 
 
@@ -661,7 +665,7 @@ def bands(D, R, sc, P, test, cost):
     """the record after each score: per label, after buying each day's 10 highest scores, and per range of points."""
     one, g = record(D, R, P, test, cost)
     order, sc = np.argsort(np.argsort(-np.where(g, sc, -1.), 1), 1), np.floor(sc + .5)
-    return [one(*x) for x in [("Buy", sc >= BUY, True), ("Watch", (sc >= WATCH) & (sc < BUY)), ("Avoid", sc < WATCH), ("top10", order < 10, True), ("all", g)] + [(f"{a}-{b - 1}", (sc >= a) & (sc < b)) for a, b in RANGES]]
+    return [one(*x) for x in [("Buy", sc >= BUY, True), ("Watch", (sc >= WATCH) & (sc < BUY), True), ("Avoid", sc < WATCH), ("top10", order < 10, True), ("all", g)] + [(f"{a}-{b - 1}", (sc >= a) & (sc < b)) for a, b in RANGES]]
 
 
 def tested(D, R, X, J, cost):

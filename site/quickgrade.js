@@ -78,16 +78,17 @@
     if (!pays(q("Watch"))) no.push("Watch");
     return no;
   }
-  // what stands beside every Watch of a market whose scores of 60 to 69 made no money after costs in those years: [the short warning, the
-  // same with its numbers], both in the two wordings; null where Watch is earned. name: the market as the page writes it
+  // what is said about Watch in a market whose scores of 60 to 69 made no money after costs in those years: [the short words, the same with
+  // its numbers], both in the two wordings; null where Watch is earned. name: the market as the page writes it. The number is the average of
+  // the whole market, so it never stands in a stock's row (the owner's choice of December 28, 2026): lists show it once, in QTUI.recordPanel
   function warning(S, name) {
     if (!unearned(S).includes("Watch")) return null;
     const b = ((S || {}).test_oos || []).find((x) => x.label === "Watch") || {}, n = b.n || 0, few = n < MIN_CASES || !isNum(b.net), flat = !few && Math.abs(b.net) < 0.00005, y = `2020–${String((S || {}).last || "").slice(0, 4)}`;
-    const said = few ? "too few past trades" : flat ? "no gain after costs" : `lost ${pct(-b.net, 2)} after costs`;
+    const place = name === "US" ? "the US" : name;
     const more = few ? J(`too few past trades with 60 to 69 points in ${name} to judge them`, `too few past trades with 60 to 69 points in ${name} to know what they are worth`)
       : J(`past ${name} trades that scored 60 to 69 returned ${pct(b.net, 2, true)} on average after costs (${n.toLocaleString("en-US")} trades, ${y}, held-out years); Watch here means one of the better scores, not an expected profit`,
         `past ${name} trades with 60 to 69 points ${flat ? "made nothing" : `lost ${pct(-b.net, 2)}`} on average after costs (${n.toLocaleString("en-US")} trades, ${y}). Watch here means one of the better scores, not that it will make money`);
-    return [`${name}: ${said}`, more];
+    return [`${few ? "too few past trades" : "not proven"} in ${place}`, more];
   }
 
   // standard normal distribution function (Abramowitz and Stegun 7.1.26, error below 1.5e-7)

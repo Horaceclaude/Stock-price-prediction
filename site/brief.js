@@ -179,8 +179,8 @@
     if (res) lines.push([res.p, "Resistance", "Ceiling"]);
     if (plan && isNum(plan.target) && isNum(plan.stop)) {
       const rel = (v) => pct(v / price - 1, 1, true), two = isNum(plan.t1) && plan.t1 < plan.target;
-      pro.push(`{qt} (${plan.label}, ${plan.score}/100${plan.warn ? `; ${plan.warn}` : ""}): target ${two ? `${px(plan.t1)}–${px(plan.target)} (${rel(plan.t1)} to ${rel(plan.target)})` : `${px(plan.target)} (${rel(plan.target)})`}, stop-loss ${px(plan.stop)} (${rel(plan.stop)}).`);
-      plain.push(`{qt} (${plan.label}, ${plan.score}/100${plan.warn ? `; ${plan.warn}` : ""}): aim ${two ? `${px(plan.t1)}–${px(plan.target)} (${rel(plan.t1)} to ${rel(plan.target)})` : `${px(plan.target)} (${rel(plan.target)})`}, sell at ${px(plan.stop)} (${rel(plan.stop)}) to limit a loss.`);
+      pro.push(`{qt} (${plan.label}, ${plan.score}/100): target ${two ? `${px(plan.t1)}–${px(plan.target)} (${rel(plan.t1)} to ${rel(plan.target)})` : `${px(plan.target)} (${rel(plan.target)})`}, stop-loss ${px(plan.stop)} (${rel(plan.stop)}).`);
+      plain.push(`{qt} (${plan.label}, ${plan.score}/100): aim ${two ? `${px(plan.t1)}–${px(plan.target)} (${rel(plan.t1)} to ${rel(plan.target)})` : `${px(plan.target)} (${rel(plan.target)})`}, sell at ${px(plan.stop)} (${rel(plan.stop)}) to limit a loss.`);
       lines.push([plan.target, "Target", "Target"], [plan.stop, "Stop-loss", "Stop-loss"]);
     }
     return { key: "lvl", stance, tags: ["key levels"], text: [pro.join(" "), plain.join(" ")], sup, res, lines };
@@ -403,7 +403,7 @@
         const [bf, q, F] = await Promise.all([LV ? LV.bars(r0) : null, LV ? LV.quote(r0) : null, r0.is_etf ? null : json("filings.json"), LS ? LS.load([r0.market], false, r0.id) : null]);
         const m = LV && bf ? LV.merge(P0, I0, bf, r0.market, q) : null, live = !!(m && m.daily), P = live ? m.P : P0, row = LS ? LS.row(r0.id) : null;
         let plan = null;
-        if (row && row.plan && window.QTUI) { try { const g = window.QTUI.priced(row); plan = { target: g.plan.target, t1: g.plan.t1, stop: g.plan.stop, label: g.label, score: g.score, warn: LS && LS.warnText ? LS.warnText(g.label, r0.market) : "" }; } catch (e) { plan = null; } }
+        if (row && row.plan && window.QTUI) { try { const g = window.QTUI.priced(row); plan = { target: g.plan.target, t1: g.plan.t1, stop: g.plan.stop, label: g.label, score: g.score }; } catch (e) { plan = null; } }
         const liq = M.liquidity(r0, P0.d, I0), nw = (row || {}).nw || {}, np = ((row || {}).pts || {}).news;
         const F1 = F ? { rows: (F.securities || {})[r0.id] || [], checked: (F.checked || []).includes(r0.id), asked: (F.generated_utc || "").slice(0, 10) } : null;
         X = { r: r0, market: r0.market, fund: !!r0.is_etf, P, live, full: P0.d, thin: liq.low, plan,

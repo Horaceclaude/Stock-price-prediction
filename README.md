@@ -115,8 +115,8 @@ or ETF it gives:
   against the whole market (20), chance and size of a gain after costs (25), news (10) and safety (15). The chances come
   from replaying the same trade (buy at the next open, a stop just under the nearest support, a target 1 to 2 typical days up,
   5 trading days at most) on every stock and fund since 2015. The label comes only from the score: Buy 70-100, Watch 60-69,
-  Avoid 0-59 ("no quick trade now"). Where past trades with 60 to 69 points made no money after costs, a warning stands beside every Watch
-  ("Hong Kong: lost 0.20% after costs"), and a market gets the word Buy only after its scores earned it; that is not Hong Kong for now. A Buy also needs 95% confidence that the average result after costs is above zero, a known date of
+  Avoid 0-59 ("no quick trade now"). Where past trades with 60 to 69 points made no money after costs, the table "Past results" above
+  the list says so once (Hong Kong: not proven), and a market gets the word Buy only after its scores earned it; that is not Hong Kong for now. A Buy also needs 95% confidence that the average result after costs is above zero, a known date of
   the next results that is not within the week, no bad company news, and a kind of moment whose past Buys really made money: at the
   moment only the year's losers in the last 5 trading days of the year in the US, none in Hong Kong. It is never forced. The score follows the market every 5 minutes during the day.
   Method, tests and limits: `docs/QUICK_TRADE_GRADE.md`; how 116 other websites rank: `docs/RANKING_100_SITES.md`.

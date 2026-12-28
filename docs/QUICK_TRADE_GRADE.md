@@ -34,10 +34,10 @@ Every part only adds points. The most possible is 30 + 20 + 25 + 10 + 15 = **100
 
 **The label comes only from the score:** Buy 70-100, Watch 60-69, Avoid 0-59. **Each market must earn the word Buy**: it is used only where trades of 70 or
 more points made money after costs in the held-out years, on at least 300 trades, and also beat the average stock of the same days clearly (t of 2 or more).
-**Watch** is used in every market. Where trades of 60 to 69 points made no money after costs in those years, a **warning stands beside every Watch**: in Hong Kong now
-"Hong Kong: lost 0.20% after costs". There, Watch means one of the better scores of its market, not an expected profit. (From December 24 to 28, 2026 such scores said
-"No tested gain after costs" instead of Watch; the owner chose Watch with a warning on December 28.) Hong Kong has not earned Buy; the US has, but only for the year's losers in the last 5 trading days of the year. The rule reads the tables
-below by itself (`unearned` and `warning` in `site/quickgrade.js`), so the word Buy and the warning come or go when the test is repeated. A higher score can never carry a worse label
+**Watch** is used in every market. Where trades of 60 to 69 points made no money after costs in those years, the page says **"not proven"** once: in the
+table "Past results" above the list and on each stock's page. The number is the average of a whole market, so it never stands in a stock's row (the owner's choice of December 28, 2026). There, Watch means one of the better scores of its market, not an expected profit. (From December 24 to 28, 2026 such scores said
+"No tested gain after costs" instead of Watch; the owner chose Watch again on December 28.) Hong Kong has not earned Buy; the US has, but only for the year's losers in the last 5 trading days of the year. The rule reads the tables
+below by itself (`unearned` and `warning` in `site/quickgrade.js`), so the word Buy and the note come or go when the test is repeated. A higher score can never carry a worse label
 (the build stops if it would). "Avoid" means *no quick trade now*; it says nothing about keeping a stock for years. The page also
 shows the place in its market (for example "US no. 1 of 584"), as most ranking sites do; the place is not part of the label.
 
@@ -374,6 +374,36 @@ What the test does show: scores of 60 or more did better than the average Hong K
 a lead over a falling market is still a loss. Held 40 days (only for information): rule A without a stop +2.25% (t 1.7), rule B without a stop +2.25% (t 1.5), rule A with a stop +1.63% (t 1.3), rule B with a stop +1.59% (t 1.1). Companies
 that were delisted are missing from the prices, so all these averages are a little too good, more so for longer trades. Before the plan was written, rule A without a stop had already
 been looked at for 2020-2026. All numbers: `docs/hk_longer.json`.
+
+## The table "Past results", and why a stock's row has no number of its own past (December 28, 2026)
+
+Every Hong Kong row used to say "lost 0.20% after costs": the average of 28,077 trades of all names, so the same in every row. We looked for something that
+differs between the stocks. In the unseen years 2020 to 2026, trades with 60 to 69 points in Hong Kong:
+
+| Group | Trades | Ended with a gain | After costs (t) |
+|---|---|---|---|
+| all | 28,077 | 45% | -0.20% (-1.3) |
+| ordinary weeks | 17,015 | 42% | -0.58% (-3.4) |
+| last 10 trading days of a year | 4,726 on 53 days | 53% | +0.51% (1.3) |
+| after the index fell 5% or more in 5 days | 3,110 on 89 days | 52% | +0.80% (1.6) |
+
+- A stock's own past record is no guide: for the 138 names with at least 20 such trades in 2020-2023 and again in 2024-2026, the two averages have a correlation of 0.04.
+  So the site doesn't show one. A row shows the stock's target, stop, chances and estimate; the market's record stands once above the list.
+- What does differ is the risk: 13.4% of the trades in the jumpiest stocks (a typical day of 4.5% or more) lost over 8%, 0.3% in those with a typical day of 2 to 3%. The points for safety and the stop use this already.
+- Before costs these trades made +0.19%; the costs are 0.40% (shares) and 0.15% (funds).
+
+## High in both scores?
+
+A high quick-trade score often stands beside a low 1-year rating: on December 28, 2026 all 23 US Buys were stocks that had lost 20% to 51% in 12 months, and 5 of them were also a Buy for 1 year.
+The two scores ask different questions (the next 5 trading days, or about a year). The 1-year ratings are only stored since December 2026 and can't be tested on past trades, so
+`scripts/research/both_high.py` looks at the longer trend instead (12-month rank and 200-day average):
+
+| 2020 to 2026, 60 points or more | Longer trend strong | Longer trend weak |
+|---|---|---|
+| US stocks | +0.21% (t 1.8), 44,544 trades | +1.25% (t 2.5), 835 trades on 48 days |
+| Hong Kong stocks | -0.25% (t -1.7), 20,641 trades | -0.15% (t -0.4), 762 trades on 269 days |
+
+So "both high" did not make quick trades better. It can still suit a careful reader, because a stock with a good 1-year rating is easier to hold; the list has a box for it. It changes no score and no label.
 
 ## Which signals worked, and which did not
 
