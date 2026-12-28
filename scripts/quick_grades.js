@@ -156,18 +156,21 @@ if (require.main === module) {
   if (bad.length) { console.error("label order check failed", bad.slice(0, 3)); process.exit(1); }
   if (!Object.keys(rows).length) { console.error("no security could be scored"); process.exit(1); }
   const F = items.filings || {};
+  // the 1-year score of each security (Cautious, Growth-friendly), whole numbers as the pages show them: for information beside
+  // the quick-trade score, it takes no part in it
+  const whole = (v) => (isNum(v) ? Math.round(v) : null), year = Object.fromEntries(items.map((x) => x.it).filter((it) => rows[it.id] && isNum(it.sc)).map((it) => [it.id, [whole(it.sc), whole(isNum(it.sc2) ? it.sc2 : it.sc)]]));
   const out = {
     generated: new Date().toISOString(), version: 4, horizon_days: QG.H, parts: QG.PARTS, ranges: { Buy: [QG.BUY, 100], Watch: [QG.WATCH, QG.BUY - 1], Avoid: [0, QG.WATCH - 1] }, unearned: map(items.stats.markets, QG.unearned),
     caps: { gate: QG.CAP_GATE, news: QG.CAP_NEWS, hard: QG.CAP_HARD }, sure: QG.P_SURE, market: items.market,
     history: { made: items.stats.made, markets: map(items.stats.markets, ({ situations, ...m }) => m), midday: (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, "quick_midday.json"), "utf8")).markets; } catch (e) { return undefined; } })() },
     filings: { read_utc: F.generated_utc || null, read: F.read || {}, checked: (F.checked || []).length, dividends_read: F.dividends_read || null },
-    costs: "the site's default trading costs (spread estimate, fees and stamp duty)", headlines: headlinesRead(items.headlines), counts, rows,
+    costs: "the site's default trading costs (spread estimate, fees and stamp duty)", headlines: headlinesRead(items.headlines), counts, year, rows,
   };
   fs.writeFileSync(path.join(dir, "quick_grades.json"), JSON.stringify(out));
   // for a share's own page: the same in two small files, everything but the rows (about.json) and its own row
   fs.mkdirSync(path.join(dir, "score"), { recursive: true });
   const small = (name, x) => fs.writeFileSync(path.join(dir, "score", name + ".json"), JSON.stringify(x));
-  small("about", Object.assign({}, out, { rows: {} }));
+  small("about", Object.assign({}, out, { year: undefined, rows: {} }));
   for (const id of Object.keys(rows)) small(id.replace(":", "_"), { generated: out.generated, rows: { [id]: rows[id] } });
   console.log(`quick-trade scores: ${Object.keys(rows).length} securities in ${((Date.now() - t0) / 1000).toFixed(1)}s`, JSON.stringify(counts), JSON.stringify(items.market), "official news read:", JSON.stringify(F.read || {}));
 }

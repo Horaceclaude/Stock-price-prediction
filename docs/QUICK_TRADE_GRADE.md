@@ -394,6 +394,8 @@ differs between the stocks. In the unseen years 2020 to 2026, trades with 60 to 
 
 ## High in both scores?
 
+Under each name the list shows the 1-year score and rating in small gray text (field `year` of quick_grades.json: Cautious, Growth-friendly). It is for information only and takes no part in the quick-trade score, the label or the order.
+
 A high quick-trade score often stands beside a low 1-year rating: on December 28, 2026 all 23 US Buys were stocks that had lost 20% to 51% in 12 months, and 5 of them were also a Buy for 1 year.
 The two scores ask different questions (the next 5 trading days, or about a year). The 1-year ratings are only stored since December 2026 and can't be tested on past trades, so
 `scripts/research/both_high.py` looks at the longer trend instead (12-month rank and 200-day average):
@@ -421,7 +423,7 @@ random draws per start where names are drawn, bought at the next open, sold by t
 | Only names that say Buy, otherwise the index fund | 17% | +18% | - | - |
 | The index fund (SPY, 2800), bought once and held | 17% | +17% | 53% | -2% |
 
-- Hong Kong: the costs decide. A round trip costs 0.40%, about 20% of the traded money in a year of weekly trades. Without costs 64% of those with five names a week would have lost, not 88%.
+- Hong Kong: the costs decide. A round trip costs 0.40%, about 20% of the capital in a year, if all of it is traded every week of weekly trades. Without costs 64% of those with five names a week would have lost, not 88%.
 - US: the costs are small. One name instead of five hurts more: 1 in 10 did worse than -29% with one name, -15% with five. The five highest scores did well, but their lead over
   the day's average (+0.09% per trade, t 1.1) could be luck.
 - The price paid (`chased()`): names with 60 points or more that opened over a quarter of a typical day above the last close did 0.85% worse than the others of the same morning in Hong Kong (t -2.6),

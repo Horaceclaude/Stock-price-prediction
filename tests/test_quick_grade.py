@@ -700,7 +700,7 @@ def test_build_stores_rows_that_give_the_same_score(tmp_path):
     index, checked, filings = [], [], {}
     def add(sid, mk, d, etf=False, **kw):
         r = stock(d, market=mk, sid=sid, is_etf=etf, **kw)
-        index.append({"id": r["id"]})
+        index.append({"id": r["id"], **({} if sid == "S7" else {"sc": 20.5 + 1.3 * len(index)}), **({"sc2": 71.2} if sid == "S3" else {})})
         (root / "stocks" / f"{mk}_{sid}.json").write_text(json.dumps(r))
         (root / "prices" / f"{mk}_{sid}.json").write_text(json.dumps({"d": d, "div": [], "results": []}))
         if not etf:
@@ -754,6 +754,10 @@ def test_build_stores_rows_that_give_the_same_score(tmp_path):
         return json.loads((root / "quick_grades.json").read_text())
     one, two = run(), run()
     about = json.loads((root / "score" / "about.json").read_text())
+    # the 1-year scores for the list, whole numbers for both value methods; a share's own page has its own and doesn't load them
+    ix = {x["id"]: x for x in json.loads((root / "index.json").read_text())}
+    want = {i: [int(ix[i]["sc"] + .5), int(ix[i].get("sc2", ix[i]["sc"]) + .5)] for i in two["rows"] if isinstance(ix[i].get("sc"), (int, float))}
+    assert two.pop("year") == want == one.pop("year") and "year" not in about
     assert about == {**two, "rows": {}} and {**one, "generated": 0} == {**two, "generated": 0}
     assert {f.stem for f in (root / "score").iterdir()} == {"about"} | {i.replace(":", "_") for i in two["rows"]}
     for i, w in two["rows"].items():
