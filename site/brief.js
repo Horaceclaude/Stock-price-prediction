@@ -131,9 +131,10 @@
     const since = v.slice(k + 1), quiet = since.filter((q) => q === 0).length, unsaid = since.length - quiet, how = weak ? "weak" : was >= HEAVY ? "heavy" : "about usual";
     const tail = [(quiet ? `; no shares traded in the ${quiet} session${quiet === 1 ? "" : "s"} since` : "") + (unsaid ? `; volume of the ${unsaid === 1 ? "" : unsaid + " "}${quiet ? "other " : ""}session${unsaid === 1 ? "" : "s"} since not reported yet` : ""),
       (quiet ? `; in the ${quiet} trading day${quiet === 1 ? "" : "s"} since, nobody traded it` : "") + (unsaid ? `; for the ${unsaid === 1 ? "" : unsaid + " "}${quiet ? "other " : ""}trading day${unsaid === 1 ? "" : "s"} since, we don't know the number yet` : "")];
-    const pro = [short ? `Volume on ${md(full.t[k])} was ${count(v[k])} shares. ${short[0]}, so it isn't compared with the 20-day average of full days (${count(avg)})${tail[0]}.${was === null ? "" : ` The last full day, ${md(full.t[last])}, had ${f2(was)}× its average (${how}).`}`
+    const low = (s) => s.charAt(0).toLowerCase() + s.slice(1);
+    const pro = [short ? `Volume on ${md(full.t[k])} was ${count(v[k])} shares (${low(short[0])}), not comparable with full days (average ${count(avg)})${tail[0]}${was === null ? "" : `; the last full day, ${md(full.t[last])}, had ${f2(was)}× its average (${how})`}.`
       : `Volume on ${md(full.t[k])} was ${count(v[k])} shares, ${f2(ratio)}× the 20-day average (${how})${tail[0]}.`];
-    const plain = [short ? `On ${md(full.t[k])}, ${count(v[k])} shares were traded. ${short[1]}, so we don't compare it with full days (${count(avg)} shares on average over 20 days)${tail[1]}.${was === null ? "" : ` The last full day, ${md(full.t[last])}, had ${f2(was)} times its average (${how}).`}`
+    const plain = [short ? `On ${md(full.t[k])}, ${count(v[k])} shares were traded (${low(short[1])}), which can't be compared with full days (usually ${count(avg)})${tail[1]}${was === null ? "" : `; the last full day, ${md(full.t[last])}, had ${f2(was)} times its average (${how})`}.`
       : `On ${md(full.t[k])}, ${count(v[k])} shares were traded, ${f2(ratio)} times the 20-day average (${how})${tail[1]}.`];
     if (isNum(C)) {
       const c2 = signed(+C.toFixed(2), 2), split = isNum(ch20) && Math.abs(ch20) >= 0.02 && dir && Math.sign(ch20) !== dir;
@@ -178,8 +179,8 @@
     if (res) lines.push([res.p, "Resistance", "Ceiling"]);
     if (plan && isNum(plan.target) && isNum(plan.stop)) {
       const rel = (v) => pct(v / price - 1, 1, true), two = isNum(plan.t1) && plan.t1 < plan.target;
-      pro.push(`{qt} (${plan.label}, ${plan.score}/100): target ${two ? `${px(plan.t1)}–${px(plan.target)} (${rel(plan.t1)} to ${rel(plan.target)})` : `${px(plan.target)} (${rel(plan.target)})`}, stop-loss ${px(plan.stop)} (${rel(plan.stop)}).`);
-      plain.push(`{qt} (${plan.label}, ${plan.score}/100): aim ${two ? `${px(plan.t1)}–${px(plan.target)} (${rel(plan.t1)} to ${rel(plan.target)})` : `${px(plan.target)} (${rel(plan.target)})`}, sell at ${px(plan.stop)} (${rel(plan.stop)}) to limit a loss.`);
+      pro.push(`{qt} (${plan.label}, ${plan.score}/100${plan.warn ? `; ${plan.warn}` : ""}): target ${two ? `${px(plan.t1)}–${px(plan.target)} (${rel(plan.t1)} to ${rel(plan.target)})` : `${px(plan.target)} (${rel(plan.target)})`}, stop-loss ${px(plan.stop)} (${rel(plan.stop)}).`);
+      plain.push(`{qt} (${plan.label}, ${plan.score}/100${plan.warn ? `; ${plan.warn}` : ""}): aim ${two ? `${px(plan.t1)}–${px(plan.target)} (${rel(plan.t1)} to ${rel(plan.target)})` : `${px(plan.target)} (${rel(plan.target)})`}, sell at ${px(plan.stop)} (${rel(plan.stop)}) to limit a loss.`);
       lines.push([plan.target, "Target", "Target"], [plan.stop, "Stop-loss", "Stop-loss"]);
     }
     return { key: "lvl", stance, tags: ["key levels"], text: [pro.join(" "), plain.join(" ")], sup, res, lines };
@@ -402,7 +403,7 @@
         const [bf, q, F] = await Promise.all([LV ? LV.bars(r0) : null, LV ? LV.quote(r0) : null, r0.is_etf ? null : json("filings.json"), LS ? LS.load([r0.market], false, r0.id) : null]);
         const m = LV && bf ? LV.merge(P0, I0, bf, r0.market, q) : null, live = !!(m && m.daily), P = live ? m.P : P0, row = LS ? LS.row(r0.id) : null;
         let plan = null;
-        if (row && row.plan && window.QTUI) { try { const g = window.QTUI.priced(row); plan = { target: g.plan.target, t1: g.plan.t1, stop: g.plan.stop, label: g.label, score: g.score }; } catch (e) { plan = null; } }
+        if (row && row.plan && window.QTUI) { try { const g = window.QTUI.priced(row); plan = { target: g.plan.target, t1: g.plan.t1, stop: g.plan.stop, label: g.label, score: g.score, warn: LS && LS.warnText ? LS.warnText(g.label, r0.market) : "" }; } catch (e) { plan = null; } }
         const liq = M.liquidity(r0, P0.d, I0), nw = (row || {}).nw || {}, np = ((row || {}).pts || {}).news;
         const F1 = F ? { rows: (F.securities || {})[r0.id] || [], checked: (F.checked || []).includes(r0.id), asked: (F.generated_utc || "").slice(0, 10) } : null;
         X = { r: r0, market: r0.market, fund: !!r0.is_etf, P, live, full: P0.d, thin: liq.low, plan,

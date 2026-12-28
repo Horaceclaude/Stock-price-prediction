@@ -4,7 +4,7 @@
 
 Adds one line per stock and fund and trading day to <store>/news_log/<year-month>.csv.gz: the day of the price, the numbers of the formula
 (site/newsmath.js), the news points, the whole score and the closing price. A line that is there is never changed: what the site said that
-day stays. Standard library only."""
+day stays. One exception, `mended`: a zero that got lost on the way into the file. Standard library only."""
 import csv
 import gzip
 import io
@@ -14,6 +14,22 @@ from pathlib import Path
 
 NUMBERS = ["v", "last", "month", "p", "n", "of", "up", "down", "raised", "cut", "k", "e", "b", "r", "m"]
 COLUMNS = ["day", "id", "at", *NUMBERS, "news", "score", "label", "close"]
+
+
+def mended(text: str) -> str:
+    """the same lines with the zeros back that were left out until December 28, 2026: no story in the last 24 hours, so V = 0. That is
+    certain where stories of the 30 days are counted and the same reading gave other names a V; every other gap stays unknown"""
+    rows = list(csv.reader(io.StringIO(text)))
+    at, v, last, month = (COLUMNS.index(k) for k in ("at", "v", "last", "month"))
+    read = {r[at] for r in rows[1:] if r[at] and r[v]}
+    lost = [r for r in rows[1:] if r[at] in read and r[month] and not r[v] and not r[last]]
+    if not lost:
+        return text
+    for r in lost:
+        r[v] = r[last] = "0"
+    out = io.StringIO()
+    csv.writer(out, lineterminator="\n").writerows(rows)
+    return out.getvalue()
 
 
 def add(grades: dict, store: Path) -> int:
@@ -31,13 +47,14 @@ def add(grades: dict, store: Path) -> int:
         old = gzip.decompress(path.read_bytes()).decode() if path.exists() else ",".join(COLUMNS) + "\n"
         have = {(r[0], r[1]) for r in csv.reader(io.StringIO(old))}
         new = [r for r in rows if (r[0], r[1]) not in have]
-        if not new:
+        whole = mended(old)
+        if not new and whole == old:
             continue
         out = io.StringIO()
         csv.writer(out, lineterminator="\n").writerows(new)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
-        tmp.write_bytes(gzip.compress((old + out.getvalue()).encode(), mtime=0))
+        tmp.write_bytes(gzip.compress((whole + out.getvalue()).encode(), mtime=0))
         tmp.replace(path)
         added += len(new)
     return added

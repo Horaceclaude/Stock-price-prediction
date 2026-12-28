@@ -174,7 +174,7 @@
     const expRet = fx && isNum(fx.net) ? fx.net : stH ? stH.expected_net : fc.expected_total_return - (fc.round_trip_cost || 0), badLoss = stH ? stH.es_99 : fc.es_99;
     const BT = SIZE_LIMIT[s.binding] || ["the target is zero", "the target is zero"], hzn = hz === "1" ? "the next trading day" : esc(HORIZON_NAME[hz].toLowerCase()), lot = r.board_lot > 1, unit = lot ? "board lot" : "share";
     // up to a week it is the quick-trade score that says whether now is a good moment
-    const brief = +hz <= 5, anyway = brief && !(quick && quick.label === "Buy"), sco = quick ? `<b>${esc(quick.label)}</b> (${num0(quick.score)} of 100)` : "";
+    const brief = +hz <= 5, anyway = brief && !(quick && quick.label === "Buy"), told = quick && window.LIVESCORE ? window.LIVESCORE.warnText(quick.label, r.market) : "", sco = quick ? `<b>${esc(quick.label)}</b> (${num0(quick.score)} of 100${told ? `; ${esc(told)}` : ""})` : "";
     const check = !brief ? "" : !quick ? L.p("No quick-trade score is available for this security at the moment.", "There is no quick-trade score for it right now, so nothing here says that now is a good moment to buy.", "small flag")
       : anyway ? L.p(`Quick-trade check for up to 5 trading days: ${sco}.${s.shares > 0 ? " The size below applies only <b>if you buy anyway</b>." : ""}`, `For a trade of up to 5 trading days, the quick-trade check now says ${sco}.${s.shares > 0 ? " Below is the size <b>if you buy anyway</b>." : ""}`, "small flag")
       : L.p(`Quick-trade check for up to 5 trading days: ${sco}.`, `For a trade of up to 5 trading days, the quick-trade check now says ${sco}.`, "small");
@@ -507,7 +507,7 @@
 
   function render(d, cur) {
     const out = document.getElementById("iv-out");
-    if (!d) { out.innerHTML = `<div class="card"><p class="muted">${L("Portfolio proposals become available after the next nightly update.", "Portfolio suggestions appear after the next nightly update.")}</p></div>`; return; }
+    if (!d) { out.innerHTML = `<div class="card">${window.PAGECORE.gone("Portfolio proposals", "Portfolio suggestions")}</div>`; return; }
     const H = d.horizons[state.horizon], P0 = H && H.profiles[state.profile];
     const P = P0 && state.mustBuy && P0.forced && P0.forced.positions && P0.forced.positions.length ? P0.forced : P0;
     const A = state.amount[state.market];

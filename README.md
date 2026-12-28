@@ -62,7 +62,7 @@ or ETF it gives:
   buy and sell call of the last 30 days with the source's exact words (call words in bold) and, for each one, **why the site agrees or not** in plain words
   (which of its six score parts are weak, the gap between the expert's stated value and the site's, red flags), plus
   an explanation of why the experts' favorite fast growers often score "Reduce" here. Every mention is archived so a
-  record of what happened afterwards (versus the market, after 1 and 3 months) builds up per channel;
+  record of what happened afterward (versus the market, after 1 and 3 months) builds up per channel;
 - a **"Think like a pro" page**: what the tracked channels and newsrooms actually talk about (a running tally of 15
   topics, counted with fixed English and Chinese word lists on the archived exact words, each video or article once
   per topic), what published research says about relying on analysts, TV picks, finfluencers, fund managers and day

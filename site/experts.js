@@ -1,6 +1,6 @@
 /* "YouTube & news": what well-known professional YouTube channels and financial newsrooms said recently about the
    stocks and ETFs on this site, in their exact words, compared with the site's own analysis, plus a running record of
-   what happened afterwards. Read nightly from public feeds (video titles and descriptions; news headlines and the
+   what happened afterward. Read nightly from public feeds (video titles and descriptions; news headlines and the
    newsroom's own summaries); tone is read by fixed word rules, not by AI. */
 (function () {
   "use strict";
@@ -49,7 +49,10 @@
   }
   async function load() {
     if (data) return data;
-    try { const x = await fetch("data/experts.json", { cache: "no-cache" }); data = x.ok ? await x.json() : {}; } catch (e) { data = {}; }
+    let got = null;
+    try { const x = await fetch("data/experts.json", { cache: "no-cache" }); got = x.ok ? await x.json() : null; } catch (e) { got = null; }
+    if (!got) return { failed: true };                      // asked for again next time
+    data = got;
     NEWS_DOMAINS = [].concat(...(data.channels || []).filter((c) => c.source === "news").map((c) => (c.domains || []).map((x) => String(x).toLowerCase())));
     return data;
   }
@@ -222,7 +225,7 @@
 
   async function page(app) {
     const d = await load();
-    if (!d || !d.channels) { app.innerHTML = `<div class="card"><p class="muted">${L("YouTube and news mentions become available after the next nightly update.", "YouTube and news mentions appear after the next nightly update.")}</p></div>`; return; }
+    if (!d || !d.channels) { app.innerHTML = `<div class="card">${window.PAGECORE.gone("YouTube and news mentions", "What YouTube experts and the news said")}</div>`; return; }
     const LS = listsFor(d), src = (t) => (window.WORDS ? window.WORDS.source(t) : esc(t)), days = d.recent_days || 30;
     const yt = (d.channels || []).filter((c) => c.source !== "news"), nw = (d.channels || []).filter((c) => c.source === "news");
     const okY = yt.filter((c) => c.ok).length, okN = nw.filter((c) => c.ok).length;
@@ -243,7 +246,7 @@
       <div class="card"><h2>${L("Track record: returns after expert calls", "Track record: what happened after they spoke")}</h2>${recordTable(d.track_record) || L.p(`Data collection since ${esc(window.METRICS.day(d.archive_since) || "today")}. A call can be evaluated one month after publication; hit rates and averages are shown from 20 finished cases.`, `Collecting since ${esc(window.METRICS.day(d.archive_since) || "today")}. A call can be checked once it is a month old. We show results only after 20 finished cases.`, "small muted")}</div>
       <details class="card tool"><summary><span class="tool-t"><h2>${L("Methodology", "How this page works")}</h2><span class="small muted">${L("Source selection, classification rules, limitations.", "How the sources were chosen, how the words are read, and what can go wrong.")}</span></span><span class="btn" aria-hidden="true"><span class="t-open">Open</span><span class="t-close">Close</span></span></summary><div class="card">
         ${L.p(`Every night the site processes the public feeds of ${yt.length} professional YouTube channels 📺 (investment banks, asset managers, an independent research firm, a finance professor, CFA charterholders, financial TV) and ${nw.length} financial-news feeds 📰 (${names}). It reads each video's <b>title and description</b> and each article's <b>headline and editorial summary</b>, identifies the stocks and ETFs mentioned, and displays the <b>verbatim wording</b> in quotation marks with a link to the source. It then compares these views with the site's own analysis and records the subsequent returns.`,
-          `Every night the site reads the public feeds of ${yt.length} professional YouTube channels 📺 (investment banks, firms that manage money for others, an independent research firm, a finance professor, people with the CFA exam, financial TV) and ${nw.length} financial-news feeds 📰 (${names}). It reads each video's <b>title and description</b> and each article's <b>headline and the newsroom's own summary</b>, finds the stocks and ETFs they talk about, and shows their <b>exact words</b> in quotation marks, word for word, with a link to the source. It then compares what they said with this site's own analysis, and keeps score of what happened to those prices afterwards.`)}
+          `Every night the site reads the public feeds of ${yt.length} professional YouTube channels 📺 (investment banks, firms that manage money for others, an independent research firm, a finance professor, people with the CFA exam, financial TV) and ${nw.length} financial-news feeds 📰 (${names}). It reads each video's <b>title and description</b> and each article's <b>headline and the newsroom's own summary</b>, finds the stocks and ETFs they talk about, and shows their <b>exact words</b> in quotation marks, word for word, with a link to the source. It then compares what they said with this site's own analysis, and keeps score of what happened to those prices afterward.`)}
         <details><summary class="small"><b>${L("Source selection criteria", "How the sources were chosen")}</b></summary><ul class="small">${(d.criteria || []).concat(d.news_criteria || []).map((c) => `<li>${src(c)}</li>`).join("")}</ul>
           ${L.p('The source lists are stored in <span class="mono">expert_channels.json</span> and <span class="mono">news_feeds.json</span> in the project, where sources can be added or removed.', 'The two lists (channels and newsrooms) are kept with the program of this site, where sources can be added or removed.', "small muted")}</details>
         <details><summary class="small"><b>${L("Method and limitations", "Read this before using it")}</b></summary><ul class="small">
@@ -277,7 +280,7 @@
   async function stockCard(el, r) {
     if (!el) return;
     const d = await load(), s = ((d || {}).securities || {})[r.id];
-    if (!s) { el.innerHTML = ""; return; }
+    if (!s) { el.innerHTML = d.failed ? `<div class="card">${window.PAGECORE.gone("Expert and media coverage", "What YouTube experts and the news said")}</div>` : ""; return; }
     const pv = (s.videos || []).filter((v) => v.tone === "positive"), nv = (s.videos || []).filter((v) => v.tone === "negative");
     const why = pv.length && !AGREE.positive.good.includes((r.scorecard || {}).rating) ? weakReasons(r, pv.find((v) => isNum(v.upside)) || pv[0]) : [];
     const mine = `<b>${esc(rt(s) || "–")}</b>`, up = s.positive && ["Reduce", "Avoid"].includes(rt(s)), dn = s.negative && ["Buy", "Strong Buy"].includes(rt(s)), rg = esc((r.scorecard || {}).rating);
@@ -296,7 +299,7 @@
     if (!el) return;
     const d = await load();
     const buys = d && d.securities ? callsOf(d, "positive") : [], sells = d && d.securities ? callsOf(d, "negative") : [];
-    if (!buys.length && !sells.length) { el.innerHTML = ""; return; }
+    if (!buys.length && !sells.length) { el.innerHTML = d.failed ? `<div class="card">${window.PAGECORE.gone("Expert and media coverage", "What YouTube experts and the news said")}</div>` : ""; return; }
     const row = ({ id, s, vids }, tone) => `<article class="item"><div class="item-h"><span>${tone === "positive" ? "👍" : "👎"} ${stockLink(id, s)}</span>${siteSays(s)}</div>
       <div class="small muted">${srcIcon(vids[0])} ${esc(vids[0].channel)}${vids.length > 1 ? ` +${vids.length - 1}` : ""}, ${esc(window.METRICS.day(vids[0].published))}${rt(s) ? ` · ${agreeTag(tone, rt(s))}` : ""}</div></article>`;
     const top = [...buys.slice(0, 5).map((x) => row(x, "positive")), ...sells.slice(0, 2).map((x) => row(x, "negative"))];

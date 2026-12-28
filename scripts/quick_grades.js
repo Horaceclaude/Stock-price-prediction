@@ -102,8 +102,9 @@ const map = (o, f) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f
 
 const exd = (q) => ({ x: q.x, a: isNum(q.a) ? r6(q.a) : null, raw: q.raw || null, u: q.u || null });
 
-// what the news formula counted, without the zeros
-const some = (o) => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v || v === ""));
+// what the news formula counted, without the zeros; those of the volume stay: no story in 24 hours (V = 0) isn't the same as a V nobody knows
+const VOLUME = new Set(["v", "last", "month"]);
+const some = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k, v]) => v || v === "" || (v === 0 && VOLUME.has(k))));
 
 // one row of quick_grades.json: what the pages show and what they need to price it again with a reader's costs. The score
 // is worked out from the rounded numbers in the row, so the page always gets exactly the same one.

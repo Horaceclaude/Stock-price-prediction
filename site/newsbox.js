@@ -45,9 +45,10 @@
     if (!row || !row.nw) return "";
     const eq = Object.assign({}, row.nw.eq);
     cards[r.id] = { r, eq };
-    if (Math.abs(NM.points(eq).score - row.pts.news) > 0.005) return `<p class="small muted">${L("The inputs of the news formula aren't stored for this update of the score; the next one brings them.", "The numbers behind the news points aren't stored for this update of the score. The next update brings them.")}</p>`;
+    // stored numbers that don't give the published points are never shown as if they did; the lists and what they miss still are
+    const same = Math.abs(NM.points(eq).score - row.pts.news) <= 0.005, sums = same ? table(eq) : `<p class="muted">${L("The stored inputs don't reproduce these news points, so they are not shown.", "The stored numbers don't add up to these news points, so we don't show them.")}</p>`;
     return `<details class="nb small" data-nb="${esc(r.id)}"><summary>${L("News formula with today's inputs, word lists and what they miss", "See the news formula with today's numbers, and the word lists")}</summary>
-      ${table(eq)}<p style="margin:10px 0 4px"><b>${L("What each term captures and misses", "What this can't see")}</b></p><ul>${MISSES.map(([a, b]) => L.li(a, b)).join("")}</ul><div class="nb-body">${L("Loading…", "Loading…")}</div></details>`;
+      ${sums}<p style="margin:10px 0 4px"><b>${L("What each term captures and misses", "What this can't see")}</b></p><ul>${MISSES.map(([a, b]) => L.li(a, b)).join("")}</ul><div class="nb-body">${L("Loading…", "Loading…")}</div></details>`;
   }
   const cards = {};
 

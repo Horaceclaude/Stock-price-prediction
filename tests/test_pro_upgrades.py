@@ -21,9 +21,9 @@ def test_calibration_widens_ranges_that_were_too_narrow_and_holds_on_new_windows
     assert bt["inside_rate"] < 0.75                              # too narrow before calibration
     t = bt["calibration_test"]
     raw, cal = t["raw"]["inside"] / t["n"], t["calibrated"]["inside"] / t["n"]
-    # shrunk towards no change (n / (n + 125)), so it moves most but not all of the way to 80%
+    # shrunk toward no change (n / (n + 125)), so it moves most but not all of the way to 80%
     assert abs(cal - 0.8) < 0.5 * abs(raw - 0.8) and abs(cal - 0.8) < 0.06
-    assert 1.15 < bt["calibration"] < 1.3                         # about 1/0.8 = 1.25, shrunk a little towards 1
+    assert 1.15 < bt["calibration"] < 1.3                         # about 1/0.8 = 1.25, shrunk a little toward 1
     assert ST.calibration_factor([1.0] * 10) == 1.0              # too few windows: no change
     assert ST.calibration_factor(np.full(500, 5.0)) == ST.CAL_BOUNDS[1]
 

@@ -151,7 +151,7 @@ class Kept:
         finally:
             self.busy = False
         self.misses += 1
-        self.used[key] = pickle.dumps(out, protocol=5)              # as it is now: the caller may change it afterwards
+        self.used[key] = pickle.dumps(out, protocol=5)              # as it is now: the caller may change it afterward
         return out
 
 

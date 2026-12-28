@@ -182,12 +182,12 @@ def test_the_brief_does_not_compare_a_half_day():
       return { half: run(D.t, D.v, 'HK'), us: run(D.t, D.v, 'US'), unsaid: run(D.t, on(null), 'HK'), old: run(D.t, on(0), 'HK'), full: run(D.t.map((x) => x - 1), D.v, 'HK'), low: run(D.t, D.v.map((x, i) => (i === 59 ? 5e5 : x)), 'HK'), short: run(D.t, D.v.map((x, i) => (i < 40 ? null : x)), 'HK'), quiet: run(D.t.map((x) => x - 1), on(0), 'HK'), avg: run(T2, after(3e5), 'HK') };""",
                {"t": t, "c": c, "v": v, "half": half})
     a = out["half"]
-    assert a["half"] and not a["weak"] and a["ratio"] is None and a["avg"] == 1e6 and "Half day: the market closed at 12:00 noon" in a["text"][0] and "short trading day" in a["text"][1]
-    assert "had 1.00× its average (about usual)." in a["text"][0] and "The last full day, " in a["text"][1] and "weak" not in a["text"][0] + a["text"][1] + a["head"][0]
+    assert a["half"] and not a["weak"] and a["ratio"] is None and a["avg"] == 1e6 and "(half day: the market closed at 12:00 noon" in a["text"][0] and "short trading day" in a["text"][1]
+    assert "had 1.00× its average (about usual)." in a["text"][0] and "; the last full day, " in a["text"][1] and a["text"][0].count(". ") <= 1 and "weak" not in a["text"][0] + a["text"][1] + a["head"][0]
     b = out["low"]                                                                          # the check for weak volume: the last full day decides
     assert b["weak"] and b["stance"] == "Neutral" != a["stance"] and "had 0.50× its average (weak)." in b["text"][0] and b["ratio"] is None
     s = out["short"]                                                                        # 20 full days before the half day, too few before the last full day: not known
-    assert s["avg"] == 1e6 and not s["weak"] and s["stance"] == "Neutral" and "The last full day" not in s["text"][0]
+    assert s["avg"] == 1e6 and not s["weak"] and s["stance"] == "Neutral" and "the last full day" not in s["text"][0]
     assert "1:00 p.m. New York time" in out["us"]["text"][0]
     for k in ("unsaid", "old"):                                                             # not known, also as a 0 in an old file: not a day without trading
         assert "not reported yet" in out[k]["text"][0] and "we don't know the number yet" in out[k]["text"][1] and "nobody traded" not in out[k]["text"][1] and out[k]["ratio"] == 1

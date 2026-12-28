@@ -182,7 +182,7 @@
           `<b>${positive.toLocaleString()}</b> of ${total.toLocaleString()} are expected to make a gain on average after costs over "${esc2(label)}".${state.li ? ' <span class="neg">Leveraged and inverse ETFs move 2–3× as much and start again every day: they are made for trades of a single day, and losses add up fast.</span>' : ""}`, "small")}
         ${bumpy}
         ${nThin ? L.p(`${nThin} illiquid ${nThin === 1 ? "security is" : "securities are"} listed last (typical daily turnover below ${few}): without trades a price shows no volatility.`, `${nThin} hardly traded ${nThin === 1 ? "name stands" : "names stand"} at the end of this list (less than ${few} changes hands on a typical day). Their price only looks calm because nobody trades.`, "small") : ""}
-        ${noScore ? L.p("Quick-trade scores not yet available tonight; sorted by expected return after costs.", "No quick-trade scores yet tonight, so this list is in order of the average result after costs.", "small") : ""}
+        ${noScore ? window.PAGECORE.gone("Quick-trade scores", "Quick-trade scores", ["The list is sorted by expected return after costs instead.", "Until then this list is in order of the average result after costs."]) : ""}
         <div style="overflow:auto"><table class="qtable slist">
           <thead><tr><th class="num">#</th>${th("", "Security", "Name")}${d.grades ? th("num", "Quick-trade score", "Quick-trade score", "Quick-trade score (0-100): entry timing, relative strength, odds after costs, news and downside protection for a trade of up to 5 trading days. The label is set only by the score: Buy 70-100, Watch 60-69, Avoid 0-59. Buy must be earned in our test of each market; where past trades with 60 to 69 points made no money after costs, a warning stands beside Watch.", "Is now a good moment to buy it for up to a week (5 trading days)? 0-100, higher is better. The label comes only from the score: Buy 70-100, Watch 60-69, Avoid 0-59. Buy must be earned in our test of each market; where past trades with 60 to 69 points made no money after costs, a warning stands beside Watch.") : ""}<th class="opt">Market</th><th class="num">Price</th><th class="num">Now</th>${th("", "Long-term rating", "Rating for a year or more", "The site's long-horizon rating (months to years), a different question from a short-term trade.", "The site's rating for keeping it months to years. That is a different question from a quick trade.")}
             ${th("num", "Expected net return", "Average result after costs")}${th("num", "Per 10,000", "On 10,000")}${th("num", "P(gain), net", "Chance of a gain")}
@@ -492,7 +492,7 @@
   async function page(app) {
     const d = await load();
     if (!d || !Array.isArray(d.rows) || !d.rows.length) {
-      app.innerHTML = `<div class="card"><p class="muted">${L("The quick-trade ranking becomes available after the next nightly update.", "The quick-trade ranking appears after the next nightly update.")}</p></div>`;
+      app.innerHTML = `<div class="card">${window.PAGECORE.gone("Quick-trade ranking", "The quick-trade list")}</div>`;
       return;
     }
     show(app, d);

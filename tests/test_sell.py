@@ -338,7 +338,7 @@ def test_sell_accuracy_check_is_calibrated_when_the_model_is_true_and_flags_a_wr
 
 
 def test_sell_volatility_correction_and_data_errors(tmp_path):
-    """The correction pulls the forecast towards the usual level (and leaves it alone at that level); real-day draws
+    """The correction pulls the forecast toward the usual level (and leaves it alone at that level); real-day draws
     and the worst stretch ignore one-day moves beyond x4 or -75% (data errors)."""
     rho = 0.97
     def path_var(v1, a, H):

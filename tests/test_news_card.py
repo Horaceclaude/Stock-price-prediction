@@ -130,3 +130,29 @@ def test_the_daily_record_is_never_changed(tmp_path):
     assert m.add({"rows": {"US:A": row(6)}}, tmp_path) == 1 and m.add({"rows": {"US:A": row(9), "US:B": {**row(5), "nw": {}}}}, tmp_path) == 1
     lines = gzip.decompress((tmp_path / "news_log" / "2026-12.csv.gz").read_bytes()).decode().splitlines()
     assert lines[0].split(",") == m.COLUMNS and lines[1] == "2026-12-22,US:A,2026-12-22T21:00Z,,,,2,0,0,0,0,0,0,0,0,0,0,0,6,50,Avoid,10.5" and lines[2].startswith("2026-12-22,US:B,,,,,,,,0") and len(lines) == 3
+
+
+def test_a_lost_zero_comes_back_and_a_real_gap_stays(tmp_path):
+    """Until December 28, 2026 the zeros of V were left out of the file: 660 of 1,144 names. A V nobody could know stays empty."""
+    import gzip
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("news_log", SITE.parent / "scripts" / "news_log.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    line = lambda sid, at, v, last, month: f"2026-12-24,{sid},{at},{v},{last},{month},0,0,3,0,0,0,0,0,0,0,0,0,5,50,Avoid,10.5"      # noqa: E731
+    old = [",".join(m.COLUMNS), line("US:A", "T1", "2.0", "2", "30"), line("US:B", "T1", "", "", "9"), line("US:C", "T1", "", "", ""), line("US:D", "T2", "", "", "9"), line("US:E", "", "", "", "")]
+    path = tmp_path / "news_log" / "2026-12.csv.gz"
+    path.parent.mkdir()
+    path.write_bytes(gzip.compress(("\n".join(old) + "\n").encode()))
+    row = {"d": "2026-12-28", "g": 50, "v": "Avoid", "pts": {"news": 5}, "plan": {"e": 10.5}, "nw": {"eq": {"v": 0, "last": 0, "month": 9, "at": "T3"}}}
+    assert m.add({"rows": {"US:A": row}}, tmp_path) == 1
+    new = gzip.decompress(path.read_bytes()).decode().splitlines()
+    assert new[2] == line("US:B", "T1", "0", "0", "9") and [new[i] for i in (0, 1, 3, 4, 5)] == [old[i] for i in (0, 1, 3, 4, 5)]
+    assert new[6].startswith("2026-12-28,US:A,T3,0,0,9,") and m.mended("\n".join(new) + "\n") == "\n".join(new) + "\n"
+
+
+def test_the_score_file_keeps_a_volume_of_zero():
+    text = (SITE.parent / "scripts" / "quick_grades.js").read_text(encoding="utf-8")
+    code = text[text.index("const VOLUME = "):text.index("// one row of quick_grades.json")]
+    out = json.loads(subprocess.run([NODE, "-e", code + 'console.log(JSON.stringify([some({ v: 0, last: 0, month: 9, p: 0, n: 1, at: "" }), some({ v: null, last: 0, month: 0 })]));'], capture_output=True, text=True, check=True).stdout)
+    assert out == [{"v": 0, "last": 0, "month": 9, "n": 1, "at": ""}, {"last": 0, "month": 0}]

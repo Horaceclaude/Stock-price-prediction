@@ -1,5 +1,5 @@
 """Expert videos: which stocks and ETFs well-known professional YouTube channels talked about, in what tone, and
-what happened to those prices afterwards.
+what happened to those prices afterward.
 
 Rule-based, no AI: it reads only each video's title and description (from YouTube's public feeds). A security is
 recognized by its everyday or legal name, or by an explicit ticker ($NVDA, NYSE: XOM, (MSFT), 0700.HK). The tone is
@@ -8,7 +8,7 @@ negations ("not a buy") flipped and questions kept as questions. A stated value 
 today's price. Chinese titles and descriptions (Hong Kong channels) are read the same way: HKEX's official Chinese
 names and the usual press nicknames, Cantonese/Chinese advice words (推介, 增持 / 看淡, 減持), negation (唔好買) and
 question words (點睇, 邊隻). Every mention is archived, so each channel's record (how the stocks it sounded positive or negative
-about did against the market afterwards) builds up night after night."""
+about did against the market afterward) builds up night after night."""
 from __future__ import annotations
 
 import logging

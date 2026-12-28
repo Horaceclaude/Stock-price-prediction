@@ -142,7 +142,7 @@ def calibration_factor(scales, prior_n: float = CAL_PRIOR_N, level: float = 0.8)
     """Eq 87 (split-conformal calibration, Vovk et al. 2005; Angelopoulos & Bates 2023): `scales` are, for past test
     windows, the factor by which the 80% range would have had to be widened (>1) or could have been narrowed (<1) to
     just contain the move. Their 80th percentile is the factor that would have made the range right 80% of the time;
-    it is shrunk towards 1 (no change) by n / (n + prior_n), so a few windows cannot move the range much."""
+    it is shrunk toward 1 (no change) by n / (n + prior_n), so a few windows cannot move the range much."""
     sc = np.asarray(scales, float)
     sc = sc[np.isfinite(sc)]
     if len(sc) < 20:

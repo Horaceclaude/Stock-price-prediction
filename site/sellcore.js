@@ -29,7 +29,7 @@
   const JUMP = LN(4);
   // Volatility correction. The site's volatility forecast reacts too strongly: on 250 out-of-sample days of 1,058
   // stocks, when it was 2 to 4 times a stock's usual level the real squared moves were about 0.7 of it, and in calm
-  // spells they were bigger than forecast (a Mincer-Zarnowitz slope below 1). Pulling the next-day forecast towards
+  // spells they were bigger than forecast (a Mincer-Zarnowitz slope below 1). Pulling the next-day forecast toward
   // the stock's usual level, v' = v^BETA * usual^(1 - BETA), with BETA fitted on the first half of those days, made the
   // chances of touching a stop or a take-profit closer to what happened on the second half (lower Brier score for every
   // event tested, in both markets, next day and 1 week). For longer periods the correction is passed on through a
