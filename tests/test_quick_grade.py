@@ -460,6 +460,13 @@ def test_where_no_score_earns_a_buy_the_reason_is_not_the_number(tmp_path):
     assert limited["gates"] == ["x"]                                                             # a broken Buy condition stays the reason
 
 
+def test_the_box_good_for_both_never_shows_an_avoid(tmp_path):
+    """A stock with a Buy for 1 year can be an Avoid for a quick trade: the box leaves it out, unless the reader asked for that label."""
+    cases = [[y, v, lab] for y in ("Strong Buy", "Buy", "Hold", "Reduce", "Avoid", "") for v in ("Buy", "Watch", "Avoid") for lab in ("ALL", "Avoid")]
+    got = js("audit", {"goodboth": cases}, tmp_path)["goodboth"]
+    assert got == [y in ("Strong Buy", "Buy") and not (v == "Avoid" and lab == "ALL") for y, v, lab in cases] and any(got) and not all(got)
+
+
 def test_the_card_says_what_a_label_is_worth(tmp_path):
     H = {m: {x["label"]: x for x in STATS["markets"][m]["test_oos"]} for m in ("US", "HK")}
     pc = lambda x, d=2: f"{x * 100:+.{d}f}%".replace("-", "−")      # noqa: E731

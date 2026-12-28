@@ -403,7 +403,7 @@ The two scores ask different questions (the next 5 trading days, or about a year
 | US stocks | +0.21% (t 1.8), 44,544 trades | +1.25% (t 2.5), 835 trades on 48 days |
 | Hong Kong stocks | -0.25% (t -1.7), 20,641 trades | -0.15% (t -0.4), 762 trades on 269 days |
 
-So "both high" did not make quick trades better. It can still suit a careful reader, because a stock with a good 1-year rating is easier to hold; the list has a box for it. It changes no score and no label.
+So "both high" did not make quick trades better. It can still suit a careful reader, because a stock with a good 1-year rating is easier to hold; the list has a box for it, which keeps Buy and Watch names with a Buy for 1 year. It changes no score and no label.
 
 ## Which signals worked, and which did not
 

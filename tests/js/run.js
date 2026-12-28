@@ -165,6 +165,7 @@ if (mode === "indicators") {
     const stats = JSON.parse(fs.readFileSync(path.join(__dirname, "../../scripts/quick_stats.json"), "utf8")), G = { history: stats, market: { HK: { state: "yearend" }, US: { state: "yearend" } } }; W.LIVESCORE._set(G);
     out.card = d.card.map(({ m, g, row, sc }) => ({ head: plain(W.QTUI.headline(g, 100, m, row, G)), record: plain(W.QTUI.recordPanel(m, G)), two: plain(W.QTUI.twoQuestions(g, row, sc)), year: plain(W.QTUI.yearendHTML(g, row, m, G)), pill: W.LIVESCORE.pill(g.label, m) + W.QTUI.warnOf(g, m, G), known: Object.keys(W.QTUI.LABEL).sort().join() === QG.LABELS.slice().sort().join() }));
   }
+  if (d.goodboth) out.goodboth = d.goodboth.map((x) => W.QUICK.goodBoth(...x));
   if (d.nobuy) { global.window.QUICKGRADE = require(path.join(__dirname, "../../site/quickgrade.js")); out.nobuy = d.nobuy.map(([m, rows, G]) => W.QUICK.noBuy(m, rows, G, ["now", "now"])); }
   if (d.quickorder) { global.window.QUICKGRADE = require(path.join(__dirname, "../../site/quickgrade.js")); out.quickorder = d.quickorder.map(([rows, sort]) => W.QUICK.order(rows, sort, "1").map((r) => r.id)); }
   if (d.quick) out.quick = d.quick.map((q) => ({ live: W.QUICK.liveTable(q), backtest: W.QUICK.backtestTable(q) }));

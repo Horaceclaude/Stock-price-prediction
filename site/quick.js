@@ -243,7 +243,7 @@
   const moreCell = (r) => `<td class="s-mo"><button type="button" class="btn" data-row aria-expanded="${state.open.has(r.id)}" aria-label="All numbers of ${window.SITE.esc(r.s)}"><span class="t-open">More</span><span class="t-close">Less</span></button></td>`;
   // above the list: one short line for each market; when something is wrong, the full words of site/livescore.js
   function standLine(m) {
-    const o = LS.state(m), n = NAME[m][0], at = o.upd ? LS.hm(LS.minuteOf(o.upd, m)) : "";
+    const o = LS.state(m), n = NAME[m][0], at = o.upd ? `${LS.hm(LS.minuteOf(o.upd, m))} ${m === "HK" ? "HKT" : "New York time"}` : "";
     if (o.missing || o.kind === "off" || LS.warnings(o).length) return LS.stateHTML(m);
     const day = LS.dayText(o.day), live = o.kind === "live" && o.ses === "regular";
     return `<div><span class="live-dot ${live ? "on" : ""}"></span>${live ? L(`${n}: live scores, updated ${at}.`, `${n}: live scores, last update at ${at}.`) : o.kind === "live" && o.ses === "lunch" ? L(`${n}: lunch break; the morning's last prices.`, `${n}: lunch break, so the last prices of the morning.`)
@@ -375,11 +375,14 @@
     return L(`<b>${name}:</b> no Buy ${now[0]}. A Buy requires 70 points; the highest score is ${g.g} (${link}${held ? "; limited, see its page" : ""}).`, `<b>${name}:</b> no Buy ${now[1]}. A Buy needs 70 points, and the best score is ${g.g} (${link}${held ? "; its page says what holds it back" : ""}).`);
   }
 
+  // the box "good for both": a 1-year Buy that is not an Avoid for a quick trade now (unless the reader asked for the label Avoid)
+  const goodBoth = (year, label, lab) => ["Strong Buy", "Buy"].includes(year) && (lab !== "ALL" || label !== "Avoid");
+
   function renderScore(app, d) {
     const S = window.SITE, QG = window.QUICKGRADE, QT = window.QTUI, G = d.grades, P = QG.pct;
     const base = d.rows.filter((r) => r.g3 && (state.m === "ALL" || r.m === state.m) && (state.t === "ALL" || (state.t === "ETF") === (r.t === "ETF")) && (state.lev || !r.li));
-    const yr = (r) => (S.growthOn() && r.rt2) || r.rt || "", own = (r) => ["Strong Buy", "Buy"].includes(yr(r));                       // the 1-year rating beside the quick-trade score
-    const rows = inOrder(base.filter((r) => (!state.both || own(r)) && (state.lab === "ALL" || r.g3.v === state.lab) && (TODAY[state.day] || TODAY.ALL)[1](r.g3, r.id)), state.ssort);
+    const yr = (r) => (S.growthOn() && r.rt2) || r.rt || "", own = (r) => goodBoth(yr(r), "Watch", "ALL");                       // the 1-year rating beside the quick-trade score
+    const rows = inOrder(base.filter((r) => (!state.both || goodBoth(yr(r), r.g3.v, state.lab)) && (state.lab === "ALL" || r.g3.v === state.lab) && (TODAY[state.day] || TODAY.ALL)[1](r.g3, r.id)), state.ssort);
     const cnt = (v) => base.filter((r) => r.g3.v === v).length, c = Object.fromEntries(QG.LABELS.map((v) => [v, cnt(v)]));
     const tab = (attr, v, txt, on) => `<button type="button" data-${attr}="${v}" aria-pressed="${!!on}" class="${on ? "on" : ""}">${txt}</button>`;
     const ref = (id) => { const r = byId.get(id); return r ? `<a href="#/stock/${encodeURIComponent(id)}">${S.esc(r.s)}</a>` : S.esc(id); }, byId = new Map(d.rows.map((r) => [r.id, r]));
@@ -404,7 +407,7 @@
         <div class="tabs" role="group" aria-label="Market">${tab("m", "ALL", "All markets", state.m === "ALL")}${tab("m", "US", "United States", state.m === "US")}${tab("m", "HK", "Hong Kong", state.m === "HK")}</div>
         <div class="controls">
           <label>${L("Sort by", "Order by")}<select id="ssort">${Object.entries(SSORT).map(([k, v]) => L.opt(k, v[0][0], v[0][1], k === state.ssort)).join("")}</select></label>
-          <label class="check"><span><input type="checkbox" id="sboth" ${state.both ? "checked" : ""}> ${L("Only securities also rated Buy or Strong Buy for 1 year", "Only names that are also a Buy for 1 year")}</span></label>
+          <label class="check"><span><input type="checkbox" id="sboth" ${state.both ? "checked" : ""}> ${L("Only Buy or Watch that is also rated Buy or Strong Buy for 1 year", "Only names good for both: Buy or Watch now, and a Buy for 1 year")}</span></label>
         </div>
         <details class="filters"${state.filters ? " open" : ""}><summary>${L("Filters", "More choices")}</summary>
         <div class="tabs" role="group" aria-label="Stocks or ETFs">${tab("t", "ALL", "Stocks and ETFs", state.t === "ALL")}${tab("t", "S", "Stocks", state.t === "S")}${tab("t", "ETF", "ETFs", state.t === "ETF")}</div>
@@ -524,5 +527,5 @@
     }
   }
 
-  window.QUICK = { page, backtestTable, liveTable, order, noBuy, inOrder, quiet };
+  window.QUICK = { page, backtestTable, liveTable, order, noBuy, goodBoth, inOrder, quiet };
 })();
