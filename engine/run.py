@@ -410,6 +410,7 @@ def main(argv=None):
             else:
                 sec, _ = sectors.hk_sector(b["meta"].get("name", ""), None, bool(b["meta"].get("is_reit")))
                 b["meta"]["sector"], b["meta"]["sector_source"] = sec or "Mixed / unclear", "estimated from company name"
+            A.accounts_decide_sector(b["meta"], A.latest_fy(b["fund"])[0])
 
     # a share count that can't be right, or a US receipt that stands for an unknown number of shares: no company value tonight. Before
     # everything that compares companies, so a wrong value can't reach its peers either

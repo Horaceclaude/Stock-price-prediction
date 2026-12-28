@@ -175,6 +175,13 @@ def is_financial(meta: dict, cur: dict) -> bool:
     return bool(np.isfinite(lev) and lev > 0.85 and not np.isfinite(cur.get("current_assets", np.nan)))
 
 
+def accounts_decide_sector(meta: dict, cur: dict) -> None:
+    """A Hong Kong bank or insurer whose announcement speaks mostly of something else (Ping An: hospitals and health care) or of too many
+    things: its name or its balance sheet settles it. Property companies keep their label, since many of them owe as much as a lender."""
+    if meta.get("sector") not in ("Financials", "Real Estate") and is_financial(meta, cur):
+        meta["sector"], meta["sector_source"] = "Financials", "its accounts are those of a bank or insurer"
+
+
 # US industry codes of rental and leasing businesses (6xxx lenders already count as financial)
 LESSOR_SIC = {7359, 7377, 7352}   # equipment, computer and medical-equipment rental and leasing
 

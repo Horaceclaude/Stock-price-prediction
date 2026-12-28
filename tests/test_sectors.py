@@ -46,3 +46,18 @@ def test_names_count_as_whole_words():
         assert hk_sector(name)[0] == "Financials", name
     assert hk_sector("CHINA OILFIELD")[0] == "Energy" and hk_sector("LEADS BIOLABS-B")[0] == "Health Care"
     assert hk_sector("LINK REIT", EVERY, True) == ("Real Estate", 1.0)
+
+
+def test_the_accounts_of_a_bank_or_insurer_decide():
+    """Ping An's announcement speaks of hospitals and doctors, but its balance sheet is an insurer's (found on December 28, 2026)."""
+    from engine.pipeline import analyze as A
+    lender, maker = {"total_assets": 100.0, "total_liabilities": 90.0}, {"total_assets": 100.0, "total_liabilities": 60.0, "current_assets": 50.0}
+
+    def sector(name, label, cur):
+        meta = {"name": name, "market": "HK", "sector": label, "sector_source": "estimated from results announcement"}
+        A.accounts_decide_sector(meta, cur)
+        return meta["sector"]
+
+    assert sector("PING AN", "Health Care", lender) == sector("MANULIFE-S", "Mixed / unclear", lender) == "Financials"
+    assert sector("PING AN GOODDOC", "Health Care", maker) == "Health Care" and sector("CKH HOLDINGS", "Mixed / unclear", maker) == "Mixed / unclear"
+    assert sector("SOME PROPERTY", "Real Estate", lender) == "Real Estate" and sector("HSBC HOLDINGS", "Financials", lender) == "Financials"
