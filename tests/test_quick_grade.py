@@ -403,11 +403,11 @@ def test_score_labels_and_caps(tmp_path):
     assert dear["net"] == pytest.approx(.0005) and dear["win"] == pytest.approx(.52 - 4 * .003) and dear["raw"] < good["raw"]
 
 
-NO_GAIN = "No tested gain after costs"
+OLD_WORD = "No tested gain after costs"                       # what a Watch was called in Hong Kong from December 24 to 28, 2026
 
 
-def test_each_market_must_earn_the_words(tmp_path):
-    """Buy and Watch are used only where such scores made money after costs in years kept out of its averages; the points stay."""
+def test_each_market_must_earn_a_buy_and_a_weak_watch_says_so(tmp_path):
+    """Buy is used only where such scores made money after costs in years kept out of its averages; a Watch that made none stands beside a warning."""
     t = lambda label, n, net, extra=.004, sure=3.0: {"label": label, "n": n, "net": net, "extra": extra, "extra_t": sure}      # noqa: E731
     all_ok = [t("Buy", 3900, .0101), t("Watch", 70_000, .0022, .0005, 1.0)]
     got = call(tmp_path, *[("unearned", [s]) for s in (
@@ -420,16 +420,33 @@ def test_each_market_must_earn_the_words(tmp_path):
             if x["label"] in ("Buy", "Watch"):
                 assert (x["label"] in no) == (x["n"] < 300 or x["net"] <= 0 or (x["label"] == "Buy" and x["extra_t"] < 2)), (m, x)
     names = call(tmp_path, *[("label", [s, no]) for no in ([], ["Buy", "Watch"], ["Buy"], None) for s in (59, 60, 69, 70, None)])
-    assert names == ["Avoid", "Watch", "Watch", "Buy", None, "Avoid", NO_GAIN, NO_GAIN, NO_GAIN, None, "Avoid", "Watch", "Watch", NO_GAIN, None, "Avoid", "Watch", "Watch", "Buy", None]
+    assert names == ["Avoid", "Watch", "Watch", "Buy", None] + ["Avoid", "Watch", "Watch", "Watch", None] * 2 + ["Avoid", "Watch", "Watch", "Buy", None]
     c = {"moment": 26.0, "strength": 17.5, "news": 5.0, "safety": 13.0, "gross": .0035, "se": .001, "usual": None, "gain": [.52 - 4 * q for q in GRID], "up": .08, "hard": [], "gates": []}
     a, b = call(tmp_path, ("finish", [c, {"roundTrip": .001}]), ("finish", [{**c, "no": ["Buy", "Watch"]}, {"roundTrip": .001}]))
-    assert a["label"] == "Buy" and b["label"] == NO_GAIN and {**a, "label": 0} == {**b, "label": 0}
+    assert a["label"] == "Buy" and b["label"] == "Watch" and {**a, "label": 0} == {**b, "label": 0}
+    # the warning: the numbers of the market's own table, none where Watch is earned
+    hk, us, flat, few, none = call(tmp_path, *[("warning", [s, "Hong Kong"]) for s in ("@HK", "@US", {"last": "2026-12-22", "test_oos": [t("Watch", 5000, -.00001)]}, {"test_oos": [t("Watch", 200, .01)]}, None)])
+    w = next(x for x in STATS["markets"]["HK"]["test_oos"] if x["label"] == "Watch")
+    assert w["net"] < 0 and hk[0] == f"Hong Kong: lost {-100 * w['net']:.2f}% after costs" and hk[0].endswith("lost 0.20% after costs") and f"{w['n']:,} trades, 2020–2026" in hk[1] and us is None
+    assert flat[0] == "Hong Kong: no gain after costs" and few[0] == none[0] == "Hong Kong: too few past trades"
+    assert call(tmp_path, ("monotonic", [[{"score": 75, "label": "Watch"}, {"score": 69, "label": "Watch"}, {"score": 40, "label": "Avoid"}]]), ("monotonic", [[{"score": 69, "label": "Avoid"}, {"score": 62, "label": "Watch"}]]))[0] == []
+
+
+def test_older_files_still_show_a_watch():
+    """The live file of the day before and the fixed updates of the day may still carry the older word."""
+    code = f"""global.window = {{}}; const LS = require({json.dumps(str(ROOT / 'site' / 'livescore.js'))}), Q = require({json.dumps(str(ROOT / 'site' / 'quickgrade.js'))});
+      const g = {{ history: {{ markets: {{ HK: {json.dumps({k: STATS['markets']['HK'][k] for k in ('test_oos', 'last')})}, US: {json.dumps({k: STATS['markets']['US'][k] for k in ('test_oos', 'last')})} }} }}, rows: {{ 'HK:1': {{ g: 64, v: Q.UNPROVEN }}, 'HK:2': {{ g: 40, v: 'Avoid' }} }}, market: {{}} }};
+      const d = {{ HK: {{ rows: {{ 'HK:1': {{ g: 66, v: Q.UNPROVEN }} }}, snaps: {{ lunch: {{ counts: {{ Buy: 0, Watch: 0, [Q.UNPROVEN]: 98, Avoid: 462 }} }} }} }} }}; LS._set(g, d);
+      console.log(JSON.stringify([g.rows['HK:1'].v, g.rows['HK:2'].v, d.HK.rows['HK:1'].v, d.HK.snaps.lunch.counts, LS.pill('Watch', 'HK'), LS.pill('Watch', 'US'), LS.pill('Avoid', 'HK')]))"""
+    a, b, c, n, hk, us, low = json.loads(subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True, timeout=30).stdout)
+    assert [a, b, c] == ["Watch", "Avoid", "Watch"] and n == {"Buy": 0, "Watch": 98, "Avoid": 462}
+    assert "Watch</span>" in hk and "Hong Kong: lost 0.20% after costs" in hk and "after costs" not in us + low and OLD_WORD not in hk
 
 
 def test_the_card_says_what_a_label_is_worth(tmp_path):
     H = {m: {x["label"]: x for x in STATS["markets"][m]["test_oos"]} for m in ("US", "HK")}
     pc = lambda x, d=2: f"{x * 100:+.{d}f}%".replace("-", "−")      # noqa: E731
-    g = {"score": 69, "raw": 82, "cap": 69, "gates": ["x"], "hard": [], "points": {}, "label": NO_GAIN, "net": .00843, "usual": .0005}
+    g = {"score": 69, "raw": 82, "cap": 69, "gates": ["x"], "hard": [], "points": {}, "label": "Watch", "net": .00843, "usual": .0005}
     row = {"state": "yearend", "lift": None, "ev": {"st": [["market", .00836]]}, "kind": None}
     hk, us, low, buy = js("audit", {"card": [
         {"m": "HK", "g": g, "row": row}, {"m": "US", "g": {**g, "score": 64, "raw": 64, "cap": None, "gates": [], "label": "Watch"}, "row": {**row, "state": "other"}},
@@ -441,7 +458,7 @@ def test_the_card_says_what_a_label_is_worth(tmp_path):
     assert pc(H["HK"]["60-69"]["net"]) in hk["record"] and f"{H['HK']['60-69']['n']:,}" in hk["record"] and pc(H["HK"]["all"]["net"]) in hk["record"] and pc(abs(H["HK"]["60-69"]["extra"]))[1:] in hk["record"]
     assert "+0.84%" in hk["year"] and "+0.05%" in hk["year"] and "28 of 39 years" in hk["year"]
     assert pc(H["US"]["60-69"]["net"]) in us["record"] and pc(H["US"]["all"]["net"]) in us["record"] and "luck" in us["record"] and us["year"] == ""
-    assert low["record"] == buy["record"] == "" and "No tested gain" in hk["pill"] and "Watch" in us["pill"]
+    assert low["record"] == buy["record"] == "" and "Watch" in hk["pill"] and "Hong Kong: lost 0.20% after costs" in hk["pill"] and "Watch" in us["pill"] and "after costs" not in us["pill"]
 
 
 # the rules of a Buy are tested as if ordinary US moments had a reliable record; whether they have one is up to the real tables
@@ -673,7 +690,7 @@ def test_build_stores_rows_that_give_the_same_score(tmp_path):
     for x in rows.values():
         w = x["row"]
         word = "Buy" if w["g"] >= 70 else "Watch" if w["g"] >= 60 else "Avoid"
-        assert w["v"] == (NO_GAIN if word in w.get("no", []) else word)
+        assert w["v"] == ("Watch" if word == "Buy" and "Buy" in w.get("no", []) else word)
         assert x["again"] == {"score": w["g"], "label": w["v"]} and abs(x["direct"] - w["g"]) <= 1          # a page gets exactly the stored score
         # the points shown add up to exactly the score shown (halves are rounded up)
         assert set(w["pts"]) == {"moment", "strength", "odds", "news", "safety"} and math.floor(round(sum(w["pts"].values()), 2) + .5) == w["raw"]

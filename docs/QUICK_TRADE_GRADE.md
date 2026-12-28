@@ -32,11 +32,12 @@ Every part only adds points. The most possible is 30 + 20 + 25 + 10 + 15 = **100
 
 `score = moment + strength + odds + news + safety`, each part with two decimals, then rounded to a whole number (a half goes up: 46.50 becomes 47).
 
-**The label comes only from the score:** Buy 70-100, Watch 60-69, Avoid 0-59. **Each market must earn the words first** (since December
-24, 2026): *Watch* is used only where trades of 60 to 69 points made money after costs in the held-out years, on at least 300 trades;
-*Buy* only where trades of 70 or more did, and also beat the average stock of the same days clearly (t of 2 or more). Otherwise the label reads
-**"No tested gain after costs"**; the points don't change. Hong Kong has earned neither word; the US has earned "Watch", and "Buy" only for the year's losers in the last 5 trading days of the year. The rule reads the tables
-below by itself (`unearned` in `site/quickgrade.js`), so a word comes back or goes when the test is repeated. A higher score can never carry a worse label
+**The label comes only from the score:** Buy 70-100, Watch 60-69, Avoid 0-59. **Each market must earn the word Buy**: it is used only where trades of 70 or
+more points made money after costs in the held-out years, on at least 300 trades, and also beat the average stock of the same days clearly (t of 2 or more).
+**Watch** is used in every market. Where trades of 60 to 69 points made no money after costs in those years, a **warning stands beside every Watch**: in Hong Kong now
+"Hong Kong: lost 0.20% after costs". There, Watch means one of the better scores of its market, not an expected profit. (From December 24 to 28, 2026 such scores said
+"No tested gain after costs" instead of Watch; the owner chose Watch with a warning on December 28.) Hong Kong has not earned Buy; the US has, but only for the year's losers in the last 5 trading days of the year. The rule reads the tables
+below by itself (`unearned` and `warning` in `site/quickgrade.js`), so the word Buy and the warning come or go when the test is repeated. A higher score can never carry a worse label
 (the build stops if it would). "Avoid" means *no quick trade now*; it says nothing about keeping a stock for years. The page also
 shows the place in its market (for example "US no. 1 of 584"), as most ranking sites do; the place is not part of the label.
 

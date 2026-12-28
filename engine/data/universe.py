@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import re
+from datetime import date
 
 import pandas as pd
 
@@ -206,6 +207,12 @@ def hk_etfs(http: Http) -> pd.DataFrame:
                          "stamp_duty": etp["stamp_duty"].values}).reset_index(drop=True)
 
 
+# Where US companies trade: Cboe's own share trades on Cboe, Energy Transfer's on the Texas exchange (TXSE)
+US_EXCHANGES = ("Nasdaq", "NYSE", "CBOE", "TXSE")
+LATE_SHARES, LATE_MAX, LATE_ROOM = 5e8, 25, 100
+_FUND_NAME = re.compile(r"\b(ETF|ETN|TRUST|FUNDS?|ISHARES|PROSHARES|GRAYSCALE)\b", re.I)
+
+
 def us_universe(http: Http) -> pd.DataFrame:
     try:
         j = http.get_json("https://www.sec.gov/files/company_tickers_exchange.json", max_age=86400)
@@ -213,7 +220,10 @@ def us_universe(http: Http) -> pd.DataFrame:
         j = None
     if j:
         df = pd.DataFrame(j["data"], columns=j["fields"])
-        df = df[df["exchange"].isin(["Nasdaq", "NYSE"])]
+        # the file runs from the largest company to the smallest; funds, and the companies whose size the SEC doesn't know, stand behind them
+        funds = df.index[df["ticker"].isin(set(us_etfs()["symbol"]))]
+        df["unsized"] = df.index >= (funds[0] - LATE_ROOM if len(funds) >= 5 else len(df))
+        df = df[df["exchange"].isin(US_EXCHANGES)]
         t = df["ticker"].astype(str)
         df = df[~t.str.contains(r"[-.](WS|WT|U|UN|R|RT|P[A-Z]?)$", regex=True)
                 & ~(t.str.len().eq(5) & t.str[-1].isin(list("WURZ")))]
@@ -222,10 +232,34 @@ def us_universe(http: Http) -> pd.DataFrame:
         return pd.DataFrame({"id": "US:" + df["ticker"], "market": "US", "symbol": df["ticker"],
                              "yahoo": df["ticker"].str.replace(".", "-", regex=False), "name": df["name"],
                              "cik": df["cik"].astype(int), "hk_code": None, "board_lot": 1,
-                             "trading_currency": "USD"}).reset_index(drop=True)
+                             "trading_currency": "USD", "unsized": df["unsized"]}).reset_index(drop=True)
     log.warning("SEC_CONTACT_EMAIL not set: using the built-in list of %d large US companies.", len(US_SEED))
     return pd.DataFrame({"id": ["US:" + s for s in US_SEED], "market": "US", "symbol": US_SEED, "yahoo": US_SEED,
                          "name": US_SEED, "cik": None, "hk_code": None, "board_lot": 1, "trading_currency": "USD"})
+
+
+def late_companies(http: Http, u: pd.DataFrame, first: int, today: date | None = None) -> pd.DataFrame:
+    """Large companies that the SEC's file has at its end, among the funds, because the SEC doesn't know their size (December 28, 2026: TSMC,
+    TC Energy, Woodside): the names there with at least 500 million shares in the SEC's own list of share counts. "first": the number of
+    companies taken from the top of the file. Left out: funds, and names that begin like a company from the top (a bank's notes). Nothing says
+    that these are large, so they get no place in the order of size (run.py), and count only with a known number of shares per receipt."""
+    late = u.iloc[first:]
+    late = late[late["unsized"].astype(bool)] if "unsized" in u else late.iloc[:0]
+    head = {str(n).split()[0].upper() for n in u["name"].iloc[:first] if str(n).split()}
+    late = late[[not _FUND_NAME.search(str(n)) and str(n).split()[:1] != [] and str(n).split()[0].upper() not in head for n in late["name"]]]
+    if late.empty:
+        return late
+    t, count = today or date.today(), {}
+    q = t.year * 4 + (t.month - 1) // 3                                      # the last six quarters, the newest last: its count wins
+    for k in range(q - 5, q + 1):
+        j = http.get_json(f"https://data.sec.gov/api/xbrl/frames/dei/EntityCommonStockSharesOutstanding/shares/CY{k // 4}Q{k % 4 + 1}I.json", max_age=7 * 86400)
+        count.update({x["cik"]: x["val"] for x in (j or {}).get("data") or []})
+    if not count:
+        log.warning("the SEC's list of share counts wasn't read: large companies at the end of its file are not looked for")
+    late = late.assign(n=late["cik"].map(count).astype(float))
+    late = late[late["n"] >= LATE_SHARES].sort_values("n", ascending=False).head(LATE_MAX)
+    log.info("large share counts at the end of the SEC's file: %s", ", ".join(late["symbol"]) or "none")
+    return late.drop(columns="n")
 
 
 def hk_universe(http: Http) -> pd.DataFrame:
@@ -259,7 +293,14 @@ def build_universe(http: Http, phase: str | None = None, markets=("US", "HK")) -
         if not u.empty:
             u = candidate_order(u, m)
             # take a candidate pool larger than the target so the final cut can be made by market cap
-            parts.append(u.head(int(sizes[m] * 1.6)).assign(target_size=sizes[m], is_etf=False))
+            top = int(sizes[m] * 1.6)
+            part = u.head(top).assign(late=False)
+            if m == "US" and top >= 500:                                     # not in the small test runs
+                try:
+                    part = pd.concat([part, late_companies(http, u, top).assign(late=True)], ignore_index=True)
+                except Exception as exc:  # noqa: BLE001  (the list from the top of the file stays)
+                    log.warning("large companies at the end of the SEC's file not looked for: %s", exc)
+            parts.append(part.drop(columns="unsized", errors="ignore").assign(target_size=sizes[m], is_etf=False))
         e = us_etfs() if m == "US" else hk_etfs(http)
         if len(e) and etf_sizes[m] > 0:
             # ETFs are cut later by traded value (prices only, so the whole candidate list is cheap to download)
@@ -268,5 +309,6 @@ def build_universe(http: Http, phase: str | None = None, markets=("US", "HK")) -
     if not parts:
         return pd.DataFrame()
     out = pd.concat(parts, ignore_index=True)
-    out["is_etf"] = out["is_etf"].fillna(False).astype(bool)
+    for c in ("is_etf", "late"):
+        out[c] = out[c].astype("boolean").fillna(False).astype(bool) if c in out else False
     return out

@@ -245,3 +245,52 @@ def test_sectors_of_companies_whose_old_industry_code_misleads():
     assert SEC.us_sector(7372, "MSFT") == ("Information Technology", "SEC industry code") and SEC.us_sector(None, "XX") == (None, "unknown")
     names = [t for t in SEC.BY_NAME]
     assert set(SEC.BY_NAME.values()) <= set(SEC.SECTORS) and len(names) == len(set(names)) > 90
+
+
+# ------------------------------------------------------------------ large companies at the end of the SEC's file (December 28, 2026)
+class SecFiles:
+    """The SEC's two lists: companies in order of size, then the funds with the companies whose size it doesn't know; and the share counts."""
+    def __init__(self, counts=True):
+        self.counts, self.asked = counts, []
+
+    def get_json(self, url, max_age=None):
+        self.asked.append(url)
+        if "company_tickers_exchange" in url:
+            rows = [[k, f"{'Barclays' if k == 5 else f'Company{k}'} PLC", f"C{k}", "NYSE"] for k in range(1, 1200)]
+            rows[2], rows[3] = [3, "Energy Transfer LP", "ET", "TXSE"], [4, "Cboe Global Markets, Inc.", "CBOE", "CBOE"]
+            rows[6] = [7, "A Foreign Company", "AFCOY", "OTC"]
+            rows.insert(3, [3, "Energy Transfer LP", "ET-PI", "NYSE"])
+            late = [[2001, "TAIWAN SEMICONDUCTOR MANUFACTURING CO LTD", "TSM", "NYSE"], [2002, "TC ENERGY CORP", "TRP", "NYSE"], [2003, "SPDR S&P 500 ETF TRUST", "SPY", "NYSE"],
+                    [2004, "World Gold Trust", "GLDM", "NYSE"], [2005, "BARCLAYS BANK PLC", "ATMP", "NYSE"], [2006, "PACIFIC GAS & ELECTRIC CO", "PCG-PE", "NYSE"], [2007, "Tiny Fresh Company", "TINY", "Nasdaq"]]
+            funds = [[3000 + k, f"{s} ETF", s, "NYSE"] for k, s in enumerate(("GLD", "IAU", "SLV", "IBIT", "QQQ", "DIA"))]
+            return {"fields": ["cik", "name", "ticker", "exchange"], "data": rows + late + funds}
+        if "/frames/" in url and self.counts:
+            n = {2001: 25.9e9, 2002: 1.04e9, 2004: 9e9, 2005: 2.3e9, 2006: 2.7e9, 2007: 1e6, 900: 200e9, 3000: 6e8}
+            return {"data": [{"cik": c, "val": v} for c, v in n.items()]} if url.endswith("Q1I.json") else None
+        return None
+
+
+def test_large_companies_at_the_end_of_the_sec_file_are_candidates():
+    from engine.data import universe as U
+    http = SecFiles()
+    u = U.build_universe(http, "phase1", ("US",))
+    top, late = u[~u["is_etf"] & ~u["late"]], u[u["late"]]
+    assert len(top) == 800 and {"ET", "CBOE"} <= set(top["symbol"]) and not {"ET-PI", "AFCOY", "TSM"} & set(top["symbol"]) and list(top["symbol"][:3]) == ["C1", "C2", "ET"]
+    assert list(late["symbol"]) == ["TSM", "TRP"] and list(late["cik"]) == [2001, 2002] and not late["is_etf"].any() and (late["target_size"] == 500).all()      # no fund, bank note, preferred share, tiny or ordered company
+    assert len([x for x in http.asked if "/frames/" in x]) == 6 and "unsized" not in u and "late" in u
+    assert not U.build_universe(SecFiles(counts=False), "phase1", ("US",))["late"].any()                                   # the counts can't be read: the list stays as it was
+    quarters = [x[-13:-5] for x in http.asked if "/frames/" in x]
+    assert quarters == sorted(quarters) and len(set(quarters)) == 6
+
+
+def test_a_late_company_counts_only_with_a_known_receipt():
+    """A receipt for thousands of shares would look like a giant. TSMC: 5 shares per receipt, read from its report."""
+    b = ordered(1)[0]
+    b["meta"].update(sec_place=None, late=True, shares_per_receipt=None, shares_on_file=2e11, value_by_order=5.0, value_off=True)
+    b["fund"]["shares_outstanding"] = np.nan
+    assert COL.rank_value(b) == 0.0
+    COL.by_order([b])
+    assert "value_by_order" not in b["meta"] and "value_off" not in b["meta"]
+    b["meta"].update(shares_per_receipt=5.0)
+    b["fund"]["shares_outstanding"] = 25.9e9 / 5
+    assert COL.rank_value(b) == pytest.approx(518e9)

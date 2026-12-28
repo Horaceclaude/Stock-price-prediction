@@ -291,7 +291,10 @@ def rank_value(b: dict) -> float:
     """The value that decides which companies are analyzed tonight. A foreign company in the US whose number of shares per receipt isn't
     known has no company value on the site, but it doesn't drop off the site for that: it is ranked with the share count on file. The same for
     a company whose reports give no share count (Honda, Tencent Music): profit / profit per share is about its number of shares.
-    Where the SEC's order says that this can't be right (by_order), the value of its neighbors there counts."""
+    Where the SEC's order says that this can't be right (by_order), the value of its neighbors there counts. A company from the end of the SEC's
+    file ("late") has no such neighbors: it counts only with a known number of shares per receipt."""
+    if b["meta"].get("late") and b["meta"].get("shares_per_receipt", 1.0) is None:
+        return 0.0
     return b["meta"].get("value_by_order") or market_value(b) or float(b["prices"]["close"].iloc[-1] * (b["meta"].get("shares_on_file") or shares_from_profit(b.get("fund"))))
 
 
@@ -323,6 +326,10 @@ def by_order(bundles: list[dict]) -> dict:
     """Checks the values of the US companies against the SEC's own list, which runs from the largest company to the smallest ("sec_place").
     meta["value_by_order"]: the value its place stands for, only where our own is missing or doesn't fit: it decides who is among the largest and
     is never shown. meta["value_off"]: our own value exists and doesn't fit, so it is not shown either (facts.check_share_count)."""
+    for b in bundles:
+        if not b["meta"].get("sec_place"):
+            b["meta"].pop("value_by_order", None)
+            b["meta"].pop("value_off", None)
     us = sorted((b for b in bundles if b["meta"].get("sec_place") and not b["meta"].get("is_etf")), key=lambda b: b["meta"]["sec_place"])
     for b in us:
         b["meta"]["value_by_order"], b["meta"]["value_off"] = None, False
@@ -354,7 +361,7 @@ def out_of_reach(bundles: list[dict], places: dict[str, int], margin: float = 1.
     company data, later the same evening. A price older than ten days, or an unknown value, is never a reason to leave one out."""
     out: set[str] = set()
     for m, n in places.items():
-        v = {b["meta"]["id"]: b["meta"].get("value_by_order") or market_value(b) for b in bundles
+        v = {b["meta"]["id"]: 0.0 if b["meta"].get("late") else b["meta"].get("value_by_order") or market_value(b) for b in bundles
              if b["meta"].get("market") == m and not b["meta"].get("is_etf") and b.get("prices") is not None and len(b["prices"])}
         if len(v) <= n:
             continue

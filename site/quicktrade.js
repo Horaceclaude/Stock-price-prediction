@@ -14,8 +14,7 @@
   const p1 = (x) => (isNum(x) ? x.toFixed(1) : "–");
   const p2 = (x) => (isNum(x) ? x.toFixed(2) : "–");               // the sum line: with one decimal, 58.45 would read "58.5" next to a score of 58
   const KEY = "qtAccount";
-  // the fourth label (QUICKGRADE.UNPROVEN) is for a market whose scores have not earned the word
-  const LABEL = { "No tested gain after costs": ["pill-na", "warn"], Buy: ["pill-total", "good"], Watch: ["pill-warn", "warn"], Avoid: ["pill-na", "bad"] };
+  const LABEL = { Buy: ["pill-total", "good"], Watch: ["pill-warn", "warn"], Avoid: ["pill-na", "bad"] };
   const LIGHT = { good: "🟢", warn: "🟠", bad: "🔴" };
   const LS = window.LIVESCORE;
   let GRADES = null;                                    // the closing scores' file: also the test results and the market's state
@@ -117,17 +116,19 @@
   // the one quick-trade rating in the page header: score, label, and the question it answers
   // green only when the main rating is Buy too and its confidence isn't Low: a short-term circle never looks more certain than the
   // rating beside it (else amber for Buy and Watch, gray for Avoid)
-  function ringHTML(g, when, sc) {
+  // the warning beside a Watch that made no money after costs in this market's test (quickgrade.js)
+  const warnOf = (g, m, G) => { const w = g.label === "Watch" ? window.QUICKGRADE.warning(past(m, G), market(m)) : null; return w ? ` <span class="small warn-t rec"${L.attr("title", ...L.split(w[1]))}>${esc(w[0])}</span>` : ""; };
+  function ringHTML(g, when, sc, m) {
     const agree = !!sc && sc.rating === "Buy" && sc.confidence !== "Low";
     const LAB = { Buy: agree ? "var(--good)" : "#E3A72F", Watch: "#E3A72F", Avoid: "#9AA5A3" }, col = LAB[g.label] || "#9AA5A3";
     const rr = 50, c = 2 * Math.PI * rr, f = Math.max(0, Math.min(1, g.score / 100));
-    return `<a href="#qt-card"${L.attr("title", "Quick-trade score (0-100, higher is better): entry timing, relative strength, odds after costs, news and downside protection for a trade of up to 5 trading days. The label is set only by the score: Buy 70-100, Watch 60-69, Avoid 0-59. A market's scores must have earned the words Buy and Watch in our test on years kept out of its averages; until then the label says “No tested gain after costs”. Avoid means no quick trade now; it is not a view on holding for years.", "Quick-trade score (0-100, higher is better): is now a good moment to buy it for up to a week (5 trading days)? The label comes only from the score: Buy 70-100, Watch 60-69, Avoid 0-59. The words Buy and Watch must be earned: if such scores made no money in our test in that market, the label says “No tested gain after costs” instead. Avoid means no quick trade now; it says nothing about keeping it for years.")}>
+    return `<a href="#qt-card"${L.attr("title", "Quick-trade score (0-100, higher is better): entry timing, relative strength, odds after costs, news and downside protection for a trade of up to 5 trading days. The label is set only by the score: Buy 70-100, Watch 60-69, Avoid 0-59. A market's scores must have earned the word Buy in our test on years kept out of its averages, and where past trades with 60 to 69 points made no money after costs, a warning stands beside Watch. Avoid means no quick trade now; it is not a view on holding for years.", "Quick-trade score (0-100, higher is better): is now a good moment to buy it for up to a week (5 trading days)? The label comes only from the score: Buy 70-100, Watch 60-69, Avoid 0-59. The word Buy must be earned in our test of each market. Where past trades with 60 to 69 points made no money after costs, a warning stands beside Watch. Avoid means no quick trade now; it says nothing about keeping it for years.")}>
       <svg class="score-ring" viewBox="0 0 120 120" role="img" aria-label="Quick-trade score ${g.score} of 100">
         <circle cx="60" cy="60" r="${rr}" fill="none" stroke="var(--border)" stroke-width="10"/>
         <circle cx="60" cy="60" r="${rr}" fill="none" stroke="${col}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 60 60)"/>
         <text x="60" y="68" text-anchor="middle" font-size="28" font-weight="700" fill="var(--text-primary)">${g.score}</text></svg></a>
       <div class="muted small">${L("Quick trade (up to 5 trading days)", "Quick trade: a good moment to buy it for a week?")}</div>
-      <div class="small"><span class="pill ${(LABEL[g.label] || ["pill-na"])[0]}">${esc(g.label)}</span></div>
+      <div class="small"><span class="pill ${(LABEL[g.label] || ["pill-na"])[0]}">${esc(g.label)}</span>${warnOf(g, m)}</div>
       <div class="muted small">${when || ""}</div>`;
   }
 
@@ -147,9 +148,9 @@
     const y = `2020–${String(H.last || "").slice(0, 4)}`, a = pct(b.net, 2, true), av = pct(all.net, 2, true), mk = market(m), better = b.extra > 0 && b.extra_t >= 2;
     const d = pct(Math.abs(b.extra), 2), than = b.extra < 0 ? "worse" : "better";
     const pro = `Past trades that scored 60 to 69 in ${mk} returned ${a} on average after costs (${n(b.n)} trades, ${y}, held-out years). The average ${mk} security on the site returned ${av}; compared on the same days, the difference is ${pct(b.extra, 2, true)}`, plain = `In our test, ${mk} shares that scored 60 to 69 made ${a} on average after costs (${n(b.n)} trades, ${y}). The average ${mk} share here made ${av}. Compared on the same days, they did ${d} ${than}`;
-    return g.label === window.QUICKGRADE.UNPROVEN
-      ? L.p(`<b>Why no label:</b> ${pro}. ${b.net > 0 ? "There is too little evidence" : better ? "That is an edge, but not one that pays the costs" : "That did not pay the costs"}, so this range earns no Watch label here. The points still rank the securities.`,
-        `<b>Why it has no label:</b> ${plain}${b.net > 0 ? ", but there is too little proof" : better ? ", but that was not enough to pay the costs" : ", and that did not pay the costs"}. So we don't write “Watch” here. The points still show which shares are stronger.`, "small")
+    return window.QUICKGRADE.warning(H, mk)
+      ? L.p(`<b>What this label is worth:</b> ${pro}. ${b.net > 0 ? "There is too little evidence" : better ? "That is an edge, but not one that pays the costs" : "That did not pay the costs"}. Watch here means one of the better scores of its market, not an expected profit.`,
+        `<b>What this label is worth:</b> ${plain}${b.net > 0 ? ", but there is too little proof" : better ? ", but that was not enough to pay the costs" : ", and that did not pay the costs"}. So “Watch” here only means one of the better scores of its market, not that it will make money.`, "small")
       : L.p(`<b>What this label is worth:</b> ${pro}${better ? "" : ", small enough to be luck"}.`, `<b>What this label is worth:</b> ${plain}${better ? "." : ". That can be luck, so “Watch” is not a reason to buy."}`, "small");
   }
   // the main reason for the label: one sentence, as page HTML. A Buy comes with the record of its own kind: the year's losers in the
@@ -320,7 +321,7 @@
       row.nodate ? L("<b>Next results date unknown</b> to our sources: look it up before trading, because the price can gap through the stop on that day", "<b>We don't know when its next results come out</b>: look the date up before you trade, because the price can jump past the stop on that day") : "",
     ].filter(Boolean);
     return `<div class="card qt"><h2>⚡ ${L("Quick-trade check: up to 5 trading days", "Quick-trade check: a good moment to buy it for up to a week (5 trading days)?")}</h2>
-      <p><span class="pill ${pill}" style="font-size:13px">${esc(g.label)}</span> <b style="font-size:18px">${g.score}/100</b> <span class="small">${headline(g, S, r.market, row)}</span></p>
+      <p><span class="pill ${pill}" style="font-size:13px">${esc(g.label)}</span>${warnOf(g, r.market)} <b style="font-size:18px">${g.score}/100</b> <span class="small">${headline(g, S, r.market, row)}</span></p>
       <p class="notice small warn-t" id="qt-below" hidden></p>
       ${recordHTML(g, r.market)}
       ${LS.boxHTML(r, row, (x) => M.price(r, x))}
@@ -403,7 +404,7 @@
     return `<ul>
       ${i(`<b>Definition.</b> A professional quick trade is not “a low price that must rise”. It is a strong security at a good moment (a short pullback, a breakout, a strong reaction to results) with a reason, a planned exit, a limited loss, enough liquidity and a small positive expected value after costs, repeated many times at small size. In this site's own history since 2015, stocks that had merely fallen 5% or more in 5 trading days did no better than equally volatile stocks (US ${al("US", "fell5")}, Hong Kong ${al("HK", "fell5")} within 5 trading days); short pullbacks in strong stocks did (US ${al("US", "dip")}, Hong Kong ${al("HK", "dip")}). Long positions only.`,
         `<b>What a professional quick trade is.</b> Not "a low price that must go up". It is a strong share at a good moment (a short dip, a breakout, a jump after good results), with a reason, a planned exit, a limited loss, enough trading to get out again, and a small gain on average after costs, done many times with small amounts. In our own history since 2015, shares that had simply fallen 5% or more in 5 trading days did no better than other shares that jump around as much (US ${al("US", "fell5")}, Hong Kong ${al("HK", "fell5")} within 5 trading days). Short dips in strong shares did do better (US ${al("US", "dip")}, Hong Kong ${al("HK", "dip")}). Only for buying, not for betting on falls.`)}
-      ${i("<b>Score = entry timing (0–30) + relative strength and trend (0–20) + odds after costs (0–25) + news (0–10) + downside protection (0–15).</b> The maxima add up to 100. The label is set only by the score: Buy 70–100, Watch 60–69, Avoid 0–59. A market's scores must have earned the words Buy and Watch in our test on years kept out of its averages; until then the label says “No tested gain after costs”. Avoid means no quick trade now, not a view on holding for years.", "<b>Score = is now a good moment (0–30) + is it one of the strong ones (0–20) + how likely and big a gain is (0–25) + news (0–10) + how safe it is if things go wrong (0–15).</b> The most possible adds up to 100. The label comes only from the score: Buy 70–100, Watch 60–69, Avoid 0–59. The words Buy and Watch must be earned: if such scores made no money in our test in that market, the label says \"No tested gain after costs\" instead. Avoid means no quick trade now; it says nothing about keeping it for years.")}
+      ${i("<b>Score = entry timing (0–30) + relative strength and trend (0–20) + odds after costs (0–25) + news (0–10) + downside protection (0–15).</b> The maxima add up to 100. The label is set only by the score: Buy 70–100, Watch 60–69, Avoid 0–59. A market's scores must have earned the word Buy in our test on years kept out of its averages, and where past trades with 60 to 69 points made no money after costs, a warning stands beside Watch. Avoid means no quick trade now, not a view on holding for years.", "<b>Score = is now a good moment (0–30) + is it one of the strong ones (0–20) + how likely and big a gain is (0–25) + news (0–10) + how safe it is if things go wrong (0–15).</b> The most possible adds up to 100. The label comes only from the score: Buy 70–100, Watch 60–69, Avoid 0–59. The word Buy must be earned in our test of each market. Where past trades with 60 to 69 points made no money after costs, a warning stands beside Watch. Avoid means no quick trade now; it says nothing about keeping it for years.")}
       ${i("<b>Entry timing:</b> an ordinary day earns 10. A pullback adds up to 20: RSI(2), scaled linearly from 20 down to 5, times relative strength, scaled linearly from 50% to 90%, and only with the price above its 200-day average and the 50-day average above the 200-day; or, if larger, a low price adds up to 5. Extended prices lose up to 10 (5-day return from 5% to 15%, or RSI(14) from 70 to 85). Breakouts (50-day closing high out of a quiet range) earn at least 15 to 20 (volume 1.5 to 3 times the average), strong reactions to results in Hong Kong at least 28, the year's losers in the last trading days of the year in the US at least 30, fading to 10 as the price runs up (the same 5% to 15%, or RSI(14) 70 to 85).", "<b>Is now a good moment?</b> An ordinary day earns 10. A short dip adds up to 20: the lower the 2-day RSI (from 20 down to 5) and the stronger the share (from beating 50% of the others to 90%), the more, and only if its trend points up (price above its 200-day average and its 50-day average above the 200-day). Or, if that is more, a low price adds up to 5. A price that has just run up loses up to 10 (5% to 15% in 5 trading days, or RSI from 70 to 85). A breakout (above its highest price in 50 days, after a quiet spell) earns at least 15 to 20 (trading 1.5 to 3 times the usual), a jump after good results in Hong Kong at least 28, and one of the year's losers in the last trading days of the year in the US at least 30, falling to 10 if its price has already jumped (the same 5% to 15%, or RSI 70 to 85).")}
       ${i("<b>How low (0–10):</b> 5-day return (a third of the scale, full at −10%); 20-day return (full at −20%), distance to the 20-day average (full at −10%), RSI(14) (full at 25, none at 50) and distance to the nearest support (full within 1 ATR, none at 3), a sixth each. Dividends are added back. It earns at most 5 points, because being low alone did not predict a rebound.", "<b>How low it is (0–10):</b> a third of it comes from the change over 5 trading days (all at −10%), and a sixth each from the change over 20 days (all at −20%), the distance below its 20-day average price (all at −10%), the 14-day RSI (all at 25, nothing at 50) and how close the nearest earlier low is (all within 1 typical day's move, nothing at 3). Dividends are added back. It earns 5 points at most, because being low alone did not lead to a bounce in our tests.")}
       ${i("<b>Relative strength and trend:</b> 14 points × the share of the market's stocks with a lower 12-month return (last month excluded), 3 for a price above the 200-day average, 3 for a 50-day average above the 200-day average.", "<b>Is it one of the strong ones?</b> 14 points × the part of the market's shares that did worse over 12 months (the last month left out), 3 if the price is above its 200-day average, 3 if its 50-day average is above its 200-day average.")}
@@ -455,7 +456,7 @@
       }).catch(() => {});
       const fill = () => {
       const ringEl = document.getElementById("qt-ring");
-      if (ringEl) ringEl.innerHTML = ringHTML(g, when(row), r.scorecard);
+      if (ringEl) ringEl.innerHTML = ringHTML(g, when(row), r.scorecard, r.market);
       const rowEl = document.getElementById("qt-row");
       if (rowEl) {
         const lt = rowEl.querySelector(".light"), ans = rowEl.querySelector(".answer");
@@ -506,5 +507,5 @@
     document.addEventListener("fees:change", el._qtFees);
   }
 
-  window.QTUI = { exBits, render, row, now, account, priced, grades, lowBits, lowMark, methodHTML, day, LABEL, headline, recordHTML, yearendHTML };
+  window.QTUI = { exBits, render, row, now, account, priced, grades, lowBits, lowMark, methodHTML, day, LABEL, warnOf, headline, recordHTML, yearendHTML };
 })();

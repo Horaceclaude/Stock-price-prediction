@@ -303,9 +303,10 @@ def main(argv=None):
         log.info("Yahoo statements with no figures at all (not cached; retried next run): %s", empties)
 
     bundles = [b for b in (COL.load_bundle(i) for i in uni["id"]) if b is not None]
-    place = {i: k for k, i in enumerate(uni.loc[(uni["market"] == "US") & ~uni["is_etf"] & uni["cik"].notna(), "id"], 1)}
+    late = set(uni.loc[uni["late"], "id"])
+    place = {i: k for k, i in enumerate(uni.loc[(uni["market"] == "US") & ~uni["is_etf"] & ~uni["late"] & uni["cik"].notna(), "id"], 1)}
     for b in bundles:
-        b["meta"]["sec_place"] = place.get(b["meta"]["id"])
+        b["meta"]["sec_place"], b["meta"]["late"] = place.get(b["meta"]["id"]), b["meta"]["id"] in late
     COL.by_order(bundles)
     # prices up to each market's latest close, however recent the rest of a bundle is (runs follow each close)
     far = COL.out_of_reach(bundles, {m: config.PHASE_SIZES[a.phase][m] for m in markets})

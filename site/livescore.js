@@ -23,11 +23,17 @@
   const partsOf = (g) => KEYS.map((k) => g.pts[k]);
 
   // ------------------------------------------------------------------ the files, and which score is the current one
+  // files from before December 28, 2026 call a Watch without a tested gain "No tested gain after costs"
+  function named(g) {
+    for (const x of Object.values((g || {}).rows || {})) if (x.v === QG.UNPROVEN) x.v = "Watch";
+    for (const z of Object.values((g || {}).snaps || {})) if (z && z.counts && z.counts[QG.UNPROVEN]) { z.counts.Watch = (z.counts.Watch || 0) + z.counts[QG.UNPROVEN]; delete z.counts[QG.UNPROVEN]; }
+    return g;
+  }
   let G = null, gAt = 0, ST = null;                     // the closing scores of the full update; the live job's status
   const D = { US: null, HK: null };                     // the live scores of each market
   const closeDay = (m) => (((G || {}).market || {})[m] || {}).day || "";
   // id: a share's own page needs only its own row, and asks for two small files with just that one (a full file already here is used)
-  const file = async (f) => { try { const x = await fetch(f, { cache: "no-cache" }); if (x.ok) { const g = await x.json(); if (g && g.rows) return g; } } catch (e) { /* the ones already here stay */ } return null; };
+  const file = async (f) => { try { const x = await fetch(f, { cache: "no-cache" }); if (x.ok) { const g = await x.json(); if (g && g.rows) return named(g); } } catch (e) { /* the ones already here stay */ } return null; };
   let one = null, asked = {};                           // the name when G holds one row only; the requests under way
   async function closing(id) {
     // asked for again when a market's day has ended and its official closing scores should be in
@@ -48,7 +54,7 @@
   async function load(markets, fresh, id) {
     const all = await Promise.all([closing(id), LV.status(fresh)].concat(markets.map((m) => LV.grades(m, fresh))));
     ST = all[1] || ST;
-    markets.forEach((m, i) => { if (all[i + 2]) D[m] = all[i + 2]; });
+    markets.forEach((m, i) => { if (all[i + 2]) D[m] = named(all[i + 2]); });
     return closing(id);
   }
   // the live file is the newer one: from a later day than the closing scores, or the same closing scores with later news
@@ -209,10 +215,11 @@
     const c = p / lv.pc - 1, old = LV.day(lv.t, m) !== d.day;
     return `<div class="small nw"><span class="${c > 0 ? "pos" : c < 0 ? "neg" : ""}"${L.attr("title", "Change since the last close", "Change since the last closing price")}>${pct(c, 1, true)}</span> <span class="muted">${old ? dayText(LV.day(lv.t, m)) + " " : ""}${hm(minuteOf(lv.t, m))}</span></div>`;
   }
-  // the label in a list; the long one gets a short form without a frame, so that it fits a phone
+  // the label in a list, m: the market. Where past trades with such scores made no money after costs, the warning stands under every Watch
   const PILL = { Buy: "pill-total", Watch: "pill-warn", Avoid: "pill-na" };
-  const pill = (v) => (v === QG.UNPROVEN ? `<span class="small muted nolabel"${L.attr("title", "Past trades with such scores made no money after costs in this market, so it carries no Buy or Watch label", "In this market, past trades with such scores made no money after costs, so it gets no Buy or Watch label")}>${L("No tested gain", "No tested gain")}</span>`
-    : `<span class="pill ${PILL[v] || "pill-na"}">${esc(v)}</span>`);
+  const warn = (m) => QG.warning((((G || {}).history || {}).markets || {})[m], m === "HK" ? "Hong Kong" : "US");
+  const warnHTML = (v, m) => { const w = v === "Watch" && m ? warn(m) : null; return w ? `<div class="small warn-t rec"${L.attr("title", ...L.split(w[1]))}>${esc(w[0])}</div>` : ""; };
+  const pill = (v, m) => `<span class="pill ${PILL[v] || "pill-na"}">${esc(v)}</span>${warnHTML(v, m)}`;
   const markHTML = (x) => `<span class="tag${x[0] ? " " + x[0] : ""}"${L.attr("title", x[3], x[4])}>${L(x[1], x[2])}</span>`;
 
   // ------------------------------------------------------------------ today's scores: a small chart, a line for the list, a table
@@ -233,7 +240,7 @@
     const x = (t) => 3 + (W - 8) * (t - h.open) / (h.close - h.open), y = (v) => H - 4 - (H - 8) * (v - lo) / (hi - lo), z = pts[pts.length - 1];
     return `<svg class="ls-spark" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img"${L.attr("aria-label", `Score today: ${lv.cl} at the last close, ${lv.hi.map(([t, v]) => `${v} at ${hm(t)}`).join(", ")}`, `The score today: ${lv.cl} at the last closing price, ${lv.hi.map(([t, v]) => `${v} at ${hm(t)}`).join(", ")}`)}><path d="${path(pts, x, y)}" fill="none" stroke="var(--bar)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${x(z[0]).toFixed(1)}" cy="${y(z[1]).toFixed(1)}" r="2.5" fill="var(--bar)"/></svg>`;
   }
-  // no: the labels this market's scores have not earned (quickgrade.js); their lines then carry only the number
+  // no: the labels this market's scores have not earned (quickgrade.js)
   function chart(lv, m, day, no) {
     if (!lv || !lv.hi || !lv.hi.length) return "";
     const h = CAL.hours(day, m), end = Math.min(h.close, lv.at || h.close), pts = steps(lv, h.open, end), vs = pts.map((p) => p[1]), W = 460, H = 170, l = 4, r = 92, t = 14, b = 24, c = LV.CITY[m];
@@ -332,18 +339,17 @@
       const f = ([id, g, b]) => `${name(id)} ${g.g} (${hm(b.at)}, ${b.from} → ${b.to})`;
       if (yes.length) out.push(`<div class="ls-note good">${L(`<b>${n}: new Buy today (${yes.length}):</b> ${list(yes, f, 12)}. About 4 in 10 Buys of the trading day were no longer Buys at the close in our test.`, `<b>${n}: became a Buy today (${yes.length}):</b> ${list(yes, f, 12)}. In our test, about 4 in 10 of the Buys seen during the day were no longer Buys at the close.`)}</div>`);
       if (no.length) out.push(`<div class="ls-note bad">${L(`<b>${n}: no longer a Buy (${no.length}):</b> ${list(no, f, 12)}.`, `<b>${n}: stopped being a Buy today (${no.length}):</b> ${list(no, f, 12)}.`)}</div>`);
-      const was = (g) => QG.label(g.lv.cl), is = (g) => QG.label(g.g), plain = E.some(([, g]) => g.no && g.no.includes("Watch"));       // by points: in some markets 60 to 69 has no word of its own
+      const was = (g) => QG.label(g.lv.cl), is = (g) => QG.label(g.g);
       const up = E.filter(([, g]) => is(g) === "Watch" && was(g) === "Avoid").sort((a, b) => b[1].g - a[1].g), down = E.filter(([, g]) => is(g) === "Avoid" && was(g) === "Watch").length, low = E.filter(([, g]) => g.lv.lo && g.lv.lo[1] && g.lv.s !== "off").sort((a, b) => b[1].lv.lo[0] - a[1].lv.lo[0]);
       const g1 = ([id, g]) => `${name(id)} ${g.g}`, bits = [];
       if (!yes.length && !no.length && m === "US") bits.push(pair("no Buy has appeared or disappeared today", "nothing has become a Buy today, and nothing has stopped being one"));
-      bits.push(plain ? pair(`60 points or more: ${up.length} new since the last close${up.length ? ` (${list(up, g1, 5)})` : ""}, ${down} dropped below`, `${up.length} rose to 60 points or more since the last closing price${up.length ? ` (${list(up, g1, 5)})` : ""}, and ${down} dropped below 60`)
-        : pair(`Watch: ${up.length} new since the last close${up.length ? ` (${list(up, g1, 5)})` : ""}, ${down} dropped to Avoid`, `${up.length} moved up to Watch since the last closing price${up.length ? ` (${list(up, g1, 5)})` : ""}, and ${down} dropped from Watch to Avoid`));
+      bits.push(pair(`Watch: ${up.length} new since the last close${up.length ? ` (${list(up, g1, 5)})` : ""}, ${down} dropped to Avoid`, `${up.length} moved up to Watch since the last closing price${up.length ? ` (${list(up, g1, 5)})` : ""}, and ${down} dropped from Watch to Avoid`));
       bits.push(low.length ? pair(`${low.length} fell to a low level today: ${list(low, ([id, g]) => `${name(id)} (${hm(g.lv.lo[0])}, score ${g.g})`, 6)}`, `the price of ${low.length} fell to a low level today: ${list(low, ([id, g]) => `${name(id)} (${hm(g.lv.lo[0])}, score ${g.g})`, 6)}`) : pair("no new low price levels today", "no price has newly fallen to a low level today"));
       out.push(`<p class="small">${L(`<b>${n} today:</b> ${bits.map((x) => x[0]).join("; ")}.`, `<b>${n} today:</b> ${bits.map((x) => x[1]).join("; ")}.`)}</p>`);
       for (const [k, a, b] of [["lunch", "Hong Kong lunch-break update", "Update at Hong Kong's lunch break"], ["noon", "New York noon update", "Update at noon in New York"]]) {
         const z = (d.snaps || {})[k];
         if (!z) continue;
-        const q = QG.LABELS.filter((k) => z.counts[k] || (k !== QG.UNPROVEN && !(plain && k === "Watch"))).map((k) => `${z.counts[k] || 0} ${k}`).join(", "), top = z.top.slice(0, 5).map(([id, v]) => `${name(id)} ${v}`).join(", "), when = `${hm(z.min)} ${c}`, upto = z.asof ? hm(minuteOf(z.asof, m)) : "–";
+        const q = QG.LABELS.map((k) => `${z.counts[k] || 0} ${k}`).join(", "), top = z.top.slice(0, 5).map(([id, v]) => `${name(id)} ${v}`).join(", "), when = `${hm(z.min)} ${c}`, upto = z.asof ? hm(minuteOf(z.asof, m)) : "–";
         out.push(`<p class="small">${L(`<b>${a}</b> (${when}, prices up to ${upto}): ${q}; ${z.moved} labels changed since the last close. Highest: ${top}.`, `<b>${b}</b> (${when}, with prices up to ${upto}): ${q}; ${z.moved} labels had changed since the last closing price. The highest: ${top}.`)}</p>`);
       }
     }
@@ -379,6 +385,6 @@
   }
 
   const API = { load, current, row, track, state, stateOf, stateText, warnings, stateHTML, slot, change, buyMove, marks, markHTML, pill, moved, moveCell, priceCell, spark, chart, listHTML, boxHTML, dayHTML, button, closeDay, newer, hm, dayText, minuteOf, LIMIT, FULL,
-                closing: () => G, live: (m) => D[m], _set: (g, d, st) => { if (g !== undefined) G = g; if (d) Object.assign(D, d); if (st !== undefined) ST = st; } };
+                closing: () => G, live: (m) => D[m], _set: (g, d, st) => { if (g !== undefined) G = named(g); if (d) for (const m in d) D[m] = named(d[m]); if (st !== undefined) ST = st; } };
   if (node) module.exports = API; else window.LIVESCORE = API;
 })();

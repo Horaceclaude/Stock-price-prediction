@@ -10,9 +10,9 @@
      odds     0-25  chance of a gain after costs, average result after costs, chance of a rise of 8% or more
      news     0-10  5 is neutral; one formula from counted words, analysts' actions, official papers and dates (site/newsmath.js)
      safety   0-15  chance of a fall of 8% or more, support below the price, results due, turnover
-   The label comes only from the score: Buy 70-100, Watch 60-69, Avoid 0-59. But a market's scores must have earned the word Buy or
-   Watch in years kept out of the score's averages (earned); until then the label is "No tested gain after costs" (so far all of Hong Kong)
-   and the points stay as they are. Three limits are part of the score:
+   The label comes only from the score: Buy 70-100, Watch 60-69, Avoid 0-59. Buy must be earned by each market in years kept out of the
+   score's averages (unearned); until then its best word is Watch. Where trades of 60 to 69 points made no money after costs (so far Hong Kong),
+   every Watch carries a warning that says so (warning). Three limits are part of the score:
    - at most 49 when it can't be traded sensibly (old price, thin trading, very jumpy, hardly moves, leveraged or inverse fund,
      price pinned to a takeover offer);
    - at most 59 when bad news found by key words in the last 5 trading days is confirmed by the price (scripts/news_rules.js);
@@ -63,10 +63,11 @@
   const CALM = 0.6;                    // the average result is never taken to be more than 0.6 of a typical day's move
   const EXPLAIN = 12;                  // from this many of the 30 "how low" points on, the page explains why the price is low
   const MIN_TURNOVER_USD = 2e5;        // below US$200,000 traded on a typical day: too thin
-  const UNPROVEN = "No tested gain after costs", LABELS = ["Buy", "Watch", UNPROVEN, "Avoid"];
-  // no: the words this market's scores have not earned (a list; none: all are earned)
-  const label = (s, no) => { const w = !isNum(s) ? null : s >= BUY ? "Buy" : s >= WATCH ? "Watch" : "Avoid"; return w && no && no.includes(w) ? UNPROVEN : w; };
-  const RANK = { Buy: 2, Watch: 1, [UNPROVEN]: 1, Avoid: 0 };
+  const LABELS = ["Buy", "Watch", "Avoid"], UNPROVEN = "No tested gain after costs";          // UNPROVEN: the word of December 24 to 28, 2026 for such a Watch; only in older files
+  // no: the words this market's scores have not earned (a list; none: all are earned). A Buy that isn't earned is a Watch; a Watch that
+  // isn't earned stays a Watch, with the warning beside it (the owner's choice of December 28, 2026)
+  const label = (s, no) => (!isNum(s) ? null : s >= BUY && !(no && no.includes("Buy")) ? "Buy" : s >= WATCH ? "Watch" : "Avoid");
+  const RANK = { Buy: 2, Watch: 1, Avoid: 0 };
   // the words a market's scores have not earned in the held-out years (test_oos of quick_stats.json). Watch: at least 300 past trades
   // that scored 60-69 made money on average after costs. Buy: those of 70 or more did, and beat the average stock of the same days
   // clearly (t of 2 or more); each kind of Buy also needs a record of its own (kinds, see core)
@@ -76,6 +77,17 @@
     if (!(pays(q("Buy")) && q("Buy").extra_t >= SURE_T)) no.push("Buy");
     if (!pays(q("Watch"))) no.push("Watch");
     return no;
+  }
+  // what stands beside every Watch of a market whose scores of 60 to 69 made no money after costs in those years: [the short warning, the
+  // same with its numbers], both in the two wordings; null where Watch is earned. name: the market as the page writes it
+  function warning(S, name) {
+    if (!unearned(S).includes("Watch")) return null;
+    const b = ((S || {}).test_oos || []).find((x) => x.label === "Watch") || {}, n = b.n || 0, few = n < MIN_CASES || !isNum(b.net), flat = !few && Math.abs(b.net) < 0.00005, y = `2020–${String((S || {}).last || "").slice(0, 4)}`;
+    const said = few ? "too few past trades" : flat ? "no gain after costs" : `lost ${pct(-b.net, 2)} after costs`;
+    const more = few ? J(`too few past trades with 60 to 69 points in ${name} to judge them`, `too few past trades with 60 to 69 points in ${name} to know what they are worth`)
+      : J(`past ${name} trades that scored 60 to 69 returned ${pct(b.net, 2, true)} on average after costs (${n.toLocaleString("en-US")} trades, ${y}, held-out years); Watch here means one of the better scores, not an expected profit`,
+        `past ${name} trades with 60 to 69 points ${flat ? "made nothing" : `lost ${pct(-b.net, 2)}`} on average after costs (${n.toLocaleString("en-US")} trades, ${y}). Watch here means one of the better scores, not that it will make money`);
+    return [`${name}: ${said}`, more];
   }
 
   // standard normal distribution function (Abramowitz and Stegun 7.1.26, error below 1.5e-7)
@@ -665,7 +677,7 @@
     const s = rows.filter((x) => isNum(x.score)).slice().sort((a, b) => b.score - a.score);
     const bad = [];
     for (let i = 1; i < s.length; i++) if (RANK[s[i].label] > RANK[s[i - 1].label]) bad.push([s[i - 1], s[i]]);
-    for (const x of s) if (x.label === UNPROVEN ? !(x.score >= WATCH) : label(x.score) !== x.label) bad.push([x, x]);
+    for (const x of s) if (x.score >= BUY && x.label === "Watch" ? false : label(x.score) !== x.label) bad.push([x, x]);        // a Watch from 70 on: Buy isn't earned there
     return bad;
   }
 
@@ -690,7 +702,7 @@
   }
 
   const API = { grade, core, finish, fromRow, modelEvidence, facts, adjust, breakout, lowPoints, isLow, stopDist, marketNow, stateOf, beta, official, setups, setupKind, SETUP, ranUp, momentPart, strengthPart, situation, expected, tilt, odds, curveAt, newsPart,
-                resultsDue, legalDate, dateKnown, losersEdge, safetyPart, exDividend, plan, show, costs, size, monotonic, label, unearned, UNPROVEN, LABELS, Phi, leftInYear, tradingDay, tradingDays, toResults, closed, iso, dayOf, hm, closeTime, part, pct, KIND, CURVE, H, K1, KT, SHARP, PEG, PARTS, NAMES, LOW, MOMENT, STRENGTH, ODDS,
+                resultsDue, legalDate, dateKnown, losersEdge, safetyPart, exDividend, plan, show, costs, size, monotonic, label, unearned, warning, UNPROVEN, LABELS, Phi, leftInYear, tradingDay, tradingDays, toResults, closed, iso, dayOf, hm, closeTime, part, pct, KIND, CURVE, H, K1, KT, SHARP, PEG, PARTS, NAMES, LOW, MOMENT, STRENGTH, ODDS,
                 NEWS, SAFETY, BUY, WATCH, CAP_GATE, CAP_NEWS, CAP_HARD, P_SURE, CALM, MIN_TURNOVER_USD, RANK };
   if (node) module.exports = API;
   if (root && typeof window !== "undefined") root.QUICKGRADE = API;

@@ -158,8 +158,8 @@ if (mode === "indicators") {
     const QG = global.window.QUICKGRADE = require(path.join(__dirname, "../../site/quickgrade.js")), plain = (h) => String(h).replace(/<[^>]*>/g, "");
     global.window.LIVESCORE = require(path.join(__dirname, "../../site/livescore.js")) || global.window.LIVESCORE;
     require(path.join(__dirname, "../../site/quicktrade.js"));
-    const stats = JSON.parse(fs.readFileSync(path.join(__dirname, "../../scripts/quick_stats.json"), "utf8")), G = { history: stats };
-    out.card = d.card.map(({ m, g, row }) => ({ head: plain(W.QTUI.headline(g, 100, m, row, G)), record: plain(W.QTUI.recordHTML(g, m, G)), year: plain(W.QTUI.yearendHTML(g, row, m, G)), pill: W.LIVESCORE.pill(g.label), known: Object.keys(W.QTUI.LABEL).sort().join() === QG.LABELS.slice().sort().join() }));
+    const stats = JSON.parse(fs.readFileSync(path.join(__dirname, "../../scripts/quick_stats.json"), "utf8")), G = { history: stats }; W.LIVESCORE._set(G);
+    out.card = d.card.map(({ m, g, row }) => ({ head: plain(W.QTUI.headline(g, 100, m, row, G)), record: plain(W.QTUI.recordHTML(g, m, G)), year: plain(W.QTUI.yearendHTML(g, row, m, G)), pill: W.LIVESCORE.pill(g.label, m), known: Object.keys(W.QTUI.LABEL).sort().join() === QG.LABELS.slice().sort().join() }));
   }
   if (d.nobuy) { global.window.QUICKGRADE = require(path.join(__dirname, "../../site/quickgrade.js")); out.nobuy = d.nobuy.map(([m, rows, G]) => W.QUICK.noBuy(m, rows, G, ["now", "now"])); }
   if (d.quickorder) { global.window.QUICKGRADE = require(path.join(__dirname, "../../site/quickgrade.js")); out.quickorder = d.quickorder.map(([rows, sort]) => W.QUICK.order(rows, sort, "1").map((r) => r.id)); }
