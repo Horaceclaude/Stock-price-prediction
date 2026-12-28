@@ -87,19 +87,21 @@
   const both = (pair) => L(esc(pair[0]), esc(pair[1]));
 
   function sizeText(g, r, row) {
-    const a = account(r), QG = window.QUICKGRADE, p = g.plan, gap = isNum(row.od.rs) ? Math.max(1, -row.od.rs / (1 - p.stop / p.entry)) : 1;
-    const z = QG.size(g, r, { amount: a.amount, currency: a.currency, riskPct: a.riskPct }, gap);
+    const a = account(r), QG = window.QUICKGRADE, FE = window.FEES, fees = FE && !FE.isDefault(r, FE.get(r)) ? FE.get(r) : null, p = g.plan, gap = isNum(row.od.rs) ? Math.max(1, -row.od.rs / (1 - p.stop / p.entry)) : 1;
+    const z = QG.size(g, r, { amount: a.amount, currency: a.currency, riskPct: a.riskPct, fees }, gap);
     const c = r.currency;
     if (!z) return "";
     const from = a.currency === "USD" ? "US dollars" : "HK dollars", lot = z.lot > 1;
     const fx = c !== a.currency ? [`; ${from} converted at the HKD peg, 7.8 per USD`, `; your ${from} turned into ${c === "HKD" ? "HK dollars" : "US dollars"} at the fixed rate of 7.8 HK dollars per US dollar`] : ["", ""];
-    const sh = `<b>${num(z.shares)} shares</b>${lot ? ` (${num(z.lots)} board lot${z.lots === 1 ? "" : "s"} of ${num(z.lot)})` : ""}`, u = lot ? "board lot" : "share", one = `${c} ${num(z.oneLotRisk)}`, bud = `${c} ${num(z.budget)}`;
+    const sh = `<b>${num(z.shares)} share${z.shares === 1 ? "" : "s"}</b>${lot ? ` (${num(z.lots)} board lot${z.lots === 1 ? "" : "s"} of ${num(z.lot)})` : ""}`, u = lot ? "board lot" : "share", one = `${c} ${num(z.oneLotRisk)}`, bud = `${c} ${num(z.budget)}`;
     // how much money one share or one lot needs: enough for the risk limit, and enough to pay for it
-    const lotCost = z.lot * p.entry * (1 + g.cost.buy), need = Math.max(z.oneLotRisk / a.riskPct, lotCost) * (z.accountLocal > 0 ? a.amount / z.accountLocal : 1), mag = Math.pow(10, Math.max(0, Math.floor(Math.log10(need)) - 2));
-    const enough = `${a.currency} ${num(Math.ceil(need / mag) * mag)}`, buys = `${lot ? `One lot (${num(z.lot)} shares)` : "One share"} costs about ${c} ${num(lotCost)}`;
+    const need = Math.max(z.oneLotRisk / a.riskPct, z.oneLotCost) * (z.accountLocal > 0 ? a.amount / z.accountLocal : 1), mag = Math.pow(10, Math.max(0, Math.floor(Math.log10(need)) - 2));
+    const enough = `${a.currency} ${num(Math.ceil(need / mag) * mag)}`, buys = `${lot ? `One lot (${num(z.lot)} shares)` : "One share"} costs about ${c} ${num(z.lot * p.entry)} before trading costs`;
+    // the broker's minimum counts for this order's own size, which is not the one of the costs box
+    const minFee = z.minFee ? L(` This includes the minimum commission (${c} ${num(z.minFee, 2)} per order, purchase and sale).`, ` Your broker's smallest fee is counted in it: ${c} ${num(z.minFee, 2)} to buy and the same to sell.`) : "";
     const res = z.shares > 0
       ? L(`Buy ${sh} for about ${c} ${num(z.notional)}. Loss at ${z.gap > 1.005 ? `a clean stop: about ${c} ${num(z.riskClean)}; at the average past stop fill including gaps (${z.gap.toFixed(2)}× the planned loss)` : "the stop"}: about <b>${c} ${num(z.risk)}</b> (risk budget: ${bud}, ${pct(a.riskPct, 1)} of the account${fx[0]})${z.cashCapped ? ". Available cash, not the risk budget, is the binding constraint" : ""}.`,
-          `Buy ${sh} for about ${c} ${num(z.notional)}. If it sells at your stop, you lose about ${z.gap > 1.005 ? `${c} ${num(z.riskClean)}. In the past, prices sometimes jumped past the stop, so an average stopped trade lost ${z.gap.toFixed(2)}× as much: about <b>${c} ${num(z.risk)}</b>` : `<b>${c} ${num(z.risk)}</b>`} (your limit: ${bud}, ${pct(a.riskPct, 1)} of the account${fx[1]})${z.cashCapped ? ". The size is set by how much cash you have, not by your risk limit" : ""}.`)
+          `Buy ${sh} for about ${c} ${num(z.notional)}. If it sells at your stop, you lose about ${z.gap > 1.005 ? `${c} ${num(z.riskClean)}. In the past, prices sometimes jumped past the stop, so an average stopped trade lost ${z.gap.toFixed(2)}× as much: about <b>${c} ${num(z.risk)}</b>` : `<b>${c} ${num(z.risk)}</b>`} (your limit: ${bud}, ${pct(a.riskPct, 1)} of the account${fx[1]})${z.cashCapped ? ". The size is set by how much cash you have, not by your risk limit" : ""}.`) + minFee
       : !(z.oneLotRisk > z.budget) ? L(`<b>The account does not cover one ${u}.</b> ${buys}, so it needs about <b>${enough}</b>.`, `<b>Your money is not enough for one ${u}.</b> ${buys}, so you would need about <b>${enough}</b> to trade with.`)
       : L(`<b>No whole ${u} fits the risk budget</b>: one ${lot ? `lot (${num(z.lot)} shares)` : "share"} risks about ${one}, above the budget of ${bud}. ${buys}; at ${pct(a.riskPct, 1)} risk per trade it needs an account of about <b>${enough}</b>.`,
           `<b>Not even one ${u} fits</b>: one ${lot ? `lot (${num(z.lot)} shares)` : "share"} could lose about ${one}, more than your limit of ${bud}. ${buys}. To keep the loss at ${pct(a.riskPct, 1)} of your money, you would need about <b>${enough}</b> to trade with.`);
@@ -506,5 +508,5 @@
     document.addEventListener("fees:change", el._qtFees);
   }
 
-  window.QTUI = { exBits, render, row, now, account, priced, grades, lowBits, lowMark, methodHTML, day, LABEL, headline, recordHTML, yearendHTML };
+  window.QTUI = { exBits, render, row, now, account, priced, grades, lowBits, lowMark, methodHTML, day, LABEL, headline, recordHTML, yearendHTML, sizeText };
 })();

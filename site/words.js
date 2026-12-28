@@ -132,7 +132,7 @@
 
   // how each scorecard criterion is scored: the Pro version is the engine's own rule, this is its Plain partner
   const CRIT = {
-    fair_value_upside: "The price compared with our value estimate, after allowing for the usual gap in this market. Full points when the price is far enough below the value: how far depends on how unsure the estimate is (Low 20%, Medium 30%, High 40%, Very high 50%, Extreme 75%). No points when it is that far above (Eq 4-10, 89)",
+    fair_value_upside: "The price compared with our value estimate, after allowing for the usual gap in this market. Full points when the price is far enough below the value: how far depends on how unsure the estimate is (Low 20%, Medium 30%, High 40%, Very high 50%, Extreme 75%). No points when it is that far above. A value of more than 3 times the price isn't counted (Eq 4-10, 89)",
     icc_spread: "The yearly return that today's price seems to promise, minus what investors normally require: 3 points less (-3%) = no points, 5 points more (+5%) = full (Eq 39)",
     earnings_yield: "Profit for the price paid, ranked against all stocks in this market",
     piotroski: "How many of the 9 simple financial-health tests it passes, counting only those we could do (Eq 11)",

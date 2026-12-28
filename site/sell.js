@@ -236,7 +236,10 @@
       const take = !lv.take ? "" : S0 >= lv.take ? L(`The +${esc(s.take)}% take-profit (${pxn(lv.take)}) has <b>already been passed</b>: ${nw[0]} ${pxn(S0)}. Set a higher one to use it.`, `The take-profit price of +${esc(s.take)}% (${pxn(lv.take)}) is <b>already passed</b>: the price is ${pxn(S0)}. To use one, type a higher %.`)
         : L(`First take-profit: <b>${pxn(lv.take)}</b> (+${esc(s.take)}%); probability of a hit within ${per}: <b>${far(pl.take.sold)}</b>.`, `First take-profit price: <b>${pxn(lv.take)}</b> (+${esc(s.take)}%). Chance that it is reached within ${per}: <b>${far(pl.take.sold)}</b>.`);
       const how = s.method === "model" ? "" : L(` Probabilities from: ${METHOD[s.method][0]}.`, ` These chances come from: ${METHOD[s.method][1]}.`);
-      ans.innerHTML = `<p>${head} ${rate}</p>${stop || take ? `<p>${stop}${trail} ${take}</p>` : ""}<p class="small muted">${L("Not an instruction to sell: the decision is yours.", "This is not an order to sell: you decide.")}${how}</p>`;
+      // the quick-trade check has chances for almost the same prices, measured in another way
+      const other = q1 && c.H <= 5 && (stop || take) ? L.p("<b>Not the same as the probabilities of the Quick-trade check:</b> that check counts how often past trades after similar moments reached the target before the stop. Here each level is taken by itself, touched at any time, on this card's own paths for this stock.",
+        "<b>Why the quick-trade check shows other chances:</b> it counts how often past trades after similar moments got to the target price before the stop price. Here each price is looked at on its own, in the possible futures that this card plays out for this stock.", "small muted") : "";
+      ans.innerHTML = `<p>${head} ${rate}</p>${stop || take ? `<p>${stop}${trail} ${take}</p>` : ""}${other}<p class="small muted">${L("Not an instruction to sell: the decision is yours.", "This is not an order to sell: you decide.")}${how}</p>`;
     }
 
     function draw() {

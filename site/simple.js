@@ -96,7 +96,7 @@
   function stars(r) {
     const fv = r.fair_value || {};
     const up = isNum(fv.upside_vs_market) ? fv.upside_vs_market : fv.upside;
-    if (!isNum(up) || !fv.value || up <= -1) return null;
+    if (!isNum(up) || !fv.value || up <= -1 || window.METRICS.notBelieved(r)) return null;
     // the stock's own uncertainty rating (Eq 89), the one shown in its Uncertainty badge; pages made before it
     // existed fall back to the old rule based on price swings alone
     const u = (r.scorecard || {}).uncertainty;
@@ -155,8 +155,8 @@
       const call = isNum(pCall) ? (pCall < 0.001 ? "under 0.1%" : "about " + pct(pCall, 1)) : "";
       rows.push([kelly < 1 ? "bad" : "warn", ["Is leverage (borrowed capital) justified?", "Should I borrow money (leverage) to buy it?"],
         kelly < 1 ? ["No: the model's expected return does not cover the financing cost and added risk", "No: on the model's numbers, borrowing doesn't pay"] : ["Only with great caution: the edge is small and losses are amplified", "Only with great care: the edge is small and losses multiply"],
-        [`The excess expected return is below the financing cost (about ${pct(rate)} a year) plus the added risk.${call ? ` At 2× leverage, the 1-month probability of a ${T("margin_call", "margin call")} is ${call}, and losses are doubled.` : ""}`,
-         `The extra expected gain is smaller than the interest (about ${pct(rate)} a year) and the extra risk justify.${call ? ` With 2× borrowed money, the chance of a ${T("margin_call", "margin call")} within a month is ${call}, and losses would be doubled.` : ""}`]]);
+        [`The excess expected return is ${kelly < 1 ? "below" : "only slightly above"} the financing cost (about ${pct(rate)} a year) plus the added risk.${call ? ` At 2× leverage, the 1-month probability of a ${T("margin_call", "margin call")} is ${call}, and losses are doubled.` : ""}`,
+         `The extra gain you can expect ${kelly < 1 ? "is too small to pay" : "is just enough to pay"} for the interest (about ${pct(rate)} a year) and the extra risk.${call ? ` With 2× borrowed money, the chance of a ${T("margin_call", "margin call")} within a month is ${call}, and losses would be doubled.` : ""}`]]);
     }
     // 4. bumpiness
     const vol = (fc.volatility || {}).sigma_1y;
@@ -180,14 +180,14 @@
   }
   // the grades of the 1-year score's parts and the price against the value estimate
   function gradesCard(r) {
-    const sc = r.scorecard, s = stars(r), side = (x) => (Math.abs(x) < 0.005 ? "about equal to" : `about ${pct(Math.abs(x))} ${x > 0 ? "above" : "below"}`);
+    const sc = r.scorecard, M = window.METRICS, s = stars(r), old = M.oldScore(r), side = (x) => (Math.abs(x) < 0.005 ? "about equal to" : `about ${pct(Math.abs(x))} ${x > 0 ? "above" : "below"}`);
     // first the price against our own estimate (the number on the Company tab), then against the market's typical gap, which the stars use
     const val = !s || !isNum(s.over) ? ["", ""] : [`The price is ${side(s.over)} the fair-value estimate.${isNum(s.usual) ? ` The typical ${esc(r.market)} stock trades ${side(s.usual)} its own; relative to that, this one looks ${Math.abs(s.gap) < 0.005 ? "typically priced" : `about ${pct(Math.abs(s.gap))} ${s.gap > 0 ? "cheaper" : "more expensive"}`}. The stars use this relative figure.` : ""}`,
       `The price is ${side(s.over)} our estimate of what a share is worth.${isNum(s.usual) ? ` The typical ${r.market === "HK" ? "Hong Kong" : "US"} share trades ${side(s.usual)} its own estimate. Compared with that, this one looks ${Math.abs(s.gap) < 0.005 ? "neither cheap nor expensive" : `about ${pct(Math.abs(s.gap))} ${s.gap > 0 ? "cheaper" : "more expensive"}`}, and that is what the stars count.` : ""}`];
     return `<div class="card"><h2>${L("Section grades", "Report card")}</h2>${reportCard(sc)}
       ${s ? L.p(`<b>Price to fair value:</b> <span class="stars">${s.text}</span> ${val[0]} Its ${T("uncertainty", "uncertainty")} is <b>${esc(s.unc)}</b>, so 5 stars requires a discount of ${pct(s.D)}: the ${T("margin_of_safety", "margin of safety")} against estimation error.${s.unc === "Extreme" && s.gap > 0.5 ? ` <b>Caution:</b> a price this far below the estimate often means the market anticipates problems not yet visible in the accounts (such as bad loans or debts), so treat these stars with great caution.` : ""}`,
-        `<b>Price vs our value estimate:</b> <span class="stars">${s.text}</span> ${val[1]} Because its ${T("uncertainty", "uncertainty")} is <b>${esc(s.unc)}</b>, 5 stars needs a ${pct(s.D)} discount: a ${T("margin_of_safety", "margin of safety")} in case the estimate is wrong.${s.unc === "Extreme" && s.gap > 0.5 ? ` <b>Careful:</b> a price this far below our estimate often means the market expects problems the accounts don't show yet (such as bad loans or debts), so treat these stars with great caution.` : ""}`, "small") : ""}
-      ${s && window.METRICS.debtAsZero(r) ? L.p(...window.METRICS.DEBT.value, "small flag") : ""}${r.old_score ? L.p("This score still contains points worked out with a company value that may be wrong. The next update of the data works it out again without that value.", "Some points in this score come from a company value that may be wrong. The next update of the data works the score out again without it.", "small flag") : ""}
+        `<b>Price vs our value estimate:</b> <span class="stars">${s.text}</span> ${val[1]} Because its ${T("uncertainty", "uncertainty")} is <b>${esc(s.unc)}</b>, 5 stars needs a ${pct(s.D)} discount: a ${T("margin_of_safety", "margin of safety")} in case the estimate is wrong.${s.unc === "Extreme" && s.gap > 0.5 ? ` <b>Careful:</b> a price this far below our estimate often means the market expects problems the accounts don't show yet (such as bad loans or debts), so treat these stars with great caution.` : ""}`, "small") : M.notBelieved(r) ? L.p(`<b>Price to fair value:</b> no stars. ${M.wildWhy(r)[0]}.`, `<b>Price vs our value estimate:</b> no stars. ${M.wildWhy(r)[1]}.`, "small") : ""}
+      ${s && M.debtAsZero(r) ? L.p(...M.DEBT.value, "small flag") : ""}${old ? L.p(...old, "small flag") : ""}
       ${L.p("Derived only from the models and public data described on this page, without knowledge of the reader's circumstances; not personal advice.", "Based only on the models and public data described on this page. It doesn't know your situation, so it isn't personal advice.", "small muted")}</div>`;
   }
 
@@ -210,13 +210,17 @@
   }
   // the steps from the opinions to the expected return on the 1-year tab: the models mix middle results (log returns); the average is
   // higher by half of the swings squared. For funds the ranking model has no opinion: the nightly run gives its weight to the required
-  // return itself, so the two are one here. { prior, half, post, total, weights: [[key, weight]], merged }
+  // return itself, so the two are one here. { prior, half, post, total, weights: [[key, weight]], merged, parts, unused }
+  // parts: every opinion that counts, { k, w: weight, view, part: weight x view }; the parts add up to post. unused: what the ranking model says
+  // where it has no weight (null where it says nothing)
   function mix(r) {
     const f = r.forecast || {}, s = (f.volatility || {}).sigma_1y, w = Object.assign({}, f.view_weights), X = "cross-sectional model";
     let merged = null;
     if (r.is_etf && isNum(w[X]) && !f.alpha_cross_sectional) { merged = w[X]; w.prior = (w.prior || 0) + w[X]; delete w[X]; }
-    const half = isNum(s) ? s * s / 2 : null;
-    return { required: f.prior_expected_return, prior: isNum(half) && isNum(f.prior_expected_return) ? Math.log(1 + f.prior_expected_return) - half : null, half, sigma: s, post: f.posterior_log_mean, total: f.expected_total_return, weights: Object.entries(w), merged };
+    const half = isNum(s) ? s * s / 2 : null, prior = isNum(half) && isNum(f.prior_expected_return) ? Math.log(1 + f.prior_expected_return) - half : null, al = f.alpha_cross_sectional;
+    const view = { prior, [X]: isNum(prior) && isNum(al) ? prior + al : null, "ARIMA time series": (((r.equations || {})["19"]) || {}).value };
+    const parts = (Object.keys(w).length ? Object.entries(w) : [["prior", 1]]).filter(([, x]) => x > 0).map(([k, x]) => ({ k, w: x, view: view[k], part: isNum(view[k]) ? x * view[k] : null }));
+    return { required: f.prior_expected_return, prior, half, sigma: s, post: f.posterior_log_mean, total: f.expected_total_return, weights: Object.entries(w), merged, parts, unused: !r.is_etf && al && !(w[X] > 0) ? view[X] : null };
   }
   // behind a growth rate that nobody can keep up; the limits are those of the valuation (engine/pipeline/analyze.py): [Pro, Plain]
   const tooFast = (g) => (isNum(g) && g > 0.25 ? [" No company sustains this. The valuation uses 15% at most with the Cautious method and 25% with the Growth-friendly method.",
