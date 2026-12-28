@@ -949,9 +949,13 @@ def test_the_reality_check_and_the_five_checks_say_what_was_measured(tmp_path):
     low = {**g, "score": 65, "raw": 65, "label": "Watch", "cost": {"roundTrip": .004, "buy": .002, "sell": .002}}
     t = 1798477200                                                                                                           # December 28, 2026, 12:00 New York time
     lv, st = lambda pc: {"pc": pc, "t": t, "s": "live"}, lambda minutes, **kw: {"today": True, "ses": "regular", "old": False, "now": 1000 * (t + 60 * minutes), **kw}      # noqa: E731
-    calm, live, ran, late, slow, ended, hk, avoid = js("audit", {"card": [{"m": "US", "g": g, "row": row}, {"m": "US", "g": g, "row": {**row, "lv": lv(99.6)}, "st": st(3)}, {"m": "US", "g": g, "row": {**row, "lv": lv(99)}, "st": st(3)},
+    calm, live, ran, late, slow, ended, hk, avoid, steps, bond = js("audit", {"card": [{"m": "US", "g": g, "row": row}, {"m": "US", "g": g, "row": {**row, "lv": lv(99.6)}, "st": st(3)}, {"m": "US", "g": g, "row": {**row, "lv": lv(99)}, "st": st(3)},
                                                        {"m": "US", "g": g, "row": {**row, "lv": lv(99.6)}, "st": st(45)}, {"m": "US", "g": g, "row": {**row, "lv": lv(99.6)}, "st": st(3, old=True)}, {"m": "US", "g": g, "row": {**row, "lv": lv(99.6)}, "st": st(300, ses="post")},
-                                                       {"m": "HK", "g": low, "row": row}, {"m": "HK", "g": {**low, "score": 59, "label": "Avoid"}, "row": row}]}, tmp_path)["card"]
+                                                       {"m": "HK", "g": low, "row": row}, {"m": "HK", "g": {**low, "score": 59, "label": "Avoid"}, "row": row},
+                                                       {"m": "HK", "g": {**low, "plan": {"entry": 10.35, "close": 10.35, "stop": 9.92, "t1": 10.5, "target": 10.8}}, "row": {**row, "f": {"atrp": .0414}}},
+                                                       {"m": "US", "g": {**g, "plan": {**plan, "entry": 91.36, "close": 91.356}}, "row": {**row, "f": {"atrp": .0001}}}]}, tmp_path)["card"]
+    # the most to pay is a price the exchange accepts (HKD 10.457 is none: steps of one cent from HKD 10 on), rounded down, and never below the last price
+    assert "HKD 10.45 at most" in steps["checks"][1][2] and "HKD 9.920" in steps["checks"][2][2] and "91.36 at most" in bond["checks"][1][2]
     assert [x[0] for x in calm["checks"]] == [True, None, None, None, None] and "100.50 at most" in calm["checks"][1][2]        # a quarter of a typical day of 2 above the last close
     assert live["checks"][1][0] is True and ran["checks"][1][0] is False and "too late for today" in ran["checks"][1][2] and "99.49" in ran["checks"][1][2]
     for x in (late, slow, ended):                                                                                            # an old price is never called the price now, and gets no tick
