@@ -155,7 +155,7 @@ def test_an_old_price_is_never_called_current():
     assert all("last good price" in t.lower() and "11:00 New York" in t for t in x["warn"])
     for h in ("{ open: true, missing: true }", "{ open: true, stale: true }", "{ open: true }"):      # the market trades, but there is no live price
         x = core(f"C.shown({R}, null, {h}, 99, {REGULAR})")
-        assert x["kind"] == "last" and x["price"] == 100 and all("last good price" in t.lower() and "2026-12-22" in t for t in x["warn"])
+        assert x["kind"] == "last" and x["price"] == 100 and all("last good price" in t.lower() and "Dec 22, 2026" in t for t in x["warn"])
 
 
 @needs_node
@@ -205,7 +205,7 @@ def test_the_lists_follow_the_same_rule():
         assert core(f"C.rowPrice({{ m: 'US', p: 39.37, pd: '2026-12-24' }}, {q}, {{ open: false }}, null)")["ch"] == pytest.approx(39.37 / 39.25 - 1)
     warn = core("""[{ open: true, missing: true }, { open: true, stale: true, readAt: "10:20 Hong Kong" }, { open: true }, { open: false, missing: true }, null]
                    .map((h) => C.marketWarning(h, "2026-12-22"))""")
-    assert all("Last good prices" in t and "2026-12-22" in t for t in warn[0]) and all("10:20 Hong Kong" in t for t in warn[1])
+    assert all("Last good prices" in t and "Dec 22, 2026" in t for t in warn[0]) and all("10:20 Hong Kong" in t for t in warn[1])
     assert warn[2:] == [None, None, None]
 
 

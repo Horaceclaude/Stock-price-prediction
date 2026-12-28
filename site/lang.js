@@ -121,6 +121,8 @@
     if (isNaN(d)) return String(x);
     return d.toLocaleDateString("en-US", Object.assign({ timeZone: plainDay ? "UTC" : ZONE(q.market) }, q.weekday ? { weekday: "short" } : {}, q.only ? {} : { month: "short", day: "numeric" }, q.year ? { year: "numeric" } : {}));
   };
+  // the same for every day inside a sentence ("next results expected around 2027-01-28"); a file name, an address or a version label stays
+  L.days = (t) => String(t == null ? "" : t).replace(/(^|[^\w/-])(\d{4}-\d\d-\d\d)(?![\w-])/g, (all, before, d) => before + L.date(d, { year: 1 }));
   L.clock = (x, market) => new Date(x).toLocaleTimeString("en-US", { timeZone: ZONE(market), hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   L.place = (market) => (market === "HK" ? "HKT" : "New York time");
 

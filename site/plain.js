@@ -409,7 +409,7 @@
     const x2 = (x) => isNum(x) ? x.toFixed(2) : "–", cur = "(" + esc(c) + ")";
     return `<div class="card"><h2>${L("Financial statement analysis", "Financial report analysis")}</h2>
       <ul class="small">${notes.map((n) => `<li>${n}</li>`).join("")}</ul>
-      <div style="overflow:auto"><table class="small"><thead><tr><th>${L("Fiscal year ending", "Year ending")}</th>${ys.map((y) => `<th class="num">${esc(y.year)}</th>`).join("")}</tr></thead><tbody>
+      <div style="overflow:auto"><table class="small"><thead><tr><th>${L("Fiscal year ending", "Year ending")}</th>${ys.map((y) => `<th class="num">${esc(window.METRICS.day(y.year))}</th>`).join("")}</tr></thead><tbody>
         ${row(`Revenue ${cur}`, `Sales ${cur}`, "revenue", big)}${row(`Net income ${cur}`, `Profit after all costs, interest and tax ${cur}`, "net_income", big)}
         ${row("Gross margin", "Share of sales left after making the product (gross margin)", "gross_margin", p1)}${row("Operating margin", "Share of sales left after all running costs, before interest and tax (operating margin)", "operating_margin", p1)}${row("Net margin", "Share of sales kept as profit (net margin)", "net_margin", p1)}
         ${row("Return on equity (ROE)", "Profit for each 100 of shareholders' money (ROE)", "roe", roeCell)}${row("Return on assets (ROA)", "Profit for each 100 of everything it owns (ROA)", "roa", p1)}
@@ -417,8 +417,8 @@
         ${row("Cash conversion (operating cash flow / net income)", "Cash in for each 1 of profit (cash conversion)", "cash_conversion", x2)}${row(`Free cash flow ${cur}`, `Cash left after running and investing in the business ${cur}`, "free_cash_flow", big)}
         ${row("Dividend payout ratio", "Share of profit paid out as dividends (payout)", "payout", p1)}
       </tbody></table></div>
-      ${L.p(`Source: ${esc(F.source || "company reports")}${F.last_results ? `; latest results published ${esc(F.last_results)}` : ""}. Figures in the reporting currency (${esc(c)}).`,
-        `From ${esc(F.source || "company reports")}${F.last_results ? `; latest results ${esc(F.last_results)}` : ""}. Amounts in the reporting currency (${esc(c)}).`, "small muted")}</div>`;
+      ${L.p(`Source: ${esc(F.source || "company reports")}${F.last_results ? `; latest results published ${esc(window.METRICS.day(F.last_results))}` : ""}. Figures in the reporting currency (${esc(c)}).`,
+        `From ${esc(F.source || "company reports")}${F.last_results ? `; latest results ${esc(window.METRICS.day(F.last_results))}` : ""}. Amounts in the reporting currency (${esc(c)}).`, "small muted")}</div>`;
   }
 
   window.PLAIN = { meaning, term, summary, guide, MINUTES, financialCard, etfIntro, strengthsWeaknesses, both, SECTION_PLAIN, CRITERIA, RATING_PLAIN, CONFIDENCE_PLAIN, GLOSSARY };

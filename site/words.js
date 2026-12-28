@@ -288,9 +288,9 @@
   function tr(text) {
     const t = us(text);
     if (!t) return ["", ""];
-    for (const [re, f] of RULES) { const m = t.match(re); if (m) return f(m); }
+    for (const [re, f] of RULES) { const m = t.match(re); if (m) return f(m).map(L.days); }
     missing.add(t);
-    return [t, t];
+    return [L.days(t), L.days(t)];
   }
   const show = (text) => { const [a, b] = tr(text); return L(esc(a), esc(b)); };
   const crit = (key, desc) => { const b = CRIT[key]; if (!b) missing.add(key + ": " + desc); return [us(desc), b || us(desc)]; };

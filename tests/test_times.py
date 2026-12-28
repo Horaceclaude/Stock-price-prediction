@@ -52,3 +52,37 @@ def test_no_page_asks_for_the_readers_clock_or_writes_the_day_first():
         assert not re.search(r"your (own |local )?time\b(?! frame|s )", re.sub(r"your goal and your time", "", t)), f.name
         assert "resolvedOptions" not in t and "toLocaleString(undefined, { timeZone" not in t, f.name
         assert len(re.findall('"en-GB"', t)) == (1 if f.name == "live.js" else 0), f.name                # live.js: only to take a date apart
+
+
+ISO = re.compile(r"(?<![\w/-])\d{4}-\d\d-\d\d(?![\w-])")                                              # "2026-12-24"; not a file name, not "2026-12-24b" (a version)
+
+
+def shown(html):
+    """What a reader can see of a piece of page: its text, and the texts that open over it."""
+    return re.sub(r"<[^>]*>", " ", html) + " ".join(re.findall(r'(?:title|aria-label|data-pro|data-plain)="([^"]*)"', html))
+
+
+def test_a_day_is_written_as_dec_24_2026_wherever_a_reader_sees_it(tmp_path):
+    from tests.test_site_js import js
+    fx = json.loads((Path(__file__).parent / "fixtures" / "lesson_records.json").read_text(encoding="utf-8"))
+    seen = {f"lesson {x['id']}, {r['id']}": x["html"] for r in js("lessons", fx, tmp_path) for x in r["lessons"]}
+    assert any("Oct 9, 2007 → Mar 9, 2009" in t for t in seen.values())                               # the crises of the stress test
+    notes = ["next results expected around 2027-01-28 (SEC 8-K item 2.02)", "results days move 7.6x the normal variance; next results expected around 2027-01-28 (SEC 8-K item 2.02)",
+             "price data cleaned: history before 2022-03-01 not used (data break)", "a sentence nobody knows yet, of 2026-12-24"]
+    calls = [["INVEST", "shortTermCard", [r]] for r in fx["records"]] + [["WORDS", "tr", [t]] for t in notes] + [["L", "days", ["file_2026-12-24.txt, version 2026-12-24b, on 2026-12-24."]]]
+    calls += [["PAGECORE", "marketWarning", [{"open": True, "missing": True}, "2026-12-24"]], ["PAGECORE", "shown", [{"price": 1, "price_date": "2026-12-24"}, None, {"open": True, "missing": True}, 1, None, 0]]]
+    got = js("cards", calls, tmp_path)
+    n = len(fx["records"])
+    seen.update({f"card {i}": t or "" for i, t in enumerate(got[:n])})
+    assert any("Results" in t or "results" in t for t in got[:n] if t) and all("Jan 28, 2027" in t for t in got[n] + got[n + 1]) and all("Mar 1, 2022" in t for t in got[n + 2])
+    assert got[n + 4] == "file_2026-12-24.txt, version 2026-12-24b, on Dec 24, 2026."
+    seen.update({f"note {i}": " ".join(t) for i, t in enumerate(got[n:n + 4] + [got[-2], got[-1]["warn"]])})
+    assert "of Dec 24, 2026." in seen["note 4"] and "of Dec 24, 2026." in seen["note 5"]
+    assert {k: ISO.search(shown(t)).group() for k, t in seen.items() if ISO.search(shown(t))} == {}
+
+
+def test_no_page_prints_a_day_of_the_data_as_it_is_stored():
+    days = r"(published|price_date|next_results_date|fiscal_year_end|archive_since|first_archive|last_results|worst_date|since|start|end)"
+    for f in sorted(SITE.glob("*.js")):
+        t = f.read_text(encoding="utf8")
+        assert not re.findall(r"\$\{(?:esc\()?(?:\w+|\(\w+ \|\| \{\}\))(?:\[\d\])?\." + days + r"(?: \|\| \"[^\"]*\")?\)?\}", t), f.name

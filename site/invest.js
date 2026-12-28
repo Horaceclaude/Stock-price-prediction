@@ -74,8 +74,8 @@
       <p class="small st-plain"></p>
       <details class="small"><summary>${L("<b>Transaction-cost assumptions</b> (set them to match your broker; shared with the Price simulator)", "<b>Your trading costs</b> (change them to match your broker; the Price simulator uses the same ones)")}</summary>${FE() ? FE().controls(r) : ""}</details>
       <div class="st-table"></div>
-      ${st.next_results_date ? L.p(`📅 Next results expected around <b>${esc(st.next_results_date)}</b>${jump ? `; historically, results days have moved this stock about <b>${jump}</b> as much as a normal 2-day window` : ""}. Holding periods that include this date carry the additional event risk.`,
-        `📅 The company's next results are expected around <b>${esc(st.next_results_date)}</b>${jump ? `; when it reported results in the past, the price moved about <b>${jump}</b> as much as in a normal 2-day stretch` : ""}. If you hold it over that date, you carry that extra risk.`, "small") : ""}
+      ${st.next_results_date ? L.p(`📅 Next results expected around <b>${esc(window.METRICS.day(st.next_results_date))}</b>${jump ? `; historically, results days have moved this stock about <b>${jump}</b> as much as a normal 2-day window` : ""}. Holding periods that include this date carry the additional event risk.`,
+        `📅 The company's next results are expected around <b>${esc(window.METRICS.day(st.next_results_date))}</b>${jump ? `; when it reported results in the past, the price moved about <b>${jump}</b> as much as in a normal 2-day stretch` : ""}. If you hold it over that date, you carry that extra risk.`, "small") : ""}
       <details><summary>${L("Outcomes for a full position in this stock", "If you spend your position size on this stock")}</summary><div id="st-budget-out"></div></details>
       <details><summary>${L("Reliability and method", "Can I trust these numbers? How they are made")}</summary>${rangeCheck(st)}
       ${L.p(`Volatility: total (all price moves), per period and annualized; the Price simulator starts from the same figures.
