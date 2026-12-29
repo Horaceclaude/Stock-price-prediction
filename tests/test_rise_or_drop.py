@@ -107,13 +107,26 @@ def test_the_block_on_a_stocks_page(tmp_path):
     ok, lev, even = js("audit", {"rise": [{"r": R, "row": ROW, "S": S}, {"r": R, "row": {**ROW, "hard": ["leveraged"]}, "S": S}, {"r": R, "row": {**ROW, "g": 35, "ev": {**ROW["ev"], "st": [["market", .005]]}}, "S": S}]}, tmp_path)["rise"]
     t = re.sub(r"<[^>]*>", " ", ok["card"])
     u = round(100 * ok["move"]["up"])
-    assert u == 49 and f"▲ {u}%" in t and f"▼ {100 - u}%" in t and "it can go either way" in t and "so this one is 3 better" in re.sub(r"\s+", " ", t)
+    assert u == 49 and "Our estimate from past cases" in t and f"▲ {u}%" in t and f"▼ {100 - u}%" in t and "it can go either way" in t and "so this one is 3 better" in re.sub(r"\s+", " ", t)
     assert "HKD 48.2" in t and "HKD 51.9" in t and "−3.6%" in t and "+3.8%" in t                   # 80% range: ATR 2% x (-1.8, 1.9) around 50
     up, down = t.split("What speaks for a rise")[1].split("What speaks for a drop")
     assert "+0.50%" in up and "+0.35%" in up and "−" not in up and "−0.20%" in down and "−0.05%" in down and "−0.10%" not in down      # the stop's cost is no reason for the price
     assert "44.0%" in t and "44.3%" in t and "not far" not in t and "80%" in t
     assert "no number" in lev["card"] and "▲" not in lev["card"] and "–" in lev["cell"]
+    assert "not in the 49" not in t and "is for an ordinary week" not in t
     assert "A little more likely to drop" in even["card"] and "nothing we can measure" in even["card"] and "for the average Hong Kong share" in even["card"]
+
+
+def test_what_the_number_has_in_it_at_the_turn_of_the_year(tmp_path):
+    """the market's own New Year effect is in nobody's number; the bounce of the year's losers is in the number of a US Buy, on few days only"""
+    us, end = STATS["markets"]["US"], STATS["markets"]["US"]["kinds"]["yearend"]["oos"]
+    r = {**R, "id": "US:X", "market": "US", "currency": "USD", "board_lot": 1, "price_step": .01}
+    ev = {**ROW["ev"], "st": [["losers", .0088], ["market", .0027]]}
+    buy, watch, usual = js("audit", {"rise": [{"r": r, "S": us, "row": {**ROW, "m": "US", "g": g, "v": v, "ev": ev, "state": st}} for g, v, st in ((77, "Buy", "yearend"), (66, "Watch", "yearend"), (66, "Watch", "normal"))]}, tmp_path)["rise"]
+    n = [round(100 * x["move"]["up"]) for x in (buy, watch, usual)]
+    assert f"The {n[0]} includes the bounce" in buy["card"] and f"only {end['days']} days in {len(end['by_year'])} years" in buy["card"] and f"(not in the {n[0]})" in buy["card"] and "for an ordinary week" not in buy["card"]
+    assert f"The {n[1]} is for an ordinary week" in watch["card"] and "includes the bounce" not in watch["card"] and f"(not in the {n[1]})" in watch["card"]
+    assert "ordinary week. What" not in usual["card"] and "(not in the" not in usual["card"] and "too few for a line of their own" in buy["card"]
 
 
 def test_lists_show_rise_and_drop_and_costs_moved_out():

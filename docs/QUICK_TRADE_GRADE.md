@@ -353,7 +353,7 @@ the close of the 5th trading day after; `scripts/research/midday.py`):
 
 ## Can it rise or drop? (December 29, 2026)
 
-The first thing on a stock's card and a column of both lists: out of 100 past cases like this one, how many ended higher a week later. A case is bought at the next
+The first thing on a stock's card and a column of both lists: our estimate of how many of 100 names like this one end higher a week later. It comes from past cases. A case is bought at the next
 open and looked at again at the close of the 5th trading day, before costs and without a target or a stop. `moves()` in `scripts/research/quick_stats.py` measures it,
 `move()` in `site/quickgrade.js` reads it. Checked on 2020 to 2026, each year with only the years before it.
 
@@ -370,7 +370,10 @@ open and looked at again at the close of the 5th trading day, before costs and w
 - The number is the average of all names in ordinary weeks plus what the score adds (compared with the other names of the same day). What a group adds is shrunk by its own
   uncertainty, and a higher score never gets a lower number. Between two groups we read it on a straight line. From 70 points on it is the number of the Buys; a name
   held at 69 never borrows from them.
-- Said and came true, in unseen years. Hong Kong stocks: 44.8 > 44.3, 45.9 > 45.4, 46.5 > 46.2, 47.0 > 47.5, 47.6 > 46.4, 49.1 > 50.3. US stocks: 51.9 > 51.4, 53.0 > 52.8, 53.5 > 52.7, 53.7 > 53.2, 54.1 > 53.0, 55.0 > 53.2. The funds are rougher, most of all the few in Hong Kong.
+- Said and came true, in unseen years. Hong Kong stocks: 44.8 > 44.3, 45.9 > 45.4, 46.5 > 46.2, 47.0 > 47.5, 47.6 > 46.4, 49.1 > 50.3. US stocks: 51.9 > 51.4, 53.0 > 52.8, 53.5 > 52.7, 53.7 > 53.2, 54.1 > 53.0, 55.0 > 53.2. The US numbers were a little too high in all six groups (by 0.2 to 1.8 points). The funds are rougher, most of all the few in Hong Kong.
+- The number of the US Buys is the least certain. It is the average of ordinary weeks (53.1) plus 8.4 points, measured on 1,579 cases on 30 days in 6 years, all of them the year's losers in its last
+  5 trading days. Of those cases about 68 of 100 really ended higher; the number is lower because the market's own New Year effect is left out and the rest is shrunk. They are too few for a group of
+  their own in the check above, so the 61 itself is not checked. The card says so.
 - How far: 8 out of 10 cases ended between -1.74 and +1.79 typical days (Hong Kong stocks) and -1.84 and +1.95 (US stocks); in unseen years 79 to 80% ended inside.
 - The words follow the number: "about even" when it can't be told from 50 (less than 2 standard errors away), "a little more likely" up to 5 points away, "more likely" beyond.
 - No number for funds that multiply or reverse an index, and none for names that are hardly traded or too jumpy.

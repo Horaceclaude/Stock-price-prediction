@@ -24,7 +24,7 @@ or ETF it gives:
   - a full worked example and a checklist;
   - a dictionary of 125 professional terms, each with an example, why it confuses people and the usual mistake, and an A-Z index;
 - a **"Quick trades" page**: is now a good moment to buy for up to a week? Every stock and ETF ranked by one score, with its price,
-  "can it rise or drop in a week?" (out of 100 past cases with such a score, how many ended higher, and how far 8 out of 10 moved),
+  "can it rise or drop in a week?" (an estimate from past cases: of 100 names with such a score, how many end higher, and how far 8 out of 10 move),
   what is happening now, how low it is, a target price range, the chance of reaching it before the stop-loss, reward-to-risk, the
   average result after costs and one label. It also shows how past scores really did, and which famous signals worked in 11 years
   of prices and which didn't. A second view keeps the older 1-day, 3-day and 1-week outlook (built nightly into `data/quick.json`),
