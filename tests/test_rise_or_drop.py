@@ -148,6 +148,7 @@ def test_a_loss_is_called_a_loss_only_when_luck_is_unlikely(tmp_path):
         assert ("rose more than the average" in head) == (b["extra_t"] >= 2) and ("no better than the average" in head) == (abs(b["extra_t"]) < 2) and "lost" not in head
         i = next(k for k, a in enumerate(M["at"]) if 60 <= a < 70)
         assert f"{100 * (M['up'] + M['add'][i]):.0f}%" in x["record"] and f"{100 * M['up']:.0f}%" in x["record"]
+        assert ("The number of the Buys includes the bounce" in x["record"]) == bool((H["kinds"].get("yearend") or {}).get("ok") and not H["kinds"]["other"]["ok"])
     b = next(q for q in STATS["markets"]["HK"]["test_oos"] if q["label"] == "Watch")
     assert ("too close to zero to call it a gain or a loss" in hk["record"]) == (-2 < b["net_t"] < 2 and b["net"] <= 0)
     assert json.loads(json.dumps(STATS["markets"]["HK"]))["moves"]
