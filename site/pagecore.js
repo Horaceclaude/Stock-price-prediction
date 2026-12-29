@@ -217,6 +217,9 @@
   const lastTrade = ([n, iso]) => (iso ? `last trade ${L.date(iso, { year: 1 })}` : `no trade for ${n}+ trading days`);
   const idleWarn = ([n, iso]) => (iso ? [`Last trade: ${L.date(iso, { year: 1 })}. No trade in the ${n === 1 ? "trading day" : `${n} trading days`} since: this is an old price, not a current one.`, `The last trade was on ${L.date(iso, { year: 1 })}. Nobody has traded it in the ${n === 1 ? "trading day" : `${n} trading days`} since then, so this is an old price, not the price now.`]
     : [`No trade for at least ${n} trading days: this is an old price, not a current one.`, `Nobody has traded it for at least ${n} trading days, so this is an old price, not the price now.`]);
+  // under "About this price": no trade, so no closing auction set this price. day: of the newest price file; price: as shown
+  const idleAbout = ([, iso], day, price) => [`${price} is the last price our source gives; it was not set in a closing auction, because nobody traded on ${day}. ${iso ? `Last trade: ${L.date(iso, { year: 1 })}.` : "The day of the last trade isn't known."}`,
+    `${price} is the last price our source gives. Nobody traded it on ${day}, so that day had no real closing price. ${iso ? `The last trade was on ${L.date(iso, { year: 1 })}.` : "We don't know the day of the last trade."}`];
 
   // the one-year score is lower than its points when a limit applies (score_limits() in engine/pipeline/score.py): why, as [Pro, Plain], or null
   const safe = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -246,6 +249,6 @@
     return `<p class="warn-text">⚠ ${L(`${what}: data unavailable, the file could not be loaded.`, `${plain || what}: data unavailable. We couldn't load the file.`)} ${when}${more ? " " + L(...more) : ""} ${L("Reload the page to try again.", "Reload the page to try again.")}</p>`;
   }
 
-  const API = { gone, lastUpdate, best, updated: null, limited, TABS, PLACE, address, stockHref, normalize, search, twin, near, thin, ago, age, siteTime, marketWarning, dayBefore, shown, rowPrice, belowStop, idle, lastTrade, idleWarn };
+  const API = { gone, lastUpdate, best, updated: null, limited, TABS, PLACE, address, stockHref, normalize, search, twin, near, thin, ago, age, siteTime, marketWarning, dayBefore, shown, rowPrice, belowStop, idle, lastTrade, idleWarn, idleAbout };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else window.PAGECORE = API;
 })();

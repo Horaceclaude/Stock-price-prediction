@@ -106,6 +106,8 @@ def test_an_old_price_is_never_shown_as_the_price_of_the_last_close():
     pro, plain = core("C.idleWarn(X)", X=[82, "2026-08-31"])
     assert pro == "Last trade: Aug 31, 2026. No trade in the 82 trading days since: this is an old price, not a current one."
     assert plain == "The last trade was on Aug 31, 2026. Nobody has traded it in the 82 trading days since then, so this is an old price, not the price now."
+    about = core("C.idleAbout(X, 'Mon, Dec 28, 2026', 'HKD 6.075')", X=[82, "2026-08-31"])                        # a halted share had no closing auction
+    assert about[1] == "HKD 6.075 is the last price our source gives. Nobody traded it on Mon, Dec 28, 2026, so that day had no real closing price. The last trade was on Aug 31, 2026." and "auction" in about[0]
     assert "at least 212 trading days" in core("C.idleWarn(X)", X=[212, None])[1] and core("C.lastTrade(X)", X=[1, "2026-12-14"]) == "last trade Dec 14, 2026"
 
 
