@@ -219,13 +219,18 @@ if (mode === "indicators") {
   // the page's view of the live scores (site/livescore.js): { views: [{ G, D, ST, now, ids }] } -> per market the state, its text in both
   // wordings and its warnings; per security which row is the current one, how it changed, and what the list and the card show
   const LS = require(path.join(__dirname, "../../site/livescore.js")), L = require(path.join(__dirname, "../../site/lang.js"));
+  const was = global.window;                                       // the short line above the list is drawn by the page of the list
+  global.window = { LIVESCORE: LS, L, METRICS: require(path.join(__dirname, "../../site/metrics.js")), QUICKGRADE: require(path.join(__dirname, "../../site/quickgrade.js")), SITE: { isNum: (x) => typeof x === "number" && isFinite(x), esc: L.esc, pct: String }, PLAIN: { term: (k, l) => l } };
+  require(path.join(__dirname, "../../site/quick.js"));
+  const line = global.window.QUICK.standLine;
+  global.window = was;
   out = d.views.map((v) => {
     LS._set(v.G, Object.assign({ US: null, HK: null }, v.D), v.ST || null);
     const now = v.now * 1000, real = Date.now;
     Date.now = () => now;                                          // the page asks the clock itself in some places
     try {
       const m = {}, ids = {};
-      for (const k of ["US", "HK"]) { const o = LS.state(k, now); m[k] = Object.assign({}, o, { d: undefined, live: !!o.d, text: LS.stateText(o), warnings: LS.warnings(o), html: LS.stateHTML(k, now) }); }
+      for (const k of ["US", "HK"]) { const o = LS.state(k, now); m[k] = Object.assign({}, o, { d: undefined, live: !!o.d, text: LS.stateText(o), warnings: LS.warnings(o), html: LS.stateHTML(k, now), line: line(k) }); }
       for (const id of v.ids || []) {
         const g = LS.row(id), t = LS.track(id);
         ids[id] = { row: g, track: t && { day: t.day, hi: t.lv.hi }, move: LS.buyMove(id), marks: LS.marks(id, g), update: g && g.lv ? LS.change(g, g.lv, "update") : null, close: g && g.lv ? LS.change(g, g.lv, "close") : null,

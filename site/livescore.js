@@ -109,10 +109,12 @@
     close: pair("the source's previous close does not match the official one", "the source's last closing price isn't the official one, so its numbers can't be trusted today"),
   };
   const NOT = "not updated — data unavailable";
+  // the day of the prices behind the scores that are shown: before the first prices of a day, its live file is there already, but holds the last close
+  const priceDay = (o) => (o.kind === "wait" || o.kind === "off" ? (o.d && o.d.base) || o.day : o.day);
   // one market's line: [Pro, Plain], both as page HTML
   function stateText(o) {
     const m = o.market, n = NAME[m], c = LV.CITY[m], d = o.d, at = o.upd ? `${dayText(o.day, true)}, ${LV.clock(o.upd, m)}` : "", newest = o.asof ? hm(minuteOf(o.asof, m)) : "", next = o.next ? hm(minuteOf(o.next, m)) : "";
-    const last = dayText(o.kind === "wait" || o.kind === "off" ? (d && d.base) || o.day : o.day, true);
+    const last = dayText(priceDay(o), true);
     const late = o.delay === null ? pair("") : o.delay < 2 ? pair(", quoted within 2 minutes of the trade", ", less than 2 minutes after the trade") : pair(`, quoted ${o.delay} minutes after the trade`, `, because free prices reach us ${o.delay} minutes late here`);
     const nxt = next ? pair(` Next update about ${next}.`, ` The next update comes at about ${next}.`) : pair("");
     const cnt = d && d.n.live ? ((k) => pair(` ${d.n.live.toLocaleString("en-US")} of ${k} securities recalculated from today's prices${d.n.off ? `, ${d.n.off} not updated` : ""}${d.n.wait ? `, ${d.n.wait} not traded yet` : ""}.`, ` ${d.n.live.toLocaleString("en-US")} of ${k} were worked out again from today's prices${d.n.off ? `, ${d.n.off} were not updated` : ""}${d.n.wait ? `, ${d.n.wait} have not been traded yet` : ""}.`))(d.n.live + d.n.off + d.n.wait) : pair("");
@@ -389,7 +391,7 @@
     setInterval(() => document.querySelectorAll("[data-ls-state]").forEach((e) => { const h = stateHTML(e.dataset.lsState); if (e._h !== h) { e._h = h; e.innerHTML = h; } }), 20000);
   }
 
-  const API = { load, current, row, track, state, stateOf, stateText, warnings, stateHTML, slot, change, buyMove, marks, markHTML, pill, warnText, moved, moveCell, priceCell, spark, chart, listHTML, boxHTML, dayHTML, button, closeDay, newer, hm, dayText, minuteOf, LIMIT, FULL,
+  const API = { load, current, row, track, state, stateOf, stateText, warnings, stateHTML, slot, change, buyMove, marks, markHTML, pill, warnText, moved, moveCell, priceCell, spark, chart, listHTML, boxHTML, dayHTML, button, closeDay, newer, hm, dayText, priceDay, minuteOf, LIMIT, FULL,
                 closing: () => G, live: (m) => D[m], _set: (g, d, st) => { if (g !== undefined) G = named(g); if (d) for (const m in d) D[m] = named(d[m]); if (st !== undefined) ST = st; } };
   if (node) module.exports = API; else window.LIVESCORE = API;
 })();

@@ -198,6 +198,9 @@ def test_before_the_first_trade_and_after_the_close(world):
     d = day(world, "HK", ("09:35", early, None))
     x = view(world, "HK", "09:36", d)["markets"]["HK"]
     assert x["kind"] == "wait" and "open, first prices awaited" in x["text"][0] and "15 minutes" in x["text"][0] and "about 09:50" in x["text"][0]
+    # before the opening, the file of the new day is there already: the short line above the list names the day of the prices, not the new day
+    dawn = view(world, "HK", "08:30", day(world, "HK", ("08:30", early, None)))["markets"]["HK"]
+    assert dawn["kind"] == "wait" and dawn["today"] and "closing prices of Tue, Dec 22." in dawn["line"] and "Dec 22, 2026" in dawn["text"][1] and "Dec 23" not in dawn["line"]
     late = view(world, "HK", "10:05", d)["markets"]["HK"]
     assert late["old"] and "No price of today has arrived, 35 minutes after the opening (limit: 30)" in late["warnings"][0][0]
     us = world["roots"]["US"]

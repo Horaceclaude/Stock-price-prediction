@@ -256,7 +256,7 @@
   function standLine(m) {
     const o = LS.state(m), n = NAME[m][0], at = o.upd ? `${LS.hm(LS.minuteOf(o.upd, m))} ${m === "HK" ? "HKT" : "New York time"}` : "";
     if (o.missing || o.kind === "off" || LS.warnings(o).length) return LS.stateHTML(m);
-    const day = LS.dayText(o.day), live = o.kind === "live" && o.ses === "regular";
+    const day = LS.dayText(LS.priceDay(o)), live = o.kind === "live" && o.ses === "regular";
     return `<div><span class="live-dot ${live ? "on" : ""}"></span>${live ? L(`${n}: live scores, updated ${at}.`, `${n}: live scores, last update at ${at}.`) : o.kind === "live" && o.ses === "lunch" ? L(`${n}: lunch break; the morning's last prices.`, `${n}: lunch break, so the last prices of the morning.`)
       : o.kind === "live" || o.kind === "over" ? L(`${n}: closed; the day's last prices.`, `${n}: closed, the last prices of the day.`) : L(`${n}: close of ${day}.`, `${n}: closing prices of ${day}.`)}</div>`;
   }
@@ -542,5 +542,5 @@
     }
   }
 
-  window.QUICK = { page, backtestTable, liveTable, order, noBuy, goodBoth, inOrder, quiet };
+  window.QUICK = { page, standLine, backtestTable, liveTable, order, noBuy, goodBoth, inOrder, quiet };
 })();
