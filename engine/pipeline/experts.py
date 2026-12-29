@@ -303,13 +303,13 @@ _ZUP = re.compile(r"(?:突破|升穿|升破|企穩|站穩|高於)\D{0,3}$")
 _ZWAIT = re.compile(r"(?:待|候|等(?:到|回|跌|突|升)?|宜|買入價?|回至|回落|跌至|低於|吸納價?)\D{0,3}$")
 _ZNEAR = re.compile(r"^\s*(?:以下|之下|樓下|邊|邉|附近|左右|或以下)")
 _ENTRY = re.compile(r"\b(?:buy|buying|add(?:ing)?|own|accumulate|get\s+in|enter|interested|wait(?:ing)?)\b[^.;¤$]{0,60}?\b(?:(?P<up>(?:breaks?|closes?|moves?|clears?)\s+(?:out\s+)?(?:above|over|through))|"
-                    r"(?P<down>below|under|at\s+or\s+below|less\s+than|(?:falls?|drops?|dips?|pulls?\s+back|pullback|gets?|goes|down|back|closer)\s+to(?:ward)?|only\s+at|wait(?:ing)?\s+for))\s+"
+                    r"(?P<down>below|under|at\s+or\s+below|at(?=\s+(?:(?:about|around)\s+)?(?:US)?\$\s?\d[\d,.]*\s+or\s+(?:below|lower|less|under|cheaper|better)\b)|less\s+than|(?:falls?|drops?|dips?|declines?|retreats?|pulls?\s+back|pullbacks?|gets?|goes|down|back|closer)\s+to(?:ward)?|only\s+at|wait(?:ing)?\s+for))\s+"
                     r"(?:(?:about|around|near|the)\s+)?(?:US)?\$\s?(?P<n>\d[\d,]*(?:\.\d+)?)(?:\s*(?:-|–|to)\s*\$?(?P<n2>\d[\d,]*(?:\.\d+)?))?(?!\s*(?:trillion|billion|million|tn|bn|[tbm]\b))", re.I)
 
 # Between "buy" and the price these words say that it is no condition: a stop, advice to sell, a forecast, "even if", something that has happened already
 # ("after its fall to $175", but not "after it falls to $150"), or the price of something else ("if oil drops to $60")
 _ITSELF = r"(?:the\s+)?(?:it|they|§|stock|shares?|price|name)"
-_ENOT = re.compile(r"\b(?:stop(?:s|-?\s?loss)?|sell|selling|sold|exit|(?:get|getting)\s+out|bail|trim|cut|even|since|despite|although|though|because|following|which|now\s+that|target(?:s|ing)?|"
+_ENOT = re.compile(r"\b(?:stop(?:s|-?\s?loss)?|sell|selling|sold|exit|(?:get|getting)\s+out|bail|trim|cut|even|since|(?<!wait\s)before|worst|support\s+(?:is|sits|lies|at)|despite|although|though|because|following|which|now\s+that|target(?:s|ing)?|"
                    r"will|could|might|may|can|going|expect(?:s|ed|ing)?|(?:it|they|stock|shares?|price|and)\s+should|oil|crude|brent|wti|gold|silver|copper|gas|bitcoin|btc|"
                    r"(?<!soon\s)as(?!\s+soon)|after(?!\s+(?:" + _ITSELF + r"\s*$|an?\s+(?!\S*%)))|"
                    r"(?:if|when|once|until|unless|with)\s+(?!(?:the\s+)?(?:it|its|they|§|stock|shares?|price|name|we|you|i)\b|§|(?:falls?|drops?|dips?|breaks?|closes?|below|under|above|at|down)\b))", re.I)

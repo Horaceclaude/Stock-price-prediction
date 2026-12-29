@@ -144,7 +144,10 @@ def test_the_price_of_a_chinese_call_is_read_and_targets_and_stops_are_not(claus
                                      ("Buy § below $460, stop $450", "<=460"), ("Buy § below $460, stop-loss at $450", "<=460"), ("I would buy § after it falls to $450", "<=450"), ("Buy § after a pullback to $450", "<=450"),
                                      ("Buy § after a 10% drop to $475", ""), ("Buy § after the drop to $475", ""), ("Buy § and sell if it falls below $460", ""), ("Buy § but get out if it drops to $450", ""),
                                      ("Buy §, it will move above $550", ""), ("Buy §: it should break above $550", ""), ("We'd buy § should it fall to $450", "<=450"), ("Wait for § to drop to $450 before you buy", "<=450"),
-                                     ("Own § for a move above $550", ""), ("Buy § if the stock drops below $450", "<=450"), ("Buy § at or below $480", "<=480")])
+                                     ("Own § for a move above $550", ""), ("Buy § if the stock drops below $450", "<=450"), ("Buy § at or below $480", "<=480"),
+                                     ("Buy § at $450 or below", "<=450"), ("Buy § at $450 or lower", "<=450"), ("We would add to § on pullbacks to $450", "<=450"), ("Buy § on a decline to $450", "<=450"),
+                                     ("Buy § at $495", ""), ("Buy § and sell at $450 or less", ""), ("Buy § with a stop at $450 or below", ""), ("Buy §, support sits below $460", ""),
+                                     ("Buy §, worst case it falls to $450", ""), ("Buy § before it moves above $510", ""), ("Wait before you buy § until it drops to $450", "<=450")])
 def test_the_price_of_an_english_call(t, want):
     assert X.only_if(t, "", ZH) == want
 
