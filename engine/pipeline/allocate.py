@@ -160,7 +160,8 @@ def _describe(w, prep, cash_h, prof, caps, groups, gcap) -> dict:
         sec_w[lab] = sec_w.get(lab, 0.0) + float(wp[i])
         positions.append({"id": r["id"], "symbol": r["symbol"], "name": r["name"], "sector": lab,
                           "sector_source": r.get("sector_source"), "is_etf": bool(r.get("is_etf")),
-                          "weight": float(wp[i]), "price": r["price"], "lot": r.get("board_lot", 1),
+                          "weight": float(wp[i]), "price": r["price"], "price_date": r.get("price_date"),
+                          "stamp": bool((r.get("short_term") or {}).get("stamp_duty", True)), "lot": r.get("board_lot", 1),
                           "rating": r["scorecard"]["rating"], "score": r["scorecard"]["score"],
                           "expected_gross": rows[k]["mu"], "cost": rows[k]["cost"], "sigma": rows[k]["sig"],
                           "risk_share": float(rc["share"][i]), "cap": float(caps[k]), "group": groups[k],

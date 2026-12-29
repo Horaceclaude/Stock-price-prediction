@@ -163,7 +163,7 @@ class Replay:
         P["brk"] = (C >= self.hi50) & self.quiet & (P["vr"] >= Q.MOMENT["break"][2])
         P["good"] = P["res"] & (P["r5"] >= .05) & ~P["bad"]
         P["dip"], P["f_dip"] = (P["trend"] & (P["rsi2"] < 5) & (P["rs"] >= x) for x in (.7, .5))
-        P["hot"] = ((P["r5"] >= .08) | (P["rsi"] > 75)) & ~P["good"] & ~P["brk"]
+        P["hot"] = ((P["r5"] >= .08) | (Q.rsi_up(P) > 75)) & ~P["good"] & ~P["brk"]
         P["high"] = (C >= .97 * np.fmax(H, self.hi250)) & P["trend"] & ~P["brk"]
         P["mk"] = np.where(np.isfinite(C[:, self.fund]), C[:, self.fund] / self.index5 - 1, self.base["mk"])
         P["T"] = self.D["T"][self.W]

@@ -75,7 +75,7 @@
     });
   }
   window.SITE = { painted: () => painted(), esc, isNum, pct, num, money, cls, badge, ago: C.ago, vmode, growthOn, viewStock, valueSwitch, bindValueSwitch, openPart, need: (...n) => need(...n),
-                  meta: () => state.meta || {} };   // shared with the other page scripts
+                  meta: () => state.meta || {}, row: (id) => state.byId().get(id) };   // shared with the other page scripts
   const T = (k, pro, plain) => window.PLAIN.term(k, pro, plain);
   // ------------------------------------------------------------------ data and scripts
   async function getJSON(path) {
@@ -104,6 +104,7 @@
     stock: ["simple.js", "fees.js", "indicators.js", "newsmath.js", "quickgrade.js", "livescore.js", "newsbox.js", "quicktrade.js", "brief.js", "vendor/lightweight-charts.standalone.production.js", "chart.js"],
     trade: ["simple.js", "fees.js", "simcore.js", "sellcore.js", "sim.js", "sell.js", "invest.js"],
     year: ["simple.js", "fees.js", "invest.js"],
+    board: ["scoreboard.js"],
     company: ["simple.js", "experts.js", "pro.js"],
     score: ["simple.js", "equations.js", "school.js"],
     math: ["simple.js", "newsmath.js", "quickgrade.js", "equations.js", "school.js"],
@@ -365,9 +366,11 @@
     const watched = homeWatch(box);
     liveRows();
     // another value method: only the scores are written again, and the switch stays under the finger
+    let calls = null;                                       // draws the experts' card: it shows this site's scores too
     again = async () => {
       await loadIndex();
       if (!document.body.contains(box)) return;
+      if (calls) calls();
       still(() => box.querySelector("#all-list [data-vm]"), () => { box.querySelector("#top-year").innerHTML = best(); watched(true); drawAll(box); });
       liveRows();
       const b = box.querySelector(`#all-list [data-vm="${vmode()}"]`);
@@ -376,7 +379,7 @@
     // the two blocks that need more files come after the rest is on the screen
     const later = (el, f) => { const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); f(el); } }, { rootMargin: "300px" }); io.observe(el); };
     later(box.querySelector("#top-quick"), topQuick);
-    later(box.querySelector("#experts-home"), async (el) => { const d = document.createElement("div"); try { await need("news"); await window.EXPERTS.homeCard(d); } catch (e) { /* only an extra */ } fill(el, () => { el.replaceChildren(...d.childNodes); el.style.minHeight = ""; }); });
+    later(box.querySelector("#experts-home"), calls = async (el = box.querySelector("#experts-home")) => { const d = document.createElement("div"); try { await need("news"); await window.EXPERTS.homeCard(d); } catch (e) { /* only an extra */ } fill(el, () => { el.replaceChildren(...d.childNodes); el.style.minHeight = ""; }); });
   }
   function homeWatch(box) {
     let drawn = null;                                       // the list as it was drawn. A star taken away leaves its row, so the next row does not slide under the finger
@@ -1134,7 +1137,7 @@
       </tbody></table></div></details>`).join("")}`;
   }
   async function trackPage(box) {
-    await Promise.all([loadIndex(), need("year")]);
+    await Promise.all([loadIndex(), need("year"), need("board")]);
     const [us, hk] = await Promise.all([loadMarket("US"), loadMarket("HK")]);
     const ra = window.INVEST.rangeTrack;
     const lt = state.meta.live_track_record || {};
@@ -1143,6 +1146,7 @@
       L(`${us ? "United States" : "Hong Kong"}: short-horizon models (1 day to 1 month)`, `${us ? "United States" : "Hong Kong"}: how the short-term models did (1 day to 1 month)`)];
     const D = L("Direction models", "Guessing which way prices will go");
     box.innerHTML = `<h1>${L("Track record", "Were the forecasts right?")}</h1>${verdict(us, hk)}
+      ${window.SCOREBOARD.card(state.meta.scoreboard)}
       <div class="card"><h2>${L("Live track record", "How the forecasts turned out, live")}</h2>
       ${lt.status === "ok" ? L.p(`Forecasts issued one year ago: ${pct(lt.inside_80pct_band, 1)} of prices ended inside the 80% interval (target 80%); directional accuracy ${pct(lt.direction_hit_rate, 1)} (n = ${lt.n}).`,
           `Forecasts made one year ago: ${pct(lt.inside_80pct_band, 1)} of prices ended inside the "80% likely" range (it should be about 80%), and the direction was right ${pct(lt.direction_hit_rate, 1)} of the time (${lt.n} forecasts checked).`)

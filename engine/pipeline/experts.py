@@ -32,6 +32,7 @@ from ..names import (  # noqa: F401  (some only for the tests)
 log = logging.getLogger(__name__)
 RECENT_DAYS = 30           # "recent mentions" window for the lists
 HORIZONS = {"1m": 21, "3m": 63}  # trading days after a mention used for the record
+WAIT_DAYS = 21             # trading days a call with a condition ("buy below $430") is given to reach its price
 MIN_CASES = 20             # with fewer finished cases only their number is published: no hit rate, no average (as MIN_N in site/metrics.js)
 
 # ---------------------------------------------------------------------------------------------- tone
@@ -292,6 +293,61 @@ def verdict(call: str, value: dict | None) -> str:
     return call if call == far else "mixed"
 
 
+# ---------------------------------------------------------------------------------------------- "buy, but only at this price"
+# "待430美元以下買入" (wait, buy below $430) is advice to buy at 430, not at today's 500. Read only in a sentence that already is a call to buy:
+# the price must stand in the same phrase as a word for buying and a word for the condition; targets, stops and support levels are no entry prices.
+_ZNUM = r"(\d+(?:\.\d+)?)(?:\s*[-–—~至到]\s*(\d+(?:\.\d+)?))?\s*(美元|美金|港?元|港幣|蚊)"
+_ZNOT = re.compile(r"(?:目標價?|首望|上望|下望|望|睇|料可達|可達|止蝕|支持|阻力|跌穿|失守|見)\D{0,3}$")
+_ZBUY = re.compile(r"買|吸|博|撈|追|入貨|入場|入市|部署|上車")
+_ZUP = re.compile(r"(?:突破|升穿|升破|企穩|站穩|高於)\D{0,3}$")
+_ZWAIT = re.compile(r"(?:待|候|等(?:到|回|跌|突|升)?|宜|買入價?|回至|回落|跌至|低於|吸納價?)\D{0,3}$")
+_ZNEAR = re.compile(r"^\s*(?:以下|之下|樓下|邊|邉|附近|左右|或以下)")
+_ENTRY = re.compile(r"\b(?:buy|buying|add(?:ing)?|own|accumulate|get\s+in|enter|interested|wait(?:ing)?)\b[^.;¤$]{0,60}?\b(?:(?P<up>(?:breaks?|closes?|moves?|clears?)\s+(?:out\s+)?(?:above|over|through))|"
+                    r"(?P<down>below|under|at\s+or\s+below|less\s+than|(?:falls?|drops?|dips?|pulls?\s+back|pullback|gets?|goes|down|back|closer)\s+to(?:ward)?|only\s+at|wait(?:ing)?\s+for))\s+"
+                    r"(?:(?:about|around|near|the)\s+)?(?:US)?\$\s?(?P<n>\d[\d,]*(?:\.\d+)?)(?:\s*(?:-|–|to)\s*\$?(?P<n2>\d[\d,]*(?:\.\d+)?))?(?!\s*(?:trillion|billion|million|tn|bn|[tbm]\b))", re.I)
+
+
+def only_if(t: str, clause: str, p: dict) -> str:
+    """The condition of a call to buy: "<=430" (at 430 or less), ">=82.5" (once it is at 82.5 or more), "" without one. t: the marked sentence;
+    clause: the part of a Chinese sentence about this share. A range counts with its upper end. A price more than 4 times away is misread."""
+    price, hk = p.get("price"), p.get("market") == "HK"
+    fits = lambda x: not price or 1 / VALUE_FAR <= x / price <= VALUE_FAR  # noqa: E731
+    for phrase in re.split(r"[\s;；]+(?![-–—\d])", clause):
+        for m in re.finditer(_ZNUM, phrase):
+            before, after = phrase[:m.start()], phrase[m.end():]
+            if hk != (m.group(3) not in ("美元", "美金")) or _ZNOT.search(before) or not _ZBUY.search(phrase):
+                continue
+            lo, hi = float(m.group(1)), float(m.group(2) or m.group(1))
+            if _ZUP.search(before) or after.startswith("以上"):
+                op, x = ">=", min(lo, hi)
+            elif _ZWAIT.search(before) or _ZNEAR.search(after):
+                op, x = "<=", max(lo, hi)
+            else:
+                continue
+            if fits(x):
+                return f"{op}{x:g}"
+    m = _ENTRY.search(t) if "§" in t and not hk else None
+    if m:
+        ns = [float(x.replace(",", "")) for x in (m.group("n"), m.group("n2")) if x]
+        x = min(ns) if m.group("up") else max(ns)
+        if fits(x):
+            return f"{'>=' if m.group('up') else '<='}{x:g}"
+    return ""
+
+
+def condition_met(cond, price) -> bool:
+    """Is the price where the expert would buy? True without a condition."""
+    if not isinstance(cond, str) or cond[:2] not in ("<=", ">="):
+        return True
+    x = float(cond[2:])
+    return bool(price) and (price <= x if cond[0] == "<" else price >= x)
+
+
+def tone_now(t: str, cond, price) -> str:
+    """A buy with a condition that isn't met tonight is no advice to buy tonight."""
+    return "conditional" if t == "positive" and not condition_met(cond, price) else t
+
+
 # ---------------------------------------------------------------------------------------------- videos
 PROMO = re.compile(r"@\w|#\w|subscribe|sponsor|use code|promo|discount|% off|follow us|disclaimer|"
                    r"not (?:investment|financial) advice|patreon|merch|newsletter|sign up|membership|affiliate|"
@@ -356,31 +412,33 @@ def _window(s: str, a: int, b: int, size: int = EVIDENCE_CHARS) -> str:
 
 
 def read_mention(s: str, sid: str, named: list[tuple[str, int, int]], p: dict, alone: bool = True, then: float | None = None) -> dict:
-    """What one sentence says about one of the companies it names: {tone, words, value}. alone: no other company it could be about, so a
+    """What one sentence says about one of the companies it names: {tone, words, value, only_if}. alone: no other company it could be about, so a
     price target is this one's. then: how far the value was from the price on the night it was read (from the archive)."""
     mine = [(a, b) for i, a, b in named if i == sid]
     if not mine:
-        return {"tone": "neutral", "words": [], "value": None}
+        return {"tone": "neutral", "words": [], "value": None, "only_if": ""}
     t = marked(s, mine, [(x, y) for i, x, y in named if i != sid])
     value = expert_value(s, t, p, alone)
     if then is not None:
         value = {**value, "upside": then if then == then else None} if value else None              # None: that night's distance isn't known
     if person_of(s, *mine[0]):
-        return {"tone": verdict("neutral", value), "words": [], "value": value}
+        return {"tone": verdict("neutral", value), "words": [], "value": value, "only_if": ""}
     parts = []
     for a, b in mine:
         code = re.match(r"[A-Z]?\s*\([^()]{1,15}\)", s[b:])              # 'Palo Alto Networks(US.PANW)待430美元以下買入', '太古A(00019)可續持'
         parts.append(clause_at(s, a, b + (code.end() if code else 0)))
     if value and value["upside"] and _CHANGED[1 if value["upside"] > 0 else -1].search(s):                  # a target that was cut but is still above the price: only a rating beside it says which way
         call, words = call_on(t)
-        return {"tone": "neutral" if call == "hold" else call, "words": words, "value": value}
-    call, words = call_on(t, " ; ".join(dict.fromkeys(x for x in parts if HAS_CJK.search(x))))
+        return {"tone": "neutral" if call == "hold" else call, "words": words, "value": value, "only_if": only_if(t, "", p) if call == "positive" else ""}
+    zh = " ; ".join(dict.fromkeys(x for x in parts if HAS_CJK.search(x)))
+    call, words = call_on(t, zh)
     final = verdict(call, value)
-    return {"tone": "question" if final == "neutral" and any(tone(x) == "question" for x in parts) else final, "words": words, "value": value}
+    return {"tone": "question" if final == "neutral" and any(tone(x) == "question" for x in parts) else final, "words": words, "value": value,
+            "only_if": only_if(t, zh, p) if final == "positive" and call == "positive" else ""}
 
 
 def analyze_video(v: dict, al: dict, self_ids: set[str], prices: dict) -> dict:
-    """Mentions in one video or article: {id: {tone, evidence, in_title, value, words}}. Sponsored videos are skipped, and so are ETFs
+    """Mentions in one video or article: {id: {tone, evidence, in_title, value, words, only_if}}. Sponsored videos are skipped, and so are ETFs
     when a guest comes from a fund house (they would be talking about their own products)."""
     if SPONSORED.search(norm(v["title"])):
         return {}
@@ -399,9 +457,10 @@ def analyze_video(v: dict, al: dict, self_ids: set[str], prices: dict) -> dict:
         for sid, span in first.items():
             r = read_mention(s, sid, [(i, a, b) for i, a, b in named if i != sid or (i, a, b) in ms], prices.get(sid) or {}, len(first) == 1)
             t = r["tone"]
-            rec = found.setdefault(sid, {"tones": [], "evidence": None, "in_title": False, "value": None})
+            rec = found.setdefault(sid, {"only_if": "", "tones": [], "evidence": None, "in_title": False, "value": None})
             rec["tones"].append((t, is_title))
             rec["in_title"] = rec["in_title"] or is_title
+            rec["only_if"] = rec["only_if"] or r["only_if"]
             if r["value"] and rec["value"] is None:
                 rec.update(value=r["value"], evidence=_window(s, *span, QUOTE_CHARS), words=r["words"], _ev_tone="value")        # the sentence with the value
             if rec.get("_ev_tone") != "value" and (rec["evidence"] is None or (
@@ -420,19 +479,19 @@ def analyze_video(v: dict, al: dict, self_ids: set[str], prices: dict) -> dict:
             final = "mixed" if p and n else "positive" if p else "negative" if n else (
                 "question" if "question" in tt else "mixed" if "mixed" in tt else "neutral")
         out[sid] = {"tone": final, "evidence": rec["evidence"], "in_title": rec["in_title"], "value": rec["value"],
-                    "words": rec.get("words") or []}
+                    "words": rec.get("words") or [], "only_if": rec["only_if"] if final == "positive" else ""}
     return out
 
 
 def recheck_calls(arch: pd.DataFrame, al: dict, prices: dict, tonight: bool = False) -> pd.DataFrame:
     """Archived calls of videos and articles that have left the feed are read again in their own stored words (quote and title), so the
-    page and the track record never keep a call that tonight's rules would not make. A stated value stays only when it is the share's.
-    The record judges a value by the price of the night it was read; tonight: by tonight's price, for the lists of the page, whose rule is
+    page never keeps a call that tonight's rules would not make (the record keeps the first reading, see first_reading). A stated value stays only
+    when it is the share's. A condition is read once and then kept. The record judges a value by the price of the night it was read; tonight: by tonight's price, for the lists of the page, whose rule is
     "at least 10% from the current price"."""
     if not len(arch):
         return arch
     arch = arch.copy()
-    for c in ("upside", "stated", "whole", "words"):
+    for c in ("upside", "stated", "whole", "words", "only_if"):
         if c not in arch.columns:
             arch[c] = None
         arch[c] = arch[c].astype(object)
@@ -450,7 +509,9 @@ def recheck_calls(arch: pd.DataFrame, al: dict, prices: dict, tonight: bool = Fa
             r = read_mention(s, sid, named, prices[sid], then=None if tonight else float(up[i]))
             if best is None or (r["value"] or r["tone"] not in ("neutral", "question")) and not (best["value"] or best["tone"] not in ("neutral", "question")):
                 best = r
-        best = best or {"tone": "neutral", "words": [], "value": None}
+        best = best or {"tone": "neutral", "words": [], "value": None, "only_if": ""}
+        if not isinstance(arch.at[i, "only_if"], str):
+            arch.at[i, "only_if"] = best["only_if"] or NO_CONDITION
         if best["value"] and best["value"]["upside"] is None and best["tone"] == "neutral":
             continue                                   # decided that night by a value it really states, before the distance was archived
         if best["value"] is None:
@@ -459,6 +520,37 @@ def recheck_calls(arch: pd.DataFrame, al: dict, prices: dict, tonight: bool = Fa
             arch.at[i, "upside"], arch.at[i, "stated"], arch.at[i, "whole"] = best["value"]["upside"], best["value"]["stated"], best["value"]["whole_company"]
         arch.at[i, "tone"], arch.at[i, "words"] = best["tone"], "|".join(best["words"])
     return arch
+
+
+NO_CONDITION = "-"         # read, and there is none (an empty cell of the archive would mean: never read)
+FIRST = ["tone0", "only_if", "ref", "ref_day"]
+
+
+def first_reading(new: pd.DataFrame, old: pd.DataFrame, prices: dict) -> pd.DataFrame:
+    """The record of a source must not change when the reading rules do: tone0 keeps how a call was read on its first night, and only_if its
+    condition. ref and ref_day: a closing price and its day, so that a condition stays comparable after splits and dividends (see track_record).
+    A video still in the feed is read again every night; its first reading comes from the archive (old). Rows from before December 29, 2026
+    start with the reading they have now."""
+    if not len(new):
+        return new
+    new = new.copy()
+    before = {}
+    if len(old) and "tone0" in old.columns:
+        before = {(r.video_id, r.id): r for r in old[old["tone0"].notna()].itertuples(index=False)}
+    for c in FIRST:
+        new[c] = new[c].astype(object) if c in new.columns else None
+    for i in new.index:
+        was, p = before.get((new.at[i, "video_id"], new.at[i, "id"])), prices.get(new.at[i, "id"]) or {}
+        for c in FIRST:
+            if was is not None and pd.notna(getattr(was, c, None)):
+                new.at[i, c] = getattr(was, c)
+        if pd.isna(new.at[i, "tone0"]):
+            new.at[i, "tone0"] = new.at[i, "tone"]
+        if not new.at[i, "only_if"] or pd.isna(new.at[i, "only_if"]):
+            new.at[i, "only_if"] = NO_CONDITION
+        if pd.isna(new.at[i, "ref"]) and p.get("price") and p.get("price_date"):
+            new.at[i, "ref"], new.at[i, "ref_day"] = float(p["price"]), str(p["price_date"])
+    return new
 
 
 def value_changed(t: str) -> bool:
@@ -504,11 +596,13 @@ def drop_outdated_values(rec: pd.DataFrame, al: dict) -> pd.DataFrame:
 # ---------------------------------------------------------------------------------------------- record
 def track_record(arch: pd.DataFrame, adj: dict, idx_level: dict, market_of: dict) -> dict:
     """For archived positive/negative mentions old enough: the stock's return minus the market's over 1 and 3 months,
-    entering at the first close after the video was published. Below MIN_CASES finished cases only their number is
+    entering at the first close after the video was published. A call counts as it was read on its first night. "Buy below $430" enters at the
+    first close that meets the condition within WAIT_DAYS trading days, and is no case when none does. Below MIN_CASES finished cases only their number is
     given: "100% right" out of 1 is luck, not a record."""
     rows = []
     for r in arch.itertuples(index=False):
-        if r.tone not in ("positive", "negative"):
+        said = r.tone if pd.isna(getattr(r, "tone0", None)) else r.tone0
+        if said not in ("positive", "negative"):
             continue
         s, m = adj.get(r.id), market_of.get(r.id)
         L = idx_level.get(m)
@@ -518,8 +612,16 @@ def track_record(arch: pd.DataFrame, adj: dict, idx_level: dict, market_of: dict
         pos = s.index.searchsorted(d0, side="right")
         if pos >= len(s):
             continue
+        cond = getattr(r, "only_if", None)
+        if said == "positive" and isinstance(cond, str) and cond != NO_CONDITION:
+            ref, day = getattr(r, "ref", None), getattr(r, "ref_day", None)
+            base = s.asof(pd.Timestamp(day)) if isinstance(day, str) and pd.notna(ref) else np.nan
+            wait = [k for k in range(pos, min(pos + WAIT_DAYS, len(s))) if np.isfinite(base) and condition_met(cond, float(s.iloc[k] / base * float(ref)))]
+            if not wait:
+                continue
+            pos = wait[0]
         kind = getattr(r, "kind", "video")
-        rec = {"channel": r.channel, "tone": r.tone, "kind": "news" if kind == "news" else "video"}
+        rec = {"channel": r.channel, "tone": said, "kind": "news" if kind == "news" else "video"}
         for k, h in HORIZONS.items():
             if pos + h < len(s):
                 t0, t1 = s.index[pos], s.index[pos + h]
@@ -768,7 +870,7 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
              "name_zh": zh.get(int(r["symbol"])) if r["market"] == "HK" and str(r["symbol"]).isdigit() else None}
             for r in results]
     al = build_aliases(secs)
-    info = {r["id"]: {"symbol": r["symbol"], "name": r["name"], "market": r["market"], "price": r["price"],
+    info = {r["id"]: {"symbol": r["symbol"], "name": r["name"], "market": r["market"], "price": r["price"], "price_date": r.get("price_date"),
                       "currency": r.get("currency"), "market_cap": r.get("market_cap"),
                       "rating": (r.get("scorecard") or {}).get("rating"), "score": (r.get("scorecard") or {}).get("score"),
                       "rating_growth": (r.get("scorecard_growth") or r.get("scorecard") or {}).get("rating"),
@@ -788,14 +890,14 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
             ments = analyze_video(v, al, self_ids, info)
             items.append({"video_id": v["video_id"], "title": v["title"], "url": v["url"], "published": v["published"][:10],
                           "views": v.get("views"),
-                          "mentions": [{"id": sid, "s": info[sid]["symbol"], "tone": m["tone"]} for sid, m in ments.items()]})
+                          "mentions": [{"id": sid, "s": info[sid]["symbol"], "tone": tone_now(m["tone"], m["only_if"], info[sid]["price"])} for sid, m in ments.items()]})
             for sid, m in ments.items():
                 new_rows.append({"video_id": v["video_id"], "channel": src["name"], "published": v["published"][:10],
                                  "id": sid, "tone": m["tone"], "in_title": m["in_title"],
                                  "upside": (m["value"] or {}).get("upside"), "stated": (m["value"] or {}).get("stated"),
                                  "whole": (m["value"] or {}).get("whole_company"), "title": v["title"][:200],
                                  "url": v["url"], "evidence": m["evidence"] or "", "kind": kind,
-                                 "words": "|".join(m.get("words") or [])})
+                                 "words": "|".join(m.get("words") or []), "only_if": m["only_if"]})
         return items
 
     fails = 0
@@ -824,7 +926,7 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
     folder = Path(store) / "experts"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "mentions.csv.gz"
-    old = pd.read_csv(path) if path.exists() else pd.DataFrame()
+    old = everything = pd.read_csv(path) if path.exists() else pd.DataFrame()
     rechecked_out = 0
     if len(old):
         old = old[~old["video_id"].isin(fetched)]   # videos still in the feed were re-analyzed tonight
@@ -835,6 +937,7 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
         rechecked_out = n0 - len(old)
         old = recheck_calls(old, al, info)
     arch = pd.concat([old, pd.DataFrame(new_rows)], ignore_index=True) if new_rows else old
+    arch = first_reading(arch, everything, info)
     if len(arch):
         arch = arch.drop_duplicates(subset=["video_id", "id"], keep="last").sort_values("published")
         arch.to_csv(path, index=False, compression="gzip")
@@ -844,6 +947,7 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
     if len(rec):                                    # the lists compare every value with tonight's price, and use none that its own source has changed since
         left = ~rec["video_id"].isin(fetched)
         rec = drop_outdated_values(pd.concat([recheck_calls(rec[left], al, info, tonight=True), rec[~left]]) if left.any() else rec, al)
+        rec["tone"] = [tone_now(x.tone, x.only_if, (info.get(x.id) or {}).get("price")) for x in rec.itertuples(index=False)]
     by_sec = {}
     for sid, g in (rec.groupby("id") if len(rec) else []):
         if sid not in info:
@@ -851,7 +955,7 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
         g = g.sort_values("published", ascending=False)
         latest_per_channel = g.drop_duplicates("channel")
         # videos with a call (a positive/negative tone or a stated value) first, then the news, newest first
-        g = g.assign(_call=g["tone"].isin(["positive", "negative"]) | g["upside"].notna()) \
+        g = g.assign(_call=g["tone"].isin(["positive", "negative", "conditional"]) | g["upside"].notna()) \
              .sort_values(["_call", "published"], ascending=[False, False])
         tones = latest_per_channel["tone"].value_counts().to_dict()
         by_sec[sid] = {"symbol": info[sid]["symbol"], "name": info[sid]["name"], "market": info[sid]["market"],
@@ -859,11 +963,14 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
                        "rating_growth": info[sid].get("rating_growth"), "score_growth": info[sid].get("score_growth"),
                        "n_videos": int(len(g)), "n_channels": int(g["channel"].nunique()),
                        "positive": int(tones.get("positive", 0)), "negative": int(tones.get("negative", 0)),
-                       "other": int(sum(v for k, v in tones.items() if k not in ("positive", "negative"))),
+                       "conditional": int(tones.get("conditional", 0)),
+                       "other": int(sum(v for k, v in tones.items() if k not in ("positive", "negative", "conditional"))),
                        "videos": [{"channel": x.channel, "title": x.title, "url": x.url, "published": x.published,
                                    "tone": x.tone, "evidence": x.evidence if isinstance(x.evidence, str) else "",
                                    "kind": "news" if getattr(x, "kind", "video") == "news" else "video",
                                    "words": [w for w in str(getattr(x, "words", "") or "").split("|") if w and w != "nan"],
+                                   **({"only_if": {"op": x.only_if[:2], "price": float(x.only_if[2:]), "met": condition_met(x.only_if, info[sid]["price"]), "now": info[sid]["price"]}}
+                                      if x.tone in ("positive", "conditional") and str(x.only_if)[:2] in ("<=", ">=") else {}),
                                    **_upside_now(x, info[sid])}
                                   for x in g.head(8).itertuples(index=False)],
                        "factors": security_factors(g)}
@@ -887,6 +994,7 @@ def run(http, results: list[dict], adj: dict, idx_ret: dict, store: Path, today:
            "recent_days": RECENT_DAYS, "channels": channels, "securities": by_sec, "lists": lists,
            "track_record": record, "archive_since": first, "n_archived_mentions": int(len(arch)),
            "rechecked_out": int(rechecked_out),
+           "read_differently": int((arch["tone0"] != arch["tone"]).sum()) if len(arch) else 0,      # the lists show today's reading, the record keeps the first one
            "zh": {s["id"]: s["name_zh"] for s in secs if s["name_zh"]},        # the exchange's Chinese names, for engine/newsfeed.py
            "factors": {"recent": factor_tally(arch, cutoff), "all": factor_tally(arch, None, examples=0)}}
     return add_consensus(out)

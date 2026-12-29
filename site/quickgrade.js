@@ -199,7 +199,7 @@
     return { score: Object.values(p).reduce((a, b) => a + b, 0), parts: p };
   }
   // "low": the kind of fall the history tables look at
-  const isLow = (x, fund) => (fund ? x.r5 <= -0.04 || x.rsi < 30 || x.r20 <= -0.10 : x.r5 <= -0.05 || x.rsi < 30 || x.r20 <= -0.15);
+  const isLow = (x, fund) => (isNum(x.rsi) && x.rsi < 30) || (fund ? x.r5 <= -0.04 || x.r20 <= -0.10 : x.r5 <= -0.05 || x.r20 <= -0.15);
   // stop: a quarter of a typical day under the nearest support, never closer than 1 or further than 2 typical days; 1.5 without one
   const stopDist = (x) => clamp(x.support && x.support.gap <= 1.75 ? x.support.gap + 0.25 : 1.5, 1, 2);
 
@@ -216,8 +216,8 @@
   function setups(x, o) {
     const { fund, market, left, rs, news } = o, trend = !!(x.above200 && x.trend50), bad = !fund && !!(news.bad || news.shares);
     const good = !fund && !!news.results && x.r5 >= 0.05 && !bad, brk = !fund && !!(x.brk && x.brk.on);
-    return { trend, bad, good, brk, dip: trend && x.rsi2 < 5 && isNum(rs) && rs >= (fund ? 0.5 : 0.7), loser: market === "US" && !fund && left <= 4 && lostYear(x) <= -0.20,
-             hot: !fund && (x.r5 >= 0.08 || x.rsi > 75) && !good && !brk, high: !fund && !!x.top && trend && !brk };
+    return { trend, bad, good, brk, dip: trend && isNum(x.rsi2) && x.rsi2 < 5 && isNum(rs) && rs >= (fund ? 0.5 : 0.7), loser: market === "US" && !fund && left <= 4 && lostYear(x) <= -0.20,
+             hot: !fund && (x.r5 >= 0.08 || rsiUp(x) > 75) && !good && !brk, high: !fund && !!x.top && trend && !brk };
   }
 
   // what is going on now, in a few words, for the card and the list
@@ -237,14 +237,17 @@
     if (s.loser && ranUp(x) < 0.5) return "loser";
     if (k !== "none") return k;
     if (dip >= MOMENT.dip / 4) return "dipping";
-    if (x.r5 >= 0.08 || x.rsi > 75) return "hot";
+    if (x.r5 >= 0.08 || rsiUp(x) > 75) return "hot";
     if (x.top && s.trend) return "high";
     return s.trend && isNum(o.rs) && o.rs >= 0.7 ? "strong" : "none";
   }
 
   const over = (v, a, b) => (isNum(v) ? clamp((v - a) / (b - a), 0, 1) : 0);
+  // RSI compares rises with falls, not with the price: a money-market fund that creeps up 0.3% a month, or a share that moved once, has an RSI near 100.
+  // So a high RSI is a run-up only when the price is at least 2% higher than 20 trading days ago (in the past prices this changes 1 stock-day in 10,000)
+  const ROSE = 0.02, rsiUp = (x) => (isNum(x.rsi) && x.r20 >= ROSE ? x.rsi : 0);
   // how far the price has just run away: 0 (up to +5% in 5 trading days and RSI(14) 70) to 1 (from +15% or RSI 85)
-  const ranUp = (x) => Math.max(over(x.r5, MOMENT.run[1], MOMENT.run[2]), over(x.rsi, MOMENT.run[3], MOMENT.run[4]));
+  const ranUp = (x) => Math.max(over(x.r5, MOMENT.run[1], MOMENT.run[2]), over(rsiUp(x), MOMENT.run[3], MOMENT.run[4]));
 
   // is now a good moment? (0-30, 10 is an ordinary day)
   function momentPart(x, o, low) {

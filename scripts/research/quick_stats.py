@@ -269,7 +269,7 @@ def setups(D, v):
     D["good"] = D["res"] & (D["r5"] >= .05) & ~D["bad"]
     D["dip"] = D["trend"] & (D["rsi2"] < 5) & (rs >= .7)
     D["f_dip"] = D["trend"] & (D["rsi2"] < 5) & (rs >= .5)
-    D["hot"] = ((D["r5"] >= .08) | (D["rsi"] > 75)) & ~D["good"] & ~D["brk"]
+    D["hot"] = ((D["r5"] >= .08) | (rsi_up(D) > 75)) & ~D["good"] & ~D["brk"]
     D["high"] = (c >= .97 * sofar(h, 250, np.max)) & D["trend"] & ~D["brk"]
 
 
@@ -372,10 +372,15 @@ def is_loser(D):
     return (D["left"] <= 4)[:, None] & (D["r250"] <= -.20) & D["S"]
 
 
+def rsi_up(D):
+    """RSI(14) as a sign of a run-up: only when the price is at least 2% higher than 20 days ago (rsiUp in site/quickgrade.js)"""
+    return np.where(D["r20"] >= .02, D["rsi"], 0)
+
+
 def ran_up(D):
     """how far the price has just run away: 0 (up to +5% in 5 days and RSI(14) 70) to 1 (from +15% or RSI 85)"""
     h = MOMENT["hot"]
-    return np.maximum(clip01((D["r5"] - h[1]) / (h[2] - h[1])), clip01((D["rsi"] - h[3]) / (h[4] - h[3])))
+    return np.maximum(clip01((D["r5"] - h[1]) / (h[2] - h[1])), clip01((rsi_up(D) - h[3]) / (h[4] - h[3])))
 
 
 def situations(D):

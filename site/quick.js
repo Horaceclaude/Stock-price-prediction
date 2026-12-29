@@ -410,6 +410,9 @@
       + (hkOff && hq.n ? " " + L(`Hong Kong has no Buy label for now: there, scores of 70 or more returned ${P(hq.net, 2, true)} on average after costs in ${hq.n.toLocaleString("en-US")} past trades (years kept out of the score's averages).`, `Hong Kong has no Buy label for now: there, scores of 70 or more made ${P(hq.net, 2, true)} on average after costs in ${hq.n.toLocaleString("en-US")} past trades (in years kept out of the score's averages).`) : "");
     const none = ["US", "HK"].map((m) => noBuy(m, base, G, nowWord)).filter(Boolean);
     const label3 = (v) => `<b>${c[v].toLocaleString()}</b> ${v}`;
+    // with a filter on, the headline first counts what the list shows
+    const hit = (v) => rows.filter((r) => r.g3.v === v).length, sieved = state.both || state.lab !== "ALL" || (state.day && state.day !== "ALL");
+    const match = sieved ? L.p(`<b>${rows.length.toLocaleString()} match your filters:</b> ${QG.LABELS.map((v) => `${hit(v).toLocaleString()} ${v}`).join(", ")}. Before filtering:`, `<b>${rows.length.toLocaleString()} fit your choices:</b> ${QG.LABELS.map((v) => `${hit(v).toLocaleString()} ${v}`).join(", ")}. Without these choices it is:`, "small") : "";
     app.innerHTML = `
       ${L.p("One score (0–100) per security for a trade of up to 5 trading days.", "Is now a good moment to buy it for a week? Score 0–100.", "lead")}
       ${viewTabs()}
@@ -427,7 +430,7 @@
           <label>${L("Today", "Today")}<select id="sday">${Object.entries(TODAY).map(([k, v]) => L.opt(k, v[0][0], v[0][1], k === state.day)).join("")}</select></label>
           <label class="check"><span><input type="checkbox" id="slev" ${state.lev ? "checked" : ""}> ${L("Include leveraged and inverse ETFs", "Also show funds that borrow or bet on falls (leveraged and inverse ETFs)")}</span></label>
         </div></details>
-        <p class="small">${QG.LABELS.map(label3).join(", ")}${c.Buy ? L(`. Buy ${nowWord[0]}: ${top}${c.Buy > 10 ? ", …" : "."}`, `. Buy ${nowWord[1]}: ${top}${c.Buy > 10 ? ", …" : "."}`) + (twice.length ? `<br>${L(`Also Buy or Strong Buy for 1 year: ${twice.length} of ${c.Buy} (${both2}).`, `Also a Buy for 1 year: ${twice.length} of ${c.Buy} (${both2}).`)}` : `<br>${L("None of them is also a Buy for 1 year.", "None of them is also a Buy for 1 year.")}`) : "."}${none.map((x) => `<br>${x}`).join("")}</p>
+        ${match}<p class="small">${QG.LABELS.map(label3).join(", ")}${c.Buy ? L(`. Buy ${nowWord[0]}: ${top}${c.Buy > 10 ? ", …" : "."}`, `. Buy ${nowWord[1]}: ${top}${c.Buy > 10 ? ", …" : "."}`) + (twice.length ? `<br>${L(`Also Buy or Strong Buy for 1 year: ${twice.length} of ${c.Buy} (${both2}).`, `Also a Buy for 1 year: ${twice.length} of ${c.Buy} (${both2}).`)}` : `<br>${L("None of them is also a Buy for 1 year.", "None of them is also a Buy for 1 year.")}`) : "."}${none.map((x) => `<br>${x}`).join("")}</p>
         ${["HK", "US"].filter((m) => state.m === "ALL" || m === state.m).map((m) => QT.recordPanel(m, G, m in state.rec ? state.rec[m] : state.m === m && window.innerWidth > 640)).join("")}
         ${["HK", "US"].filter((m) => state.m === "ALL" || m === state.m).map((m) => QT.peoplePanel(m, G, !!state.who[m])).join("")}
         ${quiet(rows, state.ssort)}

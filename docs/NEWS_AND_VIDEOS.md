@@ -62,6 +62,13 @@ stories. The patterns are `AUTOMATIC` (English) and `AUTOMATIC_ZH` (Chinese, sim
 Only an explicit rating or plain advice on that very share, or a price target at least 10% away from the price (`call_on` and `expert_value` in `engine/pipeline/experts.py`). Orders and purchases by a company, price moves,
 "bullish", watch lists, credit ratings, and values of a part of a company don't count. In doubt a mention is left out of the buy and sell lists; it stays on the page as "mentioned, no call". Older calls are read again every night.
 
+**A price condition.** "Buy below $430" and "待突破82.5元買入" (buy once it breaks above 82.5) are no advice to buy today unless the price is there. The page shows the stated price, the last close and whether the condition is
+met. Until then the call has its own list ("buy at a stated price only") and counts neither as positive nor as negative (`only_if`, `condition_met`). Price targets and stop-loss prices are not conditions.
+
+**The record keeps the first reading** (since December 29, 2026). When the rules for reading a sentence get better, the page shows the new reading, but the record of what happened afterward still counts the call as it was
+read on its first night (`first_reading`, column `tone0`). Calls from before that day start with the reading they had on it. A call with a price condition enters the record at the first close that meets it, within 21 trading
+days; otherwise it is no case.
+
 ## Doubles
 
 Articles with the same headline, or at least 80% the same words and the same numbers, within three days are one entry; the others are listed behind it.

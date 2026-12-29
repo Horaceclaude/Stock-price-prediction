@@ -62,7 +62,8 @@ or ETF it gives:
   buy and sell call of the last 30 days with the source's exact words (call words in bold) and, for each one, **why the site agrees or not** in plain words
   (which of its six score parts are weak, the gap between the expert's stated value and the site's, red flags), plus
   an explanation of why the experts' favorite fast growers often score "Reduce" here. Every mention is archived so a
-  record of what happened afterward (versus the market, after 1 and 3 months) builds up per channel;
+  record of what happened afterward (versus the market, after 1 and 3 months) builds up per channel. "Buy below $430" counts as a
+  buy call only once the price is there;
 - a **"Think like a pro" page**: what the tracked channels and newsrooms actually talk about (a running tally of 15
   topics, counted with fixed English and Chinese word lists on the archived exact words, each video or article once
   per topic), what published research says about relying on analysts, TV picks, finfluencers, fund managers and day
@@ -94,7 +95,8 @@ or ETF it gives:
 - **short-term outlooks** (next day, 3 days, 1 week, 1 month) reported *after trading costs*, with their measured accuracy;
 - an **"Invest my money"** page: type an amount (USD for US, HKD for Hong Kong) and choose stocks, ETFs or both to get a
   diversified list of what to buy, rounded to whole shares / board lots, with the expected result and the bad-case
-  loss (leveraged and inverse ETFs are never suggested);
+  loss (leveraged and inverse ETFs are never suggested). It starts with cash allowed, keeps the buying fees aside, names the day of its
+  prices, and for plans of up to a week shows the quick-trade label of every name;
 - a fair value from discounted cash flow, residual income, dividend discount and peer multiples, with **two value methods
   the visitor chooses between**: *Cautious* (the default: 3-year median cash flow, growth fading from year 1) and
   *Growth-friendly* (latest year's cash flow, recent sales growth kept for 5 years, a calmer discount rate, next year's

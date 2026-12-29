@@ -12,6 +12,9 @@ a = pd.read_csv(ours) if ours.exists() else pd.DataFrame()
 b = pd.read_csv(theirs)
 m = pd.concat([b, a], ignore_index=True)            # ours last: on a clash our (newer) reading wins
 if len(m) and {"video_id", "id"} <= set(m.columns):
+    first = [c for c in ("tone0", "only_if", "ref", "ref_day") if c in m.columns]      # how a call was read on its first night: the older reading wins
+    if first:
+        m[first] = m.groupby(["video_id", "id"])[first].transform("first")
     m = m.drop_duplicates(subset=["video_id", "id"], keep="last").sort_values("published")
 ours.parent.mkdir(parents=True, exist_ok=True)
 m.to_csv(ours, index=False, compression="gzip")

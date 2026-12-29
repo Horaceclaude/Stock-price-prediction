@@ -200,7 +200,7 @@ def ref_moment(x, o):
     trend, up = x["above200"] and x["trend50"], x["brk"]["on"]
     dip = 20 * clip01((20 - x["rsi2"]) / 15) * clip01(((o["rs"] or 0) - .5) / .4) * trend
     good = o["results"] and x["r5"] >= .05 and o["market"] == "HK"
-    ran = max(clip01((x["r5"] - .05) / .10), clip01((x["rsi"] - 70) / 15))
+    ran = max(clip01((x["r5"] - .05) / .10), clip01((x["rsi"] - 70) / 15) * (x["r20"] >= .02))      # a high RSI counts only with a real rise
     p = 10 + max(dip, 5 * o["low"] / 30) - (0 if up or good else 10 * ran)
     if up:
         p = max(p, 15 + 5 * clip01((x["brk"]["vr"] - 1.5) / 1.5))
@@ -227,15 +227,16 @@ def moment(tmp_path, *cases):
 
 def test_points_of_the_moment(tmp_path):
     cases = [({}, {}), ({"rsi2": 3}, {"rs": .95}), ({"rsi2": 10}, {"rs": .7}), ({"rsi2": 3, "trend50": False}, {"rs": .95}), ({"rsi2": 3}, {"rs": None}), ({"rsi2": 4}, {"rs": .55, "low": 24}),
-             ({"r5": .08}, {}), ({"r5": .30, "rsi": 90}, {}), ({"rsi": 76}, {}), ({"r5": .12, "brk": {"on": True, "vr": 2}}, {}), ({"brk": {"on": True, "vr": 5}}, {}),
+             ({"r5": .08}, {}), ({"r5": .30, "rsi": 90}, {}), ({"rsi": 76, "r20": .02}, {}), ({"r5": .12, "brk": {"on": True, "vr": 2}}, {}), ({"brk": {"on": True, "vr": 5}}, {}),
              ({"r5": .06}, {"results": True, "market": "HK"}), ({"r5": .06}, {"results": True}), ({"r250": -.3}, {"left": 4}), ({"r250": -.3}, {"left": 5}), ({"r250": -.3}, {"left": 4, "market": "HK"}), ({}, {"low": 30}),
-             ({"r250": -.3, "r5": .10}, {"left": 4}), ({"r250": -.3, "rsi": 76}, {"left": 4}), ({"r250": -.3, "r5": .20}, {"left": 4}), ({"r250": -.3, "r5": .05, "rsi": 70}, {"left": 4})]
+             ({"r250": -.3, "r5": .10}, {"left": 4}), ({"r250": -.3, "rsi": 76, "r20": .1}, {"left": 4}), ({"r250": -.3, "r5": .20}, {"left": 4}), ({"r250": -.3, "r5": .05, "rsi": 70, "r20": .1}, {"left": 4}),
+             ({"rsi": 99.9, "r20": .019}, {})]                           # a money-market fund: it only creeps up
     full, _, parts, _ = moment(tmp_path, *cases)
     for (x, o), p in zip(full, parts):
         assert p["score"] == pytest.approx(ref_moment(x, o)), (x, o)
         assert 0 <= p["score"] <= 30 and p["parts"]["usual"] == 10 and min(p["parts"]["dip"], p["parts"]["low"]) == 0
     got = [round(p["score"], 6) for p in parts]
-    assert got[0] == 10 and got[1] == 30 and got[7] == 0 and got[13] == 30 and got[14] == got[15] == 10 and got[16] == 15      # an ordinary day; a deep dip in a very strong stock; run away; year-end loser
+    assert got[0] == 10 and got[1] == 30 and got[7] == 0 and got[13] == 30 and got[14] == got[15] == 10 and got[16] == 15 and got[-1] == 10      # an ordinary day; a deep dip in a very strong stock; run away; year-end loser
     assert parts[9]["lift"][0] == "break" and parts[11]["lift"] == ["good", 28] and parts[13]["lift"] == ["loser", 30] and parts[12]["lift"] is None
     # a year's loser that has just run up: the bonus fades from 30 to an ordinary day's 10
     assert got[17:21] == [20, 22, 10, 30] and [k for k, _ in (q["lift"] for q in parts[17:21])] == ["loser"] * 4
@@ -253,8 +254,8 @@ def test_kind_of_moment_first_match_wins(tmp_path):
     # the name shown on the card
     kinds = call(tmp_path, *[("setupKind", [x, {**o, "sit": t, "set": q}, p["parts"]["dip"]]) for (x, o), q, p, t in zip(full, sets, parts, sits)])
     assert kinds == ["due", "sell", "sell", "results", "newshares", "newshares", "good", "strong", "break", "dip", "own5", "own5", "own10", "own5", "slide", "strong", "sell", "dip", "slide", "strong", "strong"]
-    full, sets, parts, sits = moment(tmp_path, ({"rsi2": 9}, {"rs": .9}), ({"r5": .09}, {}), ({"rsi": 76}, {}), ({"top": True}, {}), ({"r250": -.4}, {"left": 3, "rs": .1}), ({}, {"rs": .69}),
-                                     ({"r250": -.4, "r5": .09}, {"left": 3}), ({"r250": -.4, "r5": .12}, {"left": 3}), ({"r250": -.4, "rsi": 79}, {"left": 3}))
+    full, sets, parts, sits = moment(tmp_path, ({"rsi2": 9}, {"rs": .9}), ({"r5": .09}, {}), ({"rsi": 76, "r20": .02}, {}), ({"top": True}, {}), ({"r250": -.4}, {"left": 3, "rs": .1}), ({}, {"rs": .69}),
+                                     ({"r250": -.4, "r5": .09}, {"left": 3}), ({"r250": -.4, "r5": .12}, {"left": 3}), ({"r250": -.4, "rsi": 79, "r20": .05}, {"left": 3}))
     kinds = call(tmp_path, *[("setupKind", [x, {**o, "sit": t, "set": q}, p["parts"]["dip"]]) for (x, o), q, p, t in zip(full, sets, parts, sits)])
     assert kinds == ["dipping", "hot", "hot", "high", "loser", "none", "loser", "hot", "hot"]      # a loser that has run up by more than half: named after the jump
 
@@ -336,7 +337,7 @@ def test_average_result_is_the_sum_of_measured_steps(m, tmp_path):
     assert rank_low["gross"] == pytest.approx(base + A * (E["own5"][0] + E["rank_low"][0])) and rank_high["gross"] == pytest.approx(base + A * (E["own5"][0] + E["rank_high"][0]))
     assert strong["gross"] == pytest.approx(base + A * (E["own5"][0] + E["strong"][0])) and bad["gross"] == pytest.approx(base + A * E["newshares"][0])
     # the year-end rebound fades in a straight line as the price runs up: half of it is left at +10% in 5 days, nothing from +15% or RSI 85
-    half, gone, late = call(tmp_path, *[("expected", [f"@{m}", {**o, "sit": "none", "x": {**x, **q}, "set": on("loser")}]) for q in ({"r5": .10}, {"r5": .15}, {"r5": 0, "rsi": 85})])
+    half, gone, late = call(tmp_path, *[("expected", [f"@{m}", {**o, "sit": "none", "x": {**x, **q}, "set": on("loser")}]) for q in ({"r5": .10}, {"r5": .15}, {"r5": 0, "rsi": 85, "r20": .02})])
     L = E.get("loser", [0, 0])
     assert half["gross"] == pytest.approx(base + .5 * A * L[0]) and half["se"] == pytest.approx(math.hypot(se(), .5 * A * L[1]))
     assert gone["gross"] == pytest.approx(base) == pytest.approx(late["gross"]) and gone["se"] == pytest.approx(se()) and not any(k == "loser" for k, _ in gone["steps"])

@@ -58,18 +58,20 @@
     return { mid, up, lo };
   }
 
+  // without a single rise or fall RSI is 0 ÷ 0: no value (null), never 100
   function rsi(xs, n = 14) {
+    const at = (g, l) => (l > 0 ? 100 - 100 / (1 + g / l) : g > 0 ? 100 : null);
     const out = new Array(xs.length).fill(null);
     if (xs.length <= n) return out;
     let g = 0, l = 0;
     for (let i = 1; i <= n; i++) { const d = xs[i] - xs[i - 1]; if (d > 0) g += d; else l -= d; }
     g /= n; l /= n;
-    out[n] = l === 0 ? 100 : 100 - 100 / (1 + g / l);
+    out[n] = at(g, l);
     for (let i = n + 1; i < xs.length; i++) {
       const d = xs[i] - xs[i - 1];
       g = (g * (n - 1) + Math.max(d, 0)) / n;
       l = (l * (n - 1) + Math.max(-d, 0)) / n;
-      out[i] = l === 0 ? 100 : 100 - 100 / (1 + g / l);
+      out[i] = at(g, l);
     }
     return out;
   }

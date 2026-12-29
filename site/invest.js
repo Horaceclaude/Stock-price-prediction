@@ -322,7 +322,7 @@
   }
 
   // ------------------------------------------------------------------ invest page
-  const state = { market: "US", amount: { US: 10000, HK: 100000 }, horizon: "252", profile: "balanced", mustBuy: true, universe: "both", data: {} };
+  const state = { market: "US", amount: { US: 10000, HK: 100000 }, horizon: "252", profile: "balanced", mustBuy: false, universe: "both", data: {} };
   const UNIVERSE_NAME = { stocks: "Stocks only", etfs: "ETFs only", both: "Stocks and ETFs" };
   const noun = (n) => (state.universe === "stocks" ? "stock" : state.universe === "etfs" ? "ETF" : "holding") + (n === 1 ? "" : "s");
   const view = (d) => d && d.universes ? d.universes[state.universe] || d.universes.stocks : d;
@@ -341,6 +341,7 @@
     return window.SITE && window.SITE.growthOn() && g ? g : fetchPlan(m);
   }
 
+  let unwatch = null;
   async function investPage(app) {
     const d = await load(state.market);
     const hasEtfs = !!(d && d.universes);
@@ -360,10 +361,15 @@
           <label>${L("Investment horizon", "How long will you keep it?")}<select id="iv-h">${opts(HORIZON_NAME, state.horizon)}</select></label>
           <label>${T("risk_profile", "Risk profile", "How much risk will you take? (risk profile)")}<select id="iv-p">${opts({ conservative: "Conservative", balanced: "Balanced", aggressive: "Aggressive" }, state.profile)}</select></label>
           <label style="flex-direction:row;align-items:center;gap:8px"><input id="iv-must" type="checkbox" ${state.mustBuy ? "checked" : ""}> ${L("Fully invested (no discretionary cash)", "I must invest the whole amount")}</label>
-        </div>${window.SITE ? window.SITE.valueSwitch(state.hasGrowth) : ""}</div>
+        </div>
+        ${L.p("Not selected: only securities whose expected return after costs exceeds the cash return are bought, within the concentration limits; the rest stays in cash. Selected: (almost) the whole amount is deployed, even below the cash return and, where board lots or share prices require it, above the limits.",
+          "Without the tick, the site buys only what it expects to do better than cash, stays inside its safety limits and leaves the rest in cash. With the tick, it spends (almost) all of it, even if it expects less than from cash, and it may put more into one place than the limits allow.", "small muted")}${window.SITE ? window.SITE.valueSwitch(state.hasGrowth) : ""}</div>
       <div id="iv-out"></div>`;
     if (window.SITE) window.SITE.bindValueSwitch(app);
     const rerender = () => render(view(d), cur);
+    // new prices or scores came in: only the live lines are written again, the plan stays as it is
+    if (unwatch) unwatch();
+    unwatch = window.LIVE.watch(() => { const o = document.getElementById("iv-out"); if (!document.body.contains(app) || !o) { unwatch(); unwatch = null; return; } if (o._plan) fillNow(o, o._plan).catch(() => {}); });
     app.querySelector("#iv-m").onchange = (e) => { state.market = e.target.value; investPage(app); };
     // an amount that can't be right stays in its box with a message, and the plan stays the one for the amount before it
     const typed = (e, quiet) => { const now = state.amount[state.market], q = window.SIMPLE.field(e.target, { above: 0, max: 1e12, keep: money(now, cur, 0) }, quiet); if (q.ok && q.v !== now) { state.amount[state.market] = q.v; rerender(); } };
@@ -419,16 +425,31 @@
     return { shares: sh, enb: pos.length ? 1 / pos.reduce((t, x) => t + x * x, 0) : 0 };
   }
   // round each suggested amount to the NEAREST whole lot, but never above the per-stock or sector limit
+  // What buying costs: brokerage (at least the reader's minimum per order) plus exchange fees and Hong Kong stamp duty, one way (site/fees.js).
+  // This money has to be there on the day of the purchase, so no plan may spend it on shares. x.stamp: false for funds and REITs
+  const feeOf = (x) => ({ market: x.id.slice(0, 2), is_etf: x.is_etf, short_term: { stamp_duty: x.stamp !== false } });
+  function buyFee(x, amount, s) {
+    if (!(amount > 0) || !FE()) return 0;
+    const f = s || FE().get(feeOf(x));
+    return Math.max(f.minComm, f.brokerage * amount) + f.exchange * amount;
+  }
+  // costs of the reader's own instead of the nightly run's, when they were changed
+  function ownCost(x) {
+    if (!(x.amount > 0) || !FE() || FE().isDefault(feeOf(x))) return x.cost;
+    const r = feeOf(x);
+    return x.cost + FE().roundTrip(r, null, x.amount).pct - FE().roundTrip(r, FE().defaults(r), x.amount).pct;
+  }
   function executable(P, A, fill) {
     let budget = A;
+    const fees = P.positions.map((x) => (FE() ? FE().get(feeOf(x)) : null)), fee = (i, amount) => buyFee(P.positions[i], amount, fees[i]);
     const secAmt = {};
     const rows = P.positions.map((x, i) => {
       const lot = x.lot || 1, lotValue = x.price * lot, cap = x.cap || P.max_weight;
       let lots = Math.round((x.weight * A) / lotValue);
       const secCap = (x.group_cap || P.sector_cap || 1) * A, sec = x.group || (x.sector === "Mixed / unclear" ? "u:" + x.id : x.sector);
-      while (lots > 0 && (lots * lotValue > cap * A * 1.0001 || lots * lotValue > budget || (secAmt[sec] || 0) + lots * lotValue > secCap * 1.0001)) lots--;
+      while (lots > 0 && (lots * lotValue > cap * A * 1.0001 || lots * lotValue + fee(i, lots * lotValue) > budget || (secAmt[sec] || 0) + lots * lotValue > secCap * 1.0001)) lots--;
       const amount = lots * lotValue;
-      budget -= amount;
+      budget -= amount + fee(i, amount);
       secAmt[sec] = (secAmt[sec] || 0) + amount;
       return Object.assign({}, x, { i, cap, lots, shares: lots * lot, amount, lotValue, needFull: lotValue / Math.min(x.weight, cap) });
     });
@@ -445,7 +466,7 @@
       const gkey = (x) => x.group || (x.sector === "Mixed / unclear" ? "u:" + x.id : x.sector);
       const gcap = (x) => x.group_cap || P.sector_cap || 1;
       for (let guard = 0; guard < 5000; guard++) {
-        const left = A - rows.reduce((t, x) => t + x.amount, 0);
+        const left = A - rows.reduce((t, x, i) => t + x.amount + fee(i, x.amount), 0);
         const gAmt = {};
         rows.forEach((x) => { gAmt[gkey(x)] = (gAmt[gkey(x)] || 0) + x.amount; });
         let best = -1;
@@ -453,7 +474,7 @@
         for (const tier of [1, 2, 3, Infinity]) {
           let bestGain = -Infinity;
           for (let c = 0; c < k; c++) {
-            if (rows[c].lotValue > left || (rows[c].amount + rows[c].lotValue) / A > tier * rows[c].cap + 1e-9
+            if (rows[c].lotValue + fee(c, rows[c].amount + rows[c].lotValue) - fee(c, rows[c].amount) > left || (rows[c].amount + rows[c].lotValue) / A > tier * rows[c].cap + 1e-9
                 || (gAmt[gkey(rows[c])] + rows[c].lotValue) / A > Math.min(1, tier * gcap(rows[c])) + 1e-9) continue;
             const d = rows[c].lotValue / A;
             const gain = d * (rows[c].expected_gross - rows[c].cost) - 0.5 * lam * (2 * d * Sa[c] + d * d * rows[c].sigma * rows[c].sigma);
@@ -467,6 +488,7 @@
         for (let i = 0; i < k; i++) Sa[i] += corr(i, best) * rows[i].sigma * rows[best].sigma * d;
       }
     }
+    rows.forEach((x, i) => { x.fee = fee(i, x.amount); x.cost = ownCost(x); });
     return rows;
   }
   // the smallest amount from A upwards with which every suggested holding can be bought (tried with the same rounding and limits as
@@ -485,14 +507,69 @@
     return [`${v > 0 ? `95% VaR (1 in 20): a loss of ${m(v)} or more` : `95% VaR (1 in 20): no loss expected, the 5th percentile is ${res(-v)}`}. 99% level (1 in 100): the 1st percentile is ${res(q)}; the average of the outcomes below it (99% expected shortfall) is ${res(-e)}.`,
       `${v > 0 ? `In a bad case (1 in 20) you could lose about ${m(v)} or more.` : `Even in a bad case (1 in 20) no loss is expected: it ends with ${res(-v, 1)} or less.`} The worst 1 in 100 futures start at ${res(q, 1)}; their average is ${res(-e, 1)}.`];
   }
-  function horizonTable(d, A, cur) {
+  // ---- when to buy and sell, from which day the prices are, and what Quick trades says about the names right now
+  // the day of the purchase (today while the market can still trade, else the next trading day) and the day to sell, days trading days later
+  function planDates(market, days, now) {
+    const C = window.CALENDAR, s = window.LIVE.session(market, new Date(now || Date.now())), step = (d) => { do d = new Date(Date.parse(d) + 864e5).toISOString().slice(0, 10); while (C.closed(d, market)); return d; };
+    const buy = !C.closed(s.date, market) && ["before", "pre", "regular", "lunch"].includes(s.name) ? s.date : step(s.date);
+    let sell = buy;
+    for (let i = 0; i < days; i++) sell = step(sell);
+    return { buy, sell };
+  }
+  // the day(s) of the plan's prices. Plans from before the engine wrote the day: the list has it, for the same price
+  function priceDays(hold) {
+    const day = (x) => { const y = x.price_date ? null : window.SITE && window.SITE.row(x.id); return x.price_date || (y && Math.abs(y.p / x.price - 1) < 1e-9 ? y.pd : null); };
+    const ds = [...new Set(hold.map(day))].filter(Boolean).sort();
+    return ds.length ? [ds[0], ds[ds.length - 1]] : null;
+  }
+  // the same shares at the newest prices. quotes: LIVE.quotes(market); null when nothing newer has come in
+  function costNow(hold, A, quotes, ses) {
+    const C = window.PAGECORE;
+    let sum = 0, newer = 0, at = null;
+    for (const x of hold) {
+      const y = window.SITE.row(x.id), q = quotes && quotes.q[x.id], z = y && q && !q.stale ? C.rowPrice(y, q, null, ses) : null, live = z && z.kind !== "close" && z.price > 0;
+      if (live) { newer++; if (!at || q.time > at.time) at = q; }
+      const amount = x.shares * (live ? z.price : x.price);
+      x.now = { price: live ? z.price : x.price, lotValue: (live ? z.price : x.price) * (x.lot || 1) };
+      sum += amount + buyFee(x, amount);
+    }
+    if (!newer) return null;
+    const over = sum - A, drop = over > 0 ? hold.filter((x) => x.now.lotValue >= over).sort((a, b) => a.now.lotValue - b.now.lotValue)[0] || null : null;
+    return { sum, over, newer, at: at.at, drop };
+  }
+  // the parts that need the live files: filled in after the plan is on the page, and again whenever new prices or scores come in
+  async function fillNow(out, plan) {
+    const { hold, A, cur, short } = plan, m = state.market, here = () => document.body.contains(out) && out._plan === plan;
+    const now = out.querySelector("#iv-now"), qk = out.querySelector("#iv-quick");
+    if (now) {
+      const c = costNow(hold, A, await window.LIVE.quotes(m), window.LIVE.session(m));
+      if (!here()) return;
+      const lot = m === "HK" ? "board lot" : "share", v = (x) => money(x, cur, 0);
+      now.innerHTML = !c ? "" : c.over > 0
+        ? L.p(`At the latest prices (${esc(c.at)}) the same quantities cost <b>${v(c.sum)}</b> including purchase costs, ${v(c.over)} above the budget${c.drop ? `. One ${lot} less of ${esc(c.drop.symbol)} brings it back within the budget` : ""}.`, `At the newest prices (${esc(c.at)}) the same shares cost <b>${v(c.sum)}</b> with the buying fees. That's ${v(c.over)} more than you have${c.drop ? `, so buy one ${lot} less of ${esc(c.drop.symbol)}` : ", so buy a little less"}.`, "small flag")
+        : L.p(`At the latest prices (${esc(c.at)}) the same quantities cost ${v(c.sum)} including purchase costs: within the budget.`, `At the newest prices (${esc(c.at)}) the same shares cost ${v(c.sum)} with the buying fees. Your money is still enough.`, "small");
+    }
+    if (!short || !qk) return;
+    let LS = null;
+    try { await window.SITE.need("lists"); LS = window.LIVESCORE; await LS.load([m]); } catch (e) { LS = null; }
+    if (!here()) return;
+    const g = new Map(hold.map((x) => [x.id, LS && LS.row(x.id)])), n = { Buy: 0, Watch: 0, Avoid: 0 };
+    g.forEach((y) => { if (y && y.v in n) n[y.v]++; });
+    out.querySelectorAll("[data-qt]").forEach((el) => { const y = g.get(el.dataset.qt) || (LS && LS.row(el.dataset.qt)); el.innerHTML = y && isNum(y.g) ? `<b>${y.g}</b> ${LS.pill(y.v, m)}` : '<span class="muted">–</span>'; });
+    const all = n.Buy + n.Watch + n.Avoid, count = `${n.Buy} Buy, ${n.Watch} Watch, ${n.Avoid} Avoid`;
+    qk.innerHTML = !all ? L.p("Quick-trade labels are unavailable at the moment, so this plan is not checked against them.", "The quick-trade labels can't be loaded right now, so this plan isn't checked against them.", "small flag")
+      : n.Avoid ? L.p(`<b>Quick trades labels ${n.Avoid} of these ${all} ${noun(all)} Avoid now</b> (${count}). The plan picks the best mix for the holding period; the label judges the entry at this moment. Where they disagree, holding cash is the more cautious choice.`,
+          `<b>Quick trades says Avoid for ${n.Avoid} of these ${all} ${noun(all)} right now</b> (${count}). This plan looks for the best mix for your holding time. The label says whether this is a good moment to buy. When they disagree, keeping cash is the more careful choice.`, "small flag")
+      : L.p(`Quick-trade labels now: ${count}.`, `What Quick trades says about them now: ${count}.`, "small");
+  }
+  function horizonTable(d, A, cur, now) {      // now: the simulation of the plan on the page, so its row shows the same numbers
     // gain / loss in money for every holding period, each with its own fully invested portfolio
     const minus = [], plus = [];
     const rows = ["1", "3", "5", "21", "252"].map((h) => {
       const P = d.horizons[h] && d.horizons[h].profiles[state.profile] && d.horizons[h].profiles[state.profile].forced;
       if (!P || !P.positions || !P.positions.length) return `<tr><td>${HORIZON_NAME[h]}</td><td colspan="4" class="muted">${L("not available", "not available")}</td></tr>`;
       const ex = executable(P, A, true), hold = ex.filter((x) => x.shares > 0);
-      const s = simulate(hold, P.corr || [], d.horizons[h].cash_return, A, 3000);
+      const s = h === state.horizon && now ? now : simulate(hold, P.corr || [], d.horizons[h].cash_return, A);
       (s.expected < 0 ? minus : plus).push(HORIZON_NAME[h].toLowerCase());
       return `<tr class="${h === state.horizon ? "plain" : ""}"><td>${HORIZON_NAME[h]}</td><td class="num ${cls(s.expected)}"><b>${money(A * s.expected, cur, 0)}</b></td>
         <td class="num">${money(A * s.quantiles["0.1"], cur, 0)} to ${money(A * s.quantiles["0.9"], cur, 0)}</td><td class="num">${pct(s.prob_gain, 0)}</td><td class="num ${cls(-s.var_95)}">${money(-A * s.var_95, cur, 0)}</td></tr>`;
@@ -512,11 +589,12 @@
     const P = P0 && state.mustBuy && P0.forced && P0.forced.positions && P0.forced.positions.length ? P0.forced : P0;
     const A = state.amount[state.market];
     if (!P) { out.innerHTML = `<div class="card"><p class="muted">${L("No proposal available for this selection.", "No suggestion available for this choice.")}</p></div>`; return; }
-    const short = state.horizon !== "252";
+    const short = state.horizon !== "252", brief = +state.horizon <= 5;      // brief: as long as a quick trade
     if (!P.positions.length) {
       const hz = esc(HORIZON_NAME[state.horizon].toLowerCase());
       out.innerHTML = `<div class="card plain"><h2>${L("Proposal: hold cash", "Suggestion: keep it in cash")}</h2><p>${window.WORDS ? window.WORDS.show(P.note || "") : esc(P.note || "")}</p>
-        ${short ? L.p(`This is expected at short horizons: net of transaction costs, the typical stock's expected return over ${hz} is below its round-trip cost. Consider a longer holding period.`, `This is normal over short periods: the typical stock's expected gain over ${hz} is smaller than what it costs to buy and sell it. Try a longer holding time.`, "small") : ""}</div>` + footer();
+        ${short ? L.p(`This is expected at short horizons: net of transaction costs, the typical stock's expected return over ${hz} is below its round-trip cost. Consider a longer holding period.`, `This is normal over short periods: the typical stock's expected gain over ${hz} is smaller than what it costs to buy and sell it. Try a longer holding time.`, "small") : ""}
+        ${!state.mustBuy ? L.p("To see the best fully invested allocation anyway, select “Fully invested” above; its expected return is below the cash return.", 'Want to see the best mix anyway? Tick "I must invest the whole amount" above. The site expects it to do worse than cash.', "small") : ""}</div>` + footer();
       return;
     }
     const rows = executable(P, A, state.mustBuy), hold = rows.filter((x) => x.shares > 0), skipped = rows.filter((x) => x.shares === 0);
@@ -525,10 +603,12 @@
     const overCap = hold.filter((x) => x.amount / A > x.cap * 1.0001 || gTot[x.group || x.sector] / A > (x.group_cap || P.sector_cap || 1) * 1.0001);
     // the same limits in both wordings
     const capText = state.universe === "stocks" ? `${pct(P.max_weight, 0)} per stock` : state.universe === "etfs" ? `${pct(P.etf_max_weight, 0)} per ETF` : `${pct(P.max_weight, 0)} per stock, ${pct(P.etf_max_weight, 0)} per ETF`;
-    const invested = hold.reduce((t, x) => t + x.amount, 0), cash = A - invested;
+    const invested = hold.reduce((t, x) => t + x.amount, 0), cash = A - invested, fees = hold.reduce((t, x) => t + x.fee, 0);
+    const feeWord = state.market === "HK" ? ["brokerage, exchange fees, stamp duty", "broker, exchange and stamp duty"] : ["brokerage and exchange fees", "broker and exchange"];
     const all = skipped.length ? amountForAll(P, A, state.mustBuy) : null;
     const s = simulate(hold, P.corr || [], H.cash_return, A), bads = badCases(s, A, cur);
     const rs = riskShares(hold, P.corr || []);
+    const pd = priceDays(hold), days = pd && (pd[0] === pd[1] ? L.date(pd[1], { year: 1 }) : `${L.date(pd[0], { year: 1 })} to ${L.date(pd[1], { year: 1 })}`), dayText = !pd ? ["", ""] : [` Prices: official closes of <b>${days}</b>.`, ` The plan counts with the closing prices of <b>${days}</b>.`];
     const secs = {};
     hold.forEach((x, j) => { secs[x.sector] = (secs[x.sector] || 0) + x.amount; x.risk = rs.shares[j]; });
     const sectors = Object.entries(secs).sort((a, b) => b[1] - a[1]);
@@ -540,29 +620,31 @@
     out.innerHTML = `
       <div class="card plain"><h2>${L("Portfolio summary", "In plain words")}</h2>
         ${hold.length === 0 ? L.p(`<b>${m(A)} is insufficient for one ${unitT} of any proposed ${noun(1)} within the concentration limits</b> (${capText}). ${all ? `All ${rows.length} proposed ${noun(2)} fit from about <b>${m(all)}</b>.` : ""}${state.universe === "stocks" ? " For smaller amounts, a low-cost index ETF is a simpler way to diversify: select “ETFs only” above." : ""}`,
-            `<b>${m(A)} is not enough to buy even one ${unitT} of the suggested ${noun(2)} within the safety limits</b> (${capText}). ${all ? `All ${rows.length} suggested ${noun(2)} fit from about <b>${m(all)}</b>.` : ""}${state.universe === "stocks" ? ' With a smaller amount, a low-cost index ETF is a simpler way to spread your money: choose "ETFs only" above.' : ""}`) : `
-        ${L.p(`Buy <b>${hold.length} ${noun(hold.length)}</b> for about <b>${m(invested)}</b> across <b>${nSectors} ${secWord[0]}</b>, with <b>${m(cash)}</b> in cash.
+            `<b>${m(A)} is not enough to buy even one ${unitT} of the suggested ${noun(2)} within the safety limits</b> (${capText}). ${all ? `All ${rows.length} suggested ${noun(2)} fit from about <b>${m(all)}</b>.` : ""}${state.universe === "stocks" ? ' With a smaller amount, a low-cost index ETF is a simpler way to spread your money: choose "ETFs only" above.' : ""}`) + (!state.mustBuy ? L.p("Selecting “Fully invested” above deploys the amount anyway, above the limits.", 'You can also tick "I must invest the whole amount" above. The site then goes above the safety limits: more money in fewer places, so more risk.', "small") : "") : `
+        ${brief ? `<div id="iv-quick" aria-live="polite">${L.p("Checking the quick-trade labels …", "Checking what Quick trades says …", "small muted")}</div>` : ""}
+        ${L.p(`Buy <b>${hold.length} ${noun(hold.length)}</b> for about <b>${m(invested)}</b> across <b>${nSectors} ${secWord[0]}</b>, with <b>${m(cash)}</b> in cash${fees >= 0.5 ? `, of which about ${m(fees)} covers the purchase costs (${feeWord[0]})` : ""}.
             Over ${hz}, the expected P&amp;L on the full ${m(A)} is ${res} (${pct(s.expected, 2, true)}, net of transaction costs).
             80% of simulated outcomes lie between ${q10} and ${q90}; the probability of a gain is <b>${pct(s.prob_gain, 0)}</b>.
             ${bads[0]}`,
-          `Buy <b>${hold.length} ${noun(hold.length)}</b> for about <b>${m(invested)}</b> across <b>${nSectors} ${secWord[1]}</b>, and keep <b>${m(cash)}</b> in cash.
+          `Buy <b>${hold.length} ${noun(hold.length)}</b> for about <b>${m(invested)}</b> across <b>${nSectors} ${secWord[1]}</b>, and keep <b>${m(cash)}</b> in cash${fees >= 0.5 ? `. About ${m(fees)} of it pays the buying fees (${feeWord[1]})` : ""}.
             Over ${hz}, the average expected result for your whole ${m(A)} is ${res} (${pct(s.expected, 2, true)}, after trading costs).
             In 8 out of 10 simulated futures it ends between ${q10} and ${q90}; the chance of a gain is <b>${pct(s.prob_gain, 0)}</b>.
             ${bads[1]}`)}
-        ${L.p(`Figures refer to the executable portfolio after rounding to whole ${unit}s. Effective number of independent bets: about <b>${rs.enb.toFixed(1)}</b>.`, `These numbers are for what you can actually buy after rounding to whole ${unit}s. The holdings behave like about <b>${rs.enb.toFixed(1)}</b> separate bets.`, "small")}
+        ${L.p(`Figures refer to the executable portfolio after rounding to whole ${unit}s. Effective number of independent bets: about <b>${rs.enb.toFixed(1)}</b>.${dayText[0]}`, `These numbers are for what you can actually buy after rounding to whole ${unit}s. The holdings behave like about <b>${rs.enb.toFixed(1)}</b> separate bets.${dayText[1]}`, "small")}
+        <div id="iv-now" aria-live="polite"></div>
         ${state.mustBuy && s.expected < H.cash_return ? L.p(`Under the fully-invested constraint this is the best available allocation, but over ${hz} its expected return is below the cash return (${pct(H.cash_return, 2, true)}).`, `Because you must invest, the site picked the best mix it could find. But over ${hz} its average result is lower than simply keeping cash (${pct(H.cash_return, 2, true)}).`, "small flag") : ""}
         ${overCap.length ? (([n, holds, one]) => L.p(`To deploy the full budget, ${n} holding${holds} ${one ? "exceeds" : "exceed"} the normal limit per holding or per sector (${capText}; ${hkm ? "board lots are large" : "single shares are expensive"} relative to the budget), so the portfolio is more concentrated and riskier.`, `To spend the whole budget, ${n} holding${holds} ${one ? "goes" : "go"} above the usual limit per holding or per sector (${capText}; ${hkm ? "board lots are large" : "single shares are expensive"} compared with your budget). So this mix puts more money in fewer places and is riskier.`, "small flag"))([overCap.length, overCap.length === 1 ? "" : "s", overCap.length === 1]) : ""}
         ${(P.relaxed || []).length ? (() => { const w = P.relaxed.map((t) => (window.WORDS ? window.WORDS.tr(t) : [t, t])); return L.p(`Limits relaxed: ${esc(w.map((x) => x[0]).join("; "))}.`, `Safety limits loosened: ${esc(w.map((x) => x[1]).join("; "))}.`, "small flag"); })() : ""}`}
         ${skipped.length && hold.length ? L.p(`${skipped.length} of the ${rows.length} proposed ${noun(2)} ${skipped.length === 1 ? "is" : "are"} left out at ${m(A)}: one ${unit} costs more than its part of this plan, or a limit (${capText}) leaves no room. ${all ? `All ${rows.length} fit from about ${m(all)}.` : ""}`, `${skipped.length} of the ${rows.length} suggested ${noun(2)} ${skipped.length === 1 ? "is" : "are"} left out with ${m(A)}: one ${unit} costs more than its part of this plan, or a limit (${capText}) leaves no room for it. ${all ? `All ${rows.length} fit from about ${m(all)}.` : ""} The numbers above are for what you can buy now.`, "small flag") : ""}
         ${L.p("Hold-rated securities can still belong in a diversified portfolio: their expected return is about the normal market return. Securities rated Reduce or Avoid, and all leveraged, inverse or covered-call ETFs, are never proposed. An ETF may carry a larger weight than a single stock because it is already diversified. Not personal advice.", "Holdings rated Hold can still belong in a spread-out portfolio: they're expected to earn about a normal market return. Anything rated Reduce or Avoid, and every leveraged, inverse or covered-call ETF, is never suggested. One ETF may take a bigger share than one stock because it already holds many companies. This is not personal advice.", "small muted")}</div>
       <div class="card"><h2>${L("Proposed allocation", "What to buy")}</h2><div style="overflow:auto"><table class="small stack alloc">
-        <thead><tr><th>${state.universe === "etfs" ? "ETF" : state.universe === "both" ? "Stock / ETF" : "Stock"}</th><th>${state.universe === "stocks" ? L("Sector", "Kind of business") : L("Sector / fund type", "Kind of business or fund")}</th><th>Rating</th>${TH("Quantity", "Buy")}${TH("Amount", "Amount")}${TH("Weight", "Of your money")}${TH("Expected net return", "Expected over the period")}${TH("Risk contribution", "Share of the risk")}</tr></thead>
+        <thead><tr><th>${state.universe === "etfs" ? "ETF" : state.universe === "both" ? "Stock / ETF" : "Stock"}</th><th>${state.universe === "stocks" ? L("Sector", "Kind of business") : L("Sector / fund type", "Kind of business or fund")}</th><th>${brief ? L("1-year rating", "Rating for a year") : "Rating"}</th>${brief ? `<th>${L("Quick trade now", "Quick trade now")}</th>` : ""}${TH("Quantity", "Buy")}${TH("Amount", "Amount")}${TH("Weight", "Of your money")}${TH("Expected net return", "Expected over the period")}${TH("Risk contribution", "Share of the risk")}</tr></thead>
         <tbody>${rows.map((x) => `<tr class="click" data-id="${esc(x.id)}"><td><a href="#/stock/${encodeURIComponent(x.id)}"><b>${esc(x.symbol)}</b></a>${x.is_etf ? ' <span class="tag">ETF</span>' : ""} <span class="muted">${esc(x.name)}</span></td>
-          <td>${esc(x.sector)}${x.sector_source && x.sector_source.startsWith("estimated") ? ` <span class="muted"${L.attr("title", "Sector estimated from company reports", "Our estimate, from the company's reports")}>(est.)</span>` : ""}<div class="muted" style="font-size:12px">${window.SIMPLE ? window.SIMPLE.holdingReason(x, H.days) : ""}</div></td><td>${esc(x.rating)}</td>
+          <td>${esc(x.sector)}${x.sector_source && x.sector_source.startsWith("estimated") ? ` <span class="muted"${L.attr("title", "Sector estimated from company reports", "Our estimate, from the company's reports")}>(est.)</span>` : ""}<div class="muted" style="font-size:12px">${window.SIMPLE ? window.SIMPLE.holdingReason(x, H.days) : ""}</div></td><td>${esc(x.rating)}</td>${brief ? `<td data-qt="${esc(x.id)}"><span class="muted">…</span></td>` : ""}
           <td class="num">${x.shares > 0 ? x.shares.toLocaleString() + (x.shares === 1 ? " share" : " shares") + (x.lot > 1 ? ` (${x.lots} lot${x.lots > 1 ? "s" : ""})` : "") : `<span class="muted">${L("not executable", "skip")}: 1 ${x.lot > 1 ? "lot" : "share"} = ${m(x.lotValue)}</span>`}</td>
           <td class="num">${m(x.amount)}</td><td class="num">${pct(A > 0 ? x.amount / A : 0, 1)}</td>
           <td class="num ${cls(x.expected_gross - x.cost)}">${pct(x.expected_gross - x.cost, 2, true)}</td><td class="num">${x.shares > 0 ? pct(x.risk, 0) : ""}</td></tr>`).join("")}
-          <tr><td><b>Cash</b></td><td></td><td></td><td></td><td class="num">${m(cash)}</td><td class="num">${pct(A > 0 ? cash / A : 0, 1)}</td><td class="num">${pct(H.cash_return, 2, true)}</td><td></td></tr></tbody>
+          <tr><td><b>Cash</b></td><td></td><td></td>${brief ? "<td></td>" : ""}<td></td><td class="num">${m(cash)}</td><td class="num">${pct(A > 0 ? cash / A : 0, 1)}</td><td class="num">${pct(H.cash_return, 2, true)}</td><td></td></tr></tbody>
       </table></div>${L.p("Expected net return: over the holding period, after transaction costs. Risk contribution: the holding's share of portfolio variance (Eq 69).", '"Expected over the period" is after trading costs. "Share of the risk" is how much of the ups and downs come from that holding (Eq 69).', "small muted")}</div>
       ${hold.length ? `<div class="grid g2">
         <div class="card"><h2>${L("Sector allocation", "Spread across kinds of business")}</h2>${sectors.map(([k, v]) => `<div class="small" style="display:flex;justify-content:space-between"><span>${esc(k)}</span><span>${pct(v / A, 1)} ${L("of capital", "of your money")}</span></div>
@@ -573,7 +655,9 @@
           ${[["0.01", "1st percentile (1 in 100 ends lower)", "Very bad: 1 in 100 ends lower than this"], ["0.05", "5th percentile (1 in 20 ends lower)", "Bad: 1 in 20 ends lower"], ["0.1", "10th percentile (1 in 10 ends lower)", "Poor: 1 in 10 ends lower"], ["0.5", "Median", "Middle"], ["0.9", "90th percentile (1 in 10 ends higher)", "Good: 1 in 10 ends higher"], ["0.95", "95th percentile (1 in 20 ends higher)", "Very good: 1 in 20 ends higher"]]
             .map(([q, a, b]) => `<tr><td>${L(a, b)}</td><td class="num ${cls(s.quantiles[q])}">${m(A * s.quantiles[q])}</td><td class="num muted">${pct(s.quantiles[q], 1, true)}</td></tr>`).join("")}
           </tbody></table>${L.p("Correlated Student-t (fat-tailed) simulation of the holdings (Eq 70), net of transaction costs; cash earns the risk-free rate.", "A simulation of all the holdings together. It knows which ones tend to move together, and that extreme days happen more often than you'd think (Eq 70). After trading costs; cash earns the safe interest rate.", "small muted")}</div>
-      </div>` : ""}` + (hold.length && window.SIMPLE ? window.SIMPLE.howToBuy(state.market, cur) : "") + (state.mustBuy ? horizonTable(d, A, cur) : "") + footer();
+      </div>` : ""}` + (hold.length && window.SIMPLE ? window.SIMPLE.howToBuy(state.market, cur, H.days, short ? planDates(state.market, H.days) : null) : "") + (state.mustBuy ? horizonTable(d, A, cur, s) : "") + footer();
+    out._plan = null;
+    if (hold.length) { const plan = out._plan = { hold, A, cur, short: brief }; fillNow(out, plan).catch(() => { /* the plan stands without them */ }); }
   }
   function footer() {
     return `<div class="card small">${L(`<b>Holding period and signal-to-noise:</b> over a day or a week, returns are close to random and transaction costs are large relative to the expected gain, so short-horizon proposals are often small or entirely cash. Over a year, the expected return can outweigh the noise. See the <a href="#/track">Track record</a> page for the historical accuracy by horizon.`,
@@ -615,5 +699,5 @@
       ${L.p("Securities are correlated on large market days, so the pooled periods are not fully independent; the percentages remain unbiased averages.", "Many shares move together on big market days, so these tests are not all separate; the percentages are still the honest average.", "small muted")}`;
   }
 
-  window.INVEST = { size, needed, sizeHTML, badCases, amountForAll, executable, simulate, shortTermCard, investPage, shortTrack, rangeTrack, leverageCard, wireLeverage, HORIZON_NAME, wireBudget, rowsAfterCosts, budgetRows };
+  window.INVEST = { size, needed, sizeHTML, badCases, amountForAll, executable, buyFee, planDates, costNow, priceDays, simulate, shortTermCard, investPage, shortTrack, rangeTrack, leverageCard, wireLeverage, HORIZON_NAME, wireBudget, rowsAfterCosts, budgetRows };
 })();

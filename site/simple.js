@@ -433,14 +433,18 @@
   }
 
   // ------------------------------------------------------------------ invest page helpers
-  function howToBuy(market, cur) {
+  // days, when: for a plan of up to a month, its trading days and { buy, sell }: such a plan is sold on its day, not kept for years
+  function howToBuy(market, cur, days, when) {
+    const last = when ? [`<b>Sell all of it on ${L.date(when.sell, { weekday: 1, year: 1 })}</b>, ${days} trading ${days === 1 ? "day" : "days"} after a purchase on ${L.date(when.buy, { weekday: 1 })}, also at a loss: the plan's figures apply to this holding period only. Until then review it every trading day; the card “When to sell” on each security's page gives a stop-loss.`,
+        `<b>Sell all of it on ${L.date(when.sell, { weekday: 1, year: 1 })}</b>, also if it is at a loss. That is ${days} trading ${days === 1 ? "day" : "days"} after buying on ${L.date(when.buy, { weekday: 1 })}, and the plan's numbers count only for this time. Until then, look at it every trading day. The card "When to sell" on each share's page gives you a price to get out.`]
+      : ["Record the date, price and rationale of each purchase. Review monthly, rebalance yearly, and sell a holding if its rating falls to Reduce or Avoid.", "Write down the date, price and reason for each purchase. Check once a month, rebalance once a year, and sell a holding if its rating falls to Reduce or Avoid."];
     const hk = market === "HK", mk = hk ? "Hong Kong" : "US", code = hk ? "2800 or 0700" : "VOO or AAPL", sh = hk ? "shares (whole board lots)" : "shares";
     return `<div class="card plain"><h2>${L("Order execution, step by step", "How to actually buy this, step by step")}</h2><ol class="small">
       ${L.li(`Open and fund an account in ${cur} with a licensed ${mk} broker (bank or online broker).`, `Open an account with a licensed ${mk} broker (your bank or an online broker) and deposit the money in ${cur}.`)}
       ${L.li(`For each line of the allocation, search the ticker (for example ${code}) and enter the number of ${sh} shown.`, `For each line in "What to buy", search the code (for example ${code}) and enter the number of ${sh} shown.`)}
       ${L.li("Submit <b>limit orders</b> near the current price: the fill price is capped, and an unfilled order can be re-submitted the next day.", "Use a <b>limit order</b> at about today's price. You won't pay more than you choose, and if it doesn't fill, try again the next day.")}
       ${L.li("Hold the cash allocation in the account or on deposit; it is part of the plan.", "Leave the cash part in your account or a deposit. It is part of the plan.")}
-      ${L.li("Record the date, price and rationale of each purchase. Review monthly, rebalance yearly, and sell a holding if its rating falls to Reduce or Avoid.", "Write down the date, price and reason for each purchase. Check once a month, rebalance once a year, and sell a holding if its rating falls to Reduce or Avoid.")}</ol>
+      ${L.li(last[0], last[1])}</ol>
       ${L.p("Prices move continuously, so executed amounts will differ slightly from this plan. That is normal.", "Prices move every second, so the amounts will differ slightly from this plan. That's normal.", "small muted")}</div>`;
   }
   function holdingReason(x, days) {

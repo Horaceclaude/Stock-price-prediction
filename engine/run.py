@@ -41,6 +41,7 @@ from .pipeline import experts as EXP
 from .pipeline import facts as FACTS
 from .pipeline import quick as QK
 from .pipeline import quickscore as QS
+from .pipeline import scoreboard as SB
 from .pipeline import models as M
 from .pipeline import panel as P
 from .pipeline import score as SC
@@ -593,7 +594,12 @@ def main(argv=None):
         # the same plans with the growth-friendly ratings
         alloc[m + "_growth"] = allocate.build([dict(r, scorecard=r.get("scorecard_growth") or r["scorecard"]) for r in ok], adj, m)
         log.info("%s portfolios built", m)
-    export(ok, models, rf, http, markets, a.phase, t0, alloc, lost_days)
+    try:
+        board = SB.build(Path(config.STORE), adj, {r["id"]: (r.get("short_term") or {}).get("round_trip_cost") for r in ok})
+    except Exception as exc:  # noqa: BLE001
+        log.warning("live scoreboard failed: %s", exc)
+        board = None
+    export(ok, models, rf, http, markets, a.phase, t0, alloc, lost_days, board)
     # the official news list for the website (the last good copy when tonight's could not be read)
     if filings:
         jdump(filings, Path(config.BUILD) / "data" / "filings.json")
@@ -723,7 +729,7 @@ def range_accuracy(results: list[dict]) -> dict:
 
 
 def export(results: list[dict], models: dict, rf: dict, http: Http, markets, phase: str, t0: float,
-           alloc: dict | None = None, lost_days: dict | None = None):
+           alloc: dict | None = None, lost_days: dict | None = None, board: dict | None = None):
     build = Path(config.BUILD)
     if build.exists():
         shutil.rmtree(build)
@@ -765,6 +771,7 @@ def export(results: list[dict], models: dict, rf: dict, http: Http, markets, pha
            "price_dates": {m: max((str(r.get("price_date")) for r in results if r.get("market") == m and r.get("price_date")), default=None)
                            for m in markets},
            "price_gaps": lost_days or {},                                  # days that many price histories lack (collect.price_gaps)
+           "scoreboard": board,                                             # what happened after each label (engine/pipeline/scoreboard.py)
            "live_track_record": live_track_record(results)}, build / "data" / "meta.json")
 
 

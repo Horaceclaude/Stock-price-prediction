@@ -367,7 +367,7 @@
       tr(L(`Pullback in a strong uptrend: RSI(2) ${num(f.rsi2, 1)} (20 earns nothing, 5 or less earns all) × 12-month relative strength (50% earns nothing, 90% earns all) × uptrend`, `A short dip in a strong, rising ${fund ? "fund" : "share"}: its 2-day RSI is ${num(f.rsi2, 1)} (from 20 down to 5, points rise), it must have beaten more than 50% of the others over 12 months (all points at 90%), and its trend must point up`),
         f.a200 && f.o200 ? L("trend up", "trend up") : L("no uptrend", "trend not up"), spts(mo.dip, MO.dip)),
       tr(L(`Low price: ${low} of 10 on the scale below (the larger of this and the pullback counts)`, `Low price: ${low} of 10 on the "how low" scale below (only the larger of this and the short dip counts)`), "", spts(mo.low, MO.rebound)),
-      tr(L("Extended: 5-day return above 5% or RSI(14) above 70", "It has just run up: more than 5% in 5 trading days, or its 14-day RSI is above 70"), `${pct(f.r5, 1, true)} / ${num(f.rsi)}`, spts(mo.run, MO.run[0])),
+      tr(L("Extended: 5-day return above 5%, or RSI(14) above 70 with a 20-day return of at least 2%", "It has just run up: more than 5% in 5 trading days, or its 14-day RSI is above 70 and it rose at least 2% in 20 trading days"), `${pct(f.r5, 1, true)} / ${num(f.rsi)}`, spts(mo.run, MO.run[0])),
       lift ? tr(L(esc(lift[0]), esc(lift[1])), "", p1(row.lift[1])) : "",
     ]);
     const lowTable = table([
