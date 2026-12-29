@@ -137,7 +137,10 @@ def test_the_price_of_a_chinese_call_is_read_and_targets_and_stops_are_not(claus
 
 
 @pytest.mark.parametrize("t, want", [("I would buy § below $430", "<=430"), ("Buy § if it breaks above $520", ">=520"), ("We would add to § on a pullback to $450-$460", "<=460"), ("Buy §, price target $600", ""), ("Buy § now, worth $450 billion", ""),
-                                     ("Buy § under $9", "")])                 # more than 4 times away: misread
+                                     ("Buy § under $9", ""),                  # more than 4 times away: misread
+                                     ("Buy § with a stop below $460", ""), ("Buy § now, stop-loss under $460", ""), ("Buy § below $480 with a stop at $450", "<=480"), ("Buy § after its fall to $475", ""),
+                                     ("§ is still a buy even if it falls to $420", ""), ("Buy § if oil drops to $460", ""), ("I'd buy § if it falls to $450", "<=450"), ("Buy § once the stock closes above $510", ">=510"),
+                                     ("Buy § when it dips below $450", "<=450"), ("Add to § as soon as it drops to $450", "<=450"), ("Buy § as it drops to $495", ""), ("Buy §, which is down to $480", ""), ("Buy §, below $460 as a stop", "")])
 def test_the_price_of_an_english_call(t, want):
     assert X.only_if(t, "", ZH) == want
 
@@ -222,9 +225,19 @@ def test_the_scoreboard_never_counts_a_trade_that_is_still_running_or_can_not_be
     c = closes([*labels, "US:SPY"], n=12)
     days = [d.date().isoformat() for d in c["US:SPY"].index]
     del c["US:S3"]
-    b = SB.build(store(tmp_path, days, labels), c, {})["quick"]["US"]
+    b = SB.build(store(tmp_path, days, labels), c, {"US:S0": .002, "US:S1": .004})["quick"]["US"]
     # 12 closes: a label of day k buys at k + 1 and sells at k + 6, so days 0 to 5 are finished
     assert b["labels"]["5"]["Watch"] == {"n": 18, "days": 6} and b["state"]["5"] == {"running": 18, "lost": 12}
+
+
+def test_a_name_with_unknown_costs_is_never_free():
+    c = closes(["US:A", "US:B", "US:SPY"], n=20)
+    rows = pd.DataFrame([{"day": c["US:A"].index[0].date().isoformat(), "id": i, "label": "Buy"} for i in ("US:A", "US:B")])
+    x, _ = SB.cases(rows, c, {"US:A": .003, "US:B": None}, {"5": 5})
+    free, _ = SB.cases(rows, c, {"US:A": .003, "US:B": 1e-12}, {"5": 5})
+    assert x["net"].tolist() == pytest.approx([free["net"][0], free["net"][1] - .003])
+    none, state = SB.cases(rows, c, {}, {"5": 5})
+    assert not len(none) and state["5"]["lost"] == 2
 
 
 def test_an_old_label_counts_as_the_watch_it_was(tmp_path):
@@ -243,7 +256,7 @@ def test_the_scoreboard_shows_no_result_under_20_cases_and_says_when_it_is_early
         buy, watch, avoid = (two(row(html, w))[i] for w in ("Buy", "Watch", "Avoid"))
         assert "too few" in buy and "%" not in buy
         assert "early: 4 of 20 days" in watch and "+0.42%" in watch
-        assert "worse than the market" in avoid and "−2.6" in avoid
+        assert ("weak evidence of underperformance", "a weak sign: worse")[i] in avoid and "−2.6" in avoid
         assert "next full update" in two(none)[i]
 
 

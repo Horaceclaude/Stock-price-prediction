@@ -30,19 +30,20 @@ KEEP_MONTHS = 60
 
 def cases(rows: pd.DataFrame, closes: dict, costs: dict, hold: dict) -> tuple[pd.DataFrame, dict]:
     """rows: day, id, label. One line per label and holding time that has ended: net (after costs) and extra (against the market).
-    Also: how many are still running and how many can't be followed (no price history any more)."""
+    Also: how many are still running and how many can't be followed (no price history any more, or no costs known)."""
+    known = [(i[:2], c) for i, c in costs.items() if c and np.isfinite(c)]
+    usual = {m: float(np.median([c for k, c in known if k == m])) for m in {k for k, _ in known}}      # for a name whose own costs are unknown tonight: never free
     out, state = [], {h: {"running": 0, "lost": 0} for h in hold}
     for sid, g in rows.groupby("id", sort=False):
-        s, f = closes.get(sid), closes.get(FUND.get(sid[:2]))
+        s, f, cost = closes.get(sid), closes.get(FUND.get(sid[:2])), costs.get(sid) or usual.get(sid[:2])
         days = pd.DatetimeIndex(g["day"])
-        if s is None or f is None or not len(s):
+        if s is None or f is None or not len(s) or not cost:
             for h in hold:
                 state[h]["lost"] += len(g)
             continue
         s = s[np.isfinite(s) & (s > 0)]
         f = f[np.isfinite(f) & (f > 0)]
         at, px, fund = s.index.searchsorted(days, side="right"), s.to_numpy(float), f.reindex(s.index, method="ffill").to_numpy(float)
-        cost = float(costs.get(sid) or 0.0)
         for h, n in hold.items():
             done = at + n < len(px)
             state[h]["running"] += int((~done).sum())
