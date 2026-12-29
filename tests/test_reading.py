@@ -90,6 +90,25 @@ def test_what_nobody_trades_is_marked_and_a_calm_fund_is_not():
     assert core("R.map(C.thin)", R=rows) == [True, False, False, True, True, False, False, False]
 
 
+@needs_node
+def test_an_old_price_is_never_shown_as_the_price_of_the_last_close():
+    """MicroPort stood on the page with "Closing price, Mon, Dec 28, 2026"; its last trade was on August 31."""
+    import numpy as np
+    import pandas as pd
+    from engine.pipeline.analyze import idle_days
+    day = lambda v, h=None: {"t": list(range(20800, 20800 + len(v))), "v": v, "l": [6] * len(v), "h": h or [7 if x else 6 for x in v]}      # noqa: E731
+    X = {"on": day([5, 0, 9]), "one": day([5, 9, 0]), "three": day([5, 0, 0, 0]), "gap": day([5, None, 0, 0]), "none": day([0, 0, 0]), "range": day([5, 0], [7, 7]), "late": day([5, None])}
+    got = {k: core("C.idle(D)", D=d) for k, d in X.items()}
+    assert got == {"on": None, "one": [1, "2026-12-14"], "three": [3, "2026-12-13"], "gap": [2, None], "none": None, "range": None, "late": None}
+    for k, d in X.items():                                                                # the engine says the same as the page
+        px = pd.DataFrame({"volume": [np.nan if x is None else x for x in d["v"]], "high": d["h"], "low": d["l"]}, index=pd.to_datetime(d["t"], unit="D"))
+        assert idle_days(px) == got[k], k
+    pro, plain = core("C.idleWarn(X)", X=[82, "2026-08-31"])
+    assert pro == "Last trade: Aug 31, 2026. No trade in the 82 trading days since: this is an old price, not a current one."
+    assert plain == "The last trade was on Aug 31, 2026. Nobody has traded it in the 82 trading days since then, so this is an old price, not the price now."
+    assert "at least 212 trading days" in core("C.idleWarn(X)", X=[212, None])[1] and core("C.lastTrade(X)", X=[1, "2026-12-14"]) == "last trade Dec 14, 2026"
+
+
 def test_days_with_trades_are_counted():
     import numpy as np
     import pandas as pd

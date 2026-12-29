@@ -10,6 +10,7 @@ const fs = require("fs");
 const path = require("path");
 const QG = require(path.join(__dirname, "../site/quickgrade.js"));
 const NR = require(path.join(__dirname, "news_rules.js"));
+const idle = require(path.join(__dirname, "../site/pagecore.js")).idle;      // [days without a trade, the day of the last one]
 const isNum = (x) => typeof x === "number" && isFinite(x);
 const INDEX = { US: "US_SPY", HK: "HK_2800" };               // the fund that stands for each market
 const MIN_PEERS = 50;                                        // strength is a place among at least this many stocks
@@ -109,7 +110,7 @@ const some = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k, v]) =
 
 // one row of quick_grades.json: what the pages show and what they need to price it again with a reader's costs. The score
 // is worked out from the rounded numbers in the row, so the page always gets exactly the same one.
-function row(x) {
+function row(x, P) {
   const g = x.g, c = g.core, f = c.x, p = g.plan, d = c.odds, nw = c.news, s = f.support;
   const out = {
     pts: { moment: r2(c.moment.score), strength: r2(c.strength.score), odds: null, news: r2(nw.score), safety: r2(c.safety.score) },
@@ -125,7 +126,7 @@ function row(x) {
     nw: { pts: nw.pts, cause: nw.cause, why: nw.why, note: nw.note.length ? nw.note : undefined, eq: some(nw.eq), ch: nw.checked },
     due: c.due, nodate: c.known ? undefined : 1, state: c.state, isLow: c.isLow ? 1 : 0, beta: c.fund ? r2(c.beta) : undefined,
     cost: { b: r6(g.cost.buy), s: r6(g.cost.sell), rt: r6(g.cost.roundTrip) },
-    gates: c.gates, no: c.no.length ? c.no : undefined, danger: c.danger.length ? c.danger : undefined, hard: c.hard, lev: c.lev ? 1 : 0, d: c.asOf,
+    idle: (P && idle(P.d)) || undefined, gates: c.gates, no: c.no.length ? c.no : undefined, danger: c.danger.length ? c.danger : undefined, hard: c.hard, lev: c.lev ? 1 : 0, d: c.asOf,
     ahead: x.ahead ? { day: x.ahead.day, g: x.ahead.score, v: x.ahead.label, net: r5(x.ahead.net), win: r4(x.ahead.win), p1: r4(x.ahead.p1), pt: r4(x.ahead.pt), ps: r4(x.ahead.ps) } : undefined,
   };
   const q = QG.finish(QG.fromRow(out), { roundTrip: out.cost.rt });
@@ -151,7 +152,7 @@ if (require.main === module) {
   const web = NR.judge(items, items.headlines);
   const B = build(items, { web });
   const rows = {}, counts = Object.assign(Object.fromEntries(QG.LABELS.map((k) => [k, 0])), { none: 0 });
-  B.rows.forEach((x, i) => { if (!x) { counts.none++; return; } const q = row(x); rows[items[i].it.id] = q; counts[q.v]++; });
+  B.rows.forEach((x, i) => { if (!x) { counts.none++; return; } const q = row(x, items[i].P); rows[items[i].it.id] = q; counts[q.v]++; });
   places(rows);
   const bad = QG.monotonic(Object.values(rows).map((x) => ({ score: x.g, label: x.v })));
   if (bad.length) { console.error("label order check failed", bad.slice(0, 3)); process.exit(1); }

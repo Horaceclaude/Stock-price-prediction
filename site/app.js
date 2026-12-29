@@ -238,8 +238,8 @@
     const ex = p.extra ? [`; ${p.extra.kind === "pre" ? "pre-market" : "after hours"}: ${lp(x, p.extra.price)} (${pct(p.extra.ch, 1, true)}) at ${p.extra.at}`, `; ${p.extra.kind === "pre" ? "before the opening" : "after the closing"}: ${lp(x, p.extra.price)} (${pct(p.extra.ch, 1, true)}), from ${p.extra.at}`] : ["", ""];
     const when = p.clock ? [` at ${p.clock}`, `, from ${p.clock}`] : [x.pd ? ` of ${L.days(x.pd)}` : "", x.pd ? ` of ${L.days(x.pd)}` : ""];
     // no change to show: the price is a closing price; which day's is said instead
-    const day = x.pd && isNum(x.p) ? L.date(x.pd) : "";
-    return `<span${L.attr("title", T1[0] + when[0] + ex[0], T1[1] + when[1] + ex[1])}><span class="r-px">${p.kind === "last" ? "⚠ " : ""}${lp(x, p.price)}</span><span class="small r-ch">${C.thin(x) && !p.ch ? "no change" : change(p.ch) || (day ? `close, ${day}` : "–")}</span></span>`;
+    const day = x.pd && isNum(x.p) ? L.date(x.pd) : "", old = x.idle && p.kind === "close" ? C.lastTrade(x.idle) : "";
+    return `<span${L.attr("title", T1[0] + when[0] + ex[0] + (old && `; ${old}`), T1[1] + when[1] + ex[1] + (old && `; ${old}`))}><span class="r-px">${p.kind === "last" ? "⚠ " : ""}${lp(x, p.price)}</span><span class="small r-ch">${old ? old : C.thin(x) && !p.ch ? "no change" : change(p.ch) || (day ? `close, ${day}` : "–")}</span></span>`;
   }
   // a price that stands still because nobody trades says nothing about the risk or the chances: a warning takes the place of those numbers
   const THIN = ["Fewer than half of the last 60 trading days had any trade. The price stands still because nobody trades, not because the security is safe; volatility and probabilities can't be estimated from it.",
@@ -561,7 +561,7 @@
     const hh = (window.CALENDAR && window.CALENDAR.half(r.price_date, r.market)) ? (hk ? "12:08–12:10" : "13:00") : hk ? "16:08–16:10" : "16:00";       // on a half day the auction comes earlier
     const auction = hk ? [`closing auction, ends ${hh} HKT`, `set in the closing auction, which ends ${hh} Hong Kong time`] : [`closing auction, ${hh} New York time`, `set in the closing auction at ${hh} New York time`];
     return `<div class="px"><b class="px-now">${P(r, p.price)}</b> <b class="px-ch">${change(p.ch)}</b></div>
-      <div class="small muted">${two(k)} · ${when}${p.source ? ` · Source: ${esc(p.source)}` : ""}</div>
+      <div class="small muted">${two(k)} · ${when}${p.idle ? ` · ${C.lastTrade(p.idle)}` : ""}${p.source ? ` · Source: ${esc(p.source)}` : ""}</div>
       ${x ? `<div class="small">${two(KIND[x.kind])}: <b>${P(r, x.price)}</b> ${change(x.ch)} <span class="muted">${esc(x.at)}${apart ? ` · Source: ${esc(x.source)}` : ""}</span></div>` : ""}
       ${r.stale_days > 1 ? `<div class="small flag">${L(`price ${r.stale_days} days old`, `this price is ${r.stale_days} days old`)}</div>` : ""}
       <details class="small px-more"><summary>ⓘ ${L("About this price", "About this price")}</summary>
@@ -734,7 +734,8 @@
     async function draw(fresh) {
       const kept = fresh === "kept", q = LV ? await LV.quote(r, fresh) : null, h = LV ? await health(r.market, kept ? fresh : false) : null, ses = LV ? LV.session(r.market) : null;
       if (!alive()) return;
-      const p = C.shown(r, q, h, prev, ses);
+      const p = C.shown(r, q, h, prev, ses), old = file && (p.kind === "close" || p.kind === "last") && p.date === r.price_date ? C.idle(file.d) : null;
+      if (old) { p.idle = old; p.warn = C.idleWarn(old); }
       if (LV && p.kind === "close" && !p.source) { p.source = await LV.closeSource(r); if (!alive()) return; }
       const hero = $("hero-price"), open = !!(hero.querySelector("details") || {}).open, x = p.extra, html = priceHTML(r, p), all = html + JSON.stringify([p.warn, h && h.note]);
       if (kept && all === shownHTML) return;

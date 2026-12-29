@@ -206,6 +206,18 @@
     return shown({ price: x.p, price_date: x.pd, market: x.m }, q, h, q.date === x.pd ? before : null, ses);
   }
 
+  // nobody has traded it lately: the closing price of today is an old price then. d: the daily bars of the price file (t = day number, v = shares
+  // traded, null when nobody has reported them; none at all: the source sends no volumes). A day with a price range had trades. [trading days without a trade, the day of the last trade or null when it isn't known]; null: traded, or not known
+  function idle(d) {
+    const v = (d && d.v) || [];
+    let k = v.length;
+    while (k > 0 && v[k - 1] === 0 && d.h[k - 1] === d.l[k - 1]) k--;
+    return k === v.length || !v.some((x) => x > 0) ? null : [v.length - k, v[k - 1] > 0 ? new Date(d.t[k - 1] * 864e5).toISOString().slice(0, 10) : null];
+  }
+  const lastTrade = ([n, iso]) => (iso ? `last trade ${L.date(iso, { year: 1 })}` : `no trade for ${n}+ trading days`);
+  const idleWarn = ([n, iso]) => (iso ? [`Last trade: ${L.date(iso, { year: 1 })}. No trade in the ${n === 1 ? "trading day" : `${n} trading days`} since: this is an old price, not a current one.`, `The last trade was on ${L.date(iso, { year: 1 })}. Nobody has traded it in the ${n === 1 ? "trading day" : `${n} trading days`} since then, so this is an old price, not the price now.`]
+    : [`No trade for at least ${n} trading days: this is an old price, not a current one.`, `Nobody has traded it for at least ${n} trading days, so this is an old price, not the price now.`]);
+
   // the one-year score is lower than its points when a limit applies (score_limits() in engine/pipeline/score.py): why, as [Pro, Plain], or null
   const safe = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
   function limited(sc) {
@@ -234,6 +246,6 @@
     return `<p class="warn-text">⚠ ${L(`${what}: data unavailable, the file could not be loaded.`, `${plain || what}: data unavailable. We couldn't load the file.`)} ${when}${more ? " " + L(...more) : ""} ${L("Reload the page to try again.", "Reload the page to try again.")}</p>`;
   }
 
-  const API = { gone, lastUpdate, best, updated: null, limited, TABS, PLACE, address, stockHref, normalize, search, twin, near, thin, ago, age, siteTime, marketWarning, dayBefore, shown, rowPrice, belowStop };
+  const API = { gone, lastUpdate, best, updated: null, limited, TABS, PLACE, address, stockHref, normalize, search, twin, near, thin, ago, age, siteTime, marketWarning, dayBefore, shown, rowPrice, belowStop, idle, lastTrade, idleWarn };
   if (typeof module !== "undefined" && module.exports) module.exports = API; else window.PAGECORE = API;
 })();

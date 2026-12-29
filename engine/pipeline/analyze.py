@@ -256,6 +256,16 @@ def traded_days(px: pd.DataFrame) -> int | None:
     return int((v.iloc[-60:] > 0).sum()) if (v > 0).any() else None
 
 
+def idle_days(px: pd.DataFrame) -> list | None:
+    """[trading days without a trade up to now, the day of the last trade or None when it isn't known]: then today's closing price is an old price,
+    and the lists say so (idle() in site/pagecore.js reads the same from the price file). A day with a price range had trades. None: traded on the newest day, or the volume isn't known."""
+    v = pd.to_numeric(px["volume"], errors="coerce").tolist() if "volume" in px else []
+    k, hi, lo = len(v), px["high"].tolist() if v else [], px["low"].tolist() if v else []
+    while k > 0 and v[k - 1] == 0 and hi[k - 1] == lo[k - 1]:
+        k -= 1
+    return None if k == len(v) or not any(x > 0 for x in v) else [len(v) - k, str(px.index[k - 1])[:10] if k > 0 and v[k - 1] > 0 else None]
+
+
 def analyze(bundle: dict, ctx: dict) -> dict:
     meta = bundle["meta"]
     px = bundle["prices"]
@@ -277,7 +287,7 @@ def analyze(bundle: dict, ctx: dict) -> dict:
            # the step its last 40 days' prices actually use (site/metrics.js shows prices to that many decimals)
            "price_step": MS.observed_step(px[["open", "high", "low", "close"]].iloc[-40:].to_numpy(float).ravel(),
                                           MS.tick_size(meta["market"], float(price), etp)),
-           "traded_60": traded_days(px)}
+           "traded_60": traded_days(px), "idle": idle_days(px)}
     if is_etf:
         out["etf"] = {"category": meta.get("etf_category"), "leverage": lev, "leveraged_inverse": li,
                       "covered_call": bool(meta.get("covered_call"))}

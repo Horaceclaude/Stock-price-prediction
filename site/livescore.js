@@ -217,7 +217,7 @@
   // under the price in the list: its change since the last close and its time
   function priceCell(id, g) {
     const m = id.slice(0, 2), d = current(m), lv = d && g.lv, p = isNum(g.plan.c) ? g.plan.c : g.plan.e;
-    if (!lv || !lv.t || !isNum(lv.pc)) { const x = d ? d.base : closeDay(m); return x ? `<div class="small muted nw">${L(`close ${dayText(x)}`, `closing price, ${dayText(x)}`)}</div>` : ""; }
+    if (!lv || !lv.t || !isNum(lv.pc)) { const x = d ? d.base : closeDay(m); if (g.idle) return `<div class="small muted">${window.PAGECORE.lastTrade(g.idle)}</div>`; return x ? `<div class="small muted nw">${L(`close ${dayText(x)}`, `closing price, ${dayText(x)}`)}</div>` : ""; }
     const c = p / lv.pc - 1, old = LV.day(lv.t, m) !== d.day;
     return `<div class="small nw"><span class="${c > 0 ? "pos" : c < 0 ? "neg" : ""}"${L.attr("title", "Change since the last close", "Change since the last closing price")}>${pct(c, 1, true)}</span> <span class="muted">${old ? dayText(LV.day(lv.t, m)) + " " : ""}${hm(minuteOf(lv.t, m))}</span></div>`;
   }

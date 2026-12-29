@@ -108,7 +108,7 @@ function newerThanPrice(items, date, lastTrade) {
   }
 }
 
-const rowsOf = (items) => { const out = {}, web = NR.judge(items, items.headlines); A.build(items, { web }).rows.forEach((x, i) => { if (x) out[items[i].it.id] = A.row(x); }); return out; };
+const rowsOf = (items) => { const out = {}, web = NR.judge(items, items.headlines); A.build(items, { web }).rows.forEach((x, i) => { if (x) out[items[i].it.id] = A.row(x, items[i].P); }); return out; };
 const isLow = (g) => !!(g && (g.isLow || g.kind === "dip"));
 const partsOf = (g) => [g.pts.moment, g.pts.strength, g.pts.odds, g.pts.news, g.pts.safety];
 
