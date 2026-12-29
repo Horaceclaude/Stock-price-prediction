@@ -391,7 +391,15 @@
     setInterval(() => document.querySelectorAll("[data-ls-state]").forEach((e) => { const h = stateHTML(e.dataset.lsState); if (e._h !== h) { e._h = h; e.innerHTML = h; } }), 20000);
   }
 
-  const API = { load, current, row, track, state, stateOf, stateText, warnings, stateHTML, slot, change, buyMove, marks, markHTML, pill, warnText, moved, moveCell, priceCell, spark, chart, listHTML, boxHTML, dayHTML, button, closeDay, newer, hm, dayText, priceDay, minuteOf, LIMIT, FULL,
+  // "can it rise or drop" in a list (move() of quickgrade.js); x: a row of the index, g: its row in quick_grades.json, G: that file
+  function rise(x, g, G) {
+    const S = ((((G || {}).history || {}).markets || {})[x.m]) || {}, fund = x.t === "ETF", v = QG.moveOf(S, { is_etf: fund }, g), of = (p) => Math.round(100 * p), m = NAME[x.m];
+    if (!v) return `<span class="muted"${L.attr("title", "Not measured: leveraged or inverse fund, too thinly traded or too volatile", "No number: a fund that multiplies or reverses an index, hardly traded, or too jumpy")}>–</span>`;
+    const u = of(v.up);
+    return `<span class="nw"${L.attr("title", `Average ${m} ${fund ? "ETF" : "stock"}: ${of(v.avg)}%`, `For the average ${m} ${fund ? "fund" : "share"}: ${of(v.avg)} in 100`)}><b class="${v.lean > 0 ? "pos" : ""}">▲ ${u}%</b> <b class="${v.lean < 0 ? "neg" : ""}">▼ ${100 - u}%</b></span><div class="small muted nw">${pct(v.lo, 1, true)} to ${pct(v.hi, 1, true)}</div>`;
+  }
+
+  const API = { load, current, row, track, state, stateOf, stateText, warnings, stateHTML, slot, change, buyMove, marks, markHTML, pill, rise, warnText, moved, moveCell, priceCell, spark, chart, listHTML, boxHTML, dayHTML, button, closeDay, newer, hm, dayText, priceDay, minuteOf, LIMIT, FULL,
                 closing: () => G, live: (m) => D[m], _set: (g, d, st) => { if (g !== undefined) G = named(g); if (d) for (const m in d) D[m] = named(d[m]); if (st !== undefined) ST = st; } };
   if (node) module.exports = API; else window.LIVESCORE = API;
 })();

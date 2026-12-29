@@ -30,6 +30,8 @@ scripts/quick_stats.json, which site/quickgrade.js turns into chances:
               and chances measured only on the years before it) and "all years" (measured on the same years: a description of
               the past, not a test). The points themselves were chosen after looking at all years, so the real future is
               likely to be somewhat worse than both
+  moves       can it rise or drop? The share of stocks (and funds) that ended higher after 5 trading days, before costs and without
+              target or stop, how much a score adds to it or takes away, and how far from its start the price usually ended
   kinds       a kind of moment earns the Buy label only on its own record: trades that scored 70 or more must have made money
               after costs, and not by luck (t of at least 2), in both tests. Until then its score stops at 69
 
@@ -663,7 +665,7 @@ def record(D, R, P, test, cost):
               for i, k in enumerate(STATES) if (q := z & (st == i)).sum() >= 30} if by_year else None
         return {"label": name, "n": int(z.sum()), "days": int(z.any(1).sum()), "of_days": int(g.any(1).sum()), "years": int(len(np.unique(D["yr"][z.any(1)]))), "net": float(N[z].mean()), "net_t": t1[1] if t1[2] >= 30 else None,
                 "extra": float(np.nanmean(X[z])), "extra_t": t2[1] if t2[2] >= 30 else None, "alike": t3[0] if t3[2] >= 30 else None, "alike_t": t3[1] if t3[2] >= 30 else None, "gain": float((N[z] > 0).mean()), "said_gain": float(np.nanmean(P["win"][z])), "up8": float((D["up"][z] >= .08).mean()),
-                "said_up8": float(np.nanmean(P["big"][z])), "dn8": float((D["dn"][z] <= -.08).mean()), "said_net": float(P["net"][z].mean()), "by_year": yr, **({"gross": float(R[z].mean()), "by_state": ph} if by_year else {})}
+                "said_up8": float(np.nanmean(P["big"][z])), "dn8": float((D["dn"][z] <= -.08).mean()), "said_net": float(P["net"][z].mean()), "gross": float(R[z].mean()), "by_year": yr, **({"by_state": ph} if by_year else {})}
     return one, g
 
 
@@ -760,6 +762,81 @@ def chased(D, R, sc, cost, late):
     return {"n": int(a.sum()), "net": round(float(N[a].mean()), 5), "others": round(float(N[b].mean()), 5), "days": len(d), "diff": round(float(d.mean()), 5), "t": round(float(d.mean() / (d.std() / np.sqrt(len(d) / H))), 2)}
 
 
+# ---------------------------------------------------------------------- can it rise or drop?
+def by_day(v, k, h=H):
+    """a mean and its standard error from daily sums v and counts k: each day is one draw, overlapping weeks allowed for (Newey-West)."""
+    mu = v.sum() / k.sum()
+    x = v - mu * k
+    q = (x * x).sum() + sum(2 * (1 - j / h) * (x[j:] * x[:-j]).sum() for j in range(1, h))
+    return float(mu), float(np.sqrt(max(q, 1e-12)) / k.sum())
+
+
+def level(p, w):
+    """the means p (weights w) as steps that never go down (pool adjacent violators): a higher score never gets a lower chance."""
+    b = []
+    for x, k in zip(p, w):
+        b.append([x, k, 1])
+        while len(b) > 1 and b[-2][0] > b[-1][0]:
+            x1, k1, n1 = b.pop()
+            b[-1] = [(b[-1][0] * b[-1][1] + x1 * k1) / (b[-1][1] + k1), b[-1][1] + k1, b[-1][2] + n1]
+    return [x for x, _, n in b for _ in range(n)]
+
+
+def at_score(s, at, y):
+    """y at the scores s: on a straight line between two groups, flat beyond the first and the last one. A score of 70 or more takes the value
+    of the Buys and nothing below 70 borrows from them: a name held at 69 has not earned the word."""
+    low = [i for i, a in enumerate(at) if a < BUY]
+    v = np.interp(s, [at[i] for i in low], [y[i] for i in low])
+    return np.where(s >= BUY, y[-1], v) if len(low) < len(at) else v
+
+
+def moves(D, sc, st):
+    """Does it end higher or lower 5 trading days later, and how far away? Before costs, without target or stop: bought at the next open,
+    looked at on the 5th day's close. sc: finished scores with the labels' limits, each year scored with what the years before it showed
+    (2018 on); st: the market's phase of each day. For stocks and for funds:
+      up, se    the share of all of them that ended higher in ordinary weeks (all years in the data), and its standard error
+      at, add   by score: how many more or fewer ended higher than the average one of the same day; each shrunk by its own uncertainty,
+                then made to rise with the score. The chance shown for a score is up + add (at_score)
+      lo, hi    8 of 10 results lay between these two, in typical days' moves (ATR)
+      said      the check: for each year from 2020 on only the years before it are used; [chance said, what came true, cases] by size
+                of the chance; inside: the share of those results that ended between lo and hi"""
+    with np.errstate(all="ignore"):
+        f = lead(D["c"], H) / lead(D["o"], 1) - 1
+    f, s, yr = np.where(np.abs(f) < 1, f, np.nan), np.floor(sc + .5), D["yr"]
+    y, u, out = f > 0, f / D["n"], {}
+
+    def measured(A, last):
+        w = A.copy()
+        w[last:] = False
+        o = w & (st == 0)[:, None]
+        up, se = by_day((y & o).sum(1).astype(float), o.sum(1).astype(float))
+        z = w & np.isfinite(s) & (yr >= 2018)[:, None]
+        day = (y & z).sum(1) / np.maximum(z.sum(1), 1)
+        at, add, es, ns = [], [], [], []
+        for a, b in RANGES:
+            q = z & (s >= a) & (s < b)
+            if q.sum() < 300:
+                continue
+            d, e = by_day(((y - day[:, None]) * q).sum(1), q.sum(1).astype(float))
+            at, add, es, ns = at + [float(s[q].mean())], add + [shrink(d, e)], es + [e], ns + [int(q.sum())]
+        lo, hi = np.quantile(u[w & (yr >= START)[:, None]], [.1, .9])
+        return up, se, at, level(add, ns), es, ns, float(lo), float(hi)
+
+    for k, who in (("stock", D["S"]), ("fund", D["E"])):
+        A = who & np.isfinite(f) & np.isfinite(D["n"])
+        up, se, at, add, es, ns, lo, hi = measured(A, len(yr))
+        p, inside, seen = np.full(f.shape, np.nan), 0, A & np.isfinite(s) & (yr >= 2020)[:, None]
+        for q in np.unique(yr[yr >= 2020]):
+            M, z = measured(A, int(np.searchsorted(yr, q)) - H - 1), seen & (yr == q)[:, None]
+            p[z] = M[0] + at_score(s[z], M[2], M[3])
+            inside += int(((u[z] >= M[6]) & (u[z] <= M[7])).sum())
+        e = np.quantile(p[seen], [0, .1, .3, .5, .7, .9, 1])
+        said = [[round(float(p[z].mean()), 4), round(float(y[z].mean()), 4), int(z.sum())] for a, b in zip(e[:-1], e[1:]) if (z := seen & (p >= a) & ((p < b) | (b == e[-1]))).any()]
+        out[k] = {"up": round(up, 4), "se": round(se, 4), "n": int(A.sum()), "days": int(A.any(1).sum()), "first": str(np.datetime64(int(D["T"][A.any(1)][0]), "D")), "at": [round(x, 1) for x in at],
+                  "add": [round(x, 4) for x in add], "add_se": [round(x, 4) for x in es], "cases": ns, "lo": round(lo, 3), "hi": round(hi, 3), "inside": round(inside / int(seen.sum()), 4), "said": said}
+    return out
+
+
 def prepare(folder: Path, m: str) -> SimpleNamespace:
     """everything the tests need: the data, the trade's results, and the two steps "measure the averages" and "score the days"."""
     D = load(folder, m)
@@ -812,6 +889,8 @@ def run(folder: Path, m: str) -> dict:
     out["people"] = people(D, R, Z.X, np.where(proven, tests["oos"][0], np.minimum(tests["oos"][0], 69)), Z.cost)
     out["chased"] = chased(D, R, tests["oos"][0], Z.cost, Z.late)
     out["buy_ok"] = bool(proven.any())
+    sc = Z.unseen(2018)[0]
+    out["moves"] = moves(D, np.where(proven, sc, np.minimum(sc, 69)), Z.st)
     sc, P, _ = tests["all"]
     sc = np.where(proven, sc, np.minimum(sc, 69))
     out["tested"] = tested(D, R, Z.X, Z.J, Z.cost)
@@ -851,6 +930,9 @@ def main() -> int:
         for k, x in v["tested"].items():
             print("  tested %-9s" % k, " | ".join("%s n %d after costs %s extra %s alike %s" % (q, x[q]["n"], *["-" if x[q][z] is None else "%+.2f (t %.1f)" % (100 * x[q][z][0], x[q][z][1]) for z in ("net", "extra", "alike")]) for q in ("early", "late", "all")))
         print("  signs, in typical days", {k: "%.3f (raw %.3f, t %.1f, n %d)" % (x[0], x[2], x[3], x[4]) for k, x in v["effects"].items()})
+        for k, x in v["moves"].items():
+            print("  %s: ended higher %.1f%% (se %.1f) in ordinary weeks, by score" % (k, 100 * x["up"], 100 * x["se"]), [(round(q), round(100 * (x["up"] + w), 1)) for q, w in zip(x["at"], x["add"])],
+                  "| 8 of 10 between %.2f and %.2f ATR (unseen years: %.0f%% inside) | said > came" % (x["lo"], x["hi"], 100 * x["inside"]), ["%.1f>%.1f" % (100 * q[0], 100 * q[1]) for q in x["said"]])
         for t in ("test_oos", "test_all"):
             for b in v[t]:
                 if b["n"]:

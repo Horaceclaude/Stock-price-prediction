@@ -251,7 +251,7 @@ observation and allow for overlapping weeks; from about 2 on, luck is an unlikel
 |---|---|---|---|---|---|---|
 | *Held-out years, 2020-2026* | | | | | | |
 | Buy (70-100) | 0 | | | | | |
-| Watch (60-69) | 28,077 | 1,683 | -0.20% (-1.3) | +0.19% (2.6) | 45% | 25% / 20% |
+| Watch (60-69) | 28,078 | 1,683 | -0.20% (-1.3) | +0.19% (2.6) | 45% | 25% / 20% |
 | Avoid (0-59) | 900,766 | 1,712 | -0.54% (-5.5) | 0.00% (-0.9) | 41% | 18% / 16% |
 | Each day's 10 highest scores | 17,072 | 1,713 | -0.47% (-3.8) | +0.05% (0.6) | 43% | 25% / 22% |
 | Every stock, every day | 928,843 | 1,713 | -0.53% (-5.4) | 0.00% (0.9) | 41% | 18% / 16% |
@@ -351,6 +351,41 @@ the close of the 5th trading day after; `scripts/research/midday.py`):
 - **The year's losers did badly in the only two year ends of this test** (December 2024 and 2025), much worse than in the longer history.
 - Scores from before 10:30 could not be tested: the data has one price an hour.
 
+## Can it rise or drop? (December 29, 2026)
+
+The first thing on a stock's card and a column of both lists: out of 100 past cases like this one, how many ended higher a week later. A case is bought at the next
+open and looked at again at the close of the 5th trading day, before costs and without a target or a stop. `moves()` in `scripts/research/quick_stats.py` measures it,
+`move()` in `site/quickgrade.js` reads it. Checked on 2020 to 2026, each year with only the years before it.
+
+| Score | Hong Kong stocks | US stocks | Hong Kong funds | US funds |
+|---|---|---|---|---|
+| 0-29 | 43.4% | 49.7% | 48.4% | - |
+| 30-39 | 45.7% | 52.0% | 48.4% | 52.5% |
+| 40-49 | 47.2% | 53.1% | 48.7% | 53.0% |
+| 50-59 | 47.3% | 53.3% | 49.1% | 55.3% |
+| 60-69 | 49.1% | 53.9% | 49.1% | 56.7% |
+| 70-100 (Buy) | - | 61.5% | - | - |
+| all names, ordinary weeks | 46.4% ± 1.4 | 53.1% ± 1.3 | 48.7% ± 2.4 | 54.2% ± 1.7 |
+
+- The number is the average of all names in ordinary weeks plus what the score adds (compared with the other names of the same day). What a group adds is shrunk by its own
+  uncertainty, and a higher score never gets a lower number. Between two groups we read it on a straight line. From 70 points on it is the number of the Buys; a name
+  held at 69 never borrows from them.
+- Said and came true, in unseen years. Hong Kong stocks: 44.8 > 44.3, 45.9 > 45.4, 46.5 > 46.2, 47.0 > 47.5, 47.6 > 46.4, 49.1 > 50.3. US stocks: 51.9 > 51.4, 53.0 > 52.8, 53.5 > 52.7, 53.7 > 53.2, 54.1 > 53.0, 55.0 > 53.2. The funds are rougher, most of all the few in Hong Kong.
+- How far: 8 out of 10 cases ended between -1.74 and +1.79 typical days (Hong Kong stocks) and -1.84 and +1.95 (US stocks); in unseen years 79 to 80% ended inside.
+- The words follow the number: "about even" when it can't be told from 50 (less than 2 standard errors away), "a little more likely" up to 5 points away, "more likely" beyond.
+- No number for funds that multiply or reverse an index, and none for names that are hardly traded or too jumpy.
+
+**How much can be known?** Little. In Hong Kong past data does separate later risers from droppers (rank correlation of a score with the next week's return: 0.035, t 4.3; the best of the
+models we tried: 0.065, t 6.6). In the US it hardly does (0.011, t 1.1; best model t 1.9), except for the year's losers in the last 5 trading days of a year.
+
+**Tried and not used.** (1) The older "chance of a gain" as a ranking: it ranks nothing in the US and the wrong way round in Hong Kong (-0.028, t -3.8), so it is not shown as the chance to rise.
+(2) Its points in the score replaced by a model of up or down: Hong Kong's correlation rose by 0.007, its groups were no better, and US scores of 70 or more fell from 60.5% to 56.3% risers. The score, its points and
+its limits stay as they are. (3) How calm a stock is: the gap between the best and the worst fifth in Hong Kong fell from 3.4 to 0.6 points. (4) The time of the year: around New Year more names rose
+(Hong Kong stocks about 10 in 100 more), but that is one week or two a year, and adding it made the US numbers worse (said 57.8%, came 52.7%). The card says that this is not in the number.
+
+**The reader's own fees** change the cost line, the break-even price and the size, and bring a warning when the trade is too expensive for that reader. They no longer change the score or the label: until
+December 29, 2026 the same stock could read 56 Avoid in one place and 69 Watch in another. The score uses the usual fees for everybody.
+
 ## Longer trades in Hong Kong: tested on December 28, 2026, not added
 
 A Hong Kong trade of up to 5 days doesn't earn its costs of about 0.40%. A longer trade pays them once for a longer way, so the owner asked for a test of a
@@ -381,12 +416,12 @@ been looked at for 2020-2026. All numbers: `docs/hk_longer.json`.
 
 ## The table "Past results", and why a stock's row has no number of its own past (December 28, 2026)
 
-Every Hong Kong row used to say "lost 0.20% after costs": the average of 28,077 trades of all names, so the same in every row. We looked for something that
+Every Hong Kong row used to say "lost 0.20% after costs": the average of 28,078 trades of all names, so the same in every row. We looked for something that
 differs between the stocks. In the unseen years 2020 to 2026, trades with 60 to 69 points in Hong Kong:
 
 | Group | Trades | Ended with a gain | After costs (t) |
 |---|---|---|---|
-| all | 28,077 | 45% | -0.20% (-1.3) |
+| all | 28,078 | 45% | -0.20% (-1.3) |
 | ordinary weeks | 17,015 | 42% | -0.58% (-3.4) |
 | last 10 trading days of a year | 4,726 on 53 days | 53% | +0.51% (1.3) |
 | after the index fell 5% or more in 5 days | 3,110 on 89 days | 52% | +0.80% (1.6) |

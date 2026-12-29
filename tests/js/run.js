@@ -167,6 +167,18 @@ if (mode === "indicators") {
     const stats = JSON.parse(fs.readFileSync(path.join(__dirname, "../../scripts/quick_stats.json"), "utf8")), G = { history: stats, market: { HK: { state: "yearend" }, US: { state: "yearend" } } }; W.LIVESCORE._set(G);
     out.card = d.card.map(({ m, g, row, sc, st }) => (W.LIVESCORE.state = st ? () => st : market, { head: plain(W.QTUI.headline(g, 100, m, row, G)), record: plain(W.QTUI.recordPanel(m, G)), people: plain(W.QTUI.peoplePanel(m, G)), checks: g.plan && row.od ? W.QTUI.checks(g, { market: m, currency: m === "US" ? "USD" : "HKD", board_lot: m === "US" ? 1 : 100 }, row, G).map((x) => [x[0], plain(x[1]), plain(x[2])]) : null, two: plain(W.QTUI.twoQuestions(g, row, sc)), year: plain(W.QTUI.yearendHTML(g, row, m, G)), pill: W.LIVESCORE.pill(g.label, m) + W.QTUI.warnOf(g, m, G), known: Object.keys(W.QTUI.LABEL).sort().join() === QG.LABELS.slice().sort().join() }));
   }
+  if (d.rise) {                                      // can it rise or drop: { r, row, S (the market's record), fees (the reader's own) }: the card's block, the list's cell and the cost line
+    const QG = global.window.QUICKGRADE = require(path.join(__dirname, "../../site/quickgrade.js"));
+    global.window.LIVESCORE = require(path.join(__dirname, "../../site/livescore.js")) || global.window.LIVESCORE;
+    require(path.join(__dirname, "../../site/quicktrade.js"));
+    out.rise = d.rise.map(({ r, row, S, fees }) => {
+      const mem = {}; F.useStorage({ getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); }, removeItem: (k) => { delete mem[k]; } });
+      if (fees) F.set(r, fees);
+      const g = W.QTUI.priced(row), G = { history: { markets: { [r.market]: S } } };
+      g.own = W.QTUI.own(row, r);
+      return { score: g.score, label: g.label, own: g.own, usual: g.cost.roundTrip, card: W.QTUI.riseHTML(g, r, row, G), cell: global.window.LIVESCORE.rise({ m: r.market, t: r.is_etf ? "ETF" : "S" }, row, G), cost: W.QTUI.costHTML(g, row.f), move: QG.moveOf(S, r, row) };
+    });
+  }
   if (d.goodboth) out.goodboth = d.goodboth.map((x) => W.QUICK.goodBoth(...x));
   if (d.nobuy) { global.window.QUICKGRADE = require(path.join(__dirname, "../../site/quickgrade.js")); out.nobuy = d.nobuy.map(([m, rows, G]) => W.QUICK.noBuy(m, rows, G, ["now", "now"])); }
   if (d.quickorder) { global.window.QUICKGRADE = require(path.join(__dirname, "../../site/quickgrade.js")); out.quickorder = d.quickorder.map(([rows, sort]) => W.QUICK.order(rows, sort, "1").map((r) => r.id)); }

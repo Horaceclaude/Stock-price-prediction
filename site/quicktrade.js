@@ -31,6 +31,13 @@
   async function grades(m, fresh, id) { GRADES = await LS.load(m ? [m] : ["US", "HK"], fresh, id); return GRADES; }
 
   // the nightly row, priced with a set of costs (the site's defaults, or the reader's)
+  // own: the reader's own costs, if any: { roundTrip, net: the average result after them }. The score, its label and its past record always use the site's usual costs, so one stock has one score on every page
+  function own(row, r) {
+    const QG = window.QUICKGRADE, FE = window.FEES, u = FE && !FE.isDefault(r, FE.get(r)) ? FE.get(r) : null;
+    if (!u) return null;
+    const c = QG.costs(r, { exchange: u.exchange, brokerage: u.brokerage, minComm: u.minComm, value: FE.tradeValue(r, u) });
+    return { roundTrip: c.roundTrip, net: row.ev.g - c.roundTrip, cost: c };
+  }
   function priced(row, cost) {
     const QG = window.QUICKGRADE, c = cost || { buy: row.cost.b, sell: row.cost.s, roundTrip: row.cost.rt };
     return Object.assign(QG.finish(QG.fromRow(row), c), { cost: c, plan: { entry: row.plan.e, close: isNum(row.plan.c) ? row.plan.c : row.plan.e, stop: row.plan.s, t1: row.plan.t1, target: row.plan.t, rr: row.plan.rr } });
@@ -150,7 +157,10 @@
   // the days on which past trades are counted together (STATES of scripts/research/quick_stats.py)
   const PHASE = { normal: ["ordinary weeks", "ordinary weeks"], fall3: ["index down 3–5% in 5 days", "after the market fell 3% to 5% in a week"], fall5: ["index down 5% or more in 5 days", "after the market fell 5% or more in a week"], yearend: ["last 10 trading days of a year", "the last 10 trading days of a year"] };
   // what a past average is worth: [color, Pro, Plain]. 300 trades and t of 2 are the limits of the labels (quickgrade.js)
-  const worth = (n, net, t) => (n < 300 ? ["", "too few trades", "too few trades"] : net <= 0 ? ["bad", "lost after costs", "lost after costs"] : t >= 2 ? ["good", "passed the test", "passed the test"] : ["rec-mid", "not significant", "could be luck"]);
+  // a loss is only called a loss when luck is an unlikely reason for it (t of -2 or less), the same rule as for a gain
+  const worth = (n, net, t) => (n < 300 ? ["", "too few trades", "too few trades"] : t >= 2 ? ["good", "passed the test", "passed the test"] : t <= -2 ? ["bad", "lost after costs", "lost after costs"] : ["rec-mid", "not significant", "could be luck"]);
+  // did such names rise more than the average one of the same day? (before costs, which are the same for both)
+  const ahead = (b) => (!b.n || b.n < 300 || !isNum(b.extra_t) ? ["", "too few trades", "too few trades"] : b.extra_t >= 2 ? ["good", "beat the average", "rose more than the average"] : b.extra_t <= -2 ? ["bad", "below the average", "rose less than the average"] : ["rec-mid", "like the average", "no better than the average"]);
   const badge = (w) => `<span class="tag ${w[0]}">${L(w[1], w[2])}</span>`;
   // the result of each year as bars: [[year, trades, result], ...]
   function yearBars(ys, name) {
@@ -165,26 +175,28 @@
   function recordPanel(m, G, open) {
     const g = G || GRADES || {}, H = past(m, g), find = (k) => (H.test_oos || []).find((b) => b.label === k) || {}, b = find("Watch"), buy = find("Buy"), all = find("all"), n = (x) => x.toLocaleString("en-US");
     if (!b.n || !all.n) return "";
-    const y = `2020–${String(H.last || "").slice(0, 4)}`, mk = market(m), in_ = m === "US" ? "the US" : mk, st = b.by_state || {}, now = ((g.market || {})[m] || {}).state, wb = worth(b.n, b.net, b.net_t), wy = buy.n ? worth(buy.n, buy.net, buy.net_t) : null, cost = (H.cost || [])[0];
-    const line = (name, k, gain, net, w, sub) => `<tr${sub ? ' class="rec-sub"' : ""}><td>${L(...name)}${w ? `<div>${badge(w)}</div>` : ""}</td><td class="num">${n(k)}</td><td class="num">${pct(gain, 0)}</td><td class="num"><b class="${net > 0 ? "pos" : net < 0 ? "neg" : ""}">${pct(net, 2, true)}</b></td></tr>`;
-    const phase = (k, a, p) => (st[k] ? line([`${a}: ${PHASE[k][0]}`, `${p}: ${PHASE[k][1]}`], st[k][0], st[k][4], st[k][2], worth(st[k][0], st[k][2], st[k][3]), true) : "");
+    const y = `2020–${String(H.last || "").slice(0, 4)}`, mk = market(m), in_ = m === "US" ? "the US" : mk, st = b.by_state || {}, now = ((g.market || {})[m] || {}).state, wb = ahead(b), wy = buy.n ? ahead(buy) : null, cost = (H.cost || [])[0], M = (H.moves || {}).stock;
+    const rose = (x) => { const i = M ? M.at.findIndex((q) => (x === "Buy" ? q >= 70 : q >= 60 && q < 70)) : -1; return !M ? null : x === "all" ? M.up : i < 0 ? null : M.up + M.add[i]; }, sg = (v) => `<b class="${v > 0 ? "pos" : v < 0 ? "neg" : ""}">${pct(v, 2, true)}</b>`;
+    const line = (name, k, up, extra, net, w, sub) => `<tr${sub ? ' class="rec-sub"' : ""}><td>${L(...name)}${w ? `<div>${badge(w)}</div>` : ""}</td><td class="num">${n(k)}</td><td class="num">${isNum(up) ? `<b>${pct(up, 0)}</b>` : "–"}</td><td class="num">${isNum(extra) ? sg(extra) : "–"}</td><td class="num muted">${pct(net, 2, true)}</td></tr>`;
+    const phase = (k, a, p) => (st[k] ? line([`${a}: ${PHASE[k][0]}`, `${p}: ${PHASE[k][1]}`], st[k][0], null, null, st[k][2], worth(st[k][0], st[k][2], st[k][3]), true) : "");
     const better = b.extra > 0 && b.extra_t >= 2, costs = isNum(cost) ? pct(cost, 2) : "", d = pct(b.extra, 2);
+    const net0 = b.net_t > -2 ? ["not reliably different from zero", "too close to zero to call it a gain or a loss"] : ["a loss that luck is unlikely to explain", "a real loss, not just bad luck"];
     const say = b.net > 0 ? [`Watch returned ${pct(b.net, 2, true)} on average, ${b.net_t >= 2 ? "reliably above zero" : `not reliably above zero (t ${b.net_t.toFixed(2)}; 2 is required)`}.`, `Watch made ${pct(b.net, 2, true)} on average${b.net_t >= 2 ? "" : ", so little that it can be luck"}.`]
-      : better ? [`Watch in ${in_} beat the average security by ${d} (each trade against the mean of its own day), less than the ${costs} that a round trip in a share costs. Use it to find candidates, not as a reason to buy.`, `In ${in_}, Watch names did ${d} better than the average one (each trade compared with the average of its own day, so it is not simply the difference between two rows). But buying and selling a share costs about ${costs}, and that is more. So use the list to find ideas, not as a reason to buy.`]
-      : [`Watch in ${in_} did not pay its costs. Use it to find candidates, not as a reason to buy.`, `In ${in_}, Watch names did not earn back what buying and selling costs. So use the list to find ideas, not as a reason to buy.`];
+      : better ? [`Watch in ${in_} did rise more than the average stock: by ${d} (each trade against the mean of its own day), more than luck would easily explain (t ${b.extra_t.toFixed(1)}). The edge is small: after the costs counted here (${costs} per round trip in a share) the mean was ${pct(b.net, 2, true)}, ${net0[0]}. Use it to find candidates, not as a reason to buy.`, `In ${in_}, Watch names really did rise more than the average share: by ${d} (each trade compared with the average of its own day), probably not just luck. But that is a small lead. After the costs we counted (${costs} to buy and sell a share), the average was ${pct(b.net, 2, true)}, ${net0[1]}. So use the list to find ideas, not as a reason to buy.`]
+      : [`Watch in ${in_} did not beat the average stock reliably. Use it to find candidates, not as a reason to buy.`, `In ${in_}, Watch names did not reliably rise more than the average share. So use the list to find ideas, not as a reason to buy.`];
     // the Buys come from very few days: say so, and what the latest years made
     const by = Object.entries(buy.by_year || {}), late = by.slice(-2).map(([q, x]) => `${pct(x[1], 2, true)} in ${q}`).join(", "), few = buy.n && buy.days < 100, end = ((H.kinds || {}).yearend || {}).ok && !((H.kinds || {}).other || {}).ok;
     if (few) { say[0] = `The Buys fall on only ${buy.days} days in ${by.length} years${end ? " (the year's losers, bought in its last 5 trading days)" : ""}; latest: ${late}. ${say[0]}`; say[1] = `The Buys come from only ${buy.days} days in ${by.length} years${end ? " (shares that fell a lot, bought in the last 5 trading days of a year)" : ""}. The last two years: ${late}. ${say[1]}`; }
     const ys = Object.entries(b.by_year || {}).map(([q, [k, v]]) => [q, k, v]);
     return `<details class="rec-p" data-rec="${m}"${open ? " open" : ""}><summary><b>${L(`Past results: ${mk}`, `Past results: ${mk}`)}</b> ${wy ? `<span class="nw">Buy ${badge(wy)}</span> ` : ""}<span class="nw">Watch ${badge(wb)}</span></summary>
-      <table class="small rec-t"><thead><tr><th>${L("Score at purchase", "Score when bought")}</th><th class="num">${L("Trades (n)", "Past trades")}</th><th class="num">${L("Win rate", "Ended with a gain")}</th><th class="num">${L("Mean, net of costs", "Average after costs")}</th></tr></thead><tbody>
-        ${buy.n ? line(["Buy (70–100)", "Buy (70–100)"], buy.n, buy.gain, buy.net) : ""}${line(["Watch (60–69)", "Watch (60–69)"], b.n, b.gain, b.net)}
+      <table class="small rec-t"><thead><tr><th>${L("Score at purchase", "Score when bought")}</th><th class="num">${L("Trades (n)", "Past trades")}</th><th class="num">${L("P(higher after 5 days)", "Ended higher a week later")}</th><th class="num">${L("Against the average stock", "Better than the average share by")}</th><th class="num">${L("Mean, net of costs", "Average after costs")}</th></tr></thead><tbody>
+        ${buy.n ? line(["Buy (70–100)", "Buy (70–100)"], buy.n, rose("Buy"), buy.extra, buy.net) : ""}${line(["Watch (60–69)", "Watch (60–69)"], b.n, rose("Watch"), b.extra, b.net)}
         ${now && now !== "normal" ? phase(now, "Watch, days like now", "Watch on days like now") : ""}${phase("normal", `Watch${now === "normal" ? ", days like now" : ""}`, `Watch${now === "normal" ? " on days like now" : ""}`)}
-        ${line([`Average ${mk} security`, `Average ${mk} stock or fund`], all.n, all.gain, all.net)}</tbody></table>
+        ${line([`Average ${mk} security`, `Average ${mk} stock or fund`], all.n, rose("all"), null, all.net)}</tbody></table>
       ${L.p(say[0], say[1], "small")}
       ${ys.length > 1 ? `<details class="small"><summary>${L("Watch by year, and how this was tested", "Each year, and how we tested it")}</summary>${L.p(`Watch in ${in_}: mean result after costs by year.`, `Watch in ${in_}: the average result after costs, year by year.`, "small muted")}${yearBars(ys, `Watch in ${in_}`)}
-        ${L.p(`Every past day of ${y} with such a score counts as one trade: bought at the next open, sold at the target, at the stop or after 5 trading days. Each year was scored only with averages of the years before it. The score had put the chance of a gain at ${pct(b.said_gain, 0)}; ${pct(b.gain, 0)} came true. Before costs: ${pct(b.gross, 2, true)}. Costs: ${costs} for a share, ${pct((H.cost || [])[1], 2)} for a fund, both ways. Delisted companies are missing, so real results were probably somewhat worse.`,
-          `Every day of ${y} with such a score counts as one trade: bought at the next opening price, sold at the target, at the stop or after 5 trading days. Each year was scored only with what the years before it had shown. The score had said that ${pct(b.said_gain, 0)} would end with a gain; it was ${pct(b.gain, 0)}. Before costs the average was ${pct(b.gross, 2, true)}. Costs counted: ${costs} for a share and ${pct((H.cost || [])[1], 2)} for a fund, to buy and sell. Companies that have left the stock market since are missing, so the real results were probably a little worse.`)}</details>` : ""}</details>`;
+        ${L.p(`Every past day of ${y} with such a score counts as one trade: bought at the next open, sold at the target, at the stop or after 5 trading days. Each year was scored only with averages of the years before it. The score had put this trade's chance of a gain after costs at ${pct(b.said_gain, 0)}; ${pct(b.gain, 0)} came true. “P(higher after 5 days)” is counted without target, stop or costs, for stocks in ordinary weeks, and is shrunk toward the average where the evidence is thin. Before costs: ${pct(b.gross, 2, true)}. Costs: ${costs} for a share, ${pct((H.cost || [])[1], 2)} for a fund, both ways. Delisted companies are missing, so real results were probably somewhat worse.`,
+          `Every day of ${y} with such a score counts as one trade: bought at the next opening price, sold at the target, at the stop or after 5 trading days. Each year was scored only with what the years before it had shown. The score had said that ${pct(b.said_gain, 0)} of these trades would end with a gain after costs; it was ${pct(b.gain, 0)}. "Ended higher a week later" is counted without target, stop or costs, for shares in ordinary weeks, and stays closer to the average where we have few cases. Before costs the average was ${pct(b.gross, 2, true)}. Costs counted: ${costs} for a share and ${pct((H.cost || [])[1], 2)} for a fund, to buy and sell. Companies that have left the stock market since are missing, so the real results were probably a little worse.`)}</details>` : ""}</details>`;
   }
   // One year of following the page, replayed for everybody who could have started since 2020 (people() of scripts/research/quick_stats.py):
   // how many lost money with each habit. The line that is always visible says it for the habit most people have, several names a week
@@ -220,7 +232,7 @@
   function checks(g, r, row, G) {
     if (g.score < 60 || !g.plan) return [];
     const m = r.market, p = g.plan, f = row.f || {}, lv = row.lv || {}, S = window.LIVESCORE.state(m), today = isNum(lv.pc) && lv.t && S.today, trades = S.ses === "regular" || S.ses === "lunch", fresh = today && S.ses === "regular" && !S.old && lv.s === "live" && S.now / 1000 - lv.t <= 60 * window.LIVESCORE.LIMIT[m], base = today && trades ? lv.pc : p.close, M = window.METRICS, on = (x, dir) => M.roundToStep({ market: m, price: x, is_etf: !!r.is_etf }, x, dir), top = Math.max(on(base * (1 + .25 * f.atrp), -1), on(base, 0)), c = esc(r.currency), P = (x) => `${c} ${x === p.entry || x === p.close ? M.price(r, x) : window.QUICKGRADE.show(r, x)}`, H = past(m, G), Q = peopleOf(m, G), a5 = Q.row("list1"), x2 = Q.row("list1x2"), in_ = m === "US" ? "the US" : market(m);
-    const out = [], ch = H.chased || {}, a = account(r), z = sized(g, r, row), cost = g.cost.roundTrip;
+    const out = [], ch = H.chased || {}, a = account(r), z = sized(g, r, row), cost = (g.own || g.cost).roundTrip;
     out.push(g.label === "Buy" ? [true, "<b>Label:</b> Buy.", "<b>It says Buy.</b>"] : [false, "<b>Label:</b> Watch, not Buy. No trade now.", "<b>It says Watch, not Buy.</b> Watch means: look at it, but don't buy it now."]);
     if (isNum(top) && isNum(f.atrp)) {
       const ok = !fresh ? null : p.entry <= top, was = lv.t ? window.PAGECORE.siteTime(new Date(lv.t * 1000).toISOString(), m) : "", then = fresh || !today ? ["", ""] : trades ? [` Last price known: ${P(p.entry)} (${was}), not current.`, ` The last price we know, ${P(p.entry)}, is from ${was}. It isn't the price now, so look at your broker's price first.`] : [" Trading has ended; check the price again before an order.", " Trading has ended for today, so look at the price again before you buy."], worse = ch.t <= -2 ? [` In ${in_}, 60+ names bought above it did ${pct(-ch.diff, 1)} worse than the others bought the same day.`, ` In ${in_}, names bought above it did ${pct(-ch.diff, 1)} worse on average than the others bought the same morning.`] : ["", ""];
@@ -259,8 +271,9 @@
     const H = past(m, G), K = (H.kinds || {})[(row.lift || [])[0] === "loser" ? "yearend" : "other"], q = K && !K.ok ? K.oos : null;
     if (g.cap === 69 && q && q.n) {
       const y = `2020–${String(H.last || "").slice(0, 4)}`, a = pct(Math.abs(q.net), 2), n = q.n.toLocaleString("en-US"), mk = market(m), t2 = isNum(q.net_t) ? ` (t ${q.net_t.toFixed(1)}; 2 is required)` : "";
-      return q.net < 0 ? L(`The parts add up to ${g.raw}, but the score is capped at ${g.cap}: past ${mk} trades that scored 70 or more lost ${a} on average after costs (${n} trades, ${y}), so there is no Buy label for them for now.`,
-          `The parts add up to ${g.raw}, but we stop at ${g.cap}. In ${mk}, shares that scored 70 or more lost ${a} on average after costs (${n} trades, ${y}), so we give no Buy there for now.`)
+      const sgn = pct(q.net, 2, true), luck = q.net_t > -2;
+      return q.net < 0 ? L(`The parts add up to ${g.raw}, but the score is capped at ${g.cap}: past ${mk} trades that scored 70 or more returned ${sgn} on average after costs (${n} trades, ${y})${luck ? `, no proof of a gain${t2}` : ""}, so there is no Buy label for them for now.`,
+          `The parts add up to ${g.raw}, but we stop at ${g.cap}. In ${mk}, shares that scored 70 or more ended at ${sgn} on average after costs (${n} trades, ${y}). ${luck ? "That can be bad luck, but it is no proof of a gain either, so" : "So"} we give no Buy there for now.`)
         : L(`The parts add up to ${g.raw}, but the score is capped at ${g.cap}: past ${mk} trades of this kind that scored 70 or more returned ${a} on average after costs (${n} trades, ${y}), not reliably above zero${t2}, so there is no Buy label for them for now.`,
           `The parts add up to ${g.raw}, but we stop at ${g.cap}. In ${mk}, shares like this that scored 70 or more made ${a} on average after costs (${n} trades, ${y}). That could still be luck, so we give no Buy for them for now.`);
     }
@@ -307,7 +320,35 @@
       `<b>The time of year is in this number:</b> ${pct(mk, 2, true)} of the average result before costs is only the whole market's usual move around New Year (the ${ix} rose in ${y[3]} of ${y[2]} years). That part has nothing to do with this one in particular. With an ordinary week for the whole market, the average result after costs would be <b>${pct(g.usual, 2, true)}</b> instead of ${pct(g.net, 2, true)}.${isNum(g.plain) && ls ? ` Another ${pct(ls, 2, true)} comes from the usual bounce of the year's losers, which we only found in the last 5 trading days of a year. Without both, in an ordinary week, only about <b>${pct(g.plain, 2, true)}</b> would be left.` : ""}`, "notice small");
   }
 
-  function cardHTML(g, g0, row, r) {
+  // what buying and selling costs, in one line: with the reader's own fees when they were filled in
+  function costHTML(g, f) {
+    const c = g.own ? g.own.roundTrip : g.cost.roundTrip, usual = pct(g.cost.roundTrip, 2), dear = g.own && g.own.net <= 0 && g.net > 0;
+    return L.p(`<b>Costs:</b> a round trip costs about ${pct(c, 2)} ${g.own ? `with your fees (${usual} at the site's usual ones, which the score uses)` : "at the site's usual fees; enter your broker's under “Short-term outlook”"}, against a typical daily range of ${pct(f.atrp, 1)} (ATR).${dear ? ` <b>That is more than this trade makes on average (${pct(g.own.net + c, 2, true)}): too expensive with your fees.</b>` : ""}`,
+      `<b>Costs:</b> buying and selling costs about ${pct(c, 2)} ${g.own ? `with your own fees (${usual} with the usual ones, which the score uses)` : "with the usual fees. Your broker may charge more or less: you can fill in your own fees under \"Short-term outlook\""}. On a typical day its lowest and its highest price are about ${pct(f.atrp, 1)} apart.${dear ? ` <b>With your fees this trade costs more than it makes on average (${pct(g.own.net + c, 2, true)}), so it is too expensive for you.</b>` : ""}`, "small");
+  }
+  // Can it rise or drop in the next 5 trading days? The chance, how far, and what speaks for each side
+  const ofHundred = (p) => Math.round(100 * p);
+  const leanHTML = (v) => `<b class="${v.lean > 0 ? "pos" : v.lean < 0 ? "neg" : ""}">${v.lean > 0 ? "▲" : v.lean < 0 ? "▼" : "◆"} ${L.dual(window.QUICKGRADE.LEAN[v.lean])}</b>`;
+  const sides = (v) => { const u = ofHundred(v.up); return `<div class="ud" role="img" aria-label="${u} in 100 ended higher, ${100 - u} did not"><span class="ud-u" style="flex:${u}">▲ ${u}%</span><span class="ud-d" style="flex:${100 - u}">▼ ${100 - u}%</span></div>`; };
+  function riseHTML(g, r, row, G) {
+    const QG = window.QUICKGRADE, S = past(r.market, G), v = QG.moveOf(S, r, row), mk = market(r.market), title = `<h3>${L("Rise or drop? Next 5 trading days", "Can it rise or drop in the next week?")}</h3>`;
+    if (!v) return `<div class="qt-ud">${title}${L.p("Not measured for this security: the past cases contain no leveraged or inverse funds and nothing that is too thinly traded or too volatile for a 1-week trade.", "We have no number for this one. The past cases we count don't include funds that multiply or reverse an index, or names that are hardly traded or too jumpy for a week's trade.", "small muted")}</div>`;
+    const u = ofHundred(v.up), a = ofHundred(v.avg), kind = r.is_etf ? ["ETF", "fund"] : ["stock", "share"], e = Math.max(1, Math.round(196 * v.se)), px = (x) => `${esc(r.currency)} ${esc(window.METRICS.price(r, g.plan.close * (1 + x), { snap: true }))}`, vs = u - a, C = v.checked, span = `${ofHundred(C.up + C.add[0])}% to ${ofHundred(C.up + C.add[C.add.length - 1])}%`;
+    const cmp = [`the average ${mk} ${kind[0]}: ${a}%`, vs ? `for the average ${mk} ${kind[1]} it was ${a}, so this one is ${Math.abs(vs)} ${vs > 0 ? "better" : "worse"}` : `that is the same as for the average ${mk} ${kind[1]}`];
+    const T = ((row.ev || {}).st || []).filter(([k, x]) => k !== "plan" && Math.abs(x) >= 0.0003).sort((p, q) => Math.abs(q[1]) - Math.abs(p[1])).map(([k, x]) => [k === "market" ? STATE[row.state] : STEP[k] || [k, k], x]);
+    const list = (w, none) => (w.length ? `<ul>${w.map(([t, x]) => `<li>${both(t)} <b class="${x > 0 ? "pos" : "neg"}">${pct(x, 2, true)}</b></li>`).join("")}</ul>` : `<p class="muted">${none}</p>`);
+    return `<div class="qt-ud">${title}
+      <p class="ud-top">${leanHTML(v)}</p>${sides(v)}
+      ${L.p(`<b>P(higher after 5 trading days): ${u}%</b> ± ${e} points, from past ${mk} ${kind[0]}s with a similar score; ${cmp[0]}.`, `Out of 100 past ${mk} ${kind[1]}s with a score like this, about <b>${u} ended higher</b> a week (5 trading days) later and <b>${100 - u} did not</b> (give or take ${e}); ${cmp[1]}.`, "small")}
+      ${L.p(`<b>How far:</b> 80% of such cases ended between ${px(v.lo)} (${pct(v.lo, 1, true)}) and ${px(v.hi)} (${pct(v.hi, 1, true)}).`, `<b>How far?</b> 8 out of 10 ended between ${px(v.lo)} (${pct(v.lo, 1, true)}) and ${px(v.hi)} (${pct(v.hi, 1, true)}). The other 2 moved even further.`, "small")}
+      <div class="grid g2 small ud-why"><div><b>${L("For a rise", "What speaks for a rise")}</b>${list(T.filter((x) => x[1] > 0), L("nothing measurable", "nothing we can measure"))}</div><div><b>${L("For a drop", "What speaks for a drop")}</b>${list(T.filter((x) => x[1] < 0), L("nothing measurable", "nothing we can measure"))}</div></div>
+      ${row.state && row.state !== "normal" ? L.p(`The ${u}% is for ordinary weeks. The market's phase (${esc(STATE[row.state][0])}) is not in it: it rests on few past days.`, `The ${u} in 100 is for an ordinary week. What the whole market often does in days like these is not in it: we have seen too few such days to count on it.`, "small muted") : ""}
+      <details class="small"><summary>${L("How reliable is this?", "How good is this number?")}</summary>
+        ${L.p(`Nobody can know the next week: these chances only run from ${span}. Checked on 2020–${String(S.last || "").slice(0, 4)}, each year with only the years before it:`, `Nobody can know what happens next week: even the lowest and the highest score only give ${span}. We checked them on 2020–${String(S.last || "").slice(0, 4)}; for each year we used only what the years before it had shown:`)}
+        <table class="small rec-t"><thead><tr><th class="num">${L("Predicted", "We would have said")}</th><th class="num">${L("Observed", "What came true")}</th><th class="num">${L("Cases", "Cases")}</th></tr></thead><tbody>${(C.said || []).map(([p, q, k]) => `<tr><td class="num">${pct(p, 1)}</td><td class="num">${pct(q, 1)}</td><td class="num">${k.toLocaleString("en-US")}</td></tr>`).join("")}</tbody></table>
+        ${L.p(`${pct(C.inside, 0)} of those cases ended inside the 80% range. Counted before costs, without target or stop, on ${C.n.toLocaleString("en-US")} cases since ${String(C.first).slice(0, 4)}; the effect of the score is shrunk by its own uncertainty. The percentages for and against are average effects on the next 5 trading days. Delisted companies are missing, so real chances are probably a little lower.`, `${pct(C.inside, 0)} of those cases ended inside the "8 out of 10" range. We counted ${C.n.toLocaleString("en-US")} past cases since ${String(C.first).slice(0, 4)}, before costs and without a target or a stop. The small percentages above say how much each point added to or took from the next 5 trading days on average. Companies that have left the stock market since are missing, so the real chances are probably a little lower.`)}</details></div>`;
+  }
+  function cardHTML(g, row, r) {
     const QG = window.QUICKGRADE, M = window.METRICS, c = r.currency, p = g.plan, f = row.f, od = row.od, ev = row.ev, nw = row.nw, D = (s, f) => L.days(L.dual(s, f)), fund = !!r.is_etf;
     const lv = (x) => (x === p.entry || x === p.close ? M.price(r, x) : QG.show(r, x)), P = (x) => `${esc(c)} ${lv(x)}`, up1 = p.t1 / p.entry - 1, up2 = p.target / p.entry - 1, dnS = p.stop / p.entry - 1;
     const bar = (v, m) => `<span class="qt-bar"><span style="width:${Math.round(100 * Math.max(0, Math.min(1, v / m)))}%"></span></span>`;
@@ -414,6 +455,7 @@
     return `<div class="card qt"><h2>⚡ ${L("Quick-trade check: up to 5 trading days", "Quick-trade check: a good moment to buy it for up to a week (5 trading days)?")}</h2>
       <p><span class="pill ${pill}" style="font-size:13px">${esc(g.label)}</span> <b style="font-size:18px">${g.score}/100</b> <span class="small">${headline(g, S, r.market, row)}</span></p>
       <p class="notice small warn-t" id="qt-below" hidden></p>
+      ${riseHTML(g, r, row)}
       ${checksHTML(g, r, row)}
       ${twoQuestions(g, row, r.scorecard)}
       ${g.score >= 60 ? recordPanel(r.market) : ""}
@@ -427,16 +469,15 @@
         ${tile(L("P(target before stop)", "Chance to get there before the stop"), `${pc(od.p1)} / ${pc(od.pt)}`, L("first target / second target", "lower target / higher target"))}
         ${tile(L("Stop-loss", "Sell to limit the loss at (stop)"), P(p.stop), L(`${pct(dnS, 1, true)}; hit first in ${pc(od.ps)} of cases`, `${pct(dnS, 1, true)}; it is hit first in ${pc(od.ps)} of cases`))}
         ${tile(L("Reward-to-risk", "Possible gain for each 1 risked"), `${p.rr.toFixed(2)} : 1`, L(`second target (reached in ${pc(od.pt)}); net of costs ${rrNet.toFixed(2)} : 1`, `if it gets to the higher target (chance ${pc(od.pt)}); after costs ${rrNet.toFixed(2)} : 1`))}
-        ${tile(L("Expected value, net", "Average result after costs"), pct(g.net, 2, true), L(`${sure}% confidence that it is above zero`, `we are ${sure}% sure it is above zero`))}
+        ${tile(L("Expected value, gross", "Average result of this trade"), pct(ev.g, 2, true), L(`${pct(g.net, 2, true)} net of the usual ${pct(g.cost.roundTrip, 2)} costs; ${g.seasonal ? `${pct(g.usual, 2, true)} with an ordinary week's market average, so ` : ""}${sure}% confidence that it is above zero`, `after the usual costs of ${pct(g.cost.roundTrip, 2)}: ${pct(g.net, 2, true)}${g.seasonal ? `, but in an ordinary week it would be ${pct(g.usual, 2, true)}. So we are` : ", and we are"} ${sure}% sure that it is above zero`))}
         ${tile(L("P(+8% or more)", "Chance of a sharp rise (8% or more)"), pc(od.up), L(`at some point within 5 trading days; P(−8% or more): ${pc(od.dn)}`, `at some point within 5 trading days; a fall of 8% or more: ${pc(od.dn)}`))}
       </div>
       ${L.p("The targets mark how far the price typically moves; they are not a prediction that it will get there. The average of all endings is the expected value, which is much smaller.", "The target range shows how far the price typically moves. It is not a promise that it gets there: many trades never do. That is why the average result is much smaller than the rise to the target.", "small muted")}
-      ${L.p(`<b>Break-even:</b> buying and selling costs ${pct(g.cost.roundTrip, 2)}, so the price must rise by that much before the trade earns anything. The typical daily range, low to high, is ${pct(f.atrp, 1)} (ATR).`, `<b>Before you earn anything:</b> the price must rise ${pct(g.cost.roundTrip, 2)}, because that is what buying and selling costs. On a typical day its lowest and its highest price are about ${pct(f.atrp, 1)} apart.`, "small")}
+      ${costHTML(g, f)}
       ${yearendHTML(g, row, r.market)}
       ${exBits(row, r).map(([a, b]) => `<p class="notice small">${L(a, b)}</p>`).join("")}
       ${g.label === "Buy" ? L.p(`<b>Invalidation:</b> a close below ${P(p.stop)}, new bad company news, or no progress within 5 trading days.`, `<b>What would prove it wrong:</b> a closing price below ${P(p.stop)}, new bad news from the company, or no progress within 5 trading days.`, "small")
         : `<p class="small" style="margin-bottom:4px"><b>${L("Conditions still missing for a Buy", "What is still missing for a Buy")}</b></p><ul class="small">${g.hard.concat(g.gates).map((t) => `<li>${D(t)}</li>`).join("") || `<li>${L("a higher score (70 or more)", "a higher score (70 or more)")}</li>`}</ul>`}
-      ${g0 !== g ? L.p(`Uses your own trading costs; at the site's default costs it scores ${g0.score}/100 (${esc(g0.label)}), as on the Quick trades page.`, `This uses your own trading costs; with the site's usual costs it scores ${g0.score}/100 (${esc(g0.label)}), as on the Quick trades page.`, "small muted") : ""}
       <details><summary>${L("Trade plan", "The trade it would be")}</summary>
       <ol class="small">
         ${nowOn ? L.li(`<b>Entry:</b> ${now.ses === "lunch" ? "when trading resumes at 13:00" : "now"}, near ${P(p.entry)} (the trade of ${tr0} ${zone}); check the current quote first; no trade below the stop or above the second target.`, `<b>Buy</b> ${now.ses === "lunch" ? "when trading starts again at 13:00" : "now"}, near ${P(p.entry)} (the price of ${tr0} ${zone}). Look at the current price in your broker's app first. Don't buy if it is already below the stop or above the higher target.`)
@@ -519,7 +560,7 @@
   const now = (r) => (HEAD && HEAD.id === r.id ? { label: HEAD.g.label, score: HEAD.g.score, net: HEAD.g.net } : null);      // null until the card has been drawn
   async function render(el, r) {
     if (!el || !window.QUICKGRADE || !r || r.is_etf === undefined) return;
-    const QG = window.QUICKGRADE, FE = window.FEES, title = `<h2>⚡ ${L("Quick-trade check", "Quick-trade check")}</h2>`;
+    const QG = window.QUICKGRADE, title = `<h2>⚡ ${L("Quick-trade check", "Quick-trade check")}</h2>`;
     el.innerHTML = `<div class="card">${title}<p class="small muted">${L("Computing…", "Working it out…")}</p></div>`;
     let G = await grades(r.market, false, r.id);
     const when = (row) => { const O = LS.state(r.market), t = O.d && O.upd ? LS.hm(LS.minuteOf(O.upd, r.market)) + " " + window.LIVE.CITY[r.market] : "", lv = O.d && row.lv;
@@ -531,14 +572,10 @@
       const none = () => { const q = document.getElementById("qt-ring"); if (q) q.innerHTML = `<div class="muted small">${L(...(G ? ["Quick-trade score: not available for this security", "Quick-trade score: not available for this one yet"] : ["Quick-trade score: data unavailable", "Quick-trade score: data unavailable right now"]))}</div>`; };
       if (!G) { none(); el.innerHTML = `<div class="card">${title}${window.PAGECORE.gone("Quick-trade score", "The quick-trade score")}</div>`; return true; }      // the file failed: that says nothing about the share
       if (!row || !row.plan || !row.f) { none(); el.innerHTML = `<div class="card">${title}<p class="small muted">${L("Insufficient price history for this security.", "Not enough price history for this one yet.")}</p></div>`; return true; }
-      const user = FE && !FE.isDefault(r, FE.get(r)) ? FE.get(r) : null;
-      let g0 = null, g = null;
-      try {
-        g0 = priced(row);
-        g = user ? priced(row, QG.costs(r, { exchange: user.exchange, brokerage: user.brokerage, minComm: user.minComm, value: FE.tradeValue(r, user) })) : g0;
-      } catch (e) { g = null; }
+      let g = null;
+      try { g = priced(row); g.own = own(row, r); } catch (e) { g = null; }
       if (!g) { none(); el.innerHTML = `<div class="card">${title}<p class="small muted">${L("Insufficient data for this security.", "Not enough data for this one yet.")}</p></div>`; return true; }
-      el.innerHTML = cardHTML(g, g0, row, r);
+      el.innerHTML = cardHTML(g, row, r);
       // a trade before the opening or after the close may already be below the stop: then the plan no longer holds
       const LV = window.LIVE, below = el.querySelector("#qt-below");
       if (LV && LV.quote && below) LV.quote(r).then((q) => {
@@ -558,9 +595,9 @@
         const rs = g.label === "Buy" ? ["all Buy conditions met", "every Buy condition is met"] : L.split(L.days(g.hard[0] || g.gates[0] || "")), hd = `${esc(g.label)}: ${g.score}/100`;
         if (ans) ans.innerHTML = rs[0] ? L(`${hd} — ${esc(rs[0])}`, `${hd} — ${esc(rs[1])}`) : hd;
         const why = rowEl.querySelector(".muted"), p = g.plan, od = row.od, v = (x) => esc(QG.show(r, x)), up = [p.t1, p.target].map((x) => pct(x / p.entry - 1, 1, true)), link = `<a href="#qt-card">${L("Quick-trade check", "Quick-trade check")}</a>`;
-        const [ka, kb] = L.split(QG.SETUP[row.kind] || QG.SETUP.none).map(esc);
-        if (why) why.innerHTML = L(`Set-up: ${ka}. Target range ${v(p.t1)}–${v(p.target)} (${up[0]} to ${up[1]}) within 5 trading days, reached before the stop with a probability of ${pct(od.p1, 0)} / ${pct(od.pt, 0)}; stop-loss ${v(p.stop)} (${pct(p.stop / p.entry - 1, 1, true)}). Expected value after costs: ${pct(g.net, 2, true)}. Details: ${link}.`,
-          `What is happening now: ${kb}. It could rise to ${v(p.t1)}–${v(p.target)} (${up[0]} to ${up[1]}) within 5 trading days; the chance of getting there before the stop is ${pct(od.p1, 0)} for the lower price and ${pct(od.pt, 0)} for the higher one. Sell at ${v(p.stop)} (${pct(p.stop / p.entry - 1, 1, true)}) to limit the loss. Average result after costs: ${pct(g.net, 2, true)}. Details: ${link}.`);
+        const [ka, kb] = L.split(QG.SETUP[row.kind] || QG.SETUP.none).map(esc), uv = QG.moveOf(past(r.market), r, row);
+        if (why) why.innerHTML = L(`Set-up: ${ka}. Target range ${v(p.t1)}–${v(p.target)} (${up[0]} to ${up[1]}) within 5 trading days, reached before the stop with a probability of ${pct(od.p1, 0)} / ${pct(od.pt, 0)}; stop-loss ${v(p.stop)} (${pct(p.stop / p.entry - 1, 1, true)}).${uv ? ` P(higher after 5 trading days): ${ofHundred(uv.up)}%.` : ""} Details: ${link}.`,
+          `What is happening now: ${kb}. It could rise to ${v(p.t1)}–${v(p.target)} (${up[0]} to ${up[1]}) within 5 trading days; the chance of getting there before the stop is ${pct(od.p1, 0)} for the lower price and ${pct(od.pt, 0)} for the higher one. Sell at ${v(p.stop)} (${pct(p.stop / p.entry - 1, 1, true)}) to limit the loss.${uv ? ` Out of 100 past ones with such a score, about ${ofHundred(uv.up)} ended higher after a week.` : ""} Details: ${link}.`);
       }
       };
       HEAD = { id: r.id, fill, g }; fill();
@@ -595,11 +632,11 @@
       G = GRADES = (await LS.load([r.market], true, r.id)) || GRADES;
       if (document.body.contains(el)) again();
     });
-    // the reader's trading costs (Short-term outlook) change the score: redraw
+    // the reader's trading costs (Short-term outlook) change the cost line and the size, not the score: redraw
     if (el._qtFees) document.removeEventListener("fees:change", el._qtFees);
     el._qtFees = (e) => { if (!e.detail || e.detail.market === r.market) { if (!document.body.contains(el)) document.removeEventListener("fees:change", el._qtFees); else again(); } };
     document.addEventListener("fees:change", el._qtFees);
   }
 
-  window.QTUI = { exBits, render, row, now, account, priced, grades, lowBits, lowMark, methodHTML, day, LABEL, warnOf, headline, recordPanel, peoplePanel, checks, twoQuestions, yearendHTML, sizeText };
+  window.QTUI = { exBits, render, row, now, account, priced, grades, lowBits, lowMark, methodHTML, day, LABEL, warnOf, headline, recordPanel, peoplePanel, checks, twoQuestions, yearendHTML, sizeText, riseHTML, costHTML, own };
 })();

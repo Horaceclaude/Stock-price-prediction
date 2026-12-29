@@ -87,7 +87,7 @@
     const place = name === "US" ? "the US" : name;
     const more = few ? J(`too few past trades with 60 to 69 points in ${name} to judge them`, `too few past trades with 60 to 69 points in ${name} to know what they are worth`)
       : J(`past ${name} trades that scored 60 to 69 returned ${pct(b.net, 2, true)} on average after costs (${n.toLocaleString("en-US")} trades, ${y}, held-out years); Watch here means one of the better scores, not an expected profit`,
-        `past ${name} trades with 60 to 69 points ${flat ? "made nothing" : `lost ${pct(-b.net, 2)}`} on average after costs (${n.toLocaleString("en-US")} trades, ${y}). Watch here means one of the better scores, not that it will make money`);
+        `past ${name} trades with 60 to 69 points ${flat ? "made nothing" : `ended at ${pct(b.net, 2, true)}`} on average after costs (${n.toLocaleString("en-US")} trades, ${y})${b.net_t > -SURE_T ? ", too close to zero to call it a loss or a gain" : ""}. Watch here means one of the better scores, not that it will make money`);
     return [`${few ? "too few past trades" : "not proven"} in ${place}`, more];
   }
 
@@ -629,6 +629,25 @@
              safety: safetyPart({ x, down: od.down, due, known, usd }), rank, rs, beta: ctx.beta, asOf: r.price_date };
   }
 
+  // ------------------------------------------------------------------ can it rise or drop? (moves() of scripts/research/quick_stats.py)
+  // How often did stocks (or funds) with such a score end higher 5 trading days later, before costs, and how far away did they end?
+  // S: the market's record (quick_stats.json); score: as shown; atrp: a typical day's move ÷ price; hard: what makes it untradable, if anything
+  // -> { up: the chance that it ends higher, se: its standard error, avg: the same for the average one, lo, hi: 8 of 10 past cases ended
+  //      between these changes, lean: -2 to 2, 0 where the chance can't be told from 50% }, or null: not measured for such a security
+  const LEAN_T = 2, LEAN_FAR = 0.05;
+  function move(S, fund, score, atrp, hard) {
+    const M = ((S || {}).moves || {})[fund ? "fund" : "stock"];
+    if (!M || !(M.at || []).length || !isNum(score) || !(atrp > 0) || (hard || []).length) return null;
+    // between two groups on a straight line; from 70 on the value of the Buys, and nothing below 70 borrows from them (at_score of the script)
+    const X = M.at, n = X.length, low = X.filter((a) => a < BUY).length;
+    const at = (y) => { if (score >= BUY) return y[n - 1]; if (score <= X[0]) return y[0]; for (let i = 1; i < low; i++) if (score <= X[i]) return y[i - 1] + (y[i] - y[i - 1]) * (score - X[i - 1]) / (X[i] - X[i - 1]); return y[Math.max(0, low - 1)]; };
+    const up = M.up + at(M.add), se = Math.hypot(M.se, at(M.add_se)), d = up - 0.5, side = Math.abs(d) < LEAN_T * se ? 0 : Math.sign(d);
+    return { up, se, avg: M.up, lo: M.lo * atrp, hi: M.hi * atrp, lean: side * (Math.abs(d) >= LEAN_FAR ? 2 : 1), checked: M };
+  }
+  const LEAN = { "2": J("Leans up", "More likely to rise"), "1": J("Slight lean up", "A little more likely to rise"), "0": J("No lean: about even", "About even: it can go either way"),
+                 "-1": J("Slight lean down", "A little more likely to drop"), "-2": J("Leans down", "More likely to drop") };
+  const moveOf = (S, r, row) => move(S, r.is_etf, row.g, (row.f || {}).atrp, row.hard);      // the same from a row of quick_grades.json
+
   // ------------------------------------------------------------------ the score, with costs (default or the reader's)
   // c: { moment, strength, news, safety (points), gross, se, usual ([average, standard error] with an ordinary week's odds, or null),
   //      gain (curve), up, hard[], danger[], gates[], no: words this market's scores have not earned, m: the market (or not given) }
@@ -722,7 +741,7 @@
 
   const API = { grade, core, finish, fromRow, modelEvidence, facts, adjust, breakout, lowPoints, isLow, stopDist, marketNow, stateOf, beta, official, setups, setupKind, SETUP, ranUp, momentPart, strengthPart, situation, expected, tilt, odds, curveAt, newsPart,
                 resultsDue, legalDate, dateKnown, losersEdge, safetyPart, exDividend, plan, show, costs, size, monotonic, label, unearned, warning, UNPROVEN, LABELS, Phi, leftInYear, tradingDay, tradingDays, toResults, closed, iso, dayOf, hm, closeTime, part, pct, KIND, CURVE, H, K1, KT, SHARP, PEG, PARTS, NAMES, LOW, MOMENT, STRENGTH, ODDS,
-                NEWS, SAFETY, BUY, WATCH, CAP_GATE, CAP_NEWS, CAP_HARD, P_SURE, CALM, MIN_TURNOVER_USD, RANK };
+                NEWS, SAFETY, BUY, WATCH, CAP_GATE, CAP_NEWS, CAP_HARD, P_SURE, CALM, MIN_TURNOVER_USD, RANK, move, moveOf, LEAN };
   if (node) module.exports = API;
   if (root && typeof window !== "undefined") root.QUICKGRADE = API;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -328,9 +328,9 @@ button.linkish { background: none; border: 0; color: var(--accent); cursor: poin
   .qt-subs td, .qt-subs .qt-sum td { display: block; padding: 0; border: 0; } .qt-subs td:nth-child(3) { grid-column: 1 / -1; } .qt-subs .qt-sum { border-top: 2px solid var(--text-secondary); }
   /* the quick-trade list on a phone: two lines for each share (name, price, score; target, stop), the other numbers behind "More" */
   .slist, .slist tbody { display: block; } .slist thead { display: none; }
-  .slist tr { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 68px; grid-template-areas: "sn px sg" "tg st mo"; gap: 4px 10px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .slist tr { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 68px; grid-template-areas: "sn px sg" "ud ud mo" "tg st st"; gap: 4px 10px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--border); }
   .slist td, .slist td.num { display: none; padding: 0; border: 0; text-align: left; white-space: normal; } .slist td[colspan] { display: block; grid-column: 1 / -1; }
-  .slist td.sn { display: block; grid-area: sn; } .slist td.s-px { display: block; grid-area: px; } .slist td.sg { display: block; grid-area: sg; text-align: right; } .slist td.s-tg { display: block; grid-area: tg; } .slist td.s-st { display: block; grid-area: st; } .slist td.s-mo { display: block; grid-area: mo; text-align: right; }
+  .slist td.sn { display: block; grid-area: sn; } .slist td.s-px { display: block; grid-area: px; } .slist td.sg { display: block; grid-area: sg; text-align: right; } .slist td.s-ud { display: block; grid-area: ud; } .slist td.s-tg { display: block; grid-area: tg; } .slist td.s-st { display: block; grid-area: st; } .slist td.s-mo { display: block; grid-area: mo; text-align: right; }
   .slist tr.open .s-x { display: block; } .slist tr.open td.slow { grid-column: 1 / -1; }
   .slist .ml { display: block; font-size: 12px; color: var(--text-secondary); } .slist .sn .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .slist .slow { min-width: 0; } .slist .sx .tag { max-width: none; text-align: left; } .slist .s-mo .btn { padding: 4px 12px; font-size: 13px; }
@@ -534,3 +534,8 @@ input, select, textarea { font-size: 16px !important; }
 @media (max-width: 640px) { .rec-p { padding: 10px; } .rec-t th { font-size: 11.5px; line-height: 1.25; } .rec-sub td:first-child { padding-left: 8px; } }
 /* the live scoreboard: room for the last column on a phone */
 .sb-say { min-width: 150px; }
+/* can it rise or drop: the chance as one bar, and what speaks for each side */
+.qt-ud { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin: 10px 0; background: var(--surface-0); } .qt-ud h3 { margin: 0 0 4px; } .qt-ud .ud-top { margin: 0 0 8px; font-size: 17px; }
+.ud { display: flex; gap: 2px; max-width: 520px; margin: 0 0 10px; font-weight: 700; font-size: 14px; } .ud span { padding: 5px 10px; white-space: nowrap; color: var(--text-primary); }
+.ud-u { background: color-mix(in srgb, var(--good) 26%, var(--surface-1)); border-radius: 8px 0 0 8px; } .ud-d { background: color-mix(in srgb, var(--critical, #d03b3b) 22%, var(--surface-1)); border-radius: 0 8px 8px 0; text-align: right; }
+.ud-why ul { margin: 4px 0 0; padding-left: 18px; } .ud-why p { margin: 4px 0 0; } .r-ud { margin-top: 3px; } .r-ud > span { margin-right: 6px; } .r-ud > div { display: inline; }
