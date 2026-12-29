@@ -306,8 +306,12 @@ _ENTRY = re.compile(r"\b(?:buy|buying|add(?:ing)?|own|accumulate|get\s+in|enter|
                     r"(?P<down>below|under|at\s+or\s+below|less\s+than|(?:falls?|drops?|dips?|pulls?\s+back|pullback|gets?|goes|down|back|closer)\s+to(?:ward)?|only\s+at|wait(?:ing)?\s+for))\s+"
                     r"(?:(?:about|around|near|the)\s+)?(?:US)?\$\s?(?P<n>\d[\d,]*(?:\.\d+)?)(?:\s*(?:-|–|to)\s*\$?(?P<n2>\d[\d,]*(?:\.\d+)?))?(?!\s*(?:trillion|billion|million|tn|bn|[tbm]\b))", re.I)
 
-# between "buy" and the price: a stop, something that has happened already, "even if", or the price of something else ("if oil drops to $60") is no condition
-_ENOT = re.compile(r"\b(?:stop(?:s|-?\s?loss)?|even|after|since|despite|although|though|because|following|which|now\s+that|(?<!soon\s)as(?!\s+soon)|target(?:s|ing)?|oil|crude|brent|wti|gold|silver|copper|gas|bitcoin|btc|"
+# Between "buy" and the price these words say that it is no condition: a stop, advice to sell, a forecast, "even if", something that has happened already
+# ("after its fall to $175", but not "after it falls to $150"), or the price of something else ("if oil drops to $60")
+_ITSELF = r"(?:the\s+)?(?:it|they|§|stock|shares?|price|name)"
+_ENOT = re.compile(r"\b(?:stop(?:s|-?\s?loss)?|sell|selling|sold|exit|(?:get|getting)\s+out|bail|trim|cut|even|since|despite|although|though|because|following|which|now\s+that|target(?:s|ing)?|"
+                   r"will|could|might|may|can|going|expect(?:s|ed|ing)?|(?:it|they|stock|shares?|price|and)\s+should|oil|crude|brent|wti|gold|silver|copper|gas|bitcoin|btc|"
+                   r"(?<!soon\s)as(?!\s+soon)|after(?!\s+(?:" + _ITSELF + r"\s*$|an?\s+(?!\S*%)))|"
                    r"(?:if|when|once|until|unless|with)\s+(?!(?:the\s+)?(?:it|its|they|§|stock|shares?|price|name|we|you|i)\b|§|(?:falls?|drops?|dips?|breaks?|closes?|below|under|above|at|down)\b))", re.I)
 
 
@@ -331,7 +335,8 @@ def only_if(t: str, clause: str, p: dict) -> str:
             if fits(x):
                 return f"{op}{x:g}"
     for m in _ENTRY.finditer(t) if "§" in t and not hk else ():
-        if _ENOT.search(t[m.start():m.start("up") if m.group("up") else m.start("down")]) or re.match(r"\s*(?:as\s+(?:a|the|your|my)\s+)?stop\b", t[m.end():], re.I):
+        gap = t[m.start():m.start("up") if m.group("up") else m.start("down")]
+        if _ENOT.search(gap) or (re.search(r"\b(?:to|for\s+an?)\s*$", gap) and not re.search(r"\bwait", gap, re.I)) or (t[m.end() - 1] != "," and re.match(r"\s*(?:as\s+(?:a|the|your|my)\s+)?stop\b", t[m.end():], re.I)):
             continue
         ns = [float(x.replace(",", "")) for x in (m.group("n"), m.group("n2")) if x]
         x = min(ns) if m.group("up") else max(ns)

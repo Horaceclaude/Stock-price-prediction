@@ -140,7 +140,11 @@ def test_the_price_of_a_chinese_call_is_read_and_targets_and_stops_are_not(claus
                                      ("Buy § under $9", ""),                  # more than 4 times away: misread
                                      ("Buy § with a stop below $460", ""), ("Buy § now, stop-loss under $460", ""), ("Buy § below $480 with a stop at $450", "<=480"), ("Buy § after its fall to $475", ""),
                                      ("§ is still a buy even if it falls to $420", ""), ("Buy § if oil drops to $460", ""), ("I'd buy § if it falls to $450", "<=450"), ("Buy § once the stock closes above $510", ">=510"),
-                                     ("Buy § when it dips below $450", "<=450"), ("Add to § as soon as it drops to $450", "<=450"), ("Buy § as it drops to $495", ""), ("Buy §, which is down to $480", ""), ("Buy §, below $460 as a stop", "")])
+                                     ("Buy § when it dips below $450", "<=450"), ("Add to § as soon as it drops to $450", "<=450"), ("Buy § as it drops to $495", ""), ("Buy §, which is down to $480", ""), ("Buy §, below $460 as a stop", ""),
+                                     ("Buy § below $460, stop $450", "<=460"), ("Buy § below $460, stop-loss at $450", "<=460"), ("I would buy § after it falls to $450", "<=450"), ("Buy § after a pullback to $450", "<=450"),
+                                     ("Buy § after a 10% drop to $475", ""), ("Buy § after the drop to $475", ""), ("Buy § and sell if it falls below $460", ""), ("Buy § but get out if it drops to $450", ""),
+                                     ("Buy §, it will move above $550", ""), ("Buy §: it should break above $550", ""), ("We'd buy § should it fall to $450", "<=450"), ("Wait for § to drop to $450 before you buy", "<=450"),
+                                     ("Own § for a move above $550", ""), ("Buy § if the stock drops below $450", "<=450"), ("Buy § at or below $480", "<=480")])
 def test_the_price_of_an_english_call(t, want):
     assert X.only_if(t, "", ZH) == want
 
