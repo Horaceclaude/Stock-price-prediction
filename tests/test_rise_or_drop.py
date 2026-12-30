@@ -8,7 +8,7 @@ import re
 import numpy as np
 import pytest
 
-from tests.test_quick_grade import ROOT, STATS, call, research  # noqa: F401  (research: the fixture with the script)
+from tests.test_quick_grade import ROOT, STATS, as_if_earned, call, research  # noqa: F401  (research: the fixture with the script)
 from tests.test_site_js import NODE, js
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
@@ -119,7 +119,7 @@ def test_the_block_on_a_stocks_page(tmp_path):
 
 def test_what_the_number_has_in_it_at_the_turn_of_the_year(tmp_path):
     """the market's own New Year effect is in nobody's number; the bounce of the year's losers is in the number of a US Buy, on few days only"""
-    us, end = STATS["markets"]["US"], STATS["markets"]["US"]["kinds"]["yearend"]["oos"]
+    us, end = as_if_earned("yearend")["markets"]["US"], STATS["markets"]["US"]["kinds"]["yearend"]["oos"]       # as if this kind had its label (it lost it on December 30, 2026)
     r = {**R, "id": "US:X", "market": "US", "currency": "USD", "board_lot": 1, "price_step": .01}
     ev = {**ROW["ev"], "st": [["losers", .0088], ["market", .0027]]}
     buy, watch, usual = js("audit", {"rise": [{"r": r, "S": us, "row": {**ROW, "m": "US", "g": g, "v": v, "ev": ev, "state": st}} for g, v, st in ((77, "Buy", "yearend"), (66, "Watch", "yearend"), (66, "Watch", "normal"))]}, tmp_path)["rise"]

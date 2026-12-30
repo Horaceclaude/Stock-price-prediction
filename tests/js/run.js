@@ -222,11 +222,11 @@ if (mode === "indicators") {
   const G = require(path.join(__dirname, "../../scripts/live_grades.js"));
   out = d.calls.map((c) => G[c.fn](...c.args));
 } else if (mode === "liveday") {
-  // the updates of one trading day: { dir, market, steps: [{ now, quotes, news, dir }] }; every step reads the closing data again and
+  // the updates of one trading day: { dir, market, stats, steps: [{ now, quotes, news, dir }] }; stats: other history tables than the real ones; every step reads the closing data again and
   // gets the file of the step before, as the 5-minute job does
   const A = require(path.join(__dirname, "../../scripts/quick_grades.js")), G = require(path.join(__dirname, "../../scripts/live_grades.js"));
   let old = null;
-  out = d.steps.map((s) => { old = JSON.stringify(G.live(A.load(s.dir || d.dir, null, { market: d.market }), d.market, s.quotes, s.news, old && JSON.parse(old), s.now)); return JSON.parse(old); });
+  out = d.steps.map((s) => { old = JSON.stringify(G.live(A.load(s.dir || d.dir, d.stats || null, { market: d.market }), d.market, s.quotes, s.news, old && JSON.parse(old), s.now)); return JSON.parse(old); });
 } else if (mode === "livescore") {
   // the page's view of the live scores (site/livescore.js): { views: [{ G, D, ST, now, ids }] } -> per market the state, its text in both
   // wordings and its warnings; per security which row is the current one, how it changed, and what the list and the card show

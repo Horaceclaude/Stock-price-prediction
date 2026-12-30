@@ -34,6 +34,9 @@ scripts/quick_stats.json, which site/quickgrade.js turns into chances:
               target or stop, how much a score adds to it or takes away, and how far from its start the price usually ended
   kinds       a kind of moment earns the Buy label only on its own record: trades that scored 70 or more must have made money
               after costs, and not by luck (t of at least 2), in both tests. Until then its score stops at 69
+              "strict" counts every year as one case, because the trades of one year share most of their result (all year-end
+              trades are bought on the same few days). There too they must have made money, beaten the average stock and
+              gained more often than lost, each with a t of at least 2
 
 Only securities listed today are in the data (delisted ones are missing), so averages are a little too good; the effects
 are measured between stocks on the same day, which removes most of that.
@@ -149,6 +152,27 @@ def tstat(y, m, h=H):
     for q in range(1, h):
         v += 2 * (1 - q / h) * (x[q:] * x[:-q]).sum()
     return float(mu), float(mu / np.sqrt(max(v, 1e-18)) * n), n
+
+
+def by_years(N, X, z, yr):
+    """The strict count: every year is one case, however many trades it had. The trades of one year end share the same days and mostly rise or
+    fall together, so 30 days of 6 years are 6 cases, not 30. Returns the years (trades, after costs, against the day's average stock, share
+    with a gain), and for each of the last three its mean over the years and its t; for the gains the t is that of being above one half."""
+    rows = {}
+    for y in np.unique(yr[z.any(1)]):
+        q = z & (yr == y)[:, None]
+        if q.sum() >= 5:
+            rows[str(int(y))] = [int(q.sum()), round(float(N[q].mean()), 4), round(float(np.nanmean(X[q])), 4), round(float((N[q] > 0).mean()), 4)]
+    out = {"rows": rows}
+    for i, (k, zero) in enumerate((("net", 0), ("extra", 0), ("gain", .5)), 1):
+        v = np.array([r[i] for r in rows.values()])
+        out[k] = [round(float(v.mean()), 4) if len(v) else None, round(float((v.mean() - zero) / max(v.std(ddof=1) / np.sqrt(len(v)), 1e-9)), 2) if len(v) > 2 else None]
+    return out
+
+
+def proven_by_years(a, t=2):
+    """made money after costs, beat the average stock and rose more often than it fell, each beyond luck when every year counts once"""
+    return all((a.get("strict") or {}).get(k, [None, None])[1] is not None and a["strict"][k][1] >= t for k in ("net", "extra", "gain"))
 
 
 def last(a, k=5):
@@ -665,7 +689,7 @@ def record(D, R, P, test, cost):
               for i, k in enumerate(STATES) if (q := z & (st == i)).sum() >= 30} if by_year else None
         return {"label": name, "n": int(z.sum()), "days": int(z.any(1).sum()), "of_days": int(g.any(1).sum()), "years": int(len(np.unique(D["yr"][z.any(1)]))), "net": float(N[z].mean()), "net_t": t1[1] if t1[2] >= 30 else None,
                 "extra": float(np.nanmean(X[z])), "extra_t": t2[1] if t2[2] >= 30 else None, "alike": t3[0] if t3[2] >= 30 else None, "alike_t": t3[1] if t3[2] >= 30 else None, "gain": float((N[z] > 0).mean()), "said_gain": float(np.nanmean(P["win"][z])), "up8": float((D["up"][z] >= .08).mean()),
-                "said_up8": float(np.nanmean(P["big"][z])), "dn8": float((D["dn"][z] <= -.08).mean()), "said_net": float(P["net"][z].mean()), "gross": float(R[z].mean()), "by_year": yr, **({"by_state": ph} if by_year else {})}
+                "said_up8": float(np.nanmean(P["big"][z])), "dn8": float((D["dn"][z] <= -.08).mean()), "said_net": float(P["net"][z].mean()), "gross": float(R[z].mean()), "by_year": yr, **({"by_state": ph, "strict": by_years(N, X, z, D["yr"])} if by_year else {})}
     return one, g
 
 
@@ -900,7 +924,7 @@ def run(folder: Path, m: str) -> dict:
     out["kinds"], proven = {}, np.zeros(D["S"].shape, bool)
     for k, w in zip(KINDS, (loser, ~loser)):                    # each kind of moment has to earn the Buy label: in both tests, and not by luck
         a = {t: record(D, R, P, test, Z.cost)[0]("Buy", (np.floor(sc + .5) >= BUY) & w, True) for t, (sc, P, test) in tests.items()}
-        ok = all(q["n"] >= 300 and (q["net_t"] or 0) >= 2 for q in a.values())
+        ok = all(q["n"] >= 300 and (q["net_t"] or 0) >= 2 and proven_by_years(q) for q in a.values())
         out["kinds"][k], proven = {"ok": ok, **a}, proven | (w & ok)
     for t, (sc, P, test) in tests.items():
         out["test_" + t] = bands(D, R, np.where(proven, sc, np.minimum(sc, 69)), P, test, Z.cost)

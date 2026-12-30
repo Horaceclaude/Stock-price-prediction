@@ -498,7 +498,11 @@ def test_the_card_says_what_a_label_is_worth(tmp_path):
     assert "−0.20%" not in hk["pill"].split(">", 1)[1].split("<")[0] and "not proven in Hong Kong" in hk["pill"]
     assert pc(H["HK"]["60-69"]["net"]) in hk["record"] and f"{H['HK']['60-69']['n']:,}" in hk["record"] and pc(H["HK"]["all"]["net"]) in hk["record"] and pc(abs(H["HK"]["60-69"]["extra"]))[1:] in hk["record"]
     assert "+0.84%" in hk["year"] and "+0.05%" in hk["year"] and "28 of 39 years" in hk["year"]
-    assert pc(H["US"]["60-69"]["net"]) in us["record"] and pc(H["US"]["all"]["net"]) in us["record"] and "no better than the average" in us["record"] and "rose more than the average" in us["record"] and us["year"] == ""
+    assert pc(H["US"]["60-69"]["net"]) in us["record"] and pc(H["US"]["all"]["net"]) in us["record"] and ("rose more than the average" in us["record"]) == (H["US"]["Buy"]["n"] > 0) and us["year"] == ""
+    # the year-end Buys lost their label on December 30, 2026: the record of the market and the page of such a share say so, with the numbers of the strict count
+    lost = STATS["markets"]["US"]["kinds"]["yearend"]
+    assert not lost["ok"] and all(f"{100 * r[3]:.0f} of 100 in {y}" in us["record"] and f"{100 * r[3]:.0f} of 100 in {y}" in year["head"] for y, r in list(lost["oos"]["strict"]["rows"].items())[-2:])
+    assert "82" in year["head"] and "69" in year["head"] and "give no Buy" in year["head"]
     # the same label on days like today's stands apart from ordinary weeks, each with its own number of trades
     ph = H["HK"]["Watch"]["by_state"]
     assert all(pc(ph[k][2]) in hk["record"] and f"{ph[k][0]:,}" in hk["record"] for k in ("yearend", "normal")) and "lost after costs" in hk["record"] and pc(ph["fall5"][2]) not in hk["record"]
@@ -510,9 +514,44 @@ def test_the_card_says_what_a_label_is_worth(tmp_path):
     assert us["two"] == low["two"] == buy["two"] == ""
 
 
+def as_if_earned(*kinds):
+    """the real tables, but as if these kinds of US moments had earned the Buy label (since December 30, 2026 none has): with the Buy row and the
+    chance of a rise at 70 points or more that belong to it"""
+    S = json.loads(json.dumps(STATS))
+    us = S["markets"]["US"]
+    for k in kinds:
+        us["kinds"][k]["ok"] = True
+    for t in ("oos", "all"):
+        row = next(b for b in us["test_" + t] if b["label"] == "Buy")
+        row.update(us["kinds"]["yearend"][t])
+    M = us["moves"]["stock"]
+    if M["at"][-1] < 70:
+        M["at"], M["add"], M["add_se"], M["cases"] = M["at"] + [72.8], M["add"] + [.0839], M["add_se"] + [.0222], M["cases"] + [1579]
+    us["buy_ok"] = True
+    return S
+
+
 # the rules of a Buy are tested as if ordinary US moments had a reliable record; whether they have one is up to the real tables
-EARNED = json.loads(json.dumps(STATS))
-EARNED["markets"]["US"]["kinds"]["other"]["ok"] = True
+EARNED = as_if_earned("other")
+
+
+def test_a_buy_needs_a_proof_that_counts_every_year_once(tmp_path, research):
+    """December 30, 2026: the year-end Buys fell together. Their trades of one year share a few days, so 30 days of 6 years are 6 cases, not 30."""
+    yr = np.repeat(np.arange(2015, 2025), 5)
+    z = np.ones((50, 40), bool)
+    lucky = np.where(yr[:, None] < 2024, -.004, .30) + np.zeros((50, 40))                            # one great year among nine bad ones
+    steady = np.where(np.arange(40) % 10 < 7, .02, -.02)[None, :] + np.zeros((50, 40)) + (yr[:, None] % 3) * .001
+    a, b = research.by_years(lucky, lucky, z, yr), research.by_years(steady, steady, z, yr)
+    assert a["net"][0] > .02 and a["net"][1] < 2 and a["gain"] == [.1, -4.0] and not research.proven_by_years({"strict": a})
+    assert b["gain"][0] == .7 and b["net"][1] > 10 and research.proven_by_years({"strict": b}) and len(b["rows"]) == 10 and b["rows"]["2015"][0] == 200
+    assert not research.proven_by_years({}) and not research.proven_by_years({"strict": research.by_years(steady, steady, z & (yr == 2020)[:, None], yr)})      # one year proves nothing
+    # what the page says about such a kind of moment, with the real tables: every number is one of the table's
+    K = STATS["markets"]["US"]["kinds"]["yearend"]
+    say, other, earned = call(tmp_path, ("strictWhy", [K]), ("strictWhy", [STATS["markets"]["US"]["kinds"]["other"]]), ("strictWhy", [{**K, "ok": True}]))
+    assert other is None and earned is None and STATS["markets"]["US"]["buy_ok"] is False
+    g, late = [r[3] for r in K["all"]["strict"]["rows"].values()], list(K["oos"]["strict"]["rows"].items())[-2:]
+    assert f"between {math.floor(100 * min(g) + .5)} and {math.floor(100 * max(g) + .5)} of 100" in say[1] and all(f"{math.floor(100 * r[3] + .5)} of 100 in {y}" in say[1] for y, r in late)
+    assert f"t {K['all']['strict']['gain'][1]:.1f}, 2 is required" in say[0]
 
 
 def buyable(mk="US", **kw):
@@ -797,7 +836,13 @@ def test_history_tables_are_complete():
         # a kind of moment has the Buy label only when its scores of 70 or more made money after costs in both tests, and not by luck
         assert set(S["kinds"]) == {"yearend", "other"} and S["buy_ok"] == any(k["ok"] for k in S["kinds"].values()), m
         for k in S["kinds"].values():
-            assert k["ok"] == all(q["n"] >= 300 and q["net"] > 0 and (q["net_t"] or 0) >= 2 for q in (k["oos"], k["all"])), m
+            strict = [q["strict"][z][1] or 0 for q in (k["oos"], k["all"]) if q["n"] for z in ("net", "extra", "gain")]                   # every year is one case
+            assert k["ok"] == (all(q["n"] >= 300 and q["net"] > 0 and (q["net_t"] or 0) >= 2 for q in (k["oos"], k["all"])) and min(strict) >= 2), m
+            for q in (k["oos"], k["all"]):
+                if q["n"]:
+                    rows = {y: r for y, r in q["strict"]["rows"].items()}
+                    assert all(q["by_year"][y][:2] == r[:2] for y, r in rows.items()) and set(q["by_year"]) - set(rows) == {y for y, r in q["by_year"].items() if r[0] < 5}, m
+                    assert q["strict"]["gain"][0] == pytest.approx(np.mean([r[3] for r in rows.values()]), abs=2e-4), m
         for t in ("oos", "all"):                                     # the Buys of the tables are those of the kinds that earned it
             assert next(q for q in S["test_" + t] if q["label"] == "Buy")["n"] == sum(k[t]["n"] for k in S["kinds"].values() if k["ok"]), m
         assert set(S["base"]) == {"normal", "fall3", "fall5", "yearend", "yearend_raw"}
@@ -812,7 +857,7 @@ def test_history_tables_are_complete():
         for k in ("all", "dip", "dip_weak", "fell5", "rsi30", "band", "break", "break3", "year_high", "winners", "jumped8", "good", "bad", "due"):
             q = S["tested"][k]["all"]
             assert q["n"] >= 300 and all(len(q[z]) == 2 for z in ("net", "extra")) and (k == "all" or len(q["alike"]) == 2), (m, k)
-    assert STATS["markets"]["US"]["buy_ok"] and not STATS["markets"]["HK"]["buy_ok"] and STATS["calm"] == .6
+    assert not STATS["markets"]["US"]["buy_ok"] and not STATS["markets"]["HK"]["buy_ok"] and STATS["calm"] == .6
     late, every = (STATS["markets"]["US"]["tested"][k]["all"] for k in ("loser_up", "loser"))
     assert 300 <= late["n"] < every["n"] and late["net"][0] < every["net"][0]                  # the year's losers that had already run up did worse
     L = STATS["markets"]["US"]["losers"]
@@ -968,8 +1013,8 @@ def test_the_reality_check_and_the_five_checks_say_what_was_measured(tmp_path):
     assert hk["checks"][0][0] is False and "Watch, not Buy" in hk["checks"][0][2] and "about 20% of the money in a year" in hk["checks"][4][2] and avoid["checks"] == []
     for m, c in (("US", calm), ("HK", hk)):
         q = {r["k"]: r for r in M[m]["people"]["rows"]}
-        assert f"{pc(q['list5']['lost'])} in 100 people lost money" in c["people"] and all(f"{pc(r['lost'])}%" in c["people"] for k, r in q.items() if m == "US" or not k.startswith("buy")), m
-    assert "Waits for a Buy" in hk["people"] and "Waits for a Buy" not in calm["people"] and "about 20% of the money you trade with is gone" in hk["people"] and "Costs are small in the US" in calm["people"]
+        assert f"{pc(q['list5']['lost'])} in 100 people lost money" in c["people"] and all(f"{pc(r['lost'])}%" in c["people"] for k, r in q.items() if M[m]["buy_ok"] or not k.startswith("buy")), m
+    assert "Waits for a Buy" in hk["people"] and ("Waits for a Buy" in calm["people"]) == (not M["US"]["buy_ok"]) and "about 20% of the money you trade with is gone" in hk["people"] and "Costs are small in the US" in calm["people"]
 
 
 def test_model_rank_is_reported_by_its_own_test(tmp_path):

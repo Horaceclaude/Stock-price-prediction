@@ -40,7 +40,7 @@ still are, and no other score changed. In the past prices (2017 to 2026, 3.05 mi
 more points made money after costs in the held-out years, on at least 300 trades, and also beat the average stock of the same days clearly (t of 2 or more).
 **Watch** is used in every market. Where trades of 60 to 69 points made no money after costs in those years, the page says **"not proven"** once: in the
 table "Past results" above the list and on each stock's page. The number is the average of a whole market, so it never stands in a stock's row (the owner's choice of December 28, 2026). There, Watch means one of the better scores of its market, not an expected profit. (From December 24 to 28, 2026 such scores said
-"No tested gain after costs" instead of Watch; the owner chose Watch again on December 28.) Hong Kong has not earned Buy; the US has, but only for the year's losers in the last 5 trading days of the year. The rule reads the tables
+"No tested gain after costs" instead of Watch; the owner chose Watch again on December 28.) Neither market has earned Buy at present: Hong Kong never did, and the US lost it on December 30, 2026 (see "One year is one case" below). The rule reads the tables
 below by itself (`unearned` and `warning` in `site/quickgrade.js`), so the word Buy and the note come or go when the test is repeated. A higher score can never carry a worse label
 (the build stops if it would). "Avoid" means *no quick trade now*; it says nothing about keeping a stock for years. The page also
 shows the place in its market (for example "US no. 1 of 584"), as most ranking sites do; the place is not part of the label.
@@ -54,8 +54,8 @@ shows the place in its market (for example "US no. 1 of 584"), as most ranking s
   takeover offer; the official
   news could not be read; the share goes ex-dividend on the next trading day and the amount is not announced yet; **this kind of
   moment has not earned the label**: trades of 70 or more points of the same kind (the year's losers around New Year, or all other
-  moments) must have made money after costs, and reliably (t of 2 or more), in both tests below. In the US only the year's losers pass,
-  so outside the last 5 trading days of the year there is no US Buy for now; Hong Kong fails, so Hong Kong has no Buy label at all.
+  moments) must have made money after costs, and reliably (t of 2 or more), in both tests below, and must also pass the strict count, in which every year is one
+  case. No kind of moment passes for now, so there is no Buy label in either market.
 - **59 at most (so Avoid)** when the key-word rules found bad news about the company (such as an investigation, a recall or a
   break-in) in the last 5 trading days **and** the price confirms it (rule 3 under "News points"). The history tests contain no news
   articles, so this limit is a judgment, not a measured rule.
@@ -221,12 +221,39 @@ observation and allow for overlapping weeks; from about 2 on, luck is an unlikel
 
 | kind | years | trades | after costs | extra | alike | ended with a gain | label on |
 |---|---|---|---|---|---|---|---|
-| United States: the year's losers, last 5 trading days of the year | 2020-2026, held-out | 1,579 on 30 days | +1.63% (4.7) | +0.98% (4.3) | +0.77% (3.4) | 64% | yes |
-| United States: the year's losers, last 5 trading days of the year | all years | 2,002 on 54 days | +1.75% (4.0) | +1.04% (4.8) | +0.84% (4.4) | 64% | yes |
+| United States: the year's losers, last 5 trading days of the year | 2020-2026, held-out | 1,579 on 30 days | +1.63% (4.7) | +0.98% (4.3) | +0.77% (3.4) | 64% | no (until Dec 30, 2026: yes) |
+| United States: the year's losers, last 5 trading days of the year | all years | 2,002 on 54 days | +1.75% (4.0) | +1.04% (4.8) | +0.84% (4.4) | 64% | no (until Dec 30, 2026: yes) |
 | United States: all other moments (nearly all of them short dips in strong stocks) | 2020-2026, held-out | 2,176 on 519 days | +0.53% (1.8) | +0.37% (1.8) | +0.20% (1.4) | 50% | no |
 | United States: all other moments (nearly all of them short dips in strong stocks) | all years | 6,355 on 1,582 days | +0.46% (2.8) | +0.34% (3.1) | +0.26% (3.1) | 50% | no |
 | Hong Kong: all other moments (nearly all of them short dips in strong stocks) | 2020-2026, held-out | 185 on 98 days | -0.65% (-0.5) | -0.11% (-0.1) | +0.09% (0.1) | 44% | no |
 | Hong Kong: all other moments (nearly all of them short dips in strong stocks) | all years | 500 on 211 days | -0.33% (-0.5) | -0.02% (-0.0) | -0.02% (-0.0) | 46% | no |
+
+**One year is one case (since December 30, 2026).** The trades of one year end are bought on the same five days and mostly rise or fall together: on 46 past
+days with 5 or more such Buys, their average moved with that of all stocks (correlation 0.84), and on 15 of the 46 fewer than half of them gained. The t-values
+above count days, so they make the proof look stronger than it is. The label now also needs a second count in which every year is one case, however many trades it had:
+the result after costs above zero, better than the average stock of the same days, and a gain more often than a loss, each with a t of 2 or more, in both tests
+(`by_years` and `proven_by_years` in `scripts/research/quick_stats.py`, `strictWhy` in `site/quickgrade.js`).
+
+| year end | trades | after costs | against the average stock | ended with a gain | held-out: after costs | held-out: gain |
+|---|---|---|---|---|---|---|
+| 2015 | 86 | -2.98% | -0.40% | 8% | – | – |
+| 2016 | 15 | +1.73% | +1.34% | 87% | – | – |
+| 2017 | 18 | +3.09% | +1.91% | 78% | – | – |
+| 2018 | 299 | +4.03% | +1.99% | 86% | – | – |
+| 2019 | 29 | -0.24% | -0.16% | 45% | – | – |
+| 2020 | 232 | +2.31% | +1.86% | 62% | +2.55% | 64% |
+| 2021 | 57 | +0.87% | +1.08% | 56% | +1.02% | 57% |
+| 2022 | 795 | +2.03% | +0.88% | 71% | +2.04% | 71% |
+| 2023 | 120 | +1.16% | +2.11% | 60% | +1.50% | 64% |
+| 2024 | 140 | +0.29% | +0.20% | 46% | +0.41% | 46% |
+| 2025 | 211 | +0.48% | +0.01% | 52% | +0.43% | 51% |
+| **average of the years (t)** | | +1.16% (2.1) | +0.98% (3.5) | 59% (1.3) | +1.32% (3.7) | 59% (2.3) |
+
+(The t of the gains is that of being above one half.) Over all years the last test fails: 1.3 instead of 2. In 2024 and 2025 these Buys were about as good as a coin toss, while the
+score had said 59%. **How this came about, openly:** the check was made because the first Buys of December 2026 fell (December 24 to 30), so the rule was changed after seeing a
+bad week. It was not tuned to that week: the live results are not in the numbers, and the reason (one year end is one case) was already written on this page as a limit.
+It can also be wrong in the other direction: on average these trades did make money, and if the bounce comes, the site will not have said Buy.
+Simple filters were tried and not used, because none was clearly better: only when the market or the share rose that day or over 5 days, without shares that fell 10% in a month.
 
 **United States** (last column: how often +8% / -8% was touched)
 
@@ -294,8 +321,8 @@ before. The rule was not bent for it: these trades are held at 69 until the reco
 
 **How to read it**
 
-- **A US Buy is now one thing only:** the year's losers in its last 5 trading days. 64% ended with a gain in the held-out years, but on only 30 days in
-  six year ends, and 2024 and 2025 were much weaker. In the hourly test of those two year ends they did worse than equally jumpy stocks.
+- **There is no US Buy for now.** From December 24 to 30, 2026 it was one thing only: the year's losers in its last 5 trading days. 64% ended with a gain in the held-out years, but on only 30 days in
+  six year ends, and 2024 and 2025 were much weaker. In the hourly test of those two year ends they did worse than equally jumpy stocks. Counted year by year the proof is not good enough.
 - **Short dips in very strong stocks**, the other US kind, made +0.53% a trade in the held-out years (t 1.8) and beat equally jumpy stocks by +0.20%
   (t 1.4). Both can be luck. They lost money in 2022, and in 2020, 2023 and 2024 no trade of this kind reached 70 points with 95% confidence.
 - **Below 70 the US score hardly sorts.** Watch did only slightly better than the average stock (+0.06% on the same days, t 1.1).
@@ -343,7 +370,7 @@ the close of the 5th trading day after; `scripts/research/midday.py`):
 | 15:30 | 1,149 | +0.56% (1.7) | 82% | 98.5% | 0.62 |
 | 16:00 | 1,135 | +0.81% (2.3) | 92% | 99.5% | 0.18 |
 
-- These are all trades of 70 points or more. Since December 24, 2026 only the US year's losers in its last 5 trading days carry the Buy label; the
+- These are all trades of 70 points or more. From December 24 to 30, 2026 only the US year's losers in its last 5 trading days carried the Buy label, since then none does; the
   others are held at 69 (see "Limits on the score").
 - In the US, buying during the day did at least as well as buying after the close; the difference is within chance. In Hong Kong neither made
   money, so there is no Buy label during the day either.
@@ -371,7 +398,7 @@ open and looked at again at the close of the 5th trading day, before costs and w
   uncertainty, and a higher score never gets a lower number. Between two groups we read it on a straight line. From 70 points on it is the number of the Buys; a name
   held at 69 never borrows from them.
 - Said and came true, in unseen years. Hong Kong stocks: 44.8 > 44.3, 45.9 > 45.4, 46.5 > 46.2, 47.0 > 47.5, 47.6 > 46.4, 49.1 > 50.3. US stocks: 51.9 > 51.4, 53.0 > 52.8, 53.5 > 52.7, 53.7 > 53.2, 54.1 > 53.0, 55.0 > 53.2. The US numbers were a little too high in all six groups (by 0.2 to 1.8 points). The funds are rougher, most of all the few in Hong Kong.
-- The number of the US Buys is the least certain. It is the average of ordinary weeks (53.1) plus 8.4 points, measured on 1,579 cases on 30 days in 6 years, all of them the year's losers in its last
+- The number of the US Buys was the least certain (since December 30, 2026 there are none, and such names show the 54 of 100 that belongs to scores of 60 to 69). It is the average of ordinary weeks (53.1) plus 8.4 points, measured on 1,579 cases on 30 days in 6 years, all of them the year's losers in its last
   5 trading days. Of those cases about 68 of 100 really ended higher; the number is lower because the market's own New Year effect is left out and the rest is shrunk. They are too few for a group of
   their own in the check above, so the 61 itself is not checked. The card says so.
 - How far: 8 out of 10 cases ended between -1.74 and +1.79 typical days (Hong Kong stocks) and -1.84 and +1.95 (US stocks); in unseen years 79 to 80% ended inside.

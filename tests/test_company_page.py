@@ -56,6 +56,34 @@ def test_a_value_nobody_believes_gets_the_points_of_an_unknown_value(record):
     assert f"MAX_VALUE_TO_PRICE = {SC.MAX_VALUE_TO_PRICE:g};" in (ROOT / "site/metrics.js").read_text()      # one limit for the page and the engine
 
 
+def test_the_points_for_being_cheap_fade_out_between_2_and_3_times_the_price(record, tmp_path):
+    def rec(k, key="fair_value"):
+        r = copy.deepcopy(record)
+        r[key] = dict(r["fair_value"], value=r["price"] * k, upside=k - 1, upside_vs_market=k - 1)
+        r["scorecard"] = SC.scorecard(r, {}, key)
+        return r
+    for key in ("fair_value", "fair_value_growth"):
+        got = {k: rec(k, key)["scorecard"] for k in (1.9, 2.0, 2.25, 2.5, 2.75, 2.99, 3.0, 3.01, 6.0)}
+        val = {k: sc["sections"][0] for k, sc in got.items()}
+        assert "before" not in val[1.9] and "before" not in val[2.0] and val[2.0]["score"] > 10                       # nothing changes up to 2 times
+        for k, left in ((2.25, .75), (2.5, .5), (2.75, .25), (2.99, .01), (3.0, 0)):
+            q = val[k]
+            assert abs(q["score"] - (10 + (q["before"] - 10) * left)) < .011 and abs(q["belief"] - left) < 1e-6
+        assert val[3.0]["score"] == val[3.01]["score"] == val[6.0]["score"] == 10 and abs(got[2.99]["score"] - got[3.01]["score"]) <= .2      # no step any more
+        assert all(sc["sections"][1:] == got[1.9]["sections"][1:] for sc in got.values())                             # the rest of the score isn't touched
+    # it only takes points away: a dear or doubtful one below the neutral half keeps its points
+    r = rec(2.5)
+    r["equations"].pop("39", None)
+    r["signals"]["percentiles"]["ep"] = 0.0
+    r["fair_value"]["upside_vs_market"] = -0.6
+    low = SC.scorecard(r, {})["sections"][0]
+    assert low["score"] < 10 and "before" not in low
+    assert SC.value_belief(None, 1.0) == SC.value_belief(5.0, None) == 1.0
+    # the page says how many points it took, and why
+    soft, fine = js({"records": [rec(2.5), rec(1.9)]}, tmp_path)["soft"]
+    assert "2.5 times the price" in soft[1] and "instead of" in soft[1] and "phase out linearly" in soft[0] and fine is None
+
+
 def test_a_value_nobody_believes_gets_no_stars_and_no_margin_of_safety(record, tmp_path):
     def rec(k, new=False):
         r = copy.deepcopy(record)

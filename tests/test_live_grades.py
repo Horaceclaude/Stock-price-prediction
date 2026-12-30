@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pytest
 
-from tests.test_quick_grade import day, iso, path, stock
+from tests.test_quick_grade import as_if_earned, day, iso, path, stock
 from tests.test_site_js import NODE, js
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="Node.js not installed")
@@ -81,10 +81,14 @@ def news(now, rows=None, ago=0):
     return {"read_utc": dt.datetime.fromtimestamp(now - ago, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "ok": True, "missed": [], "securities": rows or {}}
 
 
-def run(tmp_path, root, market, date, *steps):
-    """steps: (time, quotes, news or None) -> the grades file after each update"""
+def run(tmp_path, root, market, date, *steps, earned=False):
+    """steps: (time, quotes, news or None) -> the grades file after each update; earned: as if the year's losers had the Buy label (they lost it on
+    December 30, 2026), so that what happens to a new or a lost Buy can still be tested"""
+    stats = tmp_path / "earned.json"
+    if earned:
+        stats.write_text(json.dumps(as_if_earned("yearend")))
     out = [{"now": at(market, date, hm), "quotes": q, "news": n if n is not None else news(at(market, date, hm))} for hm, q, n in steps]
-    return js("liveday", {"dir": str(root), "market": market, "steps": out}, tmp_path)
+    return js("liveday", {"dir": str(root), "market": market, "steps": out, "stats": str(stats) if earned else None}, tmp_path)
 
 
 def plain(gates):
@@ -219,13 +223,13 @@ def test_before_trading_and_shares_nobody_traded_yet(tmp_path):
 def test_a_share_nobody_traded_yet_cannot_become_a_buy(tmp_path):
     """December 24, 2026 is the first of the year's last trading days: the year's losers can become Buys, but only at a price of today."""
     root, date = site(tmp_path, end="2026-12-23"), "2026-12-24"
-    first, = run(tmp_path, root, "US", date, ("09:35", quotes(root, "US", date, "09:35"), None))
+    first, = run(tmp_path, root, "US", date, ("09:35", quotes(root, "US", date, "09:35"), None), earned=True)
     new = [m[1] for m in first["moves"] if m[3] == "Buy"]
     assert len(new) > 3
     q = quotes(root, "US", date, "09:35")
     for i in new[:2]:
         q["q"][i][2] = at("US", "2026-12-23", "15:59")            # last traded yesterday
-    a, b = run(tmp_path, root, "US", date, ("09:35", q, None), ("09:40", quotes(root, "US", date, "09:40"), None))
+    a, b = run(tmp_path, root, "US", date, ("09:35", q, None), ("09:40", quotes(root, "US", date, "09:40"), None), earned=True)
     for i in new[:2]:
         x, y = a["rows"][i], b["rows"][i]
         assert x["lv"]["s"] == "wait" and x["g"] == x["lv"]["cl"] < 70 and x["v"] != "Buy" and i not in [m[1] for m in a["moves"]]
@@ -300,12 +304,12 @@ def test_history_new_and_lost_buys(tmp_path):
     root, date = site(tmp_path, end="2026-12-23"), "2026-12-24"
     q1, q2 = quotes(root, "US", date, "10:00"), quotes(root, "US", date, "10:05", move=.001)
     n1 = news(at("US", date, "10:00"))
-    a, = run(tmp_path, root, "US", date, ("10:00", q1, n1))
+    a, = run(tmp_path, root, "US", date, ("10:00", q1, n1), earned=True)
     new = [m for m in a["moves"] if m[3] == "Buy"]
     assert new and a["counts"]["Buy"] == len(new) and a["then"]["Buy"] == 0 and all(m[0] == 600 and m[2] != "Buy" and m[5] >= 70 for m in new)
     i = new[0][1]
     bad = {i: [{"d": date, "t": "10:01", "k": "restate", "f": "8-K", "i": "4.02", "u": "https://www.sec.gov/Archives/edgar/data/1/000000000126000009/x.htm", "seen": 1}]}
-    _, b = run(tmp_path, root, "US", date, ("10:00", q1, n1), ("10:05", q2, news(at("US", date, "10:05"), bad)))
+    _, b = run(tmp_path, root, "US", date, ("10:00", q1, n1), ("10:05", q2, news(at("US", date, "10:05"), bad)), earned=True)
     g = b["rows"][i]
     assert [605, i, "Buy", g["v"], new[0][5], g["g"]] in b["moves"] and g["g"] <= 69
     assert g["lv"]["hi"] == [[600, new[0][5]], [605, g["g"]]] and g["lv"]["pv"] == [600, new[0][5]] and len(g["lv"]["pp"]) == 5

@@ -259,11 +259,11 @@ def test_new_and_lost_buys_are_highlighted(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("buys")
     root, date = site(tmp, end="2026-12-23"), "2026-12-24"
     q1, q2 = quotes(root, "US", date, "10:00"), quotes(root, "US", date, "10:05", move=.001)
-    a, = run(tmp, root, "US", date, ("10:00", q1, None))
+    a, = run(tmp, root, "US", date, ("10:00", q1, None), earned=True)
     new = [m for m in a["moves"] if m[3] == "Buy"]
     i = new[0][1]
     bad = {i: [{"d": date, "t": "10:01", "k": "restate", "f": "8-K", "i": "4.02", "u": "https://www.sec.gov/Archives/edgar/data/1/000000000126000009/x.htm", "seen": at("US", date, "10:03")}]}
-    _, b = run(tmp, root, "US", date, ("10:00", q1, None), ("10:05", q2, news(at("US", date, "10:05"), bad)))
+    _, b = run(tmp, root, "US", date, ("10:00", q1, None), ("10:05", q2, news(at("US", date, "10:05"), bad)), earned=True)
     G = {"version": 4, "generated": "2026-12-23T21:40:00.000Z", "market": {"US": {"day": "2026-12-23"}, "HK": {"day": "2026-12-23"}}, "rows": a["rows"]}
     w = {"tmp": tmp, "G": G}
     x, y = view(w, "US", "10:01", a, [i], date=date), view(w, "US", "10:06", b, [i, new[1][1]], date=date)

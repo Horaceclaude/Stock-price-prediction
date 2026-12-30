@@ -62,5 +62,6 @@ if (d.every) {
 if (d.changes) out.changes = d.changes.map((r) => { const x = M.profitChange(r); return x && x.say; });
 if (d.tally) out.tally = recs.map((r) => global.PRO.tally(global.PRO.checks(r, r)));
 if (d.why) out.why = recs.map((r) => M.valueUnknown(r));
+out.soft = recs.map((r) => { const q = ((r.scorecard || {}).sections || [])[0]; return q && typeof q.before === "number" ? M.softWhy(r, q) : null; });
 out.notes = M.NO_VALUE;
 fs.writeFileSync(process.argv[3], JSON.stringify(out));

@@ -16,8 +16,8 @@ RUBRIC = [
     ("A. Valuation", 20, [
         ("fair_value_upside", 10, "Price vs fair value, relative to this market's typical gap: full marks when the price is below "
                                   "the value by the margin of safety for its uncertainty (Low 20%, Medium 30%, High 40%, "
-                                  "Very high 50%, Extreme 75%), none when it is that far above; a value "
-                                  "above 3 times the price is not counted (Eq 4-10, 89)"),
+                                  "Very high 50%, Extreme 75%), none when it is that far above; a value above "
+                                  "2 times the price counts less and less, and above 3 times not at all (Eq 4-10, 89)"),
         ("icc_spread", 5, "Implied cost of capital minus required return: -3% = 0, +5% = full (Eq 39)"),
         ("earnings_yield", 5, "Earnings yield, percentile within the market"),
     ]),
@@ -87,11 +87,23 @@ MARGIN_OF_SAFETY = {"Low": 0.20, "Medium": 0.30, "High": 0.40, "Very high": 0.50
 # A value of more than 3 times the price is no bargain: the formulas are then missing something the market sees (for a bank, doubts
 # about its loans). The site doesn't count it as cheap (site/metrics.js has the same limit), so it earns no value points either.
 MAX_VALUE_TO_PRICE = 3.0
+# The way there is a slope, not a step (December 30, 2026): from 2 times the price on, the value points above the neutral half shrink in a
+# straight line, until at 3 times nothing is left of them. As a step, a tiny change of the value could move the score by 10 points: Fiserv's
+# value fell from 3.14 to 2.86 times its price and its rating rose from Hold to Buy.
+FULL_VALUE_TO_PRICE = 2.0
 
 
 def value_believed(value, price) -> bool:
     """False when the fair value is too far above the price to be taken as cheap. No value at all is "unknown", not "not believed"."""
     return not (value and price and price > 0 and value > MAX_VALUE_TO_PRICE * price)
+
+
+def value_belief(value, price) -> float:
+    """How much of the value points above the neutral half counts: all of it (1) up to 2 times the price, none (0) from 3 times on, a straight
+    line in between. No value at all is "unknown", not "not believed"."""
+    if not (value and price and price > 0):
+        return 1.0
+    return _clip01((MAX_VALUE_TO_PRICE - value / price) / (MAX_VALUE_TO_PRICE - FULL_VALUE_TO_PRICE))
 
 
 def _clip01(x):
@@ -279,6 +291,7 @@ def scorecard(res: dict, market_model: dict, fv_key: str = "fair_value") -> dict
     # Eq 89 first: it sets the margin of safety for the value points and, below, the confidence
     unc = uncertainty(res, fv_key)
     s = etf_criterion_scores(res) if is_etf else criterion_scores(res, fv_key, unc["level"])
+    belief = 1.0 if is_etf else value_belief((res.get(fv_key) or res.get("fair_value") or {}).get("value"), res.get("price"))
     sections, total = [], 0.0
     for name, mx, items in (ETF_RUBRIC if is_etf else RUBRIC):
         rows, earned, avail = [], 0.0, 0.0
@@ -291,8 +304,13 @@ def scorecard(res: dict, market_model: dict, fv_key: str = "fair_value") -> dict
             else:
                 rows.append({"criterion": key, "description": desc, "max": pts, "points": None})
         sec = mx * earned / avail if avail > 0 else mx * 0.5  # missing section -> neutral half marks
-        sections.append({"section": name, "max": mx, "score": round(sec, 2), "criteria": rows,
-                         "data_available": round(avail / sum(p for _, p, _ in items), 2)})
+        out = {"section": name, "max": mx, "score": round(sec, 2), "criteria": rows,
+               "data_available": round(avail / sum(p for _, p, _ in items), 2)}
+        if belief < 1 and name == RUBRIC[0][0] and sec > mx * 0.5:
+            sec = mx * 0.5 + (sec - mx * 0.5) * belief
+            if round(sec, 2) < out["score"]:                    # the page says how many points the rule took and why
+                out.update(before=out["score"], belief=round(belief, 3), score=round(sec, 2))
+        sections.append(out)
         total += sec
     eqs = res["equations"]
     applicable = [e for e in eqs.values() if e["status"] not in ("market level", "not applicable")]

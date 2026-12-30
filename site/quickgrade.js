@@ -78,6 +78,20 @@
     if (!pays(q("Watch"))) no.push("Watch");
     return no;
   }
+  // a kind of moment whose trades made money on average, but not in a way that holds when every year counts as one case (strict, by_years in
+  // scripts/research/quick_stats.py): what failed, as part of a sentence [Pro, Plain]. null: nothing of the sort
+  function strictWhy(K) {
+    const bad = (t, k) => { const q = ((K || {})[t] || {}).strict; return !!(q && q[k] && !(q[k][1] >= SURE_T)); }, paid = (t) => { const q = (K || {})[t] || {}; return q.net > 0 && q.net_t >= SURE_T; };
+    if (!K || K.ok || !paid("oos") || !paid("all")) return null;
+    const t = ["all", "oos"].find((w) => bad(w, "gain")), of = (x) => Math.round(100 * x);
+    if (t) {
+      const q = K[t].strict, g = Object.values(q.rows).map((r) => r[3]), ys = Object.keys(q.rows), late = Object.entries(((K.oos || {}).strict || q).rows).slice(-2);
+      return [`with each year counted as one case, such trades did not reliably end with a gain more often than with a loss (${of(q.gain[0])}% gains on average over ${g.length} years since ${ys[0]}, from ${of(Math.min(...g))}% to ${of(Math.max(...g))}%; t ${q.gain[1].toFixed(1)}, 2 is required); the last two years: ${late.map(([y, r]) => `${of(r[3])}% in ${y}`).join(", ")}`,
+        `counted year by year, shares like this did not reliably rise more often than they fell. Since ${ys[0]} it was between ${of(Math.min(...g))} and ${of(Math.max(...g))} of 100, depending on the year, and in the last two years about as good as a coin toss (${late.map(([y, r]) => `${of(r[3])} of 100 in ${y}`).join(", ")})`];
+    }
+    if (["all", "oos"].some((w) => bad(w, "net") || bad(w, "extra"))) return ["with each year counted as one case, the average result of such trades is not reliably above zero and above the average stock's (t below 2)", "counted year by year, what shares like this made on average can still be luck"];
+    return null;
+  }
   // what is said about Watch in a market whose scores of 60 to 69 made no money after costs in those years: [the short words, the same with
   // its numbers], both in the two wordings; null where Watch is earned. name: the market as the page writes it. The number is the average of
   // the whole market, so it never stands in a stock's row (the owner's choice of December 28, 2026): lists show it once, in QTUI.recordPanel
@@ -621,7 +635,9 @@
     const rec = (S.kinds || {})[(o.set || {}).loser ? "yearend" : "other"];                      // the record of this kind of Buy
     if (rec && !rec.ok) {
       const q = rec.all || {}, z = rec.oos || {}, a = pct(q.net, 2, true), b = pct(z.net, 2, true), y = String(S.last || "").slice(0, 4);
-      gates.push(q.n && z.n ? J(`no Buy label for this kind of moment in this market: its scores of 70 or more returned ${a} on average after costs over all years since 2015 and ${b} in the held-out years 2020–${y}, not reliably above zero`,
+      const st = strictWhy(rec);
+      gates.push(st ? J(`no Buy label for this kind of moment in this market: ${st[0]}`, `no Buy for this kind of moment in this market for now: ${st[1]}`)
+        : q.n && z.n ? J(`no Buy label for this kind of moment in this market: its scores of 70 or more returned ${a} on average after costs over all years since 2015 and ${b} in the held-out years 2020–${y}, not reliably above zero`,
         `no Buy for this kind of moment in this market for now: its scores of 70 or more made ${a} on average after costs over all years since 2015, and ${b} in 2020–${y}, years kept out of the score's averages. That is not reliably above zero`)
         : J("no Buy label for this kind of moment in this market: too few past cases with a score of 70 or more", "no Buy for this kind of moment in this market for now: too few past cases scored 70 or more"));
     }
@@ -740,7 +756,7 @@
   }
 
   const API = { grade, core, finish, fromRow, modelEvidence, facts, adjust, breakout, lowPoints, isLow, stopDist, marketNow, stateOf, beta, official, setups, setupKind, SETUP, ranUp, momentPart, strengthPart, situation, expected, tilt, odds, curveAt, newsPart,
-                resultsDue, legalDate, dateKnown, losersEdge, safetyPart, exDividend, plan, show, costs, size, monotonic, label, unearned, warning, UNPROVEN, LABELS, Phi, leftInYear, tradingDay, tradingDays, toResults, closed, iso, dayOf, hm, closeTime, part, pct, KIND, CURVE, H, K1, KT, SHARP, PEG, PARTS, NAMES, LOW, MOMENT, STRENGTH, ODDS,
+                resultsDue, legalDate, dateKnown, losersEdge, strictWhy, safetyPart, exDividend, plan, show, costs, size, monotonic, label, unearned, warning, UNPROVEN, LABELS, Phi, leftInYear, tradingDay, tradingDays, toResults, closed, iso, dayOf, hm, closeTime, part, pct, KIND, CURVE, H, K1, KT, SHARP, PEG, PARTS, NAMES, LOW, MOMENT, STRENGTH, ODDS,
                 NEWS, SAFETY, BUY, WATCH, CAP_GATE, CAP_NEWS, CAP_HARD, P_SURE, CALM, MIN_TURNOVER_USD, RANK, move, moveOf, LEAN };
   if (node) module.exports = API;
   if (root && typeof window !== "undefined") root.QUICKGRADE = API;

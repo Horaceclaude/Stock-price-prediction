@@ -958,6 +958,7 @@
         ${window.METRICS.oldScore(r) ? L.p(...window.METRICS.oldScore(r), "small flag") : ""}
         ${sc.sections.map((s) => `<h3>${esc(s.section)} <span class="grade g-${window.SIMPLE.grade(s.score / s.max)}"><b>${window.SIMPLE.grade(s.score / s.max)}</b></span> <span class="muted small">${num(s.score, 1)} / ${s.max}${s.data_available === 0 ? L(" · nothing here could be scored, so it gets half of the points (neutral)", " · nothing here could be scored, so it gets half of the points: neither good nor bad") : s.data_available < 1 ? L(` · data for ${pct(s.data_available, 0)} of points (rescaled)`, ` · we had data for ${pct(s.data_available, 0)} of these points (the rest is scaled up)`) : ""}</span></h3>
           <div class="small muted">${window.PLAIN.both(window.PLAIN.SECTION_PLAIN[s.section])}</div>
+          ${isNum(s.before) ? `<div class="flag small">${L(...window.METRICS.softWhy(r, s))}</div>` : ""}
           <div class="bar"><span style="width:${(s.score / s.max * 100).toFixed(1)}%"></span></div>
           <table class="small" style="margin-top:6px"><tbody>${s.criteria.map((c) => {
             const q = window.METRICS.roe(r), empty = window.METRICS.ROE_POINTS.includes(c.criterion) && !q.ok && q.value !== null && isNum(c.points);      // points from a ROE that says nothing

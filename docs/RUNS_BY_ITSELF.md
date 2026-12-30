@@ -113,7 +113,7 @@ prices safer; the program would need a small change to use one.
 ## Accuracy
 
 Self-running does not mean always right. The scores are estimates from past prices and fixed rules: of the US trades with 70 points or more in 2020-2026,
-56% made money after costs: 64% of the year's losers bought in the last 5 trading days of a year (the only ones called "Buy" now), 50% of all others. The limits, and what is lost without an AI reading the news, are in `docs/QUICK_TRADE_GRADE.md`.
+56% made money after costs: 64% of the year's losers bought in the last 5 trading days of a year (called "Buy" from December 24 to 30, 2026; no longer, because counted year by year that proof is not good enough), 50% of all others. The limits, and what is lost without an AI reading the news, are in `docs/QUICK_TRADE_GRADE.md`.
 
 ## The archive of the whole Hong Kong market
 

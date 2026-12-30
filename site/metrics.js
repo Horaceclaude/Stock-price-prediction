@@ -289,6 +289,11 @@
   const notBelieved = (r) => { const v = ((r || {}).fair_value || {}).value; return isNum(v) && r.price > 0 && v > MAX_VALUE_TO_PRICE * r.price; };
   const wildWhy = (r) => [`<b>Not counted as undervalued:</b> a value more than 3 times the price usually indicates that the models omit something the market sees${r.financial ? " (for a bank, doubts about asset quality and hence book value)" : ""}`,
     `<b>We don't count this as cheap:</b> when our value is more than 3 times the price, the formulas usually miss something the market sees${r.financial ? " (for a bank, doubts about its loans, and so about what it really owns)" : ""}`];
+  // From 2 times the price on, the points for being cheap shrink step by step (value_belief in engine/pipeline/score.py). s: that section of
+  // the score, with its points before the rule
+  const softWhy = (r, s) => { const x = (r.fair_value.value / r.price).toFixed(1), n = (v) => Number(v).toFixed(1);
+    return [`Our fair value is ${x} times the price. From 2 times on, the valuation points above the neutral half (${n(s.max / 2)}) phase out linearly to zero at 3 times, because gaps this wide usually mean that the models omit something: ${n(s.before)} → ${n(s.score)} points.`,
+      `Our value is ${x} times the price. A gap this big often means the formulas miss something, so we count only part of the extra points for being cheap: ${n(s.score)} points instead of ${n(s.before)}. (From 2 times the price on, fewer and fewer count. From 3 times on, none.)`]; };
   // a score from a file made before one of these rules still holds points it shouldn't: says so, or null
   function oldScore(r) {
     if (r.old_score) return ["This score still contains points worked out with a company value that may be wrong. The next update of the data works it out again without that value.", "Some points in this score come from a company value that may be wrong. The next update of the data works the score out again without it."];
@@ -371,7 +376,7 @@
 
   const API = { pct, day, optionVol, tableTick, step, decimals, decimalsOf, snap, fmt, price, listPrice, roundToStep, apart, volYear, volFor, volOwn, volPeriod,
                 liquidity, yearFrom, median, rankText, quickGate, signalToNoise, rate, rateHTML, MIN_N, DAYS,
-                say, debtKnown, debtAsZero, DEBT, NO_VALUE, valueUnknown, valueWhy, SHORT, NO_DEBT, honest, VALUE_POINTS, ROE_POINTS, notBelieved, wildWhy, oldScore, profitChange, roe, healthTests, dividends };
+                say, debtKnown, debtAsZero, DEBT, NO_VALUE, valueUnknown, valueWhy, SHORT, NO_DEBT, honest, VALUE_POINTS, ROE_POINTS, notBelieved, wildWhy, softWhy, oldScore, profitChange, roe, healthTests, dividends };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   if (root) root.METRICS = API;
 })(typeof window !== "undefined" ? window : null);
