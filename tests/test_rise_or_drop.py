@@ -152,6 +152,12 @@ def test_a_buy_says_how_often_it_goes_wrong():
     assert "going by the past cases alone" in t and "in real life we are less sure than that" in t
 
 
+def test_an_owner_is_told_to_keep_the_stop_of_the_buying_day():
+    # the levels follow the price (Fiserv, December 30, 2026: 46.51, then 45.43 when the price came near its last low)
+    t = (ROOT / "site" / "quicktrade.js").read_text()
+    assert "Never move your stop lower because the price fell." in t and "never lower a stop because the price fell" in t
+
+
 def test_lists_show_rise_and_drop_and_costs_moved_out():
     q, t = ((ROOT / "site" / f).read_text() for f in ("quick.js", "quicktrade.js"))
     head, body = q.split('<table class="qtable slist sl-score">')[1].split("</thead>")[0], q.split('<table class="qtable slist sl-score">')[1].split("</thead>")[1].split("</tbody>")[0]

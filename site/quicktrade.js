@@ -494,6 +494,7 @@
         ${tile(L("P(+8% or more)", "Chance of a sharp rise (8% or more)"), pc(od.up), L(`at some point within 5 trading days; P(−8% or more): ${pc(od.dn)}`, `at some point within 5 trading days; a fall of 8% or more: ${pc(od.dn)}`))}
       </div>
       ${L.p("The targets mark how far the price typically moves; they are not a prediction that it will get there. The average of all endings is the expected value, which is much smaller.", "The target range shows how far the price typically moves. It is not a promise that it gets there: many trades never do. That is why the average result is much smaller than the rise to the target.", "small muted")}
+      ${L.p("<b>Already bought?</b> These levels are for an entry now and move with the price. Keep the stop, the targets and the time limit of your entry day; never lower a stop because the price fell.", "<b>Already bought it?</b> These prices are for someone who buys now, and they move with the price. Keep the stop, the targets and the last day from the day you bought. Never move your stop lower because the price fell.", "small")}
       ${costHTML(g, f)}
       ${yearendHTML(g, row, r.market)}
       ${exBits(row, r).map(([a, b]) => `<p class="notice small">${L(a, b)}</p>`).join("")}
