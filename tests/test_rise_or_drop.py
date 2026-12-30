@@ -129,6 +129,29 @@ def test_what_the_number_has_in_it_at_the_turn_of_the_year(tmp_path):
     assert "ordinary week. What" not in usual["card"] and "(not in the" not in usual["card"] and "too few for a line of their own" in buy["card"]
 
 
+def test_a_share_that_has_just_fallen_a_lot(tmp_path, research):
+    """the reader's question of December 30, 2026: Fiserv, a Buy, had lost 14% in 20 trading days, and the card had nothing to say about it"""
+    us, hk = (STATS["markets"][m]["fallen"] for m in ("US", "HK"))
+    row = lambda x: {**ROW, "f": {**(ROW.get("f") or {}), "r20": x}}         # noqa: E731
+    fell, rose, little, fund = js("audit", {"rise": [{"r": r, "row": row(x), "S": STATS["markets"]["HK"]} for r, x in ((R, -.144), (R, .2), (R, -.09), ({**R, "is_etf": True}, -.144))]}, tmp_path)["rise"]
+    assert "It fell 14% in 20 trading days." in fell["card"] and f"{hk['n']:,}" in fell["card"] and f"{100 * hk['up']:.1f}%" in fell["card"] and f"{100 * hk['same_days']:.1f}%" in fell["card"]
+    assert fell["score"] == rose["score"] and not any("It fell" in x["card"] for x in (rose, little, fund))
+    assert all(f["n"] > 100000 and abs(f["up"] - f["same_days"]) < .01 and abs(f["t"]) < 2 for f in (us, hk))        # the sentence says "about the same"
+    n, k = 600, 50
+    D = {"c": np.full((n, k), 100.), "o": np.full((n, k), 100.), "S": np.ones((n, k), bool), "yr": np.full(n, 2020), "T": np.arange(18262, 18262 + n), "r20": np.zeros((n, k))}
+    D["r20"][:, :5] = -.2
+    D["c"][:, :5] = 100 * 1.01 ** np.arange(n)[:, None]                      # made-up fallen shares that all rise, the others stand still
+    D["o"][:, :5] = D["c"][:, :5]
+    f = research.fallen(D)
+    assert f["up"] == 1 and f["same_days"] == pytest.approx(.1) and f["n"] == 5 * (n - 5)
+
+
+def test_a_buy_says_how_often_it_goes_wrong():
+    t = (ROOT / "site" / "quicktrade.js").read_text()
+    assert "such shares rise in a week, ${100 - u} don't" in t and "It is only a bet that shares which fell a lot this year bounce around New Year" in t
+    assert "going by the past cases alone" in t and "in real life we are less sure than that" in t
+
+
 def test_lists_show_rise_and_drop_and_costs_moved_out():
     q, t = ((ROOT / "site" / f).read_text() for f in ("quick.js", "quicktrade.js"))
     head, body = q.split('<table class="qtable slist sl-score">')[1].split("</thead>")[0], q.split('<table class="qtable slist sl-score">')[1].split("</thead>")[1].split("</tbody>")[0]

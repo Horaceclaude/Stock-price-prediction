@@ -790,6 +790,24 @@ def at_score(s, at, y):
     return np.where(s >= BUY, y[-1], v) if len(low) < len(at) else v
 
 
+def fallen(D):
+    """Does a fall go on? Stocks that lost 10% or more in the last 20 trading days: the share that ended higher 5 trading days later (as in moves),
+    against all stocks on the same days. t: months are the independent units."""
+    with np.errstate(all="ignore"):
+        f = lead(D["c"], H) / lead(D["o"], 1) - 1
+        z = D["S"] & (np.abs(f) < 1) & (D["yr"] >= START)[:, None]
+        q = z & (D["r20"] <= -.10)
+    y = f > 0
+    day = (y & z).sum(1) / np.maximum(z.sum(1), 1)
+    month = np.array([str(np.datetime64(int(t), "D"))[:7] for t in D["T"]])
+    d = np.where(q, y - day[:, None], 0.).sum(1)
+    m = np.array([[d[month == u].sum(), q[month == u].sum()] for u in np.unique(month)])
+    m = m[m[:, 1] >= 20]
+    v = m[:, 0] / m[:, 1]
+    return {"fall": -.10, "days": 20, "n": int(q.sum()), "first": START, "up": round(float(y[q].mean()), 4), "same_days": round(float((day[:, None] * q).sum() / q.sum()), 4),
+            "t": round(float(v.mean() / (v.std(ddof=1) / np.sqrt(len(v)))), 1)}
+
+
 def moves(D, sc, st):
     """Does it end higher or lower 5 trading days later, and how far away? Before costs, without target or stop: bought at the next open,
     looked at on the 5th day's close. sc: finished scores with the labels' limits, each year scored with what the years before it showed
@@ -891,6 +909,7 @@ def run(folder: Path, m: str) -> dict:
     out["buy_ok"] = bool(proven.any())
     sc = Z.unseen(2018)[0]
     out["moves"] = moves(D, np.where(proven, sc, np.minimum(sc, 69)), Z.st)
+    out["fallen"] = fallen(D)
     sc, P, _ = tests["all"]
     sc = np.where(proven, sc, np.minimum(sc, 69))
     out["tested"] = tested(D, R, Z.X, Z.J, Z.cost)

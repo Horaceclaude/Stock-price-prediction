@@ -386,6 +386,11 @@ models we tried: 0.065, t 6.6). In the US it hardly does (0.011, t 1.1; best mod
 its limits stay as they are. (3) How calm a stock is: the gap between the best and the worst fifth in Hong Kong fell from 3.4 to 0.6 points. (4) The time of the year: around New Year more names rose
 (Hong Kong stocks about 10 in 100 more), but that is one week or two a year, and adding it made the US numbers worse (said 57.8%, came 52.7%). The card says that this is not in the number.
 
+**A share that has just fallen a lot** (added December 30, 2026, after a reader asked why Fiserv was a Buy while it fell). Does a fall go on? `fallen()` in `scripts/research/quick_stats.py`: stocks
+that lost 10% or more in the last 20 trading days, 2015 to 2026, looked at 5 trading days later against all stocks on the same days. US: 54.7% of 187,372 cases ended higher, all stocks 54.9% (t -0.1, months as
+the independent units). Hong Kong: 48.2% of 216,566, all stocks 48.3% (t 0.2). So a fall alone says nothing about the next week, up or down. It is no part of the score; the card shows this line when the share has
+fallen 10% or more. The short answer on a stock's page now gives the chance beside a Buy, and says that a year-end Buy is only a bet on the bounce of the year's losers.
+
 **The reader's own fees** change the cost line, the break-even price and the size, and bring a warning when the trade is too expensive for that reader. They no longer change the score or the label: until
 December 29, 2026 the same stock could read 56 Avoid in one place and 69 Watch in another. The score uses the usual fees for everybody.
 

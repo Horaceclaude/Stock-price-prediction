@@ -24,6 +24,7 @@ CASES = {
     "only single kinds (Equinix)": ({"SeniorLongTermNotes": 16910, "LongTermLoansPayable": 686, "LongTermNotesAndLoans": 686, "LongTermDebtCurrent": 1299}, 18895),
     "convertible notes only (Datadog)": ({"ConvertibleLongTermNotesPayable": 983, "ConvertibleNotesPayableCurrent": 0}, 983),
     "kinds without a term (Digital Realty)": ({"LineOfCredit": 899, "SecuredDebt": 869, "SeniorNotes": 16194, "UnsecuredDebt": 440}, 18402),
+    "a zero beside single kinds (TC Energy)": ({"LongTermDebtNoncurrent": 0, "OtherLongTermDebtNoncurrent": 45247, "LongTermDebtCurrent": 1545, "OtherShortTermBorrowings": 1200}, 47992),
     "no debt": ({LTD: 0}, 0),
 }
 
@@ -31,7 +32,7 @@ CASES = {
 @pytest.mark.parametrize("name", CASES)
 def test_debt_is_put_together_from_all_its_names(name):
     t, want = CASES[name]
-    got, long = F.us_debt(t, 500, 80000)
+    got, long = F.us_debt(t, 0.04 * want, 3 * want)
     assert got == pytest.approx(want, abs=1) and long <= got + 1
 
 

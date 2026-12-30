@@ -1,4 +1,4 @@
-"""Under which names do US companies report their debt to the SEC?   python scripts/diagnose_debt.py   (needs the nightly job's cache)
+"""Under which names do US companies report their debt to the SEC, and which numbers of their statements does the website miss?   python scripts/diagnose_debt.py   (needs the nightly job's cache)
 
 Reads only the SEC files the last full update has downloaded, and asks the SEC for none of them again. One line per company:
 ticker | last year end | last quarter end | what the website counts as debt | liabilities | equity | interest paid | every debt name with its value at
@@ -56,6 +56,8 @@ def main() -> int:
         print(f"DEBT|{r['ticker']}|{d1}|{d2}|{mn(y['total_debt'])}|{mn(y['total_liabilities'])}|{mn(y['equity'])}|{mn(y.get('interest_expense'))}|"
               + " ".join(f"{k}={'-' if a is None else a}/{'-' if b is None else b}" for k, a, b in vals if a is not None or b is not None))
         print(f"YEARS|{r['ticker']}|" + " ".join(f"{str(x['period_end'].date())}={mn(x['total_debt'])}/{mn(x['long_term_debt'])}" for _, x in year.sort_values("period_end").tail(6).iterrows()))
+        two = [x for _, x in year.sort_values("period_end").tail(2).iterrows()][::-1]
+        print(f"ALL|{r['ticker']}|{ccy}|" + " ".join(f"{k}=" + "/".join("-" if pd.isna(x[k]) else f"{x[k] / (1 if k.startswith('eps') else 1e6):.4g}" for x in two) for k in F.FIELDS))
         if not y["total_debt"] >= 10 * (y["interest_expense"] if y["interest_expense"] > 0 else 0):
             big = [(k, at(taxos, k, d1, ccy)) for k in sorted({k for tx in taxos.values() for k in tx})]
             print(f"BIG|{r['ticker']}|{mn(y['total_assets'])}|" + " ".join(f"{k}={v}" for k, v in big if v is not None and abs(v) > 0.02 * y["total_assets"] / 1e6 and "FairValue" not in k))

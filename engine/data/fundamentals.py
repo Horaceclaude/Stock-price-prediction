@@ -211,12 +211,12 @@ def us_debt(t: dict, interest: float = np.nan, assets: float = np.nan) -> tuple[
             s = long
         if total is not None and (cur is None or total > 3 * s):             # the parts are incomplete (Rocket Lab's convertible notes)
             s = max(s, total)
-        if s > 0 or total is not None or not of("kinds"):
+        if long or total is not None or not any(of("kinds")):              # a zero beside a kind of long-term debt is no answer (TC Energy)
             return s, long
     elif total is not None:
         return max(total, cur or 0), whole if whole is not None else np.nan
-    # what is left is only a part of the debt when the interest paid is more than a tenth of it (Deere)
-    too_little = lambda x: np.isfinite(interest) and interest > 0.10 * x + 0.001 * (assets if np.isfinite(assets) else 0)        # noqa: E731
+    # what is left is only a part of the debt when the interest paid is more than 8% of it (Deere)
+    too_little = lambda x: np.isfinite(interest) and interest > 0.08 * x + 0.001 * (assets if np.isfinite(assets) else 0)        # noqa: E731
     for k in ("kinds", "kinds2"):
         some = [x for x in (first("group") if k == "kinds" else None, sum(set(of(k))) if of(k) else None) if x is not None]
         if some and not too_little(max(some) + (cur or 0)):

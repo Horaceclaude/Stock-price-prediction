@@ -601,7 +601,7 @@
     else if (M.valueUnknown(r)) out.push(tile("Market value and P/E", "What the whole company costs", L("not known", "not known"), M.valueWhy(r)));
     // price to earnings: the company's price over the profit of its last full year (both from its own reports)
     const f = r.financials || {}, y = (f.years || []).slice(-1)[0], fx = isNum(f.fx_to_trading) ? f.fx_to_trading : !f.currency || f.currency === r.currency ? 1 : null, ni = y && isNum(y.net_income) && fx ? y.net_income * fx : null;
-    if (whole && ni !== null) out.push(tile("P/E, last full year", "Price compared with a year's profit (P/E)", ni > 0 ? `${(r.market_cap / ni).toLocaleString(undefined, { maximumFractionDigits: 1, minimumFractionDigits: 1 })}×` : L("n/a: loss", "none: it made a loss"), `${L("year to", "year to")} ${longDay(y.year)}`));
+    if (whole && ni !== null) out.push(tile("P/E, last full year", "Price compared with a year's profit (P/E)", ni > 0 ? `${(r.market_cap / ni).toLocaleString(undefined, { maximumFractionDigits: 1, minimumFractionDigits: 1 })}×` : L("n/a: loss", "none: it made a loss"), `${L("year to", "year to")} ${longDay(y.year)}${lossSince(f, y, ni)}`));
     const dv = M.dividends(r, p);
     out.push(tile("Dividend yield", "Dividends a year", M.say(dv.say), dv.note[0] ? M.say(dv.note) : ""));
     const nx = (r.short_term || {}).next_results_date;
@@ -609,6 +609,8 @@
     const gone = n < 0 ? `<p class="small muted">${p === undefined ? L("Price range and volume: unavailable, the price file could not be loaded.", "The highest, lowest and traded numbers are not available right now: the price file could not be loaded.") : L("Price range and volume: unavailable, no price history yet.", "The highest, lowest and traded numbers are not available yet: this site has no price history for it.")}</p>` : "";
     return `<div class="card" id="key-numbers"><h2>${L("Key numbers", "Key numbers")}</h2>${gone}<div class="grid kn">${out.join("")}</div></div>`;
   }
+  // the profit is that of the last full year: say so when a newer report shows a loss (Fiserv, fall 2026)
+  const lossSince = (f, y, ni) => { const c = f.latest_change || {}; return ni > 0 && c.earn_now < 0 && c.period_end > y.year ? L(`; the latest report (to ${longDay(c.period_end)}) shows a loss`, `. Careful: its newest report (up to ${longDay(c.period_end)}) shows a loss`) : ""; };
   // the close of the trading day before the last close. A file in which that day is missing doesn't give it: a change over two days
   // would be shown as one day's
   function prevClose(r, d) {
