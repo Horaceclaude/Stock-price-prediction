@@ -344,18 +344,20 @@ def main(argv=None):
         log.info("price histories with a break: %s", changed)
     bundles = [b for b in bundles if not b["meta"]["price_cleaning"].get("broken")]
 
-    # phase cut: keep the largest companies by market value, and the most traded ETFs
+    # phase cut: keep the largest companies by market value, and the most traded ETFs; a name on the site doesn't leave for a small difference
     def adv_of(b):
         px = b["prices"]
         v = float((px["close"] * px["volume"]).iloc[-20:].mean())
         return v if np.isfinite(v) else 0.0
     log.info("company values against the SEC's order by size (billion US$): %s", COL.by_order(bundles))
+    now, held = COL.on_site(config.STORE)
     keep = []
     for m in markets:
-        mb = sorted([b for b in bundles if b["meta"]["market"] == m and not b["meta"]["is_etf"]], key=COL.rank_value, reverse=True)
-        keep += mb[: config.PHASE_SIZES[a.phase][m]]
-        eb = sorted([b for b in bundles if b["meta"]["market"] == m and b["meta"]["is_etf"]], key=adv_of, reverse=True)
-        keep += [b for b in eb[: config.ETF_SIZES[a.phase][m]] if adv_of(b) > 0]
+        mb = [b for b in bundles if b["meta"]["market"] == m]
+        keep += COL.pick([b for b in mb if not b["meta"]["is_etf"]], config.PHASE_SIZES[a.phase][m], COL.rank_value, now, held)
+        keep += COL.pick([b for b in mb if b["meta"]["is_etf"] and adv_of(b) > 0], config.ETF_SIZES[a.phase][m], adv_of, now, held)
+    chosen, here = {b["meta"]["id"] for b in keep}, {i for i in now if i[:2] in markets}
+    log.info("names new on the site: %s; gone: %s; Buys of the last weeks that aren't there: %s", sorted(chosen - now), sorted(here - chosen), sorted(i for i in held if i[:2] in markets and i not in chosen))
     bundles = keep
     stocks_only = [b for b in bundles if not b["meta"]["is_etf"]]
     log.info("analyzing %d securities (%d ETFs)", len(bundles), len(bundles) - len(stocks_only))

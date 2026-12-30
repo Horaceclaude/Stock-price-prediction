@@ -125,3 +125,10 @@ they are. Not in it: GEM shares (the exchange has a separate file for them), war
 - Size: about 78 KB a day, 1.6 MB a month, 19 MB a year (measured on Dec 18, 21 and 22, 2026, with about 3,500 securities a day).
 - Days read before Dec 24, 2026 have no name and no turnover.
 - `scripts/hk_market_log.py` writes it. If it fails, the update goes on without it, and the next one adds the missing days that are still in the cache.
+
+## Which names are on the site
+
+Every full update takes the 500 largest stocks of each market by company value, all funds of the US list and the 60 most traded Hong Kong funds. Since December 30, 2026 a name
+that is on the site counts with 1.25 times its value, so it leaves only when it is clearly smaller than the last one that stays, and a name that said Buy (quick trade) within the last
+20 trading days stays in any case, on top of the others. Before that, Fiserv lost its page, with its stop, on the evening after a fall of 4%. The log of each run lists the names that
+came and went (`on_site` and `pick` in `engine/pipeline/collect.py`).

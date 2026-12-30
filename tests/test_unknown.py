@@ -275,4 +275,31 @@ def test_a_company_with_an_unknown_receipt_ratio_stays_on_the_site():
     assert [COL.market_value(x) for x in (known, unknown, nothing)] == [5e10, 0, 0]               # no company value to show
     assert sorted((nothing, known, unknown), key=COL.rank_value, reverse=True) == [unknown, known, nothing]
     source = (Path(COL.__file__).parents[1] / "run.py").read_text(encoding="utf8")
-    assert "key=COL.rank_value" in source and "key=COL.market_value" not in source
+    assert "COL.rank_value, now, held)" in source and "COL.market_value" not in source
+
+
+def test_a_name_on_the_site_does_not_leave_after_one_bad_day(tmp_path):
+    """Fiserv, December 30, 2026: a Buy in the morning, 512th by size in the evening, and its page with the stop was gone."""
+    import json
+    import pandas as pd
+    from engine.pipeline import collect as COL
+    size = {"US:A": 90, "US:B": 40, "US:NEW": 30, "US:OLD": 25, "US:SMALL": 20, "US:BUY": 5, "US:LONGAGO": 5}
+    bs = [{"meta": {"id": i}} for i in size]
+    ids = lambda *a: [b["meta"]["id"] for b in COL.pick(bs, 3, lambda b: size[b["meta"]["id"]], *a)]      # noqa: E731
+    assert ids() == ["US:A", "US:B", "US:NEW"]                                                          # nothing known of yesterday: by size alone
+    assert ids({"US:A", "US:B", "US:OLD"}) == ["US:A", "US:B", "US:OLD"]                                  # 25 x 1.25 is more than 30
+    assert ids({"US:A", "US:B", "US:SMALL"}) == ["US:A", "US:B", "US:NEW"]                                # 20 x 1.25 isn't
+    assert ids({"US:A", "US:B", "US:BUY"}, {"US:BUY", "US:A"}) == ["US:A", "US:B", "US:NEW", "US:BUY"]     # a Buy of the last weeks stays, once, on top
+    assert ids({"US:A"}, {"US:GONE"}) == ["US:A", "US:B", "US:NEW"]                                       # no prices at all: it can't be shown
+    # what is known of the site and of its Buys: the last 20 trading days of each market
+    assert COL.on_site(tmp_path) == (set(), set())
+    (tmp_path / "site_data").mkdir(), (tmp_path / "news_log").mkdir()
+    (tmp_path / "site_data" / "index.json").write_text(json.dumps([{"id": "US:A"}, {"id": "HK:0001"}]))
+    days = [d.date().isoformat() for d in pd.bdate_range("2026-11-02", periods=30)]
+    rows = [{"day": d, "id": "US:A", "label": "Avoid"} for d in days] + [{"day": days[9], "id": "US:LONGAGO", "label": "Buy"}, {"day": days[10], "id": "US:BUY", "label": "Buy"},
+            {"day": days[29], "id": "US:W", "label": "Watch"}, {"day": days[0], "id": "HK:0001", "label": "Buy"}]
+    for m, g in pd.DataFrame(rows).groupby(lambda i: rows[i]["day"][:7]):
+        g.to_csv(tmp_path / "news_log" / f"{m}.csv.gz", index=False)
+    assert COL.on_site(tmp_path) == ({"US:A", "HK:0001"}, {"US:BUY", "HK:0001"})
+    (tmp_path / "news_log" / "2026-12.csv.gz").write_bytes(b"not a file"), (tmp_path / "site_data" / "index.json").write_text("{")
+    assert COL.on_site(tmp_path) == (set(), set())                                                      # a broken file never stops the update

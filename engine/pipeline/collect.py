@@ -1,6 +1,7 @@
 """Collect everything needed for one stock into a cached bundle, plus market-wide datasets."""
 from __future__ import annotations
 
+import json
 import logging
 import math
 import os
@@ -296,6 +297,36 @@ def rank_value(b: dict) -> float:
     if b["meta"].get("late") and b["meta"].get("shares_per_receipt", 1.0) is None:
         return 0.0
     return b["meta"].get("value_by_order") or market_value(b) or float(b["prices"]["close"].iloc[-1] * (b["meta"].get("shares_on_file") or shares_from_profit(b.get("fund"))))
+
+
+STAY, HELD_DAYS = 1.25, 20
+
+
+def on_site(store) -> tuple[set[str], set[str]]:
+    """The names on the site now, and those that said Buy (quick trade) on one of the last 20 trading days: somebody may hold them.
+    store: the folder of the data archive. Without its files, as on the very first run, nothing is known of either."""
+    now, held = set(), set()
+    try:
+        now = {r["id"] for r in json.loads((Path(store) / "site_data" / "index.json").read_text())}
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        log.warning("the names on the site now are not known: %s", exc)
+    try:
+        files = sorted((Path(store) / "news_log").glob("*.csv.gz"))[-3:]
+        d = pd.concat([pd.read_csv(f, usecols=["day", "id", "label"]) for f in files]) if files else pd.DataFrame(columns=["day", "id", "label"])
+        for _, g in d.groupby(d["id"].str[:2]):                      # each market has its own trading days
+            held |= set(g.loc[g["day"].isin(sorted(g["day"].unique())[-HELD_DAYS:]) & (g["label"] == "Buy"), "id"])
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        log.warning("the Buys of the last weeks are not known: %s", exc)
+    return now, held
+
+
+def pick(bundles: list[dict], size: int, value, now: set[str] = frozenset(), held: set[str] = frozenset()) -> list[dict]:
+    """The names for tonight: the `size` largest by `value`. A name that is on the site counts with 1.25 times its value, so it leaves only when
+    it is clearly smaller than the last one that stays, not after one bad day at the line (Fiserv, December 30, 2026: its page was gone the
+    evening after a fall of 4%). A name that said Buy within the last 20 trading days stays in any case, on top of the others: its page has the stop."""
+    known = {b["meta"]["id"]: value(b) for b in bundles}
+    order = sorted(bundles, key=lambda b: known[b["meta"]["id"]] * (STAY if b["meta"]["id"] in now else 1), reverse=True)
+    return order[:size] + [b for b in order[size:] if b["meta"]["id"] in held]
 
 
 ORDER_K, ORDER_NEAR, ORDER_MIN, ORDER_FIT = 1.6, 5, 100, 0.85
