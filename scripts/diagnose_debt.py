@@ -30,7 +30,7 @@ def at(taxos: dict, name: str, day: str, ccy: str | None):
     return None if best is None else round(best[1] / 1e6)
 
 
-FLOW = re.compile(r"^(Depreciat|Amortization|CostOfGoodsAndServicesSoldDep|OtherDepreciation|AdjustmentsForDepr|AdjustmentsForAmort|DepreciationExpense|InterestExpense|InterestPaid|InterestAndDebt|InterestCosts|FinanceCosts|PaymentsTo(Acquire|Develop|Explore)|PaymentsForCapital|PurchaseOf|PaymentsForRepurchase|PaymentsOfDividend|DividendsPaid|DividendsCommon|ProfitLoss|NetIncomeLoss|IncomeLossFromContinuing|OperatingIncomeLoss|ProfitLossFromOperating|CapitalExpend)")
+FLOW = re.compile(r"^(Revenue|SalesRevenue|GrossProfit$|CostOfSales$|CostOfRevenue$|ProfitLoss$|NetIncomeLoss|InterestIncomeExpenseNet$|NoninterestIncome$|PurchaseOfProperty|PurchaseOfIntangible|AdditionsTo|Depreciat|Amortization|CostOfGoodsAndServicesSoldDep|OtherDepreciation|AdjustmentsForDepr|AdjustmentsForAmort|DepreciationExpense|InterestExpense|InterestPaid|InterestAndDebt|InterestCosts|FinanceCosts|PaymentsTo(Acquire|Develop|Explore)|PaymentsForCapital|PurchaseOf|PaymentsForRepurchase|PaymentsOfDividend|DividendsPaid|DividendsCommon|ProfitLoss|NetIncomeLoss|IncomeLossFromContinuing|OperatingIncomeLoss|ProfitLossFromOperating|CapitalExpend)")
 STOCK = re.compile(r"^(StockholdersEquity|Equity|MinorityInterest|NoncontrollingInterest|RedeemableNoncontrolling|PartnersCapital|MembersEquity|Liabilities$|LiabilitiesAnd|LiabilitiesNoncurrent$|Assets$)")
 
 
