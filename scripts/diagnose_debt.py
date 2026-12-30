@@ -30,6 +30,30 @@ def at(taxos: dict, name: str, day: str, ccy: str | None):
     return None if best is None else round(best[1] / 1e6)
 
 
+FLOW = re.compile(r"^(Depreciat|Amortization|CostOfGoodsAndServicesSoldDep|OtherDepreciation|AdjustmentsForDepr|AdjustmentsForAmort|DepreciationExpense|InterestExpense|InterestPaid|InterestAndDebt|InterestCosts|FinanceCosts|PaymentsTo(Acquire|Develop|Explore)|PaymentsForCapital|PurchaseOf|PaymentsForRepurchase|PaymentsOfDividend|DividendsPaid|DividendsCommon|ProfitLoss|NetIncomeLoss|IncomeLossFromContinuing|OperatingIncomeLoss|ProfitLossFromOperating|CapitalExpend)")
+STOCK = re.compile(r"^(StockholdersEquity|Equity|MinorityInterest|NoncontrollingInterest|RedeemableNoncontrolling|PartnersCapital|MembersEquity|Liabilities$|LiabilitiesAnd|LiabilitiesNoncurrent$|Assets$)")
+
+
+def of_year(taxos: dict, day: str, ccy: str | None) -> str:
+    """amounts of the year that ended on a day (and equity on that day), in millions, by name; the newest report counts"""
+    out = {}
+    for tx in taxos.values():
+        for name in tx:
+            if not (FLOW.match(name) or STOCK.match(name)):
+                continue
+            best = None
+            for f in F._unit_facts(tx[name], per_share=False, currency=ccy)[1]:
+                if f.get("end") != day or f.get("form") not in F.ANNUAL_FORMS or ("start" in f) != bool(FLOW.match(name)):
+                    continue
+                if "start" in f and not 350 <= (pd.Timestamp(day) - pd.Timestamp(f["start"])).days <= 380:
+                    continue
+                if best is None or f["filed"] >= best[0]:
+                    best = (f["filed"], f["val"])
+            if best and best[1]:
+                out[name] = round(best[1] / 1e6)
+    return " ".join(f"{k}={v}" for k, v in sorted(out.items()))
+
+
 def main() -> int:
     http = Http()
     raw = http.get_json("https://www.sec.gov/files/company_tickers_exchange.json", max_age=5 * 86400)
@@ -58,6 +82,7 @@ def main() -> int:
         print(f"YEARS|{r['ticker']}|" + " ".join(f"{str(x['period_end'].date())}={mn(x['total_debt'])}/{mn(x['long_term_debt'])}" for _, x in year.sort_values("period_end").tail(6).iterrows()))
         two = [x for _, x in year.sort_values("period_end").tail(2).iterrows()][::-1]
         print(f"ALL|{r['ticker']}|{ccy}|" + " ".join(f"{k}=" + "/".join("-" if pd.isna(x[k]) else f"{x[k] / (1 if k.startswith('eps') else 1e6):.4g}" for x in two) for k in F.FIELDS))
+        print(f"FLOW|{r['ticker']}|" + of_year(taxos, d1, ccy))
         if not y["total_debt"] >= 10 * (y["interest_expense"] if y["interest_expense"] > 0 else 0):
             big = [(k, at(taxos, k, d1, ccy)) for k in sorted({k for tx in taxos.values() for k in tx})]
             print(f"BIG|{r['ticker']}|{mn(y['total_assets'])}|" + " ".join(f"{k}={v}" for k, v in big if v is not None and abs(v) > 0.02 * y["total_assets"] / 1e6 and "FairValue" not in k))
