@@ -61,11 +61,12 @@
     markets.forEach((m, i) => { if (all[i + 2]) D[m] = named(all[i + 2]); });
     return closing(id);
   }
-  // the live file is the newer one: from a later day than the closing scores, or the same closing scores with later news
+  // the live file is the newer one: from a later day than the closing scores, or the same closing scores with later news, worked out with
+  // the same rules (a live run that began before a change of the rules goes on with the old ones for some hours)
   function newer(d, g, m) {
     if (!d || !g) return false;
     const c = ((g.market || {})[m] || {}).day || "";
-    return d.day > c || (d.day === c && d.base === d.day && Date.parse(d.generated) > Date.parse(g.generated));
+    return d.day > c || (d.day === c && d.base === d.day && Date.parse(d.generated) > Date.parse(g.generated) && (!(g.history || {}).made || d.rules === g.history.made));
   }
   const current = (m) => (newer(D[m], G, m) ? D[m] : null);
   const row = (id) => { const d = current(id.slice(0, 2)), x = (d && d.rows[id]) || (G && G.rows ? G.rows[id] : null); return x ? Object.assign(x, { m: id.slice(0, 2) }) : null; };      // m: its market, for the reasons in words

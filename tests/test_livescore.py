@@ -252,6 +252,11 @@ def test_the_newer_of_the_live_and_the_closing_score_is_shown(world):
     assert c["row"]["g"] == G["rows"][i]["g"] and c["track"] is None and "ls-chart" not in c["box"]
     # without any live file the closing scores are there
     assert view(world, "US", "10:00", None, [i])["ids"][i]["row"]["g"] == G["rows"][i]["g"]
+    # the closing scores with later news win over the closing scores, but not when a run that began before a change of the rules made them
+    late, made = {**d, "base": DAY, "generated": "2026-12-23T23:00:00Z"}, {**G2, "history": {**(G2.get("history") or {}), "made": d["rules"]}}
+    assert d["rules"] and view(world, "US", "18:01", late, [i], G=made)["ids"][i]["row"]["g"] == d["rows"][i]["g"]
+    for old in ({**late, "rules": "2026-12-01"}, {k: v for k, v in late.items() if k != "rules"}):
+        assert view(world, "US", "18:01", old, [i], G=made)["ids"][i]["row"]["g"] == G["rows"][i]["g"]
 
 
 # ---------------------------------------------------------------------- what changed
