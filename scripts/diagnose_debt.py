@@ -2,7 +2,8 @@
 
 Reads only the SEC files the last full update has downloaded, and asks the SEC for none of them again. One line per company:
 ticker | last year end | last quarter end | what the website counts as debt | liabilities | equity | interest paid | every debt name with its value at
-the year end / at the quarter end. In millions of the currency of the reports."""
+the year end / at the quarter end. In millions of the currency of the reports. A second line for those whose debt isn't known, or whose interest is
+more than a tenth of it: every amount of the balance sheet above 2% of the assets."""
 import re
 import sys
 from pathlib import Path
@@ -43,7 +44,7 @@ def main() -> int:
         fund = F.sec_fundamentals(facts) if facts else None
         if fund is None or not len(fund):
             continue
-        taxos, year, qu = {k: v for k, v in facts["facts"].items() if k in ("us-gaap", "ifrs-full")}, fund[fund["ptype"] == "FY"], fund[fund["ptype"] == "Q"]
+        taxos, year, qu = {k: v for k, v in facts["facts"].items() if k in ("us-gaap", "ifrs-full")}, fund[fund["ptype"] == "FY"], fund[fund["ptype"] == "I"]
         if not len(year):
             continue
         y, ccy = year.sort_values("period_end").iloc[-1], F._reporting_currency(taxos)
@@ -54,6 +55,10 @@ def main() -> int:
         mn = lambda x: "-" if pd.isna(x) else round(float(x) / 1e6)      # noqa: E731
         print(f"DEBT|{r['ticker']}|{d1}|{d2}|{mn(y['total_debt'])}|{mn(y['total_liabilities'])}|{mn(y['equity'])}|{mn(y.get('interest_expense'))}|"
               + " ".join(f"{k}={'-' if a is None else a}/{'-' if b is None else b}" for k, a, b in vals if a is not None or b is not None))
+        print(f"YEARS|{r['ticker']}|" + " ".join(f"{str(x['period_end'].date())}={mn(x['total_debt'])}/{mn(x['long_term_debt'])}" for _, x in year.sort_values("period_end").tail(6).iterrows()))
+        if not y["total_debt"] >= 10 * (y["interest_expense"] if y["interest_expense"] > 0 else 0):
+            big = [(k, at(taxos, k, d1, ccy)) for k in sorted({k for tx in taxos.values() for k in tx})]
+            print(f"BIG|{r['ticker']}|{mn(y['total_assets'])}|" + " ".join(f"{k}={v}" for k, v in big if v is not None and abs(v) > 0.02 * y["total_assets"] / 1e6 and "FairValue" not in k))
         n += 1
     print("companies:", n)
     return 0

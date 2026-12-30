@@ -157,9 +157,71 @@ SEC_CONCEPTS = {
              "CashAndCashEquivalents"],
     "receivables": ["AccountsReceivableNetCurrent", "TradeAndOtherCurrentReceivables"],
     "ppe": ["PropertyPlantAndEquipmentNet", "PropertyPlantAndEquipment"],
-    "_ltd": ["LongTermDebtNoncurrent", "LongTermDebt", "LongtermBorrowings"],
-    "_std": ["LongTermDebtCurrent", "DebtCurrent", "ShortTermBorrowings", "ShorttermBorrowings"],
 }
+
+# Debt. Companies report it under many names: Fiserv's long-term debt is "long-term debt and capital lease obligations", and with only the
+# best-known names 1.2 of its 29.0 billion were found. So every name is read, and us_debt() puts them together. The first of each list counts
+# where the names of a list mean the same thing in different words and only one of them can be the right one; otherwise the largest.
+DEBT = {
+    "long": ["LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "LongtermBorrowings"],              # due after a year
+    "due": ["LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent", "CurrentPortionOfLongtermBorrowings"],   # the part of it due within a year
+    "due2": ["ConvertibleDebtCurrent", "ConvertibleNotesPayableCurrent", "SeniorNotesCurrent", "NotesPayableCurrent"],
+    "short": ["ShortTermBorrowings", "ShorttermBorrowings", "CommercialPaper", "OtherShortTermBorrowings"],          # borrowed for less than a year
+    "current": ["DebtCurrent", "CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings"],                          # due + short
+    "whole": ["LongTermDebt", "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities"],                   # long + due
+    "all": ["DebtLongtermAndShorttermCombinedAmount", "DebtAndCapitalLeaseObligations", "Borrowings"],               # everything
+    # single kinds of long-term debt, added up when none of the names above is there
+    "kinds": ["SeniorLongTermNotes", "LongTermNotesPayable", "LongTermLoansPayable", "OtherLongTermDebtNoncurrent", "UnsecuredLongTermDebt",
+              "SecuredLongTermDebt", "LongTermLineOfCredit", "ConvertibleDebtNoncurrent", "ConvertibleLongTermNotesPayable",
+              "NoncurrentPortionOfNoncurrentBondsIssued", "NoncurrentPortionOfNoncurrentLoansReceived"],
+    # the same without a word on when they are due
+    "kinds2": ["SeniorNotes", "NotesPayable", "LoansPayable", "UnsecuredDebt", "SecuredDebt", "LineOfCredit", "ConvertibleNotesPayable", "OtherNotesPayable",
+               "SubordinatedDebt"],
+    "group": ["LongTermNotesAndLoans"],                                                                              # all notes and loans together
+    "listed": ["DebtInstrumentCarryingAmount"],                                                                      # the notes' own table; only to choose
+}
+SEC_CONCEPTS.update({f"_debt:{n}": [n] for names in DEBT.values() for n in names})
+
+
+def us_debt(t: dict, interest: float = np.nan, assets: float = np.nan) -> tuple[float, float]:
+    """(all debt, long-term debt) of one balance sheet from the names a company reports its debt under (t: name -> amount). NaN: not known,
+    also when only the part due within a year is there and the interest paid says that there must be more."""
+    of = lambda k: [t[n] for n in DEBT[k] if n in t]                         # noqa: E731
+    top, first = (lambda k: max(of(k), default=None)), (lambda k: (of(k) or [None])[0])
+    long, due, short, cur, whole, every, listed = top("long"), top("due"), first("short"), top("current"), top("whole"), top("all"), first("listed")
+    due = first("due2") if due is None else due
+    bonds = t.get("NoncurrentPortionOfNoncurrentBondsIssued", 0)
+    if long and bonds > long:                                                # bonds on a line of their own beside the bank loans (TSMC)
+        long += bonds
+    if long and due and t.get("LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities") == long:
+        due = 0.0                                                            # refinanced for longer: nothing of it is due within the year (Chevron)
+    parts = None if due is None and short is None else (due or 0) + (0 if short == due else short or 0)     # one amount under two names counts once
+    if cur is None or (due is not None and short is not None and 0 < parts < cur):
+        cur = parts
+    elif due is not None and cur < due:
+        cur = due
+    twice = short if short is not None and short == due else (due or 0) if short is not None and short == t.get("DebtCurrent") else 0
+    whole_all = None if whole is None else whole + (short or 0) - twice      # "short" can already hold the part of the long debt due within a year
+    if whole is not None and long is None and cur and listed:                # does "long-term debt" include the part due within a year? the notes' table says it
+        whole_all = min((whole_all, whole + cur), key=lambda x: abs(x - listed))
+    total = max([x for x in (whole_all, every) if x is not None], default=None)
+    if long is not None:
+        s = long + (cur or 0)
+        if cur and cur == long and (total is None or total < 1.5 * long):    # one amount under both names (Cenovus)
+            s = long
+        if total is not None and (cur is None or total > 3 * s):             # the parts are incomplete (Rocket Lab's convertible notes)
+            s = max(s, total)
+        if s > 0 or total is not None or not of("kinds"):
+            return s, long
+    elif total is not None:
+        return max(total, cur or 0), whole if whole is not None else np.nan
+    # what is left is only a part of the debt when the interest paid is more than a tenth of it (Deere)
+    too_little = lambda x: np.isfinite(interest) and interest > 0.10 * x + 0.001 * (assets if np.isfinite(assets) else 0)        # noqa: E731
+    for k in ("kinds", "kinds2"):
+        some = [x for x in (first("group") if k == "kinds" else None, sum(set(of(k))) if of(k) else None) if x is not None]
+        if some and not too_little(max(some) + (cur or 0)):
+            return max(some) + (cur or 0), max(some)
+    return (np.nan if cur is None or not np.isfinite(interest) or too_little(cur) else cur), np.nan
 ANNUAL_FORMS = {"10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A", "10-KT"}
 QUARTER_FORMS = {"10-Q", "10-Q/A"}
 
@@ -243,7 +305,7 @@ def sec_fundamentals(facts: dict) -> pd.DataFrame:
     main_ccy = _reporting_currency(taxos)
     rows: dict = {}
     currency = None
-    for field, concepts in SEC_CONCEPTS.items():
+    for field, concepts in SEC_CONCEPTS.items():                             # the debt names come last and add no periods of their own
         # Concepts are tried in priority order and the best one is chosen PERIOD BY PERIOD: companies switch
         # tags over time (e.g. "SalesRevenueNet" until 2017, "RevenueFromContractWithCustomer..." from 2018),
         # so stopping at the first tag with any data would leave recent years empty.
@@ -273,6 +335,8 @@ def sec_fundamentals(facts: dict) -> pd.DataFrame:
                     if ptype is None:
                         continue
                 key = (end, ptype)
+                if field.startswith("_debt:") and key not in rows:
+                    continue
                 r = rows.setdefault(key, {"period_end": end, "ptype": ptype, "available": f["filed"]})
                 have = r.get(field + "__pri")
                 if have is not None and have < pri:
@@ -287,15 +351,15 @@ def sec_fundamentals(facts: dict) -> pd.DataFrame:
         return pd.DataFrame()
     df = pd.DataFrame(rows.values())
     df = df[[c for c in df.columns if not (c.endswith("__filed") or c.endswith("__pri"))]]
-    for f in FIELDS + ["_ltd", "_std", "_profit_loss", "_nci", "_shares_bs", "_shares_wavg", "_preferred"]:
+    for f in FIELDS + ["_profit_loss", "_nci", "_shares_bs", "_shares_wavg", "_preferred"]:
         if f not in df:
             df[f] = np.nan
     df["net_income"] = df["net_income"].fillna(df["_profit_loss"] - df["_nci"].fillna(0))
     # last resort (Deutsche Bank tags no profit line for recent years): profit before tax minus tax and minorities
     df["net_income"] = df["net_income"].fillna(df["pretax_income"] - df["income_tax"] - df["_nci"].fillna(0))
-    df["total_debt"] = df["_ltd"].fillna(0) + df["_std"].fillna(0)
-    df["long_term_debt"] = df["_ltd"]      # Piotroski's leverage test and Beneish's LVGI use long-term debt only
-    df.loc[df["_ltd"].isna() & df["_std"].isna(), "total_debt"] = np.nan
+    names = [c for c in df if c.startswith("_debt:")]
+    debt = [us_debt({c[6:]: r[c] for c in names if np.isfinite(r[c])}, r["interest_expense"], r["total_assets"]) for _, r in df.iterrows()]
+    df["total_debt"], df["long_term_debt"] = [x[0] for x in debt], [x[1] for x in debt]      # Piotroski's leverage test and Beneish's LVGI use long-term debt only
     df["period_end"] = pd.to_datetime(df["period_end"], errors="coerce")
     df["available"] = pd.to_datetime(df["available"], errors="coerce")
     # drop mistyped XBRL dates (e.g. year "0025") instead of letting one bad fact break the company
