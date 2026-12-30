@@ -118,6 +118,8 @@ SEC_CONCEPTS = {
                 "RegulatedAndUnregulatedOperatingRevenue", "ElectricUtilityRevenue", "SalesRevenueGoodsNet",
                 "SalesRevenueServicesNet", "RealEstateRevenueNet", "OperatingLeasesIncomeStatementLeaseRevenue",
                 "HealthCareOrganizationRevenue"],
+    # foreign companies without the total "Revenue": customers' contracts (Nokia, Suncor), then goods sold (Novartis, Sanofi)
+    "_sales": ["RevenueFromContractsWithCustomers", "RevenueFromSaleOfGoods"],
     "cogs": ["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold", "CostOfSales"],
     "gross_profit": ["GrossProfit"],
     "sga": ["SellingGeneralAndAdministrativeExpense"],
@@ -379,13 +381,15 @@ def sec_fundamentals(facts: dict) -> pd.DataFrame:
         return pd.DataFrame()
     df = pd.DataFrame(rows.values())
     df = df[[c for c in df.columns if not (c.endswith("__filed") or c.endswith("__pri"))]]
-    for f in FIELDS + ["_equity_all", "_minority", "_profit_loss", "_nci", "_shares_bs", "_shares_wavg", "_preferred"]:
+    for f in FIELDS + ["_sales", "_equity_all", "_minority", "_profit_loss", "_nci", "_shares_bs", "_shares_wavg", "_preferred"]:
         if f not in df:
             df[f] = np.nan
     df["net_income"] = df["net_income"].fillna(df["_profit_loss"] - df["_nci"].fillna(0))
     # last resort (Deutsche Bank tags no profit line for recent years): profit before tax minus tax and minorities
     df["net_income"] = df["net_income"].fillna(df["pretax_income"] - df["income_tax"] - df["_nci"].fillna(0))
     df["da"] = [us_da({c[4:]: r[c] for c in df if c.startswith("_da:") and np.isfinite(r[c])}) for _, r in df.iterrows()]
+    # not for banks, whose customer contracts are only their fees (Barclays: 11 billion beside 22 of interest)
+    df["revenue"] = df["revenue"].fillna(df["_sales"].where(~(df["interest_expense"] > df["_sales"] / 2)))
     df["equity"] = df["equity"].fillna(df["_equity_all"] - df["_minority"].fillna(0.0))
     names = [c for c in df if c.startswith("_debt:")]
     debt = [us_debt({c[6:]: r[c] for c in names if np.isfinite(r[c])}, r["interest_expense"], r["total_assets"]) for _, r in df.iterrows()]

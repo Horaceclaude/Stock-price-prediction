@@ -57,6 +57,15 @@ def test_depreciation_and_amortization():
     assert np.isnan(F.us_da({A: 31})) and np.isnan(F.us_da({}))              # amortization alone is not the whole
 
 
+def test_sales_of_foreign_companies():
+    f = lambda v, **k: {"units": {"EUR": [{"start": "2025-01-01", "end": "2025-12-31", "val": v, "form": "20-F", "filed": "2026-03-01", **k}]}}         # noqa: E731
+    sales = lambda g: F.sec_fundamentals({"facts": {"ifrs-full": {"ProfitLossAttributableToOwnersOfParent": f(651), **g}}}).iloc[0]["revenue"]         # noqa: E731
+    assert sales({"RevenueFromContractsWithCustomers": f(19889), "RevenueFromSaleOfGoods": f(15000)}) == 19889         # Nokia 2025
+    assert sales({"RevenueFromSaleOfGoods": f(43626)}) == 43626              # Sanofi 2025
+    assert sales({"Revenue": f(50000), "RevenueFromContractsWithCustomers": f(49000), "RevenueFromSaleOfGoods": f(43626)}) == 50000        # its own total first
+    assert np.isnan(sales({"RevenueFromContractsWithCustomers": f(11110), "InterestExpense": f(21688)}))         # Barclays: only the fees of a bank
+
+
 def test_equity_with_outside_owners():
     f = lambda v, **k: {"units": {"USD": [{"end": "2025-12-31", "val": v, "form": "10-K", "filed": "2026-02-20", **k}]}}         # noqa: E731
     g = {"Revenues": f(138000, start="2025-01-01"), "Assets": f(404258), "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest": f(105741), "MinorityInterest": f(1281)}
