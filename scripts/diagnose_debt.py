@@ -1,0 +1,63 @@
+"""Under which names do US companies report their debt to the SEC?   python scripts/diagnose_debt.py   (needs the nightly job's cache)
+
+Reads only the SEC files the last full update has downloaded, and asks the SEC for none of them again. One line per company:
+ticker | last year end | last quarter end | what the website counts as debt | liabilities | equity | interest paid | every debt name with its value at
+the year end / at the quarter end. In millions of the currency of the reports."""
+import re
+import sys
+from pathlib import Path
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from engine.data import fundamentals as F  # noqa: E402
+from engine.data.http import Http  # noqa: E402
+
+WORD = re.compile(r"Debt|Borrowing|NotesPayable|NotesAndLoans|LoansPayable|CommercialPaper|LineOfCredit|LeaseObligation|FinanceLeaseLiabilit|SeniorNotes|SeniorLongTermNotes|ConvertibleNotes|BondsIssued|LoansReceived|FederalHomeLoan")
+NOT = re.compile(r"FairValue|Maturit(?!ies$)|Proceeds|Repay|Unamort|Discount|FaceAmount|Interest|Available|Capacity|Securities|Percent|Rate|Gain|Loss|Expense|Payments|Issuance|Covenant|Undiscounted|Deferred|Extinguish|Increase|Cost|Receivable|Weighted|Asset|Equity|Due(In|After|Next)|Term$|Remaining|Pledged|Collateral|Swap|Hedg|Unused|Conversion|Average|MaximumAmount|Guarant")
+
+
+def at(taxos: dict, name: str, day: str, ccy: str | None):
+    """the newest value of an amount on a day, in millions"""
+    best = None
+    for tx in taxos.values():
+        _, facts = F._unit_facts(tx.get(name) or {}, per_share=False, currency=ccy)
+        for f in facts:
+            if f.get("end") == day and "start" not in f and (best is None or f["filed"] >= best[0]):
+                best = (f["filed"], f["val"])
+    return None if best is None else round(best[1] / 1e6)
+
+
+def main() -> int:
+    http = Http()
+    raw = http.get_json("https://www.sec.gov/files/company_tickers_exchange.json", max_age=5 * 86400)
+    rows, seen = pd.DataFrame(raw["data"], columns=raw["fields"]), set()
+    n = 0
+    for _, r in rows.iterrows():
+        url = f"https://data.sec.gov/api/xbrl/companyfacts/CIK{int(r['cik']):010d}.json"
+        if r["cik"] in seen or not http._key(url, None).exists():
+            continue
+        seen.add(r["cik"])
+        facts = http.get_json(url, max_age=None)
+        fund = F.sec_fundamentals(facts) if facts else None
+        if fund is None or not len(fund):
+            continue
+        taxos, year, qu = {k: v for k, v in facts["facts"].items() if k in ("us-gaap", "ifrs-full")}, fund[fund["ptype"] == "FY"], fund[fund["ptype"] == "Q"]
+        if not len(year):
+            continue
+        y, ccy = year.sort_values("period_end").iloc[-1], F._reporting_currency(taxos)
+        d1 = str(y["period_end"].date())
+        d2 = str(qu["period_end"].max().date()) if len(qu) else "-"
+        names = sorted({k for tx in taxos.values() for k in tx if WORD.search(k) and not NOT.search(k)})
+        vals = [(k, at(taxos, k, d1, ccy), at(taxos, k, d2, ccy)) for k in names]
+        mn = lambda x: "-" if pd.isna(x) else round(float(x) / 1e6)      # noqa: E731
+        print(f"DEBT|{r['ticker']}|{d1}|{d2}|{mn(y['total_debt'])}|{mn(y['total_liabilities'])}|{mn(y['equity'])}|{mn(y.get('interest_expense'))}|"
+              + " ".join(f"{k}={'-' if a is None else a}/{'-' if b is None else b}" for k, a, b in vals if a is not None or b is not None))
+        n += 1
+    print("companies:", n)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -21,10 +21,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
-      - if: inputs.tickers != 'LIST'
+      - if: inputs.tickers != 'LIST' && inputs.tickers != 'DEBT'
         run: python scripts/diagnose_sec.py $TICKERS
       # which large companies are missing from the website's list, and why: from what the last full update has downloaded
-      - if: inputs.tickers == 'LIST'
+      - if: inputs.tickers == 'LIST' || inputs.tickers == 'DEBT'
         uses: actions/cache/restore@v4
         with:
           path: cache
@@ -32,3 +32,6 @@ jobs:
           restore-keys: spp-cache-
       - if: inputs.tickers == 'LIST'
         run: python scripts/diagnose_list.py TSM STLA TRP GRAB BRK-B
+      # under which names companies report their debt, from the same files
+      - if: inputs.tickers == 'DEBT'
+        run: python scripts/diagnose_debt.py
