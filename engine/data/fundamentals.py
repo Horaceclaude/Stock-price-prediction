@@ -360,8 +360,9 @@ def sec_fundamentals(facts: dict) -> pd.DataFrame:
                     if ptype is None:
                         continue
                 key = (end, ptype)
-                if field.startswith(("_debt:", "_da:")) and key not in rows:
-                    key = (end, "FY")                                        # the year's end as the next quarterly report shows it (GE Vernova)
+                if field.startswith(("_debt:", "_da:")):
+                    if ptype == "Q" and "start" not in f and (end, "FY") in rows:
+                        key = (end, "FY")                                    # the year's end as the next quarterly report shows it (GE Vernova)
                     if key not in rows:
                         continue
                 r = rows.setdefault(key, {"period_end": end, "ptype": ptype, "available": f["filed"]})

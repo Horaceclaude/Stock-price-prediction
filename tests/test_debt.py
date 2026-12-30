@@ -77,5 +77,6 @@ def test_the_statements_use_it_and_notes_add_no_years():
     # the long-term debt at the year's end stands only in the next quarterly report
     gaap[CAP] = one({**fact(265), "form": "10-Q", "filed": "2026-05-01"})
     del gaap[CAP + "Current"]
+    gaap["Assets"]["units"]["USD"].append({**fact(80116), "form": "10-Q", "filed": "2026-05-01"})       # the quarterly report repeats the year's end
     df = F.sec_fundamentals({"facts": {"us-gaap": gaap}})
-    assert len(df) == 1 and df["total_debt"].iloc[0] == (265 + 1239) * 1e6
+    assert df[df["ptype"] == "FY"]["total_debt"].tolist() == [(265 + 1239) * 1e6]
