@@ -45,6 +45,27 @@ def test_a_part_is_never_shown_as_the_whole_debt():
     assert np.isnan(F.us_debt({}, 100, 1000)[0])
 
 
+def test_depreciation_and_amortization():
+    D, A, DA = "Depreciation", "AmortizationOfIntangibleAssets", "DepreciationDepletionAndAmortization"
+    assert F.us_da({D: 669, A: 7948}) == 8617                                # Broadcom 2026: 669 alone was counted
+    assert F.us_da({D: 8700, A: 4900, DA: 13423}) == 13423                   # Apple: its own sum
+    assert F.us_da({D: 23, DA: 23, A: 169}) == 192                           # MSCI: the depreciation under both names
+    assert F.us_da({DA: 700, A: 916}) == 1616                                # Cisco
+    assert F.us_da({"DepreciationAndAmortization": 1403, A: 105}) == 1403    # Visa
+    assert F.us_da({"AdjustmentsForDepreciationExpense": 771, "AdjustmentsForAmortisationExpense": 152}) == 923        # Coca-Cola Europacific
+    assert F.us_da({F.DA["more"][0]: 13847}) == 13847 and F.us_da({D: 5}) == 5
+    assert np.isnan(F.us_da({A: 31})) and np.isnan(F.us_da({}))              # amortization alone is not the whole
+
+
+def test_equity_with_outside_owners():
+    f = lambda v, **k: {"units": {"USD": [{"end": "2025-12-31", "val": v, "form": "10-K", "filed": "2026-02-20", **k}]}}         # noqa: E731
+    g = {"Revenues": f(138000, start="2025-01-01"), "Assets": f(404258), "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest": f(105741), "MinorityInterest": f(1281)}
+    d = F.sec_fundamentals({"facts": {"us-gaap": g}}).iloc[0]
+    assert d["equity"] == 104460 and d["total_liabilities"] == 404258 - 104460          # Verizon 2025
+    d = F.sec_fundamentals({"facts": {"us-gaap": {**g, "StockholdersEquity": f(104400)}}}).iloc[0]
+    assert d["equity"] == 104400                                             # the company's own figure comes first
+
+
 def test_the_statements_use_it_and_notes_add_no_years():
     fact = lambda v, end="2025-12-31", **k: {"end": end, "val": v * 1e6, "form": "10-K", "filed": "2026-02-20", **k}      # noqa: E731
     year = {"start": "2025-01-01"}
@@ -53,3 +74,8 @@ def test_the_statements_use_it_and_notes_add_no_years():
             "StockholdersEquity": one(fact(25792)), "DebtCurrent": one(fact(1239)), CAP: one(fact(27758), fact(2000, "2026-01-15")), CAP + "Current": one(fact(1239))}
     df = F.sec_fundamentals({"facts": {"us-gaap": gaap}})
     assert len(df) == 1 and df["total_debt"].iloc[0] == 28997e6 and df["long_term_debt"].iloc[0] == 27758e6
+    # the long-term debt at the year's end stands only in the next quarterly report
+    gaap[CAP] = one({**fact(265), "form": "10-Q", "filed": "2026-05-01"})
+    del gaap[CAP + "Current"]
+    df = F.sec_fundamentals({"facts": {"us-gaap": gaap}})
+    assert len(df) == 1 and df["total_debt"].iloc[0] == (265 + 1239) * 1e6

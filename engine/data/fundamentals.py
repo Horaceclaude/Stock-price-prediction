@@ -139,12 +139,11 @@ SEC_CONCEPTS = {
     "_shares_wavg": ["WeightedAverageNumberOfDilutedSharesOutstanding", "WeightedAverageNumberOfSharesOutstandingBasic"],
     "eps_diluted": ["EarningsPerShareDiluted", "DilutedEarningsLossPerShare"],
     "eps_basic": ["EarningsPerShareBasic", "BasicEarningsLossPerShare"],
-    "da": ["DepreciationDepletionAndAmortization", "DepreciationAndAmortization", "DepreciationAmortizationAndAccretionNet",
-           "Depreciation", "DepreciationAndAmortisationExpense"],
     "cfo": ["NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
             "CashFlowsFromUsedInOperatingActivities"],
     "capex": ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets",
-              "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"],
+              "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities", "PaymentsToAcquireOilAndGasPropertyAndEquipment",
+              "PaymentsToAcquireOtherPropertyPlantAndEquipment", "PaymentsToAcquireOtherProductiveAssets", "PaymentsForCapitalImprovements"],
     "dividends_paid": ["PaymentsOfDividends", "PaymentsOfDividendsCommonStock", "DividendsPaidClassifiedAsFinancingActivities"],
     "buybacks": ["PaymentsForRepurchaseOfCommonStock"],
     "total_assets": ["Assets"],
@@ -152,6 +151,9 @@ SEC_CONCEPTS = {
     "current_liabilities": ["LiabilitiesCurrent", "CurrentLiabilities"],
     "total_liabilities": ["Liabilities"],
     "equity": ["StockholdersEquity", "EquityAttributableToOwnersOfParent"],
+    # many report equity only together with the outside owners of their subsidiaries (Johnson & Johnson, Verizon): their part is taken off
+    "_equity_all": ["StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "Equity"],
+    "_minority": ["MinorityInterest", "NoncontrollingInterests"],
     "retained_earnings": ["RetainedEarningsAccumulatedDeficit", "RetainedEarnings"],
     "cash": ["CashAndCashEquivalentsAtCarryingValue", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
              "CashAndCashEquivalents"],
@@ -180,7 +182,30 @@ DEBT = {
     "group": ["LongTermNotesAndLoans"],                                                                              # all notes and loans together
     "listed": ["DebtInstrumentCarryingAmount"],                                                                      # the notes' own table; only to choose
 }
+# Depreciation and amortization: one amount, or two that belong together (Broadcom: 0.7 billion of depreciation and 7.9 of amortization)
+DA = {
+    "both": ["DepreciationDepletionAndAmortization", "DepreciationAndAmortization", "DepreciationAmortizationAndAccretionNet", "DepreciationAndAmortisationExpense",
+             "AdjustmentsForDepreciationAndAmortisationExpense"],
+    "wear": ["Depreciation", "DepreciationExpense", "AdjustmentsForDepreciationExpense", "DepreciationPropertyPlantAndEquipment"],
+    "rights": ["AmortizationOfIntangibleAssets", "AdjustmentsForAmortisationExpense"],
+    # with write-downs in it: only when there is nothing else
+    "more": ["AdjustmentsForDepreciationAndAmortisationExpenseAndImpairmentLossReversalOfImpairmentLossRecognisedInProfitOrLoss",
+             "DepreciationAmortisationAndImpairmentLossReversalOfImpairmentLossRecognisedInProfitOrLoss"],
+}
 SEC_CONCEPTS.update({f"_debt:{n}": [n] for names in DEBT.values() for n in names})
+SEC_CONCEPTS.update({f"_da:{n}": [n] for names in DA.values() for n in names})
+
+
+def us_da(t: dict) -> float:
+    """depreciation and amortization of one year from the names a company reports them under. NaN: not known"""
+    top = lambda k: max((abs(t[n]) for n in DA[k] if n in t), default=None)  # noqa: E731
+    both, wear, rights = top("both"), top("wear"), top("rights")
+    if both is not None and rights is not None and both < rights:            # smaller than the amortization alone: it is the depreciation (Cisco)
+        both, wear = None, max(both, wear or 0)
+    if wear is None:
+        return next((x for x in (both, top("more")) if x is not None), np.nan)
+    s = wear + (rights or 0)
+    return s if both is None or s > 1.1 * both else both                     # the same with other rounding: the company's own sum
 
 
 def us_debt(t: dict, interest: float = np.nan, assets: float = np.nan) -> tuple[float, float]:
@@ -305,7 +330,7 @@ def sec_fundamentals(facts: dict) -> pd.DataFrame:
     main_ccy = _reporting_currency(taxos)
     rows: dict = {}
     currency = None
-    for field, concepts in SEC_CONCEPTS.items():                             # the debt names come last and add no periods of their own
+    for field, concepts in SEC_CONCEPTS.items():                             # the names of debt and depreciation come last and add no periods of their own
         # Concepts are tried in priority order and the best one is chosen PERIOD BY PERIOD: companies switch
         # tags over time (e.g. "SalesRevenueNet" until 2017, "RevenueFromContractWithCustomer..." from 2018),
         # so stopping at the first tag with any data would leave recent years empty.
@@ -335,8 +360,10 @@ def sec_fundamentals(facts: dict) -> pd.DataFrame:
                     if ptype is None:
                         continue
                 key = (end, ptype)
-                if field.startswith("_debt:") and key not in rows:
-                    continue
+                if field.startswith(("_debt:", "_da:")) and key not in rows:
+                    key = (end, "FY")                                        # the year's end as the next quarterly report shows it (GE Vernova)
+                    if key not in rows:
+                        continue
                 r = rows.setdefault(key, {"period_end": end, "ptype": ptype, "available": f["filed"]})
                 have = r.get(field + "__pri")
                 if have is not None and have < pri:
@@ -351,12 +378,14 @@ def sec_fundamentals(facts: dict) -> pd.DataFrame:
         return pd.DataFrame()
     df = pd.DataFrame(rows.values())
     df = df[[c for c in df.columns if not (c.endswith("__filed") or c.endswith("__pri"))]]
-    for f in FIELDS + ["_profit_loss", "_nci", "_shares_bs", "_shares_wavg", "_preferred"]:
+    for f in FIELDS + ["_equity_all", "_minority", "_profit_loss", "_nci", "_shares_bs", "_shares_wavg", "_preferred"]:
         if f not in df:
             df[f] = np.nan
     df["net_income"] = df["net_income"].fillna(df["_profit_loss"] - df["_nci"].fillna(0))
     # last resort (Deutsche Bank tags no profit line for recent years): profit before tax minus tax and minorities
     df["net_income"] = df["net_income"].fillna(df["pretax_income"] - df["income_tax"] - df["_nci"].fillna(0))
+    df["da"] = [us_da({c[4:]: r[c] for c in df if c.startswith("_da:") and np.isfinite(r[c])}) for _, r in df.iterrows()]
+    df["equity"] = df["equity"].fillna(df["_equity_all"] - df["_minority"].fillna(0.0))
     names = [c for c in df if c.startswith("_debt:")]
     debt = [us_debt({c[6:]: r[c] for c in names if np.isfinite(r[c])}, r["interest_expense"], r["total_assets"]) for _, r in df.iterrows()]
     df["total_debt"], df["long_term_debt"] = [x[0] for x in debt], [x[1] for x in debt]      # Piotroski's leverage test and Beneish's LVGI use long-term debt only
