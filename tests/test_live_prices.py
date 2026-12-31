@@ -176,6 +176,23 @@ def test_keeper_starts_each_full_update_once_after_the_close():
     assert [k for k, _ in LK.due_updates(at(8, 46), held2, "phase1")] == ["data-HK-2026-12-14"]
 
 
+def test_a_change_of_the_rules_ends_a_live_run_early(monkeypatch):
+    """December 31, 2026: a live run went on for hours with the old rule, so the new Buys of the day could not be shown"""
+    import subprocess
+    root = Path(LK.__file__).resolve().parent.parent
+    sha = lambda p: subprocess.run(["git", "hash-object", "--no-filters", str(root / p)], capture_output=True, text=True, check=True).stdout.strip()
+    main = {f: [{"name": n, "sha": sha(f"{f}/{n}")} for n in names] for f, names in LK.RULE_FILES.items()}
+    asked = []
+    monkeypatch.setattr(LK, "gh", lambda method, path, token, *a: asked.append(path) or main[path.split("/contents/")[1].split("?")[0]])
+    assert LK.rules_changed("o/r", "t") == [] and len(asked) == 2 and all(p.endswith("?ref=main") for p in asked)
+    main["scripts"][0]["sha"] = "0" * 40
+    assert LK.rules_changed("o/r", "t") == ["scripts/quick_stats.json"]
+    monkeypatch.setattr(LK, "gh", lambda *a: (_ for _ in ()).throw(RuntimeError("no answer")))
+    assert LK.rules_changed("o/r", "t") == []                      # no answer is no change
+    body = Path(LK.__file__).read_text()
+    assert body.index("rules_changed(repo, token)\n            if new and hand_over(") < body.index("collector.stop()\n    if not handed:")
+
+
 def test_keeper_refresh_times_and_hand_over():
     t = datetime(2026, 12, 14, 15, 7, 43, tzinfo=timezone.utc).timestamp()
     assert datetime.fromtimestamp(LK.next_fetch(t, 300), timezone.utc).strftime("%H:%M:%S") == "15:10:20"

@@ -61,6 +61,19 @@ Result of D, December 31, 2026 (https://github.com/Horaceclaude/Stock-price-pred
 Added on December 31, 2026, before it was run: the page also works the score out during the day. midday.py repeats the test with hourly prices since 2024, with this way of selling. If such
 purchases lost money on average, the word Buy would be shown for closing scores only.
 
+Added on December 31, 2026, before it was run. The owner wants few Buys: about 5 to 10 on a normal day for both markets together, none on a bad day, and a list that doesn't change all day. Tried on 2018-2026
+only (about 60 versions for the US, about 150 for Hong Kong: how many, sorted by score, calmness, 12-month strength, sectors, market phases, ways of selling; all of them seen, so nothing there is proof):
+
+  E  US      the 6 strongest names (highest 12-month return without the last month, against all US stocks) of the day among the Buys of D; fewer when D has fewer, none when D has none. Sold like D.
+             2018-2026: 9,817 trades, +0.31% (t 3.2; years 2.3), 64% gains, lead +0.28% (t 3.5), a loss in 1 of 9 years (2018): passed there, which D as a whole did not. 6 is the largest number that did. The 6
+             highest scores were no better than the average Buy of D (+0.20%), and the calmest ones made nothing (+0.03%).
+  E  HK      stocks within 3% of their highest price in a year, above a rising long-term average, with 60 points or more, among the half of the market with more money traded; at most 5 a day, the highest scores
+             first; held to the close of the 5th day, emergency stop 3 typical days below the last close; not bought when the index fell 3% or more in 5 days or results are due.
+             2018-2026: 995 trades on 370 days, +0.86% (t 2.3; years 2.0), 54% gains, lead +1.05% (t 3.8), a loss in 3 of 9 years (before the limit of 5 a day).
+             Looked at once: US 2000-2014 (2013 and 2014 have never been looked at; 2000-2012 only for all Buys of D together), costs 0.10%. Hong Kong 2003-2014 (never looked at), costs 0.40% as today.
+             The same bar, with a loss in at most 2 years.
+  If E passes in the US, only these names carry the word Buy. If it does not, D stays as it is. If E passes in Hong Kong, these names carry the word Buy there. If it does not, Hong Kong has no Buys.
+
     python scripts/research/buys.py --data DIR --work DIR
     python scripts/research/buys.py --cache cache --work DIR --step old --market US          (on GitHub, where the full price histories are)
 """
@@ -394,6 +407,28 @@ def old_folder(cache, work, m="US", first="1994-06-01", last="2013-03-01"):
     return out
 
 
+def few(D, z, score):
+    """idea E: the few names of each day among z that would carry the word Buy"""
+    if D["m"] == "US":
+        return top(D["rs"], z, 6)
+    tv = np.where(D["S"], D["tv"], np.nan)
+    return top(score, z & D["high"] & (tv > np.nanmedian(tv, 1, keepdims=True)), 5)
+
+
+def hold_stop(D, k=3.):
+    """bought at the next open, sold at the close of the 5th day or at the emergency stop k typical days below the last close"""
+    c, o1 = D["c"], LEAD(D["o"], 1)
+    s, R = c - k * D["A"], np.full(c.shape, np.nan, np.float32)
+    live = np.isfinite(o1) & (o1 > s)
+    for i in range(1, H + 1):
+        op, lo = LEAD(D["o"], i), LEAD(D["l"], i)
+        if i > 1:
+            z = live & (op <= s); R[z] = op[z] / o1[z] - 1; live &= ~z
+        z = live & (lo <= s); R[z] = s[z] / o1[z] - 1; live &= ~z
+    z = live & np.isfinite(LEAD(c, H)); R[z] = LEAD(c, H)[z] / o1[z] - 1
+    return R
+
+
 def lite(folder, m, start, first, last, cost, first_day):
     """idea D with what old years have: the score without model ranks and filings, unknown results dates left out"""
     np.savez(folder / m / f"{m}_ranks.npz", rank3=np.full(np.load(folder / m / f"{m}_prices.npz")["c"].shape, 255, np.uint8))
@@ -419,6 +454,16 @@ def lite(folder, m, start, first, last, cost, first_day):
     c = D["c"]
     print("  ", line("65+, held 5 days, no stop", judge(B, hold(B), gate & (r >= 65), cost, S, E)))
     print("  ", line("65+, bought at the next close", judge(B, np.where(np.isfinite(R), LEAD(c, H) / LEAD(c, 1) - 1, np.nan), gate & (r >= 65), cost, S, E)))
+    e = few(D, gate & (r >= 65), r) if m == "US" else few(D, gate & (r >= 60), Z.unseen(first)[1]["raw"])
+    RE = R if m == "US" else hold_stop(D)
+    a = judge(B, RE, e, cost, S, E)
+    print(line("E, THE TEST: the few Buys", a), "| PASSED" if passes(a) and a["bad_years"] <= 2 else "| not passed")
+    print("   by year:", {y: (n, round(100 * v, 2), round(100 * g)) for y, (n, v, g) in a["years"].items()} if a["n"] >= 10 else "")
+    k = e.sum(1)[ask.any(1)]
+    print("   Buys a day:", {int(q): int((k == q).sum()) for q in np.unique(k)}, "| every stock, sold the same way:", line("", judge(B, RE, ask, cost, S, E)))
+    N = (RE - cost)[e & np.isfinite(RE)]
+    if len(N):
+        print(f"   average gain {100 * N[N > 0].mean():+.2f}%, average loss {100 * N[N <= 0].mean():+.2f}%, 1 trade in 20 lost {-100 * np.quantile(N, .05):.1f}% or more")
     X, J = Q.against(R, S, D["n"])
     print("   against equally jumpy stocks: %+.2f%% (t %.1f)" % tuple(q * f for q, f in zip(Q.tstat(J, gate & (r >= 65))[:2], (100, 1))))
 
@@ -430,9 +475,9 @@ def main():
     a = a.parse_args()
     for m in a.market.split(","):
         if a.step == "old":
-            lite(old_folder(a.cache, a.work, m), m, 1996, 2000, 2012, .0010, 0)
+            lite(old_folder(a.cache, a.work, m, last="2015-03-01"), m, *((1996, 2000, 2014, .0010, 0) if m == "US" else (2000, 2003, 2014, .0040, 0)))
         if a.step == "lite":                                   # the same shortened score on the new years, to see how close it is to the full one
-            lite(a.data, m, 2015, 2018, 2026, .0005, 15856)
+            lite(a.data, m, 2015, 2018, 2026, .0005 if m == "US" else .0040, 15856)
         if "model" in a.step:
             model(a.data, a.work, m)
         if "choose" in a.step:

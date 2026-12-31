@@ -32,6 +32,7 @@ the full update), SEC_CONTACT_EMAIL (the SEC asks automated readers for a contac
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -249,6 +250,27 @@ def older_keeper(runs: list[dict], me: int, predecessor: int | None) -> int | No
     """The id of an older run that is still working (it is in charge), ignoring the predecessor that handed over."""
     older = [r["id"] for r in runs if r["id"] < me and r["id"] != predecessor]
     return min(older) if older else None
+
+
+# the files that make a score. A run reads them once, when it starts; when they change on main, it ends early and the next run starts with the new ones
+RULE_FILES = {"site": ("quickgrade.js", "metrics.js", "calendar.js"), "scripts": ("quick_stats.json", "quick_grades.js", "live_grades.js", "news_rules.js")}
+RULES_CHECK_S = 600
+
+
+def rules_changed(repo: str, token: str) -> list[str]:
+    """The files of RULE_FILES that are different on main now. Unknown (GitHub doesn't answer, a file is missing): not changed."""
+    out = []
+    try:
+        for folder, names in RULE_FILES.items():
+            now = {x["name"]: x["sha"] for x in gh("GET", f"/repos/{repo}/contents/{folder}?ref=main", token) or []}
+            for n in names:
+                own = (Path(__file__).resolve().parent.parent / folder / n).read_bytes()
+                if n in now and now[n] != hashlib.sha1(b"blob %d\0" % len(own) + own).hexdigest():          # the name git gives a file's content
+                    out.append(f"{folder}/{n}")
+    except (RuntimeError, requests.RequestException, OSError, KeyError, TypeError) as exc:
+        print("the rules on main could not be compared:", exc, flush=True)
+        return []
+    return out
 
 
 def wait_until_done(repo: str, token: str, run_id: int, timeout_s: float = 900) -> bool:
@@ -744,7 +766,7 @@ def main(argv=None):
     slow: dict[str, int] = {}
     tried: dict[str, tuple[int, float]] = {}
     news: dict[str, tuple[float, Future]] = {}           # when the news of a market was last asked for, and the answer
-    handed, closing, checked = False, {}, 0.0
+    handed, closing, checked, compared = False, {}, 0.0, time.time()
     lost = None                                          # since when the branch takes no updates
     now = datetime.now(timezone.utc)
     if first_work(now, done) - now > timedelta(hours=SUCCESSOR_WITHIN_H):
@@ -759,6 +781,12 @@ def main(argv=None):
             changed.append("news")
         if not handed and time.time() > deadline - OVERLAP_S:
             handed = hand_over(repo, token, me, now, done)
+        if not handed and time.time() - compared >= RULES_CHECK_S:
+            compared, new = time.time(), rules_changed(repo, token)
+            if new and hand_over(repo, token, me, now, done):
+                print(f"the rules of the scores have changed ({', '.join(new)}): the next run goes on with the new ones", flush=True)
+                handed = True
+                break
         if time.time() - index_at > 2 * 3600:
             try:
                 index_rows, index_at = LP.load_index(src), time.time()

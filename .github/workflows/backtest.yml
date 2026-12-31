@@ -50,7 +50,7 @@ jobs:
 
       - name: Real Buys in the old years
         if: inputs.what == 'old'
-        run: python scripts/research/buys.py --cache cache --work old_years --step old --market US
+        run: python scripts/research/buys.py --cache cache --work old_years --step old --market ${{ inputs.markets || 'US,HK' }}
 
       - name: Backtest
         if: inputs.what != 'old'
