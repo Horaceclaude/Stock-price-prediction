@@ -487,7 +487,7 @@ def hk_changes(http: Http, codes: dict[int, str], today: date, old: dict | None 
             same = [q for q in rows if q["k"] == kind and q["d"] <= d and (off and q["x"] > d or got and abs((date.fromisoformat(q["x"]) - date.fromisoformat(got["x"])).days) <= 90)]
             rows[:] = [q for q in rows if q not in same]
             if got:
-                kept = {k: v for q in same for k, v in q.items() if k in ("n", "per", "p", "s")}
+                kept = {k: v for q in same for k, v in q.items() if k in ("n", "per", "p", "s") or k == "f" and q["x"] == got["x"]}
                 rows.append({"k": kind, **kept, **got, "h": title[:150], "d": d, "t": t.strftime("%H:%M"), "u": u})
     since = (today - timedelta(days=10)).isoformat()
     long = (today - timedelta(days=200)).isoformat()                       # with the share count of before it: until the new shares are in the count on file

@@ -247,6 +247,7 @@ def test_days_and_terms_of_new_shares_are_read_from_the_announcement():
 
 
 def test_announced_changes_are_kept_and_replaced_by_the_newest_paper(monkeypatch):
+    pytest.importorskip("pandas")                # the papers are read by the nightly update, which has it
     from engine.data import hkex
     first = NWD.replace("Friday, 8 January", "Thursday, 7 January").replace("Thursday, 7 January\n2027 First", "Wednesday, 6 January 2027 First")
     texts, asked = {"nov.pdf": first, "dec.pdf": NWD, "split.pdf": "the Share Subdivision became effective on Friday, July 10, 2026"}, []
