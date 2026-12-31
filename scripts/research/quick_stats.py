@@ -633,7 +633,7 @@ def score(D, o, tab, ev, se, cost, usual):
         z = o == i
         if not z.any():
             continue
-        t = tab.get(k) or tab["f_none" if k[:2] == "f_" else "none"]
+        t = tab.get(k) or (tab.get("f_none") if k[:2] == "f_" else None) or tab["none"]     # Hong Kong before 2003 had almost no funds: they borrow the stocks' chances
         big[z], down[z] = np.interp(.08 / n[z], GRID, t["up"], right=0), np.interp(.08 / n[z], GRID, t["dn"], right=0)
         P = np.zeros((len(KS), len(ag), len(eg)))
         for j, s in enumerate(KS):
