@@ -125,7 +125,7 @@ function live(items, market, quotes, news, old, now) {
   const at = clock(now, market), hours = CAL.hours(at.date, market), Q = (quotes && quotes.q) || {}, today = at.day;
   const ix = items.ix[market], base = ix && ix.d ? ix.d.t[ix.d.t.length - 1] : null;
   const same = old && old.day === at.date, was = (same && old.rows) || {}, paid = (items.filings || {}).dividends || {};
-  const close = rowsOf(items);                                     // the score at the last close, with the same rules and data
+  const close = A.choose(rowsOf(items));                           // the score at the last close, with the same rules and data
   const doc = { version: 5, rules: items.stats.made, live: 1, market, generated: new Date(now * 1000).toISOString().slice(0, 19) + "Z", day: at.date, base: base === null ? null : QG.iso(base), min: at.min,
                 half: hours.half, from: (same && old.from) || (base === null ? null : QG.iso(base)), asof: null, over: false, off: null };
   const done = base !== null && base >= today;                     // today's closing prices are in the site's data already
@@ -191,17 +191,20 @@ function live(items, market, quotes, news, old, now) {
   A.compare(items);
 
   const rows = rowsOf(items), none = () => Object.fromEntries(QG.LABELS.map((k) => [k, 0])), counts = none(), then = none(), n = { live: 0, wait: 0, done: 0, off: 0 };
-  const moves = (same && old.moves) || [], out = {};
+  const moves = (same && old.moves) || [], out = {}, before = (id) => { const w = was[id]; return w && w.lv && w.lv.hi && w.lv.hi.length ? w : null; };     // the last score worked out from today's trading
   for (const { it } of items) {
-    const id = it.id, z = state[id], q = Q[id], c0 = close[id], w = was[id];
-    if (!z || !rows[id] || !c0) continue;
-    const prev = w && w.lv && w.lv.hi && w.lv.hi.length ? w : null;             // the last score worked out from today's trading
-    let g, lv;
-    if (z.s === "off") {
-      g = Object.assign({}, prev || c0);
-      lv = Object.assign({}, prev ? prev.lv : { cl: c0.g, cp: partsOf(c0) }, { s: "off", why: z.why, src: z.pc, ours: z.ours });
-    } else {
-      g = (z.s === "wait" && still && still[id]) || rows[id];
+    const id = it.id, z = state[id];
+    if (z && rows[id] && close[id]) out[id] = z.s === "off" ? Object.assign({}, before(id) || close[id]) : (z.s === "wait" && still && still[id]) || rows[id];
+  }
+  // the day's Buys keep their places until the close, as long as they still meet the conditions; the closing prices give a new list
+  A.choose(out, doc.over ? null : new Set(Object.entries(Object.keys(was).length && old.rules === doc.rules ? was : close).filter(([, g]) => g.v === "Buy").map(([id]) => id)));
+  for (const { it } of items) {
+    const id = it.id, z = state[id], q = Q[id], c0 = close[id], g = out[id];
+    if (!g) continue;
+    const prev = before(id);
+    let lv;
+    if (z.s === "off") lv = Object.assign({}, prev ? prev.lv : { cl: c0.g, cp: partsOf(c0) }, { s: "off", why: z.why, src: z.pc, ours: z.ours });
+    else {
       lv = { s: z.s, cl: z.s === "done" && prev ? prev.lv.cl : c0.g, cp: z.s === "done" && prev ? prev.lv.cp : partsOf(c0) };
       if (z.s === "live") {
         const b = bars[id], x = extra[id];
@@ -219,7 +222,6 @@ function live(items, market, quotes, news, old, now) {
       if (filed[id]) lv.nw = filed[id].slice(0, 4);
     }
     g.lv = lv;
-    out[id] = g;
     n[z.s]++; counts[g.v]++; then[QG.label(lv.cl, g.no)]++;
   }
   A.places(out);

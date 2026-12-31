@@ -138,6 +138,25 @@ function row(x, P) {
   return Object.assign({ g: q.score, v: q.label, raw: q.raw, cap: q.cap }, out);
 }
 
+// the day's Buys: of the names of a market that meet every condition of one, the QG.PICKS with the highest 12-month return (the last
+// month left out). held: ids that keep their place as long as they still meet the conditions (during a trading day, so that the list
+// doesn't change with every price); the others are held at 64 points, and pk says why
+function choose(rows, held) {
+  const by = {}, keep = (id) => (held && held.has(id) ? 1 : 0), up = (g) => (isNum(g.f.mom) ? g.f.mom : -Infinity);
+  for (const [id, g] of Object.entries(rows)) if (g.v === "Buy") (by[id.split(":")[0]] = by[id.split(":")[0]] || []).push([id, g]);
+  for (const xs of Object.values(by)) {
+    const strong = ([a, x], [b, y]) => (up(x) === up(y) ? (a < b ? -1 : 1) : up(y) - up(x)), place = new Map(xs.sort(strong).map(([id], i) => [id, i + 1]));
+    xs.sort((a, b) => keep(b[0]) - keep(a[0]) || strong(a, b)).forEach(([id, g], i) => {
+      const known = isNum(g.f.mom);
+      g.pk = [i < QG.PICKS && known ? 1 : 0, known ? place.get(id) : null, xs.length];
+      if (g.pk[0]) return;
+      const q = QG.finish(QG.fromRow(g), { roundTrip: g.cost.rt });
+      g.g = q.score; g.v = q.label; g.cap = q.cap;
+    });
+  }
+  return rows;
+}
+
 // the place in its market today, best first: by the score, then by the sum of the parts before a limit, then by the average result
 const best = (g) => g.g + g.raw / 1000 + g.ev.net / 10;
 function places(rows) {
@@ -155,7 +174,8 @@ if (require.main === module) {
   const web = NR.judge(items, items.headlines);
   const B = build(items, { web });
   const rows = {}, counts = Object.assign(Object.fromEntries(QG.LABELS.map((k) => [k, 0])), { none: 0 });
-  B.rows.forEach((x, i) => { if (!x) { counts.none++; return; } const q = row(x, items[i].P); rows[items[i].it.id] = q; counts[q.v]++; });
+  B.rows.forEach((x, i) => { if (x) rows[items[i].it.id] = row(x, items[i].P); else counts.none++; });
+  for (const q of Object.values(choose(rows))) counts[q.v]++;
   places(rows);
   const bad = QG.monotonic(Object.values(rows).map((x) => ({ score: x.g, label: x.v })));
   if (bad.length) { console.error("label order check failed", bad.slice(0, 3)); process.exit(1); }
@@ -166,7 +186,7 @@ if (require.main === module) {
   const whole = (v) => (isNum(v) ? Math.round(v) : null), year = Object.fromEntries(items.map((x) => x.it).filter((it) => rows[it.id] && isNum(it.sc)).map((it) => [it.id, [whole(it.sc), whole(isNum(it.sc2) ? it.sc2 : it.sc)]]));
   const out = {
     generated: new Date().toISOString(), version: 5, horizon_days: QG.H, parts: QG.PARTS, ranges: { Buy: [QG.BUY, 100], Watch: [QG.WATCH, QG.BUY - 1], Avoid: [0, QG.WATCH - 1] }, unearned: map(items.stats.markets, QG.unearned),
-    caps: { gate: QG.CAP_GATE, news: QG.CAP_NEWS, hard: QG.CAP_HARD }, sure: QG.P_SURE, market: items.market,
+    picks: QG.PICKS, caps: { gate: QG.CAP_GATE, news: QG.CAP_NEWS, hard: QG.CAP_HARD }, sure: QG.P_SURE, market: items.market,
     history: { made: items.stats.made, markets: map(items.stats.markets, ({ situations, ...m }) => m), midday: (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, "quick_midday.json"), "utf8")).markets; } catch (e) { return undefined; } })() },
     filings: { read_utc: F.generated_utc || null, read: F.read || {}, checked: (F.checked || []).length, dividends_read: F.dividends_read || null },
     costs: "the site's default trading costs (spread estimate, fees and stamp duty)", headlines: headlinesRead(items.headlines), counts, year, rows,
@@ -180,4 +200,4 @@ if (require.main === module) {
   console.log(`quick-trade scores: ${Object.keys(rows).length} securities in ${((Date.now() - t0) / 1000).toFixed(1)}s`, JSON.stringify(counts), JSON.stringify(items.market), "official news read:", JSON.stringify(F.read || {}));
 }
 
-module.exports = { load, compare, build, row, places, headlinesRead, INDEX };
+module.exports = { load, compare, build, row, choose, places, headlinesRead, INDEX };

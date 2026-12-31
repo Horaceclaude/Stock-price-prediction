@@ -5,7 +5,9 @@ This script does the same with about three years of hourly prices of every stock
 whole score is worked out from the day so far, with averages and chances measured only on the years before (unseen years);
 a stock with enough points for a Buy (65; 70 until December 31, 2026) is bought at that hour's price and sold as the site says:
 at the close of the first day that closes above its 5-day average (the day of the purchase counts), at the latest at the close
-of the 5th day, or at the emergency stop. Funds and the year's losers in its last days are left out, because they are no Buys. It writes scripts/quick_midday.json, which the website's method text shows:
+of the 5th day, or at the emergency stop. In the US at most 6 names are Buys at a time, as on the website: those with enough
+points that rose most over 12 months; a name keeps its place until the close while it has enough points, free places go to the
+strongest of the others, and the day begins with the list of the last close. Funds and the year's losers in its last days are left out, because they are no Buys. It writes scripts/quick_midday.json, which the website's method text shows:
 
   close     the usual way, for comparison: a Buy at the close, bought at the next opening
   first     bought at the first hour mark of the day at which the score is high enough (one trade per stock and day);
@@ -227,8 +229,20 @@ def test(m: str, data: Path, hourly: Path) -> dict:
         w = D["yr"] == y
         sc[w] = np.where((D["S"] | D["E"])[w], G.Z.scored(Mx, w)[0], np.nan)
     close, S = np.floor(sc[W][:, cols] + .5), D["S"][W][:, cols]
-    losers = (Q.is_loser(D) if m == "US" else np.zeros(D["c"].shape, bool))[W][:, cols]
     label = lambda s: (s >= Q.BUY) * 2 + ((s >= Q.WATCH) & (s < Q.BUY))     # noqa: E731
+    few, rs = m == "US", G.base["rs"]
+    full = (np.floor(sc + .5) >= Q.BUY) & D["S"] & ~(Q.is_loser(D) if few else np.zeros(D["c"].shape, bool))
+    cb = (Q.strongest(D["rs"], full) if few else full)
+    now, cb = Q.lag(cb.astype(np.float32), 1)[W][:, cols] > 0, cb[W][:, cols]
+
+    def on_list(now, ok):
+        """the Buys of this hour: those of the hour before that still have the points, and the strongest of the others on the free places"""
+        keep = now & ok
+        out = keep.copy()
+        for k in range(1, Q.PICKS + 1):
+            out |= Q.strongest(rs, ok & ~keep, k) & (keep.sum(1) + k <= Q.PICKS)[:, None]
+        return out
+
     marks, first = [], np.full(close.shape, -1)
     N, X, J = (np.full(close.shape, np.nan) for _ in range(3))
     atr = None
@@ -238,6 +252,8 @@ def test(m: str, data: Path, hourly: Path) -> dict:
         R = G.trade(P, k)
         x, j = Q.against(R, P["S"], P["n"])
         buy, both, atr = (s >= Q.BUY) & P["S"] & ~lo, np.isfinite(s) & np.isfinite(close), P["n"]
+        if few:
+            buy = now = on_list(now, buy)
         marks.append({"mark": f"{name // 60:02d}:{name % 60:02d}", **result(Q, R - cost, x, j, buy), "kept": round(float((close[buy & np.isfinite(close)] >= Q.BUY).mean()), 3),
                       "same_label": round(float((label(s) == label(close))[both].mean()), 4), "gap": round(float(np.abs(s - close)[both].mean()), 2)})
         if k < len(START) - 1:                                             # the last mark is the close itself
@@ -247,7 +263,6 @@ def test(m: str, data: Path, hourly: Path) -> dict:
         print(f"  {marks[-1]}", flush=True)
     b, Rc = first >= 0, Q.quick_exit(D)[W][:, cols]
     Xc, Jc = Q.against(Rc, S, atr)
-    cb = (close >= Q.BUY) & S & ~losers
     iso = lambda d: (dt.date(1970, 1, 1) + dt.timedelta(int(d))).isoformat()     # noqa: E731
     return {"first_day": iso(D["T"][W][0]), "last_day": iso(D["T"][W][-1]), "days": G.nd, "securities": G.J,
             "line": Q.BUY, "close": result(Q, Rc - cost, Xc, Jc, cb),

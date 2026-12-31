@@ -179,7 +179,7 @@ def test_a_loss_is_called_a_loss_only_when_luck_is_unlikely(tmp_path):
         i = next(k for k, a in enumerate(M["at"]) if 60 <= a < 65)
         assert f"{100 * (M['up'] + M['add'][i]):.0f}%" in x["record"] and f"{100 * M['up']:.0f}%" in x["record"]
         o = H["kinds"]["other"]                                               # the record of the Buys names the test on years nobody had looked at
-        assert ("share prices we had never looked at" in x["record"]) == o["ok"] and (not o["ok"] or f"{o['old']['n']:,}" in x["record"])
+        assert ("years that we did not use to choose which shares to buy" in x["record"]) == o["ok"] and (not o["ok"] or f"{o['old']['n']:,}" in x["record"])
     b = next(q for q in STATS["markets"]["HK"]["test_oos"] if q["label"] == "Watch")
     assert ("too close to zero to call it a gain or a loss" in hk["record"]) == (-2 < b["net_t"] < 2 and b["net"] <= 0)
     assert json.loads(json.dumps(STATS["markets"]["HK"]))["moves"]

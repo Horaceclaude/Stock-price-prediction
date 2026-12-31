@@ -248,3 +248,18 @@ def test_the_page_says_what_was_checked(tmp_path):
     assert "No differences" in good[0][0] and "Everything matched" in good[0][1] and good[1:] == [None, None]
     assert all("all of Hong Kong, FISV" in x for x in bad[0]) and bad[1] == ["stop: 1, not 2"] and bad[2]
     assert "second" in none[0][0] and none[1] is None and re.search("not been worked out a second time", none[0][1])
+
+
+def test_a_wrong_choice_of_the_days_buys_is_found():
+    """At most six Buys, those with the highest 12-month return; the check knows it when another one was taken, one was left out, or there are too many."""
+    able = {f"US:N{k}": (True, k / 10) for k in range(9)} | {"US:LOW": (False, 5.0), "US:NEW": (True, None)}
+    of = 10
+    rows = {i: {"v": "Buy" if ok and mom is not None and mom >= .3 else "Watch", **({"pk": [int(mom is not None and mom >= .3), 1, of]} if ok else {})} for i, (ok, mom) in able.items()}
+    assert CQ.chosen(rows, able, True) == {} == CQ.chosen(rows, able, False)
+    swap = {**rows, "US:N8": {"v": "Watch", "pk": [0, 1, of]}, "US:N0": {"v": "Buy", "pk": [1, 9, of]}}
+    assert set(CQ.chosen(swap, able, True)) == {"US:N8", "US:N0"} and CQ.chosen(swap, able, False) == {}         # during the day a Buy may keep its place
+    assert set(CQ.chosen({**rows, "US:N8": {"v": "Watch", "pk": [0, 1, of]}}, able, False)) >= {"US:N8"}          # left out, and a place is free
+    many = {**rows, "US:N2": {"v": "Buy", "pk": [1, 7, of]}}
+    assert "US:N2" in CQ.chosen(many, able, False) and "US:N2" in CQ.chosen(many, able, True)
+    assert "US:LOW" in CQ.chosen({**rows, "US:LOW": {"v": "Buy", "pk": [1, 1, of]}}, able, True)           # it doesn't even meet the other conditions
+    assert "US:N5" in CQ.chosen({**rows, "US:N5": {"v": "Watch"}}, able, True)

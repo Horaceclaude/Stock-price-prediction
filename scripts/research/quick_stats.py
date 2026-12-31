@@ -460,6 +460,7 @@ def play(D, ks, kt=KT):
     return np.clip(R, -.6, .6), code, near
 
 
+PICKS = 6                                                       # a day has at most this many Buys: the strongest of the names with enough points (idea E of buys.py)
 KINDS = ("yearend", "other", "fund")                            # kinds of Buy with a record of their own: the year's losers in its last days, all other stocks, and funds
 
 
@@ -693,6 +694,15 @@ def quick_exit(D, k=EXIT_STOP):
 def bar(q):
     """the bar a kind of Buy has to pass on years nobody has looked at before (scripts/research/buys.py: written down before the first result)"""
     return bool(q["n"] >= 300 and q["net"] > 0 and q["net_t"] >= 3 and q["year_t"] >= 2 and q["year_gain_t"] >= 2 and q["extra"] > 0 and q["extra_t"] >= 2 and q["net"] > q["cost"] and q["bad_years"] <= max(1, len(q["by_year"]) // 5))
+
+
+def strongest(rs, z, k=PICKS):
+    """each day's k names of z with the highest 12-month strength"""
+    s, out = np.where(z & np.isfinite(rs), rs, -np.inf), np.zeros(z.shape, bool)
+    j = np.argpartition(-s, k, axis=1)[:, :k]
+    i = np.repeat(np.arange(len(s))[:, None], k, 1)
+    out[i, j] = np.isfinite(s[i, j])
+    return out
 
 
 def record(D, R, P, test, cost):
@@ -948,16 +958,21 @@ def run(folder: Path, m: str) -> dict:
     tests = {"oos": (*Z.unseen(), Z.late), "all": (*Z.scored(M, np.ones(len(D["T"]), bool)), full)}
     # Each kind of moment has to earn the word Buy. Its trades (65 points or more) are sold by quick_exit. Two things are needed: it passed the bar on
     # years nobody had looked at before (old_years.json, looked at once), and since 2018 it still made money after costs, more than the average stock
-    # of the same days, both with a t of 2 or more. Each year is scored with the averages of the years before it.
+    # of the same days, both with a t of 2 or more. Each year is scored with the averages of the years before it. A kind that was tested as "the
+    # strongest few of the day" is judged on those few; wide: the same for every name with enough points, for comparison.
     RB, since = quick_exit(D), Z.unseen(2018)
     old, now = json.loads(OLD.read_text()).get(m, {}), record(D, RB, since[1], D["yr"] >= 2018, Z.cost)[0]
     out["kinds"], proven = {}, np.zeros(D["S"].shape, bool)
     for k, w in zip(KINDS, (loser, D["S"] & ~loser, D["E"])):
-        q = now("Buy", (np.floor(since[0] + .5) >= BUY) & w, True)
+        z = (np.floor(since[0] + .5) >= BUY) & w
+        q = now("Buy", strongest(D["rs"], z) if k in old else z, True)
         ok = k in old and bar(old[k]) and q["n"] >= 300 and q["net"] > 0 and (q["net_t"] or 0) >= 2 and (q["extra_t"] or 0) >= 2
-        out["kinds"][k], proven = {"ok": ok, "now": q, **({"old": old[k]} if k in old else {})}, proven | (w & ok)
+        wide = {"wide": {x: v for x, v in now("Buy", z).items() if x in ("n", "net", "net_t", "gain")}} if k in old else {}
+        out["kinds"][k], proven = {"ok": ok, "now": q, **({"old": old[k]} if k in old else {}), **wide}, proven | (w & ok)
     out["any"] = {"now": now("all", D["S"]), **({"old": old["any"]} if "any" in old else {})}          # every stock on every day, sold the same way: what the way of selling does alone
-    held = lambda sc: np.where(proven, sc, np.minimum(sc, CAP))
+    if "tried" in old:
+        out["tried"] = old["tried"]                                                                    # the best rule for a market without a proven one, and why it isn't enough
+    held = lambda sc: np.where(strongest(D["rs"], proven & (np.floor(sc + .5) >= BUY)), sc, np.minimum(sc, CAP))
     sold = lambda sc: np.where(np.floor(held(sc) + .5) >= BUY, RB, R)                                  # a Buy is sold by quick_exit, the others by the target, the stop or on the 5th day
     for t, (sc, P, test) in tests.items():
         rows, buys = (bands(D, r, held(sc), P, test, Z.cost) for r in (R, RB))
@@ -994,7 +1009,7 @@ def main() -> int:
         mk[m] = json.loads(part(m).read_text()) if part(m).exists() else run(Path(a.data), m)
         part(m).unlink(missing_ok=True)
     today = {m: v.pop("_today") for m, v in mk.items()}
-    Path(a.out).write_text(json.dumps({"made": dt.date.today().isoformat(), "days": H, "target": KT, "stops": KS, "grid": [float(x) for x in GRID], "columns": ["share", "result", "first_target", "target", "stop"],
+    Path(a.out).write_text(json.dumps({"made": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), "days": H, "target": KT, "stops": KS, "grid": [float(x) for x in GRID], "columns": ["share", "result", "first_target", "target", "stop"],
                                        "points": {"moment": MOMENT, "strength": STRENGTH, "odds": ODDS, "news": NEWS, "safety": SAFETY}, "labels": {"buy": BUY, "watch": WATCH}, "sure": CONF, "calm": CALM, "states": STATES, "markets": mk}, separators=(",", ":")))
     Path(a.out).with_suffix(".today.json").write_text(json.dumps(today))
     for m, v in mk.items():
@@ -1002,7 +1017,7 @@ def main() -> int:
         print("  market", {k: [round(100 * q, 2) for q in (x[0], x[1], x[3])] for k, x in v["base"].items() if k != "yearend_raw"})
         print("  the trade against its index %.3f (se %.3f), used %.3f" % (100 * v["gap_measured"], 100 * v["gap_se"], 100 * (v["gap"] + v["plan"])))
         for k, q in v["kinds"].items():
-            print("  Buys, kind %-8s label on: %s" % (k, q["ok"]), " | ".join("%s: n %d%s" % (t, q[t]["n"], "" if not q[t]["n"] else " on %d days, after costs %+.2f%% (t %s), extra %+.2f%% (t %s), alike %+.2f%% (t %s), gains %.0f%%, by year %s" % (q[t]["days"], 100 * q[t]["net"], q[t]["net_t"] and round(q[t]["net_t"], 1), 100 * q[t]["extra"], q[t]["extra_t"] and round(q[t]["extra_t"], 1), 100 * (q[t]["alike"] or 0), q[t]["alike_t"] and round(q[t]["alike_t"], 1), 100 * q[t]["gain"], q[t]["by_year"])) for t in ("oos", "all")))
+            print("  Buys, kind %-8s label on: %s" % (k, q["ok"]), " | ".join("%s: n %d%s" % (t, q[t]["n"], "" if not q[t]["n"] else ", after costs %+.2f%% (t %.1f), gains %.0f%%" % (100 * q[t]["net"], q[t]["net_t"] or 0, 100 * q[t]["gain"])) for t in ("now", "wide", "old") if t in q))
         for k, x in v["tested"].items():
             print("  tested %-9s" % k, " | ".join("%s n %d after costs %s extra %s alike %s" % (q, x[q]["n"], *["-" if x[q][z] is None else "%+.2f (t %.1f)" % (100 * x[q][z][0], x[q][z][1]) for z in ("net", "extra", "alike")]) for q in ("early", "late", "all")))
         print("  signs, in typical days", {k: "%.3f (raw %.3f, t %.1f, n %d)" % (x[0], x[2], x[3], x[4]) for k, x in v["effects"].items()})

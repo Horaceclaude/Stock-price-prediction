@@ -62,6 +62,7 @@
   const NEWS = NM.W;                   // the formula and its weights: site/newsmath.js
   const SAFETY = { down: [7, 0.30, 0.02], support: 2, due: 3, turnover: 3 };
   const BUY = 65, WATCH = 60, CAP_GATE = 64, CAP_NEWS = 59, CAP_HARD = 49;
+  const PICKS = 6;                     // a market has at most this many Buys a day: the ones that rose most over 12 months (tested: scripts/research/buys.py, idea E)
   const EXIT_STOP = 3;                 // a Buy's emergency stop: this many typical days below the last close before the purchase
   const P_SURE = 0.95;                 // where no kind of moment has earned the Buy label: the confidence that the average result after costs is above zero that would be needed
   const CALM = 0.6;                    // the average result is never taken to be more than 0.6 of a typical day's move
@@ -706,6 +707,7 @@
   // ------------------------------------------------------------------ the score, with costs (default or the reader's)
   // c: { moment, strength, news, safety (points), gross, se, usual ([average, standard error] with an ordinary week's odds, or null),
   //      gain (curve), up, hard[], danger[], gates[], no: words this market's scores have not earned,
+  //      pick: null, or for a name that meets every other condition of a Buy: [1: it is one of the day's Buys, 0: not; its place by 12-month strength; of how many],
   //      buy: what past Buys of this kind made on average before costs (null: the kind has not earned the label), m: the market (or not given) }
   function finish(c, cost) {
     const net = c.gross - cost.roundTrip, sure = (g, se) => (se > 0 ? Phi((g - cost.roundTrip) / se) : g > cost.roundTrip ? 1 : 0);
@@ -725,6 +727,7 @@
       gates.push(J(`expected value after costs ${pct(net, 2, true)}, with ${few} confidence that it is above zero${wk[0]} (${Math.round(100 * P_SURE)}% required)`, `the average result after costs is ${pct(net, 2, true)}, but we are ${few} sure that it is really above zero${wk[1]} (${Math.round(100 * P_SURE)}% is needed)`));
     }
     gates.push(...c.gates);
+    if (c.pick && !c.pick[0]) gates.push(notPicked(c.pick));
     let score = raw, cap = null;
     const most = hard.length ? CAP_HARD : danger.length ? CAP_NEWS : gates.length ? CAP_GATE : 100;
     if (score > most) { score = most; cap = most; }
@@ -738,6 +741,14 @@
     return { score, raw, sum, cap, label: label(score, c.no), points, rise: odds, net, conf, seasonal: !!c.usual && usual < now, usual: c.usual ? c.usual[0] - cost.roundTrip : null, plain: c.usual && isNum(c.usual[2]) ? c.usual[2] - cost.roundTrip : null, win, hard, gates };
   }
 
+  // why a name with enough points is not one of the day's Buys
+  function notPicked([, place, of]) {
+    const full = place && place <= PICKS ? [`; the ${PICKS} places are taken, and a Buy keeps its place until the close while it has ${BUY} points`, `. The ${PICKS} places are taken: a Buy keeps its place until the market closes, as long as it has ${BUY} points`] : ["", ""];
+    return place ? J(`not one of today's Buys: ${of} names have ${BUY} points or more, and only the ${PICKS} strongest over 12 months get the label; this one is number ${place}${full[0]}`,
+      `it has enough points, but we name at most ${PICKS} Buys a day: the ${PICKS} that rose most over 12 months (the last month left out). ${of} names have enough points, and this one is number ${place} of them${full[1]}`)
+      : J(`not one of today's Buys: its 12-month strength is unknown (less than a year of prices), and the ${PICKS} strongest get the label`, `it has enough points, but we name only the ${PICKS} that rose most over 12 months, and this one has less than a year of prices`);
+  }
+
   // the whole grade for one security
   function grade(r, P, ctx, fees) {
     const c = core(r, P, ctx);
@@ -747,7 +758,7 @@
   }
 
   // the numbers finish() needs, from a row of quick_grades.json
-  const fromRow = (row) => ({ moment: row.pts.moment, strength: row.pts.strength, news: row.pts.news, safety: row.pts.safety, gross: row.ev.g, se: row.ev.se, usual: row.ev.u || null, gain: row.od.gain, up: row.od.up, hard: row.hard || [], danger: row.danger || [], gates: row.gates || [], no: row.no || [], buy: row.buy, m: row.m });
+  const fromRow = (row) => ({ moment: row.pts.moment, strength: row.pts.strength, news: row.pts.news, safety: row.pts.safety, gross: row.ev.g, se: row.ev.se, usual: row.ev.u || null, gain: row.od.gain, up: row.od.up, hard: row.hard || [], danger: row.danger || [], gates: row.gates || [], no: row.no || [], buy: row.buy, m: row.m, pick: row.pk || null });
 
   // does a market's short-term model (Eq 90) pass its own test? q: quick.json "quick"[market] (horizon weights and the
   // out-of-sample test of buying its top 10% against the average share). Passes when the weighted average of the z-scores of
@@ -828,7 +839,7 @@
 
   const API = { grade, core, finish, fromRow, modelEvidence, facts, adjust, breakout, lowPoints, isLow, stopDist, marketNow, stateOf, beta, official, setups, setupKind, SETUP, ranUp, momentPart, strengthPart, situation, expected, tilt, odds, curveAt, newsPart,
                 resultsDue, legalDate, dateKnown, losersEdge, whyNot, kindOf, buyGross, sellRule, follow, safetyPart, exDividend, plan, show, costs, size, monotonic, label, unearned, warning, UNPROVEN, LABELS, Phi, leftInYear, tradingDay, tradingDays, toResults, closed, iso, dayOf, hm, closeTime, part, pct, KIND, CURVE, H, K1, KT, SHARP, PEG, PARTS, NAMES, LOW, MOMENT, STRENGTH, ODDS,
-                NEWS, SAFETY, BUY, WATCH, CAP_GATE, CAP_NEWS, CAP_HARD, EXIT_STOP, P_SURE, CALM, MIN_TURNOVER_USD, RANK, move, moveOf, LEAN };
+                NEWS, SAFETY, BUY, WATCH, PICKS, CAP_GATE, CAP_NEWS, CAP_HARD, EXIT_STOP, P_SURE, CALM, MIN_TURNOVER_USD, RANK, move, moveOf, LEAN };
   if (node) module.exports = API;
   if (root && typeof window !== "undefined") root.QUICKGRADE = API;
 })(typeof window !== "undefined" ? window : globalThis);

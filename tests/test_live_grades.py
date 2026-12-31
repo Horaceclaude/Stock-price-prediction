@@ -233,8 +233,35 @@ def test_a_share_nobody_traded_yet_cannot_become_a_buy(tmp_path):
     for i in new[:2]:
         x, y = a["rows"][i], b["rows"][i]
         assert x["lv"]["s"] == "wait" and x["g"] == x["lv"]["cl"] < 65 and x["v"] != "Buy" and i not in [m[1] for m in a["moves"]]
-        assert y["v"] == "Buy" and [m for m in b["moves"] if m[1] == i][0][0] == 580
-    assert a["counts"]["Buy"] == len(new) - 2
+        # with a price of today it can be a Buy, if one of the six places is free: the others keep theirs until the close
+        assert (y["v"] == "Buy" and [m for m in b["moves"] if m[1] == i][0][0] == 580) if y["pk"][0] else (y["g"] == 64 < y["raw"] and b["counts"]["Buy"] == 6), y["pk"]
+    assert 0 < a["counts"]["Buy"] <= 6
+
+
+def test_the_buys_of_the_day_keep_their_places(tmp_path):
+    """At most six Buys, the strongest over 12 months. During the day a Buy goes only when it loses its points; the close gives a new list."""
+    code = f"""const A = require({json.dumps(str(ROOT / "scripts" / "quick_grades.js"))}), QG = require({json.dumps(str(ROOT / "site" / "quickgrade.js"))});
+      const row = (mom, news) => {{ const g = {{ g: 0, v: "Buy", raw: 0, cap: null, f: {{ mom }}, pts: {{ moment: 30, strength: 20, news, safety: 15 }}, ev: {{ g: .004, se: .001 }}, od: {{ gain: Array(11).fill(.6), up: .2 }}, buy: .0037, m: "US", cost: {{ rt: .0005 }} }};
+        const q = QG.finish(QG.fromRow(g), {{ roundTrip: .0005 }}); return Object.assign(g, {{ g: q.score, v: q.label, raw: q.raw, cap: q.cap }}); }};
+      const make = () => {{ const o = {{}}; for (let i = 0; i < 9; i++) o["US:N" + i] = row(i === 8 ? null : .1 * i, 5); o["US:LOW"] = Object.assign(row(5, 5), {{ g: 50, v: "Avoid" }}); return o; }};
+      const say = (o) => [Object.entries(o).filter(([, g]) => g.v === "Buy").map(([i]) => i.slice(3)).sort().join(" "), Object.fromEntries(Object.entries(o).map(([i, g]) => [i.slice(3), [g.g, g.v, g.raw, g.pk || null, QG.finish(QG.fromRow(g), {{ roundTrip: .0005 }}).gates.map((x) => x.split("\u0001")[0])]]))];
+      console.log(JSON.stringify([say(A.choose(make())), say(A.choose(make(), new Set(["US:N0", "US:N1", "US:LOW"])))]));"""
+    (fresh, a), (kept, b) = json.loads(subprocess.run([NODE, "-e", code], check=True, capture_output=True, text=True).stdout)
+    assert fresh == "N2 N3 N4 N5 N6 N7" and a["N7"][0] == a["N7"][2] >= 65 and a["N7"][3] == [1, 1, 9]
+    assert a["N1"][:2] == [64, "Watch"] and a["N1"][2] >= 65 and a["N1"][3] == [0, 7, 9] and "number 7" in a["N1"][4][0] and a["LOW"][3] is None
+    assert a["N8"][:2] == [64, "Watch"] and a["N8"][3] == [0, None, 9] and "unknown" in a["N8"][4][0]                   # less than a year of prices
+    assert kept == "N0 N1 N4 N5 N6 N7" and b["N3"][3] == [0, 5, 9] and "places are taken" in b["N3"][4][0]
+
+
+def test_a_new_list_is_made_only_at_the_close(tmp_path):
+    root, date = site(tmp_path, end="2026-12-23"), "2026-12-24"
+    a, b, c = run(tmp_path, root, "US", date, ("10:00", quotes(root, "US", date, "10:00"), None), ("10:05", quotes(root, "US", date, "10:05", move=.001), None),
+                  ("13:20", quotes(root, "US", date, "13:20", move=.001, session="post"), None), earned=True)
+    who = lambda d: {i for i, g in d["rows"].items() if g["v"] == "Buy"}
+    assert 0 < len(who(a)) <= 6 and all(i in who(b) for i in who(a) if b["rows"][i]["raw"] >= 65 and not b["rows"][i]["gates"])
+    assert c["over"] and len(who(c)) <= 6
+    can = sorted((g["f"]["mom"] for g in c["rows"].values() if g.get("pk")), reverse=True)
+    assert all(g["f"]["mom"] >= can[:6][-1] for i, g in c["rows"].items() if i in who(c))
 
 
 @pytest.mark.parametrize("args, want", [

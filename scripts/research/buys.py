@@ -74,6 +74,14 @@ only (about 60 versions for the US, about 150 for Hong Kong: how many, sorted by
              The same bar, with a loss in at most 2 years.
   If E passes in the US, only these names carry the word Buy. If it does not, D stays as it is. If E passes in Hong Kong, these names carry the word Buy there. If it does not, Hong Kong has no Buys.
 
+Result of E, December 31, 2026, each run looked at once (numbers in old_years.json):
+  US         2000-2014, 652 stocks: 16,850 trades on 3,264 days, +0.27% after costs (t 3.9; years 4.1), 64% gains, lead +0.24% (t 4.6), +0.17% with twice the costs, a loss in 2 of 15 years (2008 -0.31%, 2011 -0.09%): PASSED.
+             All Buys of D in the same years: 53,077 trades, +0.27% (t 3.6), a loss in 1 year. So the 6 are as good as all of them, not better: the limit keeps the list short.
+             https://github.com/Horaceclaude/Stock-price-prediction/actions/runs/53023986215 (the Hong Kong part of this run stopped with an error in the table of the funds' chances, before any result of it was printed)
+  Hong Kong  2003-2014: 167 trades on 51 days, +1.38% (t 1.8; years 1.7), 57% gains, lead +0.31% (t 0.3), a loss in 2 years: NOT passed, too few trades (300) and too uncertain (3). No Buys in Hong Kong.
+             https://github.com/Horaceclaude/Stock-price-prediction/actions/runs/53024874976
+  So the 6 strongest names of the day carry the word Buy in the US (quick_stats.py `strongest`, quick_grades.js `choose`), and with the full score of the website 2018-2026 gives 8,692 trades, +0.29% (t 2.9; years 1.6).
+
     python scripts/research/buys.py --data DIR --work DIR
     python scripts/research/buys.py --cache cache --work DIR --step old --market US          (on GitHub, where the full price histories are)
 """

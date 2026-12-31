@@ -119,8 +119,8 @@ or ETF it gives:
   from replaying the same trade (buy at the next open, a stop just under the nearest support, a target 1 to 2 typical days up,
   5 trading days at most) on every stock and fund since 2015. The label comes only from the score: Buy 65-100, Watch 60-64,
   Avoid 0-59 ("no quick trade now"). Where past trades with 60 to 64 points made no money after costs, the table "Past results" above
-  the list says so once (Hong Kong: not proven). A kind of stock gets the word Buy only after its scores earned it on stock prices nobody had looked at: US stocks have (2000-2012: 43,624
-  trades, 65% gains, +0.26% on average after costs), funds and Hong Kong have not. A Buy also needs a known date of the next results that is not within the week and no bad company news. It is sold in
+  the list says so once (Hong Kong: not proven). A kind of stock gets the word Buy only after its scores earned it on older years that played no part in finding the rule: US stocks have, at most 6 a day (the names with enough points that rose most over 12 months;
+  2000-2014: 16,850 trades, 64% gains, +0.27% on average after costs), funds and Hong Kong have not. A Buy also needs a known date of the next results that is not within the week and no bad company news. It is sold in
   the way that was tested: at the close of the first day above its 5-day average, at the latest on the 5th day, with an emergency stop far below. It is never forced. The score follows the market every 5 minutes during the day.
   The table "Reality check" shows how many people would have lost money by following the page for a year, and "Before you buy" lists the checks that would have protected them.
   Method, tests and limits: `docs/QUICK_TRADE_GRADE.md`; how 116 other websites rank: `docs/RANKING_100_SITES.md`.

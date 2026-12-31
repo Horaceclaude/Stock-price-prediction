@@ -4,8 +4,8 @@ scripts/quick_grades.js (with site/quickgrade.js) writes quick_grades.json; this
 the official filings and the measured averages (quick_stats.json), shares no code with it, and uses other methods where there are some
 (the normal distribution from the error function, the chances by halving an interval, sums with exact rounding). It runs in every build of the
 website, right after the scores (scripts/score_and_news.sh). For each security it compares: the chart facts, the plan (price, stop, targets),
-the points of all five parts, the average result step by step, the chances, what limits the score, the score, the label and its place in the
-market. It also looks at the prices themselves: a last day that is missing, a jump that looks like a split nobody noted, a high below the low.
+the points of all five parts, the average result step by step, the chances, what limits the score, the score, the label, its place in the
+market, and which names are the (at most six) Buys of the day. It also looks at the prices themselves: a last day that is missing, a jump that looks like a split nobody noted, a high below the low.
 
 A security with a wrong number loses its row: the pages then say that it has no score, which is better than a wrong one. When more than 2% of
 a market's securities are wrong, it isn't a single bad file but the program: then this market gets no scores at all, and the owner's alarm says
@@ -36,6 +36,7 @@ DAY0 = date(1970, 1, 1)
 FUND = {"US": "US:SPY", "HK": "HK:2800"}
 ZONE = {"US": "America/New_York", "HK": "Asia/Hong_Kong"}
 OTHER = 0.005                           # a closing price may be this far from the second source's
+PICKS = 6                               # a market has at most this many Buys a day: the strongest over 12 months of those with enough points
 MOST_WRONG = 0.02                       # above this share of a market the program itself is wrong
 HK_STEPS = [(0.25, .001), (0.5, .005), (10, .005), (20, .01), (50, .02), (100, .05), (200, .1), (500, .2), (1000, .5), (2000, 1), (5000, 2), (1e99, 5)]
 HK_FUND_STEPS = [(1, .001), (5, .002), (10, .005), (20, .01), (100, .02), (200, .05), (500, .1), (1000, .2), (2000, .5), (1e99, 1)]
@@ -560,8 +561,9 @@ def measure_all(read, ids: list[str], divs: dict, D: Days, bars: dict) -> dict:
         return dict(zip(ids, pool.map(measure, ids, chunksize=20)))
 
 
-def judge(rows: dict, X: dict, m: str, F: dict, S: dict, D: Days) -> tuple[dict, int]:
-    """The rows of one market against this program's own numbers: ({id: what differs}, how many numbers were compared)."""
+def judge(rows: dict, X: dict, m: str, F: dict, S: dict, D: Days, able: dict | None = None) -> tuple[dict, int]:
+    """The rows of one market against this program's own numbers: ({id: what differs}, how many numbers were compared).
+    able: gets {id: (does it meet every condition of a Buy but the last one, its 12-month return)} for chosen()."""
     mine = [i for i in X if i.startswith(m) and X[i]]
     ix = X[FUND[m]]["x"]
     usd = lambda i: (X[i]["x"]["turnover"] or 0) / (7.8 if X[i]["r"].get("currency") == "HKD" else 1)
@@ -578,13 +580,33 @@ def judge(rows: dict, X: dict, m: str, F: dict, S: dict, D: Days) -> tuple[dict,
         if (g.get("due") or {}).get("said") or (g.get("nodate") is None and not (r.get("is_etf") or q["papers"]["pending"] or q["papers"]["results"] or (r["short_term"] or {}).get("next_results_date"))):
             q["article"] = True                            # a date named in a news article (read by scripts/news_rules.js)
         try:
-            bad, k = compare(g, one(r, x, q, S["markets"][m], S, D, g), x, q)
+            y = one(r, x, q, S["markets"][m], S, D, g)
+            bad, k = compare(g, y, x, q)
+            if able is not None:
+                able[i] = (y["buy"] is not None and y["most"] == 100 and g["raw"] >= 65, x["mom"])
         except (KeyError, TypeError, ValueError, ZeroDivisionError, IndexError) as exc:
             bad, k = [f"could not be worked out a second time: {type(exc).__name__} {exc}"], 0
         numbers += k
         if bad:
             wrong[i] = bad
     return wrong, numbers
+
+
+def chosen(rows: dict, able: dict, closing: bool) -> dict:
+    """The day's Buys. At a close: the PICKS names with the highest 12-month return among all that meet the other conditions. During the day a
+    Buy keeps its place, so only this is certain: never more than PICKS, and nobody is left out while a place is free."""
+    out, can = {}, {i: mom for i, (ok, mom) in able.items() if ok}
+    buys, known = sum(g["v"] == "Buy" for g in rows.values()), sorted((v for v in can.values() if v is not None), reverse=True)
+    last = known[PICKS - 1] if len(known) >= PICKS else -math.inf
+    for i in able:
+        pk = rows[i].get("pk")
+        if (pk is not None) != (i in can):
+            out[i] = ["meets the conditions of a Buy, and the row says no" if i in can else "stands among those that can be a Buy, and doesn't meet the conditions"]
+        elif pk and closing and (can[i] is None or abs(can[i] - last) > 2e-5) and bool(pk[0]) != (can[i] is not None and can[i] > last - 1e-9):
+            out[i] = [f"{'is' if pk[0] else 'is not'} one of the day's Buys; its 12-month return is {can[i]}, the last place needs {last:g}"]
+        elif pk and (buys > PICKS if pk[0] else can[i] is not None and buys < PICKS):
+            out[i] = [f"{buys} Buys, and the most is {PICKS}" if pk[0] else f"left out, and only {buys} of {PICKS} places are taken"]
+    return out
 
 
 def places(rows: dict) -> dict:
@@ -605,7 +627,10 @@ def closing(dir_: Path) -> tuple[dict, dict]:
         mine = {i: g for i, g in G["rows"].items() if i.startswith(m)}
         if not mine or not X.get(FUND[m]):
             continue
-        wrong, numbers = judge(mine, X, m, F, S, D)
+        able = {}
+        wrong, numbers = judge(mine, X, m, F, S, D, able)
+        for i, v in chosen(mine, able, True).items():
+            wrong.setdefault(i, []).extend(v)
         same = 0
         for i in mine:
             for text_ in X[i]["odd"] if X.get(i) else []:
@@ -643,13 +668,15 @@ def live(dir_: Path, folder: Path, m: str) -> tuple[dict, dict]:
         hm = datetime.fromtimestamp(q[2], timezone.utc).astimezone(ZoneInfo(ZONE[m])).strftime("%H:%M")
         if i in (F.get("securities") or {}):
             F["securities"][i] = [{**x, "after": 1} if x.get("d") == G["day"] and str(x.get("t") or "") > hm else x for x in F["securities"][i]]
-    wrong, numbers, names = {}, 0, 0
+    wrong, numbers, names, able = {}, 0, 0, {}
     for bars, kinds in ((trading, ("live",)), ({}, ("wait", "done"))):
         some = {i: g for i, g in rows.items() if g["lv"]["s"] in kinds}
         if some:
-            w, n = judge(some, measure_all(read, ids, F.get("dividends") or {}, D, bars), m, F, S, D)
+            w, n = judge(some, measure_all(read, ids, F.get("dividends") or {}, D, bars), m, F, S, D, able)
             wrong.update(w)
             numbers, names = numbers + n, names + len(some)
+    for i, v in chosen(rows, able, False).items():
+        wrong.setdefault(i, []).extend(v)
     for i, (q, lv, *_rest) in trading.items():                      # the source's close before today is ours, or lower by a dividend
         ours = LOOK["read"](f"prices/{i.replace(':', '_')}.json")["d"]["c"][-1] if lv.get("dv") else None
         if ours and abs(ours - q[1] - lv["dv"]) > 0.001 * ours:
@@ -710,7 +737,7 @@ def compare(g: dict, y: dict, x: dict, q: dict) -> tuple[list[str], int]:
         same("points: " + a, g["pts"][a], v, .0151, 0)                 # the row's points come from its rounded numbers
     same("sum of the points", g["raw"], sum(g["pts"].values()), .5001, 0)
     same("sum before a limit", g["raw"], y["raw"], 0 if abs(sum(y["parts"].values()) % 1 - .5) > .02 else 1, 0)
-    same("limit", g["g"], min(g["raw"], y["most"]), 0, 0)
+    same("limit", g["g"], min(g["raw"], y["most"], 64 if g.get("pk") and not g["pk"][0] else 100), 0, 0)          # who is one of the day's Buys: chosen()
     same("label", g["v"], "Avoid" if g["g"] < 60 else "Watch" if g["g"] < 65 or y["label"] != "Buy" else "Buy")
     same("record it belongs to", g.get("rec"), y["record"])
     same("what past Buys made", g.get("buy"), y["buy"], 1e-6, 0)

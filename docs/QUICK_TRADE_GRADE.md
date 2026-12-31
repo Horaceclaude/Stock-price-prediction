@@ -210,6 +210,36 @@ Group's calendar, after that worked out from the exchanges' fixed rules by `scri
 
 ## The US Buy (since December 31, 2026)
 
+**In one sentence:** of all US stocks that meet every condition of a Buy, the 6 that rose most over 12 months (the last month left out) carry the word; the others stop at 64 points, and on a bad day nobody carries it.
+
+### At most 6 a day (evening of December 31, 2026)
+
+With 65 points as the only line, a day had far more Buys than anyone can follow (14 on the evening of December 30, 45 in the afternoon of December 31). The owner asked for about 5 to 10 on a normal day for both
+markets together, none on a bad day, chosen by numbers only. The plan and the bar were committed before the older years were looked at (idea E in `scripts/research/buys.py`); each run was looked at once:
+[US](https://github.com/Horaceclaude/Stock-price-prediction/actions/runs/53023986215), [Hong Kong](https://github.com/Horaceclaude/Stock-price-prediction/actions/runs/53024874976).
+
+| the names of the day | years | trades | after costs (t) | against the average stock (t) | gains | years with a loss | passed |
+|---|---|---|---|---|---|---|---|
+| **US: the 6 strongest with 65+** | **2000-2014** | 16,850 on 3,264 days | **+0.27% (3.9)** | +0.24% (4.6) | 64% | 2 of 15 (2008, 2011) | **yes** |
+| US: the 6 strongest with 65+ | 2018-2026, where the rule was found | 8,692 on 1,871 days | +0.29% (2.9) | +0.26% (3.1) | 65% | 1 of 9 (2018) | not alone: t 2.9 (3 required), by year 1.6 (2 required) |
+| US: all with 65+ | 2000-2014 | 53,077 on 3,264 days | +0.27% (3.6) | +0.19% (4.8) | 65% | 1 of 15 | |
+| Hong Kong: strong stocks within 3% of their one-year high, at most 5 a day, held 5 days | 2003-2014 | 167 on 51 days | +1.38% (1.8) | +0.31% (0.3) | 57% | 2 | no: 300 trades and t 3 required |
+| Hong Kong: the same | 2018-2026, where the rule was found | 815 on 370 days | +0.77% (2.1) | +1.08% (3.5) | 53% | 3 of 9 | |
+
+- **The limit makes the list short, not better.** The 6 strongest did as well as all names with 65 points or more, no better on average. Taking the 6 highest scores or the 6 calmest names instead did worse in 2018-2026.
+- **How many a day** (2018-2026, 2,254 trading days, the shorter score of the research file): 5 or 6 on 68% of the days, 1 to 4 on 20%, none on 12%. There are none when the index fell 3% or more in 5 trading days.
+- **A gain is smaller than a loss:** since 2018 +2.6% against -3.9% on average, and 1 trade in 20 lost 7.9% or more.
+- **2000-2012 had been looked at once before**, the same day, for all names with 65 points together; 2013 and 2014 never. The way of selling was picked on index prices of 1970-2014.
+- **During the day a Buy keeps its place** as long as it has 65 points and meets the conditions; a free place goes to the strongest name that has none. The close makes a new list. Replayed on hourly prices from 2024-01-26 to
+  2026-12-21: bought in the first hour as a Buy: 4,215 trades, +0.72% (t 4.0), 67% gains; the closing list bought at the next open: 1,912 trades, +0.72% (t 3.3), 68%.
+- **Hong Kong has no Buys.** The plan said so beforehand for this result.
+- By year, average after costs (trades): 2000 +0.20% (1,217), 2001 +0.31% (1,137), 2002 +0.40% (1,069), 2003 +0.49% (1,246), 2004 +0.17% (1,324), 2005 +0.60% (1,301), 2006 +0.16% (1,327), 2007 +0.24% (1,124), 2008 -0.31% (833), 2009 +0.43% (765), 2010 +0.26% (921), 2011 -0.09% (894), 2012 +0.31% (1,229), 2013 +0.57% (1,219), 2014 +0.08% (1,244), 2018 -0.89% (778), 2019 +0.10% (980), 2020 +0.58% (783), 2021 +0.38% (1,041), 2022 0.00% (687), 2023 +0.39% (1,092), 2024 +0.60% (1,139), 2025 +0.56% (1,095), 2026 +0.54% (1,097).
+- One year of following only the Buys (at most five at a time, 2020-2026): the middle person ended at +16%, an index fund bought once and kept at +17%; 68 of 100 were ahead of the fund held in the same year. The rule was
+  found in these years, which flatters it.
+- In the code: `PICKS` in `site/quickgrade.js`, `choose` in `scripts/quick_grades.js` (close) and `scripts/live_grades.js` (day), `strongest` in `scripts/research/quick_stats.py`. `scripts/check_quick.py` works the choice out a second time.
+
+### All names with 65 points or more (afternoon of December 31, 2026)
+
 The owner asked for a stronger method that finds real Buys among the names called Watch, and for the safest one. Three kinds of ideas were tested. The plan, the choice of the versions and the bar were
 written down and committed before each result was seen (`scripts/research/buys.py`).
 
@@ -252,10 +282,10 @@ Costs: 0.10% a round trip for the old years, the stock's own (0.05% on average) 
 - **The line went from 70 to 65 points.** The plan said that the 70 points are not lowered. That names with 65 points did better was seen in 2018-2026; it was written down before the years 2000-2012 were looked at, and
   the bar was not changed. Since more than 100 versions of all ideas were tried on the newer years, only the old years count as proof.
 - **Old years are not today.** They have no filings, no model ranks and few results dates; what is unknown takes no points there. Only companies that are still listed today are in the prices, which flatters all results.
-- **An index fund did better in the middle case.** In the replay of one year of following the page (2020-2026), people who took only Buys (five at a time) ended at +12% in the middle; an index fund, bought once and kept, at
+- **An index fund did better in the middle case** (all names with 65 points or more; for the 6 see above). In the replay of one year of following the page (2020-2026), people who took only Buys (five at a time) ended at +12% in the middle; an index fund, bought once and kept, at
   +17%. 62 of 100 of them ended ahead of the fund that was held in the same year. The replay covers years in which the rule was found, so it flatters the Buys.
 
-**Buying during the day** (hourly prices, 2024-01-26 to 2026-12-21, `scripts/research/midday.py`; the rule for what to do with the result was written down before the run). Stocks with 65 points or more, all sold by the
+**Buying during the day, all names with 65 points or more** (hourly prices, 2024-01-26 to 2026-12-21, `scripts/research/midday.py`; the rule for what to do with the result was written down before the run). Stocks with 65 points or more, all sold by the
 rule above; the rest of the first day is followed hour by hour.
 
 | | trades | after costs (t) | against the average stock (t) | against equally jumpy ones (t) | gains | still 65+ at the close |

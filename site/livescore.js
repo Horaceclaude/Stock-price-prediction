@@ -68,29 +68,15 @@
     const c = ((g.market || {})[m] || {}).day || "";
     return d.day > c || (d.day === c && d.base === d.day && Date.parse(d.generated) > Date.parse(g.generated) && (!(g.history || {}).made || d.rules === g.history.made));
   }
-  const current = (m) => (newer(D[m], G, m) ? sameRules(D[m]) : null);
-  // live scores of a later day by a run that still works with older rules: they are shown, but none of them can be a Buy, because the
-  // old rules can't say whether it is one by the new rules, nor how to sell it. It ends with the next live run, or after the close
-  const OLDER = pair("today's live scores still follow the rules from before the last change; a Buy label is given again after the close update", "today's live scores still follow the rules from before our last change, so none can be a Buy until the update after the market closes");
-  function sameRules(d) {
-    const made = ((G || {}).history || {}).made, low = (v) => Math.min(v, QG.CAP_GATE);
-    if (d.older !== undefined || !made) return d;
-    d.older = d.rules !== made;
-    if (!d.older) return d;
-    for (const x of Object.values(d.rows)) {
-      if (x.g > QG.CAP_GATE || x.v === "Buy") Object.assign(x, { g: low(x.g), cap: QG.CAP_GATE, v: "Watch", gates: [L.join(OLDER[0], OLDER[1])] });
-      const lv = x.lv || {};
-      if (isNum(lv.cl)) lv.cl = low(lv.cl);
-      for (const h of [lv.pv].concat(lv.hi || [])) if (h) h[1] = low(h[1]);
-    }
-    if (d.counts) d.counts = Object.values(d.rows).reduce((a, x) => (a[x.v] = (a[x.v] || 0) + 1, a), { Buy: 0, Watch: 0, Avoid: 0 });
-    return d;
-  }
+  // live scores of a run that still works with older rules can't say who is one of today's Buys: until the next live run (within minutes) or
+  // the update after the close, the pages show the closing scores with their Buys
+  const older = (m) => { const made = ((G || {}).history || {}).made; return !!made && newer(D[m], G, m) && D[m].rules !== made; };
+  const current = (m) => (newer(D[m], G, m) && !older(m) ? D[m] : null);
   const row = (id) => { const d = current(id.slice(0, 2)), x = (d && d.rows[id]) || (G && G.rows ? G.rows[id] : null); return x ? Object.assign(x, { m: id.slice(0, 2) }) : null; };      // m: its market, for the reasons in words
   // how a score moved on the last trading day, also after the full update's closing score has taken over
   function track(id) {
     const m = id.slice(0, 2), d = D[m], g = d && d.rows[id];
-    return g && g.lv && g.lv.hi && (current(m) || d.day === closeDay(m)) ? { lv: g.lv, day: d.day, g } : null;
+    return g && g.lv && g.lv.hi && (current(m) || (d.day === closeDay(m) && (!((G || {}).history || {}).made || d.rules === G.history.made))) ? { lv: g.lv, day: d.day, g } : null;
   }
 
   // ------------------------------------------------------------------ the state of one market's scores
@@ -118,7 +104,7 @@
     if (n > now - 30000) o.next = n / 1000;
     return o;
   }
-  const state = (m, now) => stateOf(m, current(m), closeDay(m), ST, now || Date.now());
+  const state = (m, now) => { const o = stateOf(m, current(m), closeDay(m), ST, now || Date.now()); return older(m) ? Object.assign(o, { paused: true, old: false, missing: false }) : o; };
 
   const WHY = {
     source: pair("the price source delivered no fresh price", "the price source gave no fresh price"),
@@ -156,6 +142,7 @@
     const open = () => { const d0 = new Date(o.now), t = LV.nextOpen(m, d0); return t ? LV.whenText(m, t, d0) : ""; };
     const j = (...xs) => pair(xs.map((x) => x[0]).join(""), xs.map((x) => x[1]).join(""));
     const fresh = pair(` Last updated ${esc(at)}: newest trade ${newest}${late[0]}.`, ` Last updated ${esc(at)}, with prices up to ${newest}${late[1]}.`);
+    if (o.paused) return pair(`<b>${n}: scores and Buys from the close of ${last}</b> (official closing prices). The scoring rules changed today; live scores return with the next live run, after today's close at the latest.`, `<b>${n}: scores and Buys from the closing prices of ${last}.</b> We changed the rules today, so the scores don't move for now. They follow the market again after the next restart, at the latest after today's close.`);
     if (o.missing) return pair(`<b>${n}: ${NOT}.</b> No update has arrived today. Shown: scores at the close of ${last}.`, `<b>${n}: ${NOT}.</b> No update has come in today. You see the scores from the closing prices of ${last}.`);
     if (o.kind === "off") { const w = WHY[d.off] || WHY.source, g = d.last ? [` Shown: the last good scores, updated ${hm(d.last[0])} ${c}.`, ` You see the last good scores, from ${hm(d.last[0])} ${c}.`] : [` Shown: scores at the close of ${last}.`, ` You see the scores from the closing prices of ${last}.`];
       return j(pair(`<b>${n}: ${NOT}</b> at ${esc(at)}: ${w[0]}.`, `<b>${n}: ${NOT}</b> at ${esc(at)}: ${w[1]}.`), g, nxt); }
@@ -435,7 +422,7 @@
     return `<span class="nw"${L.attr("title", `Average ${m} ${fund ? "ETF" : "stock"}: ${of(v.avg)}%`, `For the average ${m} ${fund ? "fund" : "share"}: ${of(v.avg)} in 100`)}><b class="${v.lean > 0 ? "pos" : ""}">▲ ${u}%</b> <b class="${v.lean < 0 ? "neg" : ""}">▼ ${100 - u}%</b></span><div class="small muted nw">${pct(v.lo, 1, true)} to ${pct(v.hi, 1, true)}</div>`;
   }
 
-  const API = { OLDER, load, checkText, failed, current, row, track, state, stateOf, stateText, warnings, stateHTML, slot, change, buyMove, marks, markHTML, pill, rise, warnText, moved, moveCell, priceCell, spark, chart, listHTML, boxHTML, dayHTML, button, closeDay, newer, hm, dayText, priceDay, minuteOf, LIMIT, FULL,
+  const API = { load, checkText, failed, current, row, track, state, stateOf, stateText, warnings, stateHTML, slot, change, buyMove, marks, markHTML, pill, rise, warnText, moved, moveCell, priceCell, spark, chart, listHTML, boxHTML, dayHTML, button, closeDay, newer, hm, dayText, priceDay, minuteOf, LIMIT, FULL,
                 closing: () => G, live: (m) => D[m], _set: (g, d, st) => { if (g !== undefined) G = named(g); if (d) for (const m in d) D[m] = named(d[m]); if (st !== undefined) ST = st; } };
   if (node) module.exports = API; else window.LIVESCORE = API;
 })();

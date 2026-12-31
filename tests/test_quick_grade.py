@@ -507,7 +507,7 @@ def test_the_card_says_what_a_label_is_worth(tmp_path):
     assert not lost["ok"] and "82" in year["head"] and "64" in year["head"] and pc(lost["now"]["net"]) in year["head"] and f"only {len(lost['now']['strict']['rows'])} year ends" in year["head"] and "never looked at" in year["head"]
     # a Buy names both of its records: the years nobody had looked at, and the years since 2018
     K = STATS["markets"]["US"]["kinds"]["other"]
-    assert "Every Buy condition is met" in buy["head"] and pc(K["old"]["net"]) in buy["head"] and pc(K["now"]["net"]) in buy["head"] and "2000–2012" in buy["head"]
+    assert "Every Buy condition is met" in buy["head"] and pc(K["old"]["net"]) in buy["head"] and pc(K["now"]["net"]) in buy["head"] and "2000–2014" in buy["head"]
     # the same label on days like today's stands apart from ordinary weeks, each with its own number of trades
     ph = H["HK"]["Watch"]["by_state"]
     assert all(pc(ph[k][2]) in hk["record"] and f"{ph[k][0]:,}" in hk["record"] for k in ("yearend", "normal")) and "lost after costs" in hk["record"] and pc(ph["fall5"][2]) not in hk["record"]
@@ -894,7 +894,7 @@ def test_history_tables_are_complete():
             assert [b["label"] for b in S[name]] == ["Buy", "Watch", "Avoid", "top10", "all", "0-29", "30-39", "40-49", "50-59", "60-64", "65-100"]
             q = {b["label"]: b for b in S[name]}
             assert abs(q["Buy"]["n"] + q["Watch"]["n"] + q["Avoid"]["n"] - q["all"]["n"]) <= .02 * max(q["Buy"]["n"], 1) - .02 and q["Buy"]["n"] == q["65-100"]["n"] and q["Watch"]["n"] == q["60-64"]["n"]
-        # a kind of moment has the Buy label only when it passed the bar on years nobody had looked at, and still made money since 2018
+        # a kind of moment has the Buy label only when it passed the bar on years that played no part in finding the rule, and still made money since 2018
         assert set(S["kinds"]) == {"yearend", "other", "fund"} and S["buy_ok"] == any(k["ok"] for k in S["kinds"].values()), m
         for k, x in S["kinds"].items():
             q, o = x["now"], x.get("old")
@@ -905,7 +905,7 @@ def test_history_tables_are_complete():
                 assert min(q["by_year"]) >= "2018" and all(q["by_year"][y][:2] == r[:2] for y, r in rows.items()) and sum(r[0] for r in q["by_year"].values()) == q["n"], (m, k)
                 assert q["down"] < 0 < q["up"] and q["worst20"] < q["down"] and q["net"] == pytest.approx(q["gain"] * q["up"] + (1 - q["gain"]) * q["down"], abs=1e-4), (m, k)
         o = (S["kinds"]["other"].get("old") or {}).get("by_year")
-        assert (m == "HK" and o is None) or (sorted(o) == [str(y) for y in range(2000, 2013)] and sum(r[0] for r in o.values()) == S["kinds"]["other"]["old"]["n"])
+        assert (m == "HK" and o is None) or (sorted(o) == [str(y) for y in range(2000, 2015)] and sum(r[0] for r in o.values()) == S["kinds"]["other"]["old"]["n"])
         # the Buys of the tables are those of the kinds that earned it: the same years, the same numbers
         b = next(q for q in S["test_oos"] if q["label"] == "Buy")
         assert (b["n"] > 0) == S["buy_ok"] and (not b["n"] or all(b["by_year"][y][:2] == S["kinds"]["other"]["now"]["by_year"][y][:2] for y in b["by_year"])), m
