@@ -125,6 +125,8 @@ function row(x, P) {
     od: { sit: c.sit, n: d.n, days: d.days, p1: r4(d.p1), pt: r4(d.pt), ps: r4(d.ps), pn: r4(d.pn), rt: r5(d.rt), rs: r5(d.rs), rn: r5(d.rn), up: r4(d.up), dn: r4(d.down), gain: d.gain.map(r4) },
     ev: { g: r7(c.ev.gross), se: r7(c.ev.se), u: c.ev.usual ? c.ev.usual.map(r7) : undefined, st: c.ev.steps.map(([k, v]) => [k, r6(v)]) },
     nw: { pts: nw.pts, cause: nw.cause, why: nw.why, note: nw.note.length ? nw.note : undefined, eq: some(nw.eq), ch: nw.checked },
+    // the record this kind of moment belongs to, what its past Buys made on average before costs (none: it has not earned the label), and how a Buy is sold
+    rec: c.record, buy: isNum(c.buy) ? r7(c.buy) : undefined, sell: c.sell ? { s: r6(c.sell.s), line: c.sell.line.map(r6) } : undefined,
     due: c.due, nodate: c.known ? undefined : 1, state: c.state, isLow: c.isLow ? 1 : 0, beta: c.fund ? r2(c.beta) : undefined,
     cost: { b: r6(g.cost.buy), s: r6(g.cost.sell), rt: r6(g.cost.roundTrip) },
     idle: (P && idle(P.d)) || undefined, gates: c.gates, no: c.no.length ? c.no : undefined, danger: c.danger.length ? c.danger : undefined, hard: c.hard, lev: c.lev ? 1 : 0, d: c.asOf,
@@ -163,7 +165,7 @@ if (require.main === module) {
   // the quick-trade score, it takes no part in it
   const whole = (v) => (isNum(v) ? Math.round(v) : null), year = Object.fromEntries(items.map((x) => x.it).filter((it) => rows[it.id] && isNum(it.sc)).map((it) => [it.id, [whole(it.sc), whole(isNum(it.sc2) ? it.sc2 : it.sc)]]));
   const out = {
-    generated: new Date().toISOString(), version: 4, horizon_days: QG.H, parts: QG.PARTS, ranges: { Buy: [QG.BUY, 100], Watch: [QG.WATCH, QG.BUY - 1], Avoid: [0, QG.WATCH - 1] }, unearned: map(items.stats.markets, QG.unearned),
+    generated: new Date().toISOString(), version: 5, horizon_days: QG.H, parts: QG.PARTS, ranges: { Buy: [QG.BUY, 100], Watch: [QG.WATCH, QG.BUY - 1], Avoid: [0, QG.WATCH - 1] }, unearned: map(items.stats.markets, QG.unearned),
     caps: { gate: QG.CAP_GATE, news: QG.CAP_NEWS, hard: QG.CAP_HARD }, sure: QG.P_SURE, market: items.market,
     history: { made: items.stats.made, markets: map(items.stats.markets, ({ situations, ...m }) => m), midday: (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, "quick_midday.json"), "utf8")).markets; } catch (e) { return undefined; } })() },
     filings: { read_utc: F.generated_utc || null, read: F.read || {}, checked: (F.checked || []).length, dividends_read: F.dividends_read || null },

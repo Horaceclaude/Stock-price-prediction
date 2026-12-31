@@ -164,6 +164,7 @@ def facts(A: dict, partial: bool = False) -> dict | None:
     x["mom"] = c[-22] / c[-253] - 1 if n > 252 else None
     x["above200"] = x["s200"] is not None and now > x["s200"]
     x["trend50"] = x["s50"] is not None and x["s200"] is not None and x["s50"] > x["s200"]
+    x["closes"] = c[-5:]
     x["top"] = n >= 250 and now >= 0.97 * x["high"]
     # the breakout: above the highs of 50 days, on 1.5 times their volume, out of a quiet spell
     before = [q for q in v[-51:-1] if num(q)]
@@ -216,7 +217,7 @@ def plan(r: dict, x: dict, off: float, said: float | None = None) -> dict:
     stop = min(on_step(r, e - ks * a), on_step(r, e - s))
     t1 = max(on_step(r, e + a), on_step(r, e + s, True))
     t2 = max(on_step(r, e + 2 * a), on_step(r, t1 + s, True))
-    return {"e": e, "s": stop, "t1": t1, "t": t2, "ks": ks, "rr": (t2 - e) / (e - stop)}
+    return {"c": last, "e": e, "s": stop, "t1": t1, "t": t2, "ks": ks, "rr": (t2 - e) / (e - stop)}
 
 
 # ---------------------------------------------------------------------------------------------------------------- the filings
@@ -430,18 +431,24 @@ def one(r: dict, x: dict, q: dict, M: dict, S: dict, D: Days, g: dict) -> dict:
     raw = math.floor(two(math.fsum(parts.values())) + 0.5)
     hard = ((r.get("stale_days") or 0) > 1 or not x["turnover"] or usd < 2e5 or x["atrp"] > 0.10 or not x["atrp"] >= 0.001 or bool((r.get("etf") or {}).get("leveraged_inverse"))
             or (n["takeover"] and x["atrp"] < 0.01) or change is not None)
-    kind = (M.get("kinds") or {}).get("yearend" if loser else "other")
-    gate = (net <= 0 or conf < S["sure"] or falling or due or not known or (low and not fund and n["results"]) or bad or (n["takeover"] and x["atrp"] >= 0.01) or (not fund and not q["checked"])
-            or any(not (num(w.get("a")) and w["a"] > 0) for w in soon) or bool(kind and not kind.get("ok")))
-    most = 49 if hard else 59 if danger else 69 if gate else 100
+    name = "yearend" if loser else "fund" if fund else "other"
+    kind = (M.get("kinds") or {}).get(name) or {}
+    mean = min(kind["now"]["gross"], kind["old"]["net"] + kind["old"]["cost"]) if kind.get("ok") else None         # what past Buys of this kind made before costs
+    gate = (mean is None or mean <= cost or falling or due or not known or (low and not fund and n["results"]) or bad or (n["takeover"] and x["atrp"] >= 0.01) or (not fund and not q["checked"])
+            or any(not (num(w.get("a")) and w["a"] > 0) for w in soon))
+    most = 49 if hard else 59 if danger else 64 if gate else 100
     score = min(raw, most)
     return {"state": state, "sit": sit, "due": due, "low": low, "plan": p, "gross": gross, "se": se, "usual": usual, "o": o, "cost": cost, "net": net, "conf": conf, "win": win, "parts": parts, "lp": how_low,
-            "raw": raw, "most": most, "score": score, "label": "Buy" if score >= 70 and not no_buy(M) else "Watch" if score >= 60 else "Avoid", "usd": usd, "change": change and change["x"]}
+            "raw": raw, "most": most, "score": score, "label": "Buy" if score >= 65 and mean is not None else "Watch" if score >= 60 else "Avoid", "usd": usd, "change": change and change["x"],
+            "record": name, "buy": mean, "sell": None if fund or not ((M.get("kinds") or {}).get("other") or {}).get("ok") else selling(r, x, p)}
 
 
-def no_buy(M: dict) -> bool:
-    b = next((q for q in M.get("test_oos") or [] if q.get("label") == "Buy"), {})
-    return not (b.get("n", 0) >= 300 and b.get("net", 0) > 0 and b.get("extra_t", 0) >= 2)
+def selling(r: dict, x: dict, p: dict) -> dict:
+    """How somebody who buys now sells: the emergency stop, and the prices above which a close is above its 5-day average (the last bar's day, the next day)."""
+    e, c4 = p["e"], x["closes"]
+    before = lambda k: math.fsum(c4[-5:-1] if k else c4[-4:]) / 4 if len(c4) == 5 else None
+    s = step(r, e)
+    return {"s": min(on_step(r, e - 3 * x["atr"]), on_step(r, e - s)), "today": before(1), "next": before(0) and before(0) * e / p["c"]}
 
 
 # ---------------------------------------------------------------------------------------------------------------- the prices themselves
@@ -704,7 +711,13 @@ def compare(g: dict, y: dict, x: dict, q: dict) -> tuple[list[str], int]:
     same("sum of the points", g["raw"], sum(g["pts"].values()), .5001, 0)
     same("sum before a limit", g["raw"], y["raw"], 0 if abs(sum(y["parts"].values()) % 1 - .5) > .02 else 1, 0)
     same("limit", g["g"], min(g["raw"], y["most"]), 0, 0)
-    same("label", g["v"], "Avoid" if g["g"] < 60 else "Watch" if g["g"] < 70 or y["label"] != "Buy" else "Buy")
+    same("label", g["v"], "Avoid" if g["g"] < 60 else "Watch" if g["g"] < 65 or y["label"] != "Buy" else "Buy")
+    same("record it belongs to", g.get("rec"), y["record"])
+    same("what past Buys made", g.get("buy"), y["buy"], 1e-6, 0)
+    w = g.get("sell") or {}
+    same("emergency stop of a Buy", w.get("s"), y["sell"] and y["sell"]["s"], 1e-6, 1e-5)
+    for i, a in enumerate(("today", "next")):
+        same(f"selling line, {a}", (w.get("line") or [None, None])[i], y["sell"] and y["sell"][a], 1e-6)
     return bad, n
 
 

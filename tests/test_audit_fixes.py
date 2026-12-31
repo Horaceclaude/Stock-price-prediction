@@ -474,17 +474,15 @@ def test_a_share_that_nobody_trades_does_not_lead_the_calmest(tmp_path):
 def test_quick_trades_says_why_a_market_has_no_buy(tmp_path):
     """"0 Buy, 181 Watch, 963 Avoid." alone leaves the reader guessing."""
     row = lambda i, g, raw=None, v=None: {"id": i, "s": i[3:], "m": i[:2], "g3": {"g": g, "raw": raw or g, "v": v or ("Watch" if g >= 60 else "Avoid"), "ev": {"net": 0.002}}}
-    G = {"history": {"markets": {"US": {"last": "2026-12-21", "kinds": {"other": {"ok": True, "oos": {"n": 6648, "net": 0.0048}}}}, "HK": {"last": "2026-12-21", "kinds": {"other": {"ok": False, "oos": {"n": 724, "net": -0.0004134}}}}}}}
-    better = json.loads(json.dumps(G)); better["history"]["markets"]["HK"]["kinds"]["other"]["oos"]["net"] = 0.0004
-    sure = json.loads(json.dumps(G)); sure["history"]["markets"]["HK"]["kinds"]["other"]["oos"]["net_t"] = -2.4      # "lost" only where luck is unlikely
-    # the US with a record for the year's losers only: outside the last trading days of the year there is no Buy, and the page says so
-    last5 = json.loads(json.dumps(G)); last5["history"]["markets"]["US"]["kinds"] = {"yearend": {"ok": True}, "other": {"ok": False, "oos": {"n": 2176, "net": 0.00527}}}; last5["market"] = {"US": {"state": "yearend"}}
-    rest = json.loads(json.dumps(last5)); rest["market"]["US"]["state"] = "normal"
-    us, hk = [row("US:COST", 65), row("US:GILD", 66)], [row("HK:0939", 69), row("HK:9688", 69, 80)]
-    far, record, plus, held, has, empty, late, ordinary, worse = js("audit", {"nobuy": [["US", us + hk, G], ["HK", us + hk, G], ["HK", hk, better], ["US", us + [row("US:KO", 69, 75)], G], ["US", us + [row("US:KO", 72, 72, "Buy")], G], ["US", hk, G], ["US", us, last5], ["US", us, rest], ["HK", us + hk, sure]]}, tmp_path)["nobuy"]
-    assert "70 points" in far and "66" in far and "GILD" in far and "COST" not in far
-    assert "70 points" in late and "0.53%" in ordinary and "2,176 trades, 2020–2026" in ordinary and "could still be luck" in ordinary and "last 5 trading days" in ordinary
-    assert "ended at −0.04% on average after costs (724 trades, 2020–2026). That can be bad luck" in record and "lost" not in record and "lost 0.04% on average after costs" in worse and "luck" not in worse and "9688" not in record
-    assert "0.04%" in plus and "could still be luck" in plus and "lost" not in plus
-    assert "KO" in held and "its page" in held                               # 75 points, held at 69 by a rule: the page of the share names it
+    k = lambda ok, n, net, t: {"ok": ok, "now": {"n": n, "net": net, "net_t": t}}         # noqa: E731
+    G = {"history": {"markets": {"US": {"last": "2026-12-21", "kinds": {"other": k(True, 21392, .0033, 3.0)}}, "HK": {"last": "2026-12-21", "kinds": {"other": k(False, 13254, -.0032, -3.0)}}}}}
+    better, few = json.loads(json.dumps(G)), json.loads(json.dumps(G))
+    better["history"]["markets"]["HK"]["kinds"]["other"] = k(False, 13254, .0004, .4)
+    few["history"]["markets"]["HK"]["kinds"]["other"] = k(False, 120, .0004, .4)
+    us, hk = [row("US:COST", 61), row("US:GILD", 63)], [row("HK:0939", 64), row("HK:9688", 64, 80)]
+    far, record, plus, held, has, empty, thin = js("audit", {"nobuy": [["US", us + hk, G], ["HK", us + hk, G], ["HK", hk, better], ["US", us + [row("US:KO", 64, 75)], G], ["US", us + [row("US:KO", 72, 72, "Buy")], G], ["US", hk, G], ["HK", hk, few]]}, tmp_path)["nobuy"]
+    assert "65 points" in far and "63" in far and "GILD" in far and "COST" not in far
+    assert "−0.32%" in record and "13,254" in record and "That is no gain" in record and "9688" not in record
+    assert "+0.04%" in plus and "can still be luck" in plus and "too few past cases" in thin and "120 since 2018" in thin
+    assert "KO" in held and "its page" in held                               # 75 points, held at 64 by a rule: the page of the share names it
     assert has == "" and empty == ""

@@ -32,11 +32,12 @@ scripts/quick_stats.json, which site/quickgrade.js turns into chances:
               likely to be somewhat worse than both
   moves       can it rise or drop? The share of stocks (and funds) that ended higher after 5 trading days, before costs and without
               target or stop, how much a score adds to it or takes away, and how far from its start the price usually ended
-  kinds       a kind of moment earns the Buy label only on its own record: trades that scored 70 or more must have made money
-              after costs, and not by luck (t of at least 2), in both tests. Until then its score stops at 69
-              "strict" counts every year as one case, because the trades of one year share most of their result (all year-end
-              trades are bought on the same few days). There too they must have made money, beaten the average stock and
-              gained more often than lost, each with a t of at least 2
+  kinds       a kind of moment earns the Buy label only on its own record. A Buy (65 points or more) is sold in another way than the trade
+              above, because the fixed target and stop cost more than they saved (quick_exit): at the close of the first day that closes above
+              its 5-day average, at the latest on the 5th day, or at an emergency stop 3 typical days below the last close. The kind must
+              have passed the bar of scripts/research/buys.py on years nobody had looked at (2000-2012, old_years.json), and since 2018
+              it must still have made money after costs and beaten the average stock of the same days, each with a t of at least 2. Until
+              then its score stops at 64. "strict" counts every year as one case, because the trades of one year share most of their result
 
 Only securities listed today are in the data (delisted ones are missing), so averages are a little too good; the effects
 are measured between stocks on the same day, which removes most of that.
@@ -62,6 +63,7 @@ import numpy as np
 
 warnings.filterwarnings("ignore")
 ROOT = Path(__file__).resolve().parents[2]
+OLD = Path(__file__).resolve().parent / "old_years.json"          # what buys.py found in 2000-2012, the years nobody had looked at
 sys.path.insert(0, str(ROOT))
 H, KT, KS = 5, 2.0, (1.0, 1.5, 2.0)
 START = 2015
@@ -85,14 +87,15 @@ RECENT = 2003                                                   # the market's a
 NO_DATE = 270                                                   # no results for this many trading days: the next date is unknown
 CALM = .6                                                       # the average result is never taken to be more than 0.6 of a typical day: what the calmest
                                                                 # stocks really made in the market's best weeks (Hong Kong, turn of the year: 0.57)
-# A Buy (70 or more) also needs: at least CONF confidence that the average result after costs is above zero (at the turn of the
-# year, both with that time's market average and with an ordinary week's); a known results date that is not within the
-# week; official filings that could be read, without bad news or a fall on results; and a market that is not itself
-# falling (index above -3% over 5 days). Otherwise the score stops at 69.
+# A Buy (65 or more) also needs: a kind of moment that has proven itself (see run); a known results date that is not within the week;
+# official filings that could be read, without bad news or a fall on results; and a market that is not itself falling (index above -3%
+# over 5 days). Otherwise the score stops at CAP. Where no kind has proven itself the page also says how sure we are that the average result is
+# above zero (CONF is what would be needed). Until December 31, 2026 the line was 70; see scripts/research/buys.py, idea D, for why it is 65 now.
 CONF = .95
-BUY, WATCH = 70, 60
+BUY, WATCH, CAP = 65, 60, 64
+EXIT_STOP = 3.                                                  # a Buy's emergency stop: this many typical days (ATR) below the last close
 PEOPLE, DRAWS, LOAN, CHASE = 250, 5, .06, .25                                         # people(): one year in trading days, people per start date, what borrowed money costs a year; chased(): a quarter of a typical day
-RANGES = ((0, 30), (30, 40), (40, 50), (50, 60), (60, 70), (70, 101))
+RANGES = ((0, 30), (30, 40), (40, 50), (50, 60), (60, 65), (65, 101))
 
 
 # ---------------------------------------------------------------------- small helpers
@@ -457,7 +460,7 @@ def play(D, ks, kt=KT):
     return np.clip(R, -.6, .6), code, near
 
 
-KINDS = ("yearend", "other")                                    # kinds of Buy with a record of their own: the year's losers in its last days, and all other moments
+KINDS = ("yearend", "other", "fund")                            # kinds of Buy with a record of their own: the year's losers in its last days, all other stocks, and funds
 
 
 def against(R, S, n):
@@ -644,10 +647,10 @@ def score(D, o, tab, ev, se, cost, usual):
     if usual[2].any():                                         # the turn of the year: we must be sure with an ordinary week's market average too (few year-ends exist)
         P["conf"] = np.minimum(P["conf"], np.where(usual[2][:, None], norm.cdf((usual[0] - cost) / np.maximum(usual[1], 1e-9)), 1))
     P.update(points(D, P))
-    raw = np.round(sum(np.round(P[k], 2) for k in PARTS), 2)
+    P["raw"] = raw = np.round(sum(np.round(P[k], 2) for k in PARTS), 2)
     L = np.where(D["E"], low_flag(D, True), low_flag(D))
-    ok = (net > 0) & (P["conf"] >= CONF) & (D["mk"] > -.03)[:, None] & ~D["soon"] & ~D["nodate"] & (D["cov"] | D["E"]) & ~(D["bad"] & D["S"]) & ~(D["res"] & L & D["S"])
-    return np.where(ok, raw, np.minimum(raw, 69)), P
+    ok = (D["mk"] > -.03)[:, None] & ~D["soon"] & ~D["nodate"] & (D["cov"] | D["E"]) & ~(D["bad"] & D["S"]) & ~(D["res"] & L & D["S"])
+    return np.where(ok, raw, np.minimum(raw, CAP)), P
 
 
 PARTS = ("moment", "strength", "odds", "news", "safety")
@@ -672,6 +675,26 @@ def points(D, P):
                 safety=pts(P["down"], A["down"]) + A["support"] * np.isfinite(D["near"]) + A["due"] * ~(D["soon"] | D["nodate"]) + A["turnover"] * clip01(np.log(np.maximum(D["tv"], 2e5) / 2e5) / np.log(25)))
 
 
+def quick_exit(D, k=EXIT_STOP):
+    """How a Buy is sold: bought at the next open; sold at the close of the first day that closes above its 5-day average (the day of the purchase
+    counts), at the latest at the close of the 5th day, or at the emergency stop k typical days below the last close. Result before costs."""
+    c, o1 = D["c"], lead(D["o"], 1)
+    s, m5, R = c - k * D["A"], mean(c, 5), np.full(c.shape, np.nan, np.float32)
+    live = np.isfinite(o1) & (o1 > s)
+    for i in range(1, H + 1):
+        op, lo, cl = (lead(D[q], i) for q in "olc")
+        if i > 1:
+            z = live & (op <= s); R[z] = op[z] / o1[z] - 1; live &= ~z
+        z = live & (lo <= s); R[z] = s[z] / o1[z] - 1; live &= ~z
+        z = live & np.isfinite(cl) & ((i == H) | (cl > lead(m5, i))); R[z] = cl[z] / o1[z] - 1; live &= ~z
+    return R
+
+
+def bar(q):
+    """the bar a kind of Buy has to pass on years nobody has looked at before (scripts/research/buys.py: written down before the first result)"""
+    return bool(q["n"] >= 300 and q["net"] > 0 and q["net_t"] >= 3 and q["year_t"] >= 2 and q["year_gain_t"] >= 2 and q["extra"] > 0 and q["extra_t"] >= 2 and q["net"] > q["cost"] and q["bad_years"] <= max(1, len(q["by_year"]) // 5))
+
+
 def record(D, R, P, test, cost):
     """what happened to a group of past trades: a function of the group's name and its mask."""
     N = np.where(D["S"] | D["E"], R - cost, np.nan)            # after costs
@@ -690,7 +713,8 @@ def record(D, R, P, test, cost):
               for i, k in enumerate(STATES) if (q := z & (st == i)).sum() >= 30} if by_year else None
         return {"label": name, "n": int(z.sum()), "days": int(z.any(1).sum()), "of_days": int(g.any(1).sum()), "years": int(len(np.unique(D["yr"][z.any(1)]))), "net": float(N[z].mean()), "net_t": t1[1] if t1[2] >= 30 else None,
                 "extra": float(np.nanmean(X[z])), "extra_t": t2[1] if t2[2] >= 30 else None, "alike": t3[0] if t3[2] >= 30 else None, "alike_t": t3[1] if t3[2] >= 30 else None, "gain": float((N[z] > 0).mean()), "said_gain": float(np.nanmean(P["win"][z])), "up8": float((D["up"][z] >= .08).mean()),
-                "said_up8": float(np.nanmean(P["big"][z])), "dn8": float((D["dn"][z] <= -.08).mean()), "said_net": float(P["net"][z].mean()), "gross": float(R[z].mean()), "by_year": yr, **({"by_state": ph, "strict": by_years(N, X, z, D["yr"])} if by_year else {})}
+                "said_up8": float(np.nanmean(P["big"][z])), "dn8": float((D["dn"][z] <= -.08).mean()), "said_net": float(P["net"][z].mean()), "gross": float(R[z].mean()),
+                "up": float(N[z & (N > 0)].mean()), "down": float(N[z & (N <= 0)].mean()), "worst20": float(np.quantile(N[z], .05)), "by_year": yr, **({"by_state": ph, "strict": by_years(N, X, z, D["yr"])} if by_year else {})}
     return one, g
 
 
@@ -729,7 +753,7 @@ def tested(D, R, X, J, cost):
 def people(D, R, X, sc, cost, first=2020, who=None):
     """What became of people who followed the page for one year (250 trading days): one starts every 5th trading day since `first`, buys
     at the next open, once a week, and sells by the plan (target, stop, 5th close). Everything is put back in each week. sc: the score as
-    the page would have shown it (unseen years, held at 69 where the kind of moment has not earned the Buy label). Names from the list
+    the page would have shown it (unseen years, held at CAP where the kind of moment has not earned the Buy label). Names from the list
     "60 or more" are drawn at random (seed = the start date and the person), because nobody can buy them all: DRAWS people per start. The
     fund that follows the index is held for the same days, with no trading; no dividends on either side. Hindsight that stays: the points and the rule
     which kinds of moment may say Buy were made after looking at these years. who: also returns that row's people."""
@@ -808,8 +832,8 @@ def level(p, w):
 
 
 def at_score(s, at, y):
-    """y at the scores s: on a straight line between two groups, flat beyond the first and the last one. A score of 70 or more takes the value
-    of the Buys and nothing below 70 borrows from them: a name held at 69 has not earned the word."""
+    """y at the scores s: on a straight line between two groups, flat beyond the first and the last one. A score of BUY or more takes the value
+    of the Buys and nothing below it borrows from them: a name held at CAP has not earned the word."""
     low = [i for i, a in enumerate(at) if a < BUY]
     v = np.interp(s, [at[i] for i in low], [y[i] for i in low])
     return np.where(s >= BUY, y[-1], v) if len(low) < len(at) else v
@@ -922,21 +946,29 @@ def run(folder: Path, m: str) -> dict:
            "stock_days": int((D["S"] | D["E"])[full].sum()), "gap": GAP[m], "plan": PLAN[m], "cost": COST[m]}
     M, loser = Z.measured(), is_loser(D) if m == "US" else np.zeros(D["S"].shape, bool)
     tests = {"oos": (*Z.unseen(), Z.late), "all": (*Z.scored(M, np.ones(len(D["T"]), bool)), full)}
+    # Each kind of moment has to earn the word Buy. Its trades (65 points or more) are sold by quick_exit. Two things are needed: it passed the bar on
+    # years nobody had looked at before (old_years.json, looked at once), and since 2018 it still made money after costs, more than the average stock
+    # of the same days, both with a t of 2 or more. Each year is scored with the averages of the years before it.
+    RB, since = quick_exit(D), Z.unseen(2018)
+    old, now = json.loads(OLD.read_text()).get(m, {}), record(D, RB, since[1], D["yr"] >= 2018, Z.cost)[0]
     out["kinds"], proven = {}, np.zeros(D["S"].shape, bool)
-    for k, w in zip(KINDS, (loser, ~loser)):                    # each kind of moment has to earn the Buy label: in both tests, and not by luck
-        a = {t: record(D, R, P, test, Z.cost)[0]("Buy", (np.floor(sc + .5) >= BUY) & w, True) for t, (sc, P, test) in tests.items()}
-        ok = all(q["n"] >= 300 and (q["net_t"] or 0) >= 2 and proven_by_years(q) for q in a.values())
-        out["kinds"][k], proven = {"ok": ok, **a}, proven | (w & ok)
+    for k, w in zip(KINDS, (loser, D["S"] & ~loser, D["E"])):
+        q = now("Buy", (np.floor(since[0] + .5) >= BUY) & w, True)
+        ok = k in old and bar(old[k]) and q["n"] >= 300 and q["net"] > 0 and (q["net_t"] or 0) >= 2 and (q["extra_t"] or 0) >= 2
+        out["kinds"][k], proven = {"ok": ok, "now": q, **({"old": old[k]} if k in old else {})}, proven | (w & ok)
+    out["any"] = {"now": now("all", D["S"]), **({"old": old["any"]} if "any" in old else {})}          # every stock on every day, sold the same way: what the way of selling does alone
+    held = lambda sc: np.where(proven, sc, np.minimum(sc, CAP))
+    sold = lambda sc: np.where(np.floor(held(sc) + .5) >= BUY, RB, R)                                  # a Buy is sold by quick_exit, the others by the target, the stop or on the 5th day
     for t, (sc, P, test) in tests.items():
-        out["test_" + t] = bands(D, R, np.where(proven, sc, np.minimum(sc, 69)), P, test, Z.cost)
-    out["people"] = people(D, R, Z.X, np.where(proven, tests["oos"][0], np.minimum(tests["oos"][0], 69)), Z.cost)
-    out["chased"] = chased(D, R, tests["oos"][0], Z.cost, Z.late)
+        rows, buys = (bands(D, r, held(sc), P, test, Z.cost) for r in (R, RB))
+        out["test_" + t] = [b if a["label"] in ("Buy", f"{BUY}-100") else a for a, b in zip(rows, buys)]
+    out["people"] = people(D, sold(tests["oos"][0]), Z.X, held(tests["oos"][0]), Z.cost)
+    out["chased"] = chased(D, sold(tests["oos"][0]), tests["oos"][0], Z.cost, Z.late)
     out["buy_ok"] = bool(proven.any())
-    sc = Z.unseen(2018)[0]
-    out["moves"] = moves(D, np.where(proven, sc, np.minimum(sc, 69)), Z.st)
+    out["moves"] = moves(D, held(since[0]), Z.st)
     out["fallen"] = fallen(D)
     sc, P, _ = tests["all"]
-    sc = np.where(proven, sc, np.minimum(sc, 69))
+    sc = held(sc)
     out["tested"] = tested(D, R, Z.X, Z.J, Z.cost)
     out.update(base=M.base, effects=M.eff, situations=M.tab, gap_measured=M.gap[0], gap_se=M.gap[1])
     if M.years:

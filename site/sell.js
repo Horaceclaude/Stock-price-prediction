@@ -140,6 +140,7 @@
         <label>${L("Reference price for the %", "Count the % from")}<select data-k="from">${L.opt("paid", "entry price", "the price you paid", s.from === "paid")}${L.opt("today", "current price", "the latest price", s.from === "today")}</select></label>
         <label>${L("Maximum acceptable loss (%)", "The most you'd accept losing (%)")}<input data-k="limit" type="number" min="0" max="100" step="1" value="${esc(s.limit)}"></label>
       </div>
+      <div class="sell-rule"></div>
       <div class="sell-answer" aria-live="polite"><p class="small muted">${L("Computing…", "Working it out…")}</p></div>
       <div class="sim-bar small">
         <span class="muted">${L("Short horizon:", "Quick trade:")}</span><span class="seg">${quickKeys.map(([k, l]) => `<button data-hz="${k}">${l}</button>`).join("")}</span>
@@ -229,7 +230,24 @@
         : L.p(`<b>New price scale since ${on}</b> (rights issue, split or similar). The older prices are not corrected for it yet, so no stop, take-profit or probability is shown.`, `<b>Careful: since ${on} one share is worth something else</b> (new shares, a split or similar). The older prices are not corrected for it yet, so we show no stop, no take-profit price and no chance.`, "notice");
       return true;
     }
+    // a US stock bought as a quick-trade Buy: the selling rule that was tested, followed from the day of the purchase (site/quickgrade.js, follow)
+    function ruleHTML() {
+      const QG = window.QUICKGRADE, day = s.date ? isoDay(s.date) : null, now = QT && QT.now ? QT.now(r) : null;
+      if (r.market !== "US" || r.is_etf || !QG) return "";
+      const intro = (a, b) => `<div class="notice"><h3>${L("If you bought it as a quick-trade Buy", "Did you buy it as a quick-trade \"Buy\"?")}</h3>${L.p(a, b, "small")}</div>`;
+      if (day === null) return now && now.label === "Buy" ? intro("Enter your entry date above: this box then follows the selling rule of the Buy day by day.", "Type the day you bought in the box above. Then this box follows the selling steps of the Buy for you, day by day.") : "";
+      const f = QG.follow(P, day, r.market);
+      if (!f || f.n > 15) return "";
+      const rule = [`the first close above the 5-day average, at the latest the close of ${dayText(f.last)} (5th trading day), or the emergency stop at ${pxn(f.stop)}`, `at the end of the first day that closes above its 5-day average price, at the latest at the end of ${dayText(f.last)} (the 5th trading day), or at the emergency stop, ${pxn(f.stop)}`];
+      if (f.out) { const why = { stop: ["the emergency stop was hit", "the price fell to the emergency stop"], line: ["the close was above the 5-day average", "the day closed above its 5-day average price"], time: ["the 5th trading day was reached", "it was the 5th trading day"] }[f.out.why];
+        return intro(`<b>The rule has already sold: ${dayText(f.out.t)} at ${pxn(f.out.p)}</b> (${why[0]}). Holding on is a new decision, no longer the tested trade.`, `<b>By the steps of the Buy it is already sold: on ${dayText(f.out.t)} at ${pxn(f.out.p)}</b>, because ${why[1]}. If you still have it, keeping it is a new decision: our test says nothing about it.`); }
+      const above = S0 > f.line, state = S0 <= f.stop ? ["at or below the emergency stop: exit", "at or below the emergency stop: sell"] : above ? ["above it for now: exit just before the close if it stays there", "above it at the moment: if it stays there until just before the market closes, sell"] : ["not above it for now: keep", "not above it at the moment: keep it"];
+      return intro(`Exit at ${rule[0]}. <b>Selling line for the next close: ${pxn(f.line)}.</b> The ${esc(from.when[0])} (${pxn(S0)}) is ${state[0]}. If the page showed another emergency stop when you bought, keep that one.`,
+        `Sell ${rule[1]}. <b>For the next closing price the line is ${pxn(f.line)}:</b> above it, sell. The ${esc(from.when[1])} (${pxn(S0)}) is ${state[1]}. If the page showed another emergency stop when you bought, keep that one.`);
+    }
     function answer() {
+      const box = el.querySelector(".sell-rule");
+      if (box) box.innerHTML = scaled() ? "" : ruleHTML();
       if (scaled() || !last) return;
       const { c, R } = last, nw = NOW(), lv = R.levels, pl = R.plans, sc = r.scorecard || {}, q1 = QT && QT.now ? QT.now(r) : null, has = s.paid > 0, gain = c.shares * (S0 - c.paid), up = S0 >= c.paid, per = esc(PERIOD[c.H]);
       const far = (p) => (p < 0.01 ? "under 1%" : p > 0.99 ? "over 99%" : pct(p, 0)), col = (t) => `<b class="${up ? "pos" : "neg"}">${t}</b>`, ref = s.from === "today" || !has ? nw : ["entry price", "price you paid"];

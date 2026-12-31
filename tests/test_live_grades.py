@@ -232,7 +232,7 @@ def test_a_share_nobody_traded_yet_cannot_become_a_buy(tmp_path):
     a, b = run(tmp_path, root, "US", date, ("09:35", q, None), ("09:40", quotes(root, "US", date, "09:40"), None), earned=True)
     for i in new[:2]:
         x, y = a["rows"][i], b["rows"][i]
-        assert x["lv"]["s"] == "wait" and x["g"] == x["lv"]["cl"] < 70 and x["v"] != "Buy" and i not in [m[1] for m in a["moves"]]
+        assert x["lv"]["s"] == "wait" and x["g"] == x["lv"]["cl"] < 65 and x["v"] != "Buy" and i not in [m[1] for m in a["moves"]]
         assert y["v"] == "Buy" and [m for m in b["moves"] if m[1] == i][0][0] == 580
     assert a["counts"]["Buy"] == len(new) - 2
 
@@ -280,7 +280,7 @@ def test_news_newer_than_the_price_and_news_that_cannot_be_read(tmp_path):
     assert g["due"] == {"date": f"{date} 10:58", "sure": True, "after": True} and "after this price" in plain(g["gates"])
     assert g["lv"]["nw"][0]["after"] == 1 and "after" not in h["lv"]["nw"][0] and h["due"] is None              # five minutes later the price has reacted
     bad = a["rows"]["US:S11"]
-    assert "official company news" in plain(bad["gates"]) and bad["g"] <= 69 and bad["lv"]["nw"][0]["k"] == "restate"
+    assert "official company news" in plain(bad["gates"]) and bad["g"] <= 64 and bad["lv"]["nw"][0]["k"] == "restate"
     late, = run(tmp_path, root, "US", date, ("11:00", quotes(root, "US", date, "11:00"), news(at("US", date, "11:00"), ago=3700)))
     assert not late["news"]["ok"] and all("could not be read" in plain(g["gates"]) for i, g in late["rows"].items() if i != "US:SPY")
     assert late["counts"]["Buy"] == 0
@@ -306,12 +306,12 @@ def test_history_new_and_lost_buys(tmp_path):
     n1 = news(at("US", date, "10:00"))
     a, = run(tmp_path, root, "US", date, ("10:00", q1, n1), earned=True)
     new = [m for m in a["moves"] if m[3] == "Buy"]
-    assert new and a["counts"]["Buy"] == len(new) and a["then"]["Buy"] == 0 and all(m[0] == 600 and m[2] != "Buy" and m[5] >= 70 for m in new)
+    assert new and a["counts"]["Buy"] == len(new) and a["then"]["Buy"] == 0 and all(m[0] == 600 and m[2] != "Buy" and m[5] >= 65 for m in new)
     i = new[0][1]
     bad = {i: [{"d": date, "t": "10:01", "k": "restate", "f": "8-K", "i": "4.02", "u": "https://www.sec.gov/Archives/edgar/data/1/000000000126000009/x.htm", "seen": 1}]}
     _, b = run(tmp_path, root, "US", date, ("10:00", q1, n1), ("10:05", q2, news(at("US", date, "10:05"), bad)), earned=True)
     g = b["rows"][i]
-    assert [605, i, "Buy", g["v"], new[0][5], g["g"]] in b["moves"] and g["g"] <= 69
+    assert [605, i, "Buy", g["v"], new[0][5], g["g"]] in b["moves"] and g["g"] <= 64
     assert g["lv"]["hi"] == [[600, new[0][5]], [605, g["g"]]] and g["lv"]["pv"] == [600, new[0][5]] and len(g["lv"]["pp"]) == 5
     assert [u[0] for u in b["updates"]] == [600, 605] and b["updates"][0][3] == len(new)
     same = [x for x in b["rows"].values() if x["lv"]["pv"][1] == x["g"]]

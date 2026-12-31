@@ -8,7 +8,7 @@ import re
 import numpy as np
 import pytest
 
-from tests.test_quick_grade import ROOT, STATS, as_if_earned, call, research  # noqa: F401  (research: the fixture with the script)
+from tests.test_quick_grade import ROOT, STATS, call, research  # noqa: F401  (research: the fixture with the script)
 from tests.test_site_js import NODE, js
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
@@ -71,19 +71,19 @@ def test_the_published_table_held_in_years_it_had_not_seen(m, k):
 
 
 # ---------------------------------------------------------------------- the browser's reading of it
-S = {"last": "2026-12-24", "moves": {"stock": {"up": .46, "se": .006, "n": 1_484_720, "days": 5000, "first": "2005-01-03", "at": [26, 35, 65], "add": [-.03, 0, .03], "add_se": [.004, .002, .005], "cases": [1, 2, 3], "lo": -1.8, "hi": 1.9, "inside": .8, "said": [[.44, .443, 1000], [.49, .5, 500]]}}}
+S = {"last": "2026-12-24", "moves": {"stock": {"up": .46, "se": .006, "n": 1_484_720, "days": 5000, "first": "2005-01-03", "at": [26, 35, 62], "add": [-.03, 0, .03], "add_se": [.004, .002, .005], "cases": [1, 2, 3], "lo": -1.8, "hi": 1.9, "inside": .8, "said": [[.44, .443, 1000], [.49, .5, 500]]}}}
 
 
-def test_a_name_held_at_69_never_borrows_the_chance_of_the_buys(tmp_path, research):
-    M = {**S["moves"]["stock"], "at": [26, 65, 73], "add": [-.03, .01, .09], "add_se": [.004, .005, .02]}
-    got = call(tmp_path, *[("move", [{"moves": {"stock": M}}, False, s, .02]) for s in (60, 65, 69, 70, 73, 95)])
-    assert [round(x["up"] - .46, 4) for x in got] == [round(-.03 + .04 * 34 / 39, 4), .01, .01, .09, .09, .09]
-    assert research.at_score(np.array([60, 65, 69, 70, 73, 95]), M["at"], M["add"]).round(4).tolist() == [round(x["up"] - .46, 4) for x in got]
+def test_a_name_held_at_64_never_borrows_the_chance_of_the_buys(tmp_path, research):
+    M = {**S["moves"]["stock"], "at": [26, 62, 73], "add": [-.03, .01, .09], "add_se": [.004, .005, .02]}
+    got = call(tmp_path, *[("move", [{"moves": {"stock": M}}, False, s, .02]) for s in (60, 62, 64, 65, 73, 95)])
+    assert [round(x["up"] - .46, 4) for x in got] == [round(-.03 + .04 * 34 / 36, 4), .01, .01, .09, .09, .09]
+    assert research.at_score(np.array([60, 62, 64, 65, 73, 95]), M["at"], M["add"]).round(4).tolist() == [round(x["up"] - .46, 4) for x in got]
 
 
 def test_the_chance_for_a_score(tmp_path):
     mv = lambda *a: ("move", [S, *a])      # noqa: E731
-    low, a, mid, top, fund, hard, none = call(tmp_path, mv(False, 10, .02), mv(False, 35, .02), mv(False, 50, .02), mv(False, 90, .05), mv(True, 50, .02), mv(False, 50, .02, ["leveraged"]), ("move", [{}, False, 50, .02]))
+    low, a, mid, top, fund, hard, none = call(tmp_path, mv(False, 10, .02), mv(False, 35, .02), mv(False, 48.5, .02), mv(False, 90, .05), mv(True, 50, .02), mv(False, 50, .02, ["leveraged"]), ("move", [{}, False, 50, .02]))
     assert (low["up"], a["up"], mid["up"], top["up"]) == tuple(pytest.approx(x) for x in (.43, .46, .475, .49)) and low["avg"] == .46
     assert mid["se"] == pytest.approx((.006 ** 2 + .0035 ** 2) ** .5) and (top["lo"], top["hi"]) == (pytest.approx(-.09), pytest.approx(.095))
     assert (low["lean"], a["lean"], mid["lean"], top["lean"]) == (-2, -1, -1, 0)                   # 49% with a standard error of 0.8 points can't be told from even
@@ -118,15 +118,16 @@ def test_the_block_on_a_stocks_page(tmp_path):
 
 
 def test_what_the_number_has_in_it_at_the_turn_of_the_year(tmp_path):
-    """the market's own New Year effect is in nobody's number; the bounce of the year's losers is in the number of a US Buy, on few days only"""
-    us, end = as_if_earned("yearend")["markets"]["US"], STATS["markets"]["US"]["kinds"]["yearend"]["oos"]       # as if this kind had its label (it lost it on December 30, 2026)
+    """the market's own New Year effect is in nobody's number; a Buy says that the number is for holding all 5 days, and how often its own rule won"""
+    us = STATS["markets"]["US"]
     r = {**R, "id": "US:X", "market": "US", "currency": "USD", "board_lot": 1, "price_step": .01}
     ev = {**ROW["ev"], "st": [["losers", .0088], ["market", .0027]]}
-    buy, watch, usual = js("audit", {"rise": [{"r": r, "S": us, "row": {**ROW, "m": "US", "g": g, "v": v, "ev": ev, "state": st}} for g, v, st in ((77, "Buy", "yearend"), (66, "Watch", "yearend"), (66, "Watch", "normal"))]}, tmp_path)["rise"]
+    buy, watch, usual = js("audit", {"rise": [{"r": r, "S": us, "row": {**ROW, "m": "US", "g": g, "v": v, "pts": {**ROW["pts"], "moment": 28 if v == "Buy" else 10, "strength": 18}, "rec": "other", "cost": {"b": .0005, "s": .0005, "rt": .001}, "buy": .0036, "sell": {"s": 40, "line": [51, 50.5]}, "ev": ev, "state": st}} for g, v, st in ((77, "Buy", "yearend"), (62, "Watch", "yearend"), (62, "Watch", "normal"))]}, tmp_path)["rise"]
     n = [round(100 * x["move"]["up"]) for x in (buy, watch, usual)]
-    assert f"The {n[0]} includes the bounce" in buy["card"] and f"only {end['days']} days in {len(end['by_year'])} years" in buy["card"] and f"(not in the {n[0]})" in buy["card"] and "for an ordinary week" not in buy["card"]
-    assert f"The {n[1]} is for an ordinary week" in watch["card"] and "includes the bounce" not in watch["card"] and f"(not in the {n[1]})" in watch["card"]
-    assert "ordinary week. What" not in usual["card"] and "(not in the" not in usual["card"] and "too few for a line of their own" in buy["card"]
+    K = us["kinds"]["other"]
+    assert f"{100 * K['now']['gain']:.0f} of 100 past Buys ended with a gain" in buy["card"] and f"(not in the {n[0]})" in buy["card"] and "keeping it all 5 trading days" in buy["card"]
+    assert f"The {n[1]} is for an ordinary week" in watch["card"] and "past Buys" not in watch["card"] and f"(not in the {n[1]})" in watch["card"]
+    assert "ordinary week. What" not in usual["card"] and "(not in the" not in usual["card"]
 
 
 def test_a_share_that_has_just_fallen_a_lot(tmp_path, research):
@@ -148,7 +149,7 @@ def test_a_share_that_has_just_fallen_a_lot(tmp_path, research):
 
 def test_a_buy_says_how_often_it_goes_wrong():
     t = (ROOT / "site" / "quicktrade.js").read_text()
-    assert "such shares rise in a week, ${100 - u} don't" in t and "It is only a bet that shares which fell a lot this year bounce around New Year" in t
+    assert "of 100 past Buys ended with a gain, but a small one on average" in t and "the average Buy lost money" in t and "1 trade in 20 lost more than" in t
     assert "going by the past cases alone" in t and "in real life we are less sure than that" in t
 
 
@@ -175,9 +176,10 @@ def test_a_loss_is_called_a_loss_only_when_luck_is_unlikely(tmp_path):
         b, M = next(q for q in H["test_oos"] if q["label"] == "Watch"), H["moves"]["stock"]
         head = x["record"].split("Score at purchase")[0].split("Watch ")[1]
         assert ("rose more than the average" in head) == (b["extra_t"] >= 2) and ("no better than the average" in head) == (abs(b["extra_t"]) < 2) and "lost" not in head
-        i = next(k for k, a in enumerate(M["at"]) if 60 <= a < 70)
+        i = next(k for k, a in enumerate(M["at"]) if 60 <= a < 65)
         assert f"{100 * (M['up'] + M['add'][i]):.0f}%" in x["record"] and f"{100 * M['up']:.0f}%" in x["record"]
-        assert ("The number of the Buys includes the bounce" in x["record"]) == bool((H["kinds"].get("yearend") or {}).get("ok") and not H["kinds"]["other"]["ok"])
+        o = H["kinds"]["other"]                                               # the record of the Buys names the test on years nobody had looked at
+        assert ("years we had never looked at" in x["record"]) == o["ok"] and (not o["ok"] or f"{o['old']['n']:,}" in x["record"])
     b = next(q for q in STATS["markets"]["HK"]["test_oos"] if q["label"] == "Watch")
     assert ("too close to zero to call it a gain or a loss" in hk["record"]) == (-2 < b["net_t"] < 2 and b["net"] <= 0)
     assert json.loads(json.dumps(STATS["markets"]["HK"]))["moves"]

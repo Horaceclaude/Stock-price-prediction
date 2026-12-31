@@ -10,17 +10,20 @@
      odds     0-25  chance of a gain after costs, average result after costs, chance of a rise of 8% or more
      news     0-10  5 is neutral; one formula from counted words, analysts' actions, official papers and dates (site/newsmath.js)
      safety   0-15  chance of a fall of 8% or more, support below the price, results due, turnover
-   The label comes only from the score: Buy 70-100, Watch 60-69, Avoid 0-59. Buy must be earned by each market in years kept out of the
-   score's averages (unearned); until then its best word is Watch. Where trades of 60 to 69 points made no money after costs (so far Hong Kong),
-   every Watch carries a warning that says so (warning). Three limits are part of the score:
+   The label comes only from the score: Buy 65-100, Watch 60-64, Avoid 0-59. Buy must be earned by each kind of moment (kinds in
+   scripts/quick_stats.json): its trades passed a bar written down beforehand on years nobody had looked at (2000-2012), and still made money
+   after costs since 2018. So far only US stocks have earned it, not the year's losers at the turn of the year, not funds, not Hong Kong.
+   A Buy is sold in the way that was tested, not at the targets (sellRule): at the close of the first day that closes above its 5-day average,
+   at the latest on the 5th trading day, or at the emergency stop 3 typical days below the last close before the purchase.
+   Where trades of 60 to 64 points made no money after costs, every Watch carries a warning that says so (warning). Three limits are part of the score:
    - at most 49 when it can't be traded sensibly (old price, thin trading, very jumpy, hardly moves, leveraged or inverse fund,
      price pinned to a takeover offer);
    - at most 59 when bad news found by key words in the last 5 trading days is confirmed by the price (scripts/news_rules.js);
-   - at most 69 (so never a Buy) unless we are at least 95% sure that the average result after costs is above zero (at the turn
-     of the year, both with that time's market average and with an ordinary week's: the lower certainty counts), the whole market isn't falling, the
-     next results date is known and not within the week, a fall didn't come with results, there is no bad official news, new
-     shares or takeover, the official company news could be read, and this kind of moment has earned the Buy label: trades
-     that scored 70 or more made money after costs, and not by luck, in both history tests (so far in the US, not in Hong Kong).
+   - at most 64 (so never a Buy) unless this kind of moment has earned the Buy label, the reader's own costs leave something of the average
+     gain of past Buys, the whole market isn't falling, the next results date is known and not within the week, a fall didn't come with
+     results, there is no bad official news, new shares or takeover, and the official company news could be read.
+   Until December 31, 2026 the line was 70 and a Buy had to come out ahead with fixed targets and stops; nothing did. How the new rule was
+   found and tested: scripts/research/buys.py (idea D) and docs/QUICK_TRADE_GRADE.md.
 
    The chances come from history, not from a feeling: scripts/research/quick_stats.py replayed this same trade on every
    stock and fund of the site since 2015 and stored how it ended after each kind of moment (scripts/quick_stats.json).
@@ -58,8 +61,9 @@
   const ODDS = { win: [10, 0.44, 0.56], avg: [10, -0.003, 0.004], big: [5, 0.03, 0.25] };             // points, the value that earns none, the value that earns all
   const NEWS = NM.W;                   // the formula and its weights: site/newsmath.js
   const SAFETY = { down: [7, 0.30, 0.02], support: 2, due: 3, turnover: 3 };
-  const BUY = 70, WATCH = 60, CAP_GATE = 69, CAP_NEWS = 59, CAP_HARD = 49;
-  const P_SURE = 0.95;                 // a Buy needs this confidence that the average result after costs is above zero
+  const BUY = 65, WATCH = 60, CAP_GATE = 64, CAP_NEWS = 59, CAP_HARD = 49;
+  const EXIT_STOP = 3;                 // a Buy's emergency stop: this many typical days below the last close before the purchase
+  const P_SURE = 0.95;                 // where no kind of moment has earned the Buy label: the confidence that the average result after costs is above zero that would be needed
   const CALM = 0.6;                    // the average result is never taken to be more than 0.6 of a typical day's move
   const EXPLAIN = 12;                  // from this many of the 30 "how low" points on, the page explains why the price is low
   const MIN_TURNOVER_USD = 2e5;        // below US$200,000 traded on a typical day: too thin
@@ -68,40 +72,42 @@
   // isn't earned stays a Watch, with the warning beside it (the owner's choice of December 28, 2026)
   const label = (s, no) => (!isNum(s) ? null : s >= BUY && !(no && no.includes("Buy")) ? "Buy" : s >= WATCH ? "Watch" : "Avoid");
   const RANK = { Buy: 2, Watch: 1, Avoid: 0 };
-  // the words a market's scores have not earned in the held-out years (test_oos of quick_stats.json). Watch: at least 300 past trades
-  // that scored 60-69 made money on average after costs. Buy: those of 70 or more did, and beat the average stock of the same days
-  // clearly (t of 2 or more); each kind of Buy also needs a record of its own (kinds, see core)
+  // the words a market's scores have not earned. Buy: no kind of moment has (kinds, run() of scripts/research/quick_stats.py). Watch: at least 300
+  // past trades that scored 60 to 64 made money on average after costs in the held-out years (test_oos)
   const MIN_CASES = 300, SURE_T = 2;
   function unearned(S) {
-    const q = (k) => ((S || {}).test_oos || []).find((b) => b.label === k) || {}, pays = (b) => b.n >= MIN_CASES && b.net > 0, no = [];
-    if (!(pays(q("Buy")) && q("Buy").extra_t >= SURE_T)) no.push("Buy");
-    if (!pays(q("Watch"))) no.push("Watch");
+    const q = ((S || {}).test_oos || []).find((b) => b.label === "Watch") || {}, no = [];
+    if (!Object.values((S || {}).kinds || {}).some((k) => k.ok)) no.push("Buy");
+    if (!(q.n >= MIN_CASES && q.net > 0)) no.push("Watch");
     return no;
   }
-  // a kind of moment whose trades made money on average, but not in a way that holds when every year counts as one case (strict, by_years in
-  // scripts/research/quick_stats.py): what failed, as part of a sentence [Pro, Plain]. null: nothing of the sort
-  function strictWhy(K) {
-    const bad = (t, k) => { const q = ((K || {})[t] || {}).strict; return !!(q && q[k] && !(q[k][1] >= SURE_T)); }, paid = (t) => { const q = (K || {})[t] || {}; return q.net > 0 && q.net_t >= SURE_T; };
-    if (!K || K.ok || !paid("oos") || !paid("all")) return null;
-    const t = ["all", "oos"].find((w) => bad(w, "gain")), of = (x) => Math.round(100 * x);
-    if (t) {
-      const q = K[t].strict, g = Object.values(q.rows).map((r) => r[3]), ys = Object.keys(q.rows), late = Object.entries(((K.oos || {}).strict || q).rows).slice(-2);
-      return [`with each year counted as one case, such trades did not reliably end with a gain more often than with a loss (${of(q.gain[0])}% gains on average over ${g.length} years since ${ys[0]}, from ${of(Math.min(...g))}% to ${of(Math.max(...g))}%; t ${q.gain[1].toFixed(1)}, 2 is required); the last two years: ${late.map(([y, r]) => `${of(r[3])}% in ${y}`).join(", ")}`,
-        `counted year by year, shares like this did not reliably rise more often than they fell. Since ${ys[0]} it was between ${of(Math.min(...g))} and ${of(Math.max(...g))} of 100, depending on the year, and in the last two years about as good as a coin toss (${late.map(([y, r]) => `${of(r[3])} of 100 in ${y}`).join(", ")})`];
-    }
-    if (["all", "oos"].some((w) => bad(w, "net") || bad(w, "extra"))) return ["with each year counted as one case, the average result of such trades is not reliably above zero and above the average stock's (t below 2)", "counted year by year, what shares like this made on average can still be luck"];
-    return null;
+  // which record a security belongs to: the year's losers in its last days, funds, or all other stocks
+  const kindOf = (fund, loser) => (loser ? "yearend" : fund ? "fund" : "other");
+  // what past Buys of a proven kind made on average before costs: the lower one of the two records. null: not proven
+  const buyGross = (K) => (K && K.ok ? Math.min(K.now.gross, K.old.net + K.old.cost) : null);
+  // why a kind of moment has no Buy label, as part of a sentence [Pro, Plain]; null: it has one
+  function whyNot(S, m, k) {
+    const K = ((S || {}).kinds || {})[k] || {}, q = K.now || {}, there = m === "HK" ? "Hong Kong" : "US";
+    if (K.ok) return null;
+    const who = { yearend: ["the year's losers in its last trading days", "shares that fell a lot this year, bought in its last trading days"], fund: [`${there} funds`, `${there} funds (ETFs)`], other: [`${there} stocks`, `${there} shares`] }[k];
+    if (!(q.n >= MIN_CASES)) return [`no Buy label for ${who[0]}: too few past cases with ${BUY} points or more (${(q.n || 0).toLocaleString("en-US")} since 2018)`, `no Buy for ${who[1]} for now: too few past cases with ${BUY} points or more (${(q.n || 0).toLocaleString("en-US")} since 2018) to prove anything`];
+    const n = q.n.toLocaleString("en-US"), a = pct(q.net, 2, true), t = (q.net_t || 0).toFixed(1).replace("-", "−"), sold = ["sold by the rule that is used for Buys", "sold in the same way as our Buys"];
+    if (!(q.net > 0 && q.net_t >= SURE_T)) return [`no Buy label for ${who[0]}: ${n} past trades with ${BUY} points or more since 2018, ${sold[0]}, returned ${a} on average after costs (t ${t}; 2 is required)`,
+      `no Buy for ${who[1]} for now: since 2018, ${n} past trades with ${BUY} points or more, ${sold[1]}, ended at ${a} on average after costs. ${q.net > 0 ? "That can still be luck" : "That is no gain"}`];
+    const g = Object.values((q.strict || {}).rows || {}), of = (x) => Math.round(100 * x), few = k === "yearend" ? [` (only ${g.length} year ends, ${q.days} days)`, ` (but they come from only ${g.length} year ends)`] : ["", ""];
+    return [`no Buy label for ${who[0]}: ${n} past trades with ${BUY} points or more since 2018 returned ${a} on average after costs${few[0]}, but the rule has not been tested on years nobody had looked at before`,
+      `no Buy for ${who[1]} for now: since 2018, ${n} past trades with ${BUY} points or more made ${a} on average after costs${few[1]}. That has not been tested on years we had never looked at`];
   }
-  // what is said about Watch in a market whose scores of 60 to 69 made no money after costs in those years: [the short words, the same with
+  // what is said about Watch in a market whose scores of 60 to 64 made no money after costs in those years: [the short words, the same with
   // its numbers], both in the two wordings; null where Watch is earned. name: the market as the page writes it. The number is the average of
   // the whole market, so it never stands in a stock's row (the owner's choice of December 28, 2026): lists show it once, in QTUI.recordPanel
   function warning(S, name) {
     if (!unearned(S).includes("Watch")) return null;
     const b = ((S || {}).test_oos || []).find((x) => x.label === "Watch") || {}, n = b.n || 0, few = n < MIN_CASES || !isNum(b.net), flat = !few && Math.abs(b.net) < 0.00005, y = `2020–${String((S || {}).last || "").slice(0, 4)}`;
     const place = name === "US" ? "the US" : name;
-    const more = few ? J(`too few past trades with 60 to 69 points in ${name} to judge them`, `too few past trades with 60 to 69 points in ${name} to know what they are worth`)
-      : J(`past ${name} trades that scored 60 to 69 returned ${pct(b.net, 2, true)} on average after costs (${n.toLocaleString("en-US")} trades, ${y}, held-out years); Watch here means one of the better scores, not an expected profit`,
-        `past ${name} trades with 60 to 69 points ${flat ? "made nothing" : `ended at ${pct(b.net, 2, true)}`} on average after costs (${n.toLocaleString("en-US")} trades, ${y})${b.net_t > -SURE_T ? ", too close to zero to call it a loss or a gain" : ""}. Watch here means one of the better scores, not that it will make money`);
+    const more = few ? J(`too few past trades with 60 to 64 points in ${name} to judge them`, `too few past trades with 60 to 64 points in ${name} to know what they are worth`)
+      : J(`past ${name} trades that scored 60 to 64 returned ${pct(b.net, 2, true)} on average after costs (${n.toLocaleString("en-US")} trades, ${y}, held-out years); Watch here means one of the better scores, not an expected profit`,
+        `past ${name} trades with 60 to 64 points ${flat ? "made nothing" : `ended at ${pct(b.net, 2, true)}`} on average after costs (${n.toLocaleString("en-US")} trades, ${y})${b.net_t > -SURE_T ? ", too close to zero to call it a loss or a gain" : ""}. Watch here means one of the better scores, not that it will make money`);
     return [`${few ? "too few past trades" : "not proven"} in ${place}`, more];
   }
 
@@ -186,7 +192,9 @@
     // the 20% line during the day doesn't switch a label on and off
     const kf = P.partial && !skip ? k - 1 : k, j250 = Math.min(kf, kf - 250 + skip), y250 = j250 >= 0 && c[j250] > 0 && c[kf] > 0 ? c[kf] / c[j250] - 1 : null;
     const s20 = avg(20), s50 = avg(50), s200 = avg(200), rel = (s) => (isNum(s) ? c[k] / s - 1 : null);
-    return { close: c[k], atr, atrPct: atr / c[k], rsi, r1: ret(1), r5: ret(5), r20: ret(20), r250: ret(250), y250, s20, s50, s200, d20: rel(s20), d50: rel(s50), d200: rel(s200),
+    // a close is above its 5-day average exactly when it is above the average of the 4 closes before it: that price for the last bar's day, and for the next one
+    const four = (j) => (j >= 3 ? (c[j] + c[j - 1] + c[j - 2] + c[j - 3]) / 4 : null);
+    return { close: c[k], line: [four(k - 1), four(k)], atr, atrPct: atr / c[k], rsi, r1: ret(1), r5: ret(5), r20: ret(20), r250: ret(250), y250, s20, s50, s200, d20: rel(s20), d50: rel(s50), d200: rel(s200),
              rsi2: IND.rsi(c, 2)[k], above200: isNum(s200) && c[k] > s200, trend50: isNum(s50) && isNum(s200) && s50 > s200, brk: skip ? { on: false, vr: null } : breakout(a, k), top: n >= 250 && c[k] >= 0.97 * hi,
              mom: n > 252 && c[k - 252] > 0 && c[k - 21] > 0 ? c[k - 21] / c[k - 252] - 1 : null,        // 12 months without the last one
              support: sup, high: hi, dd: c[k] / hi - 1, div5: paid(5), div20: paid(20), turnover: M.median(tv), idle: [tv.filter((v) => !(v > 0)).length, tv.length], day: skip ? flat[skip - 1] : d.t[k], days: skip ? d.t.concat(flat) : d.t };
@@ -669,16 +677,9 @@
     // real bad news of the last 5 trading days, found by key words and confirmed by the price
     const danger = [];
     if (web && web.danger) danger.push(web.danger);
-    const rec = (S.kinds || {})[(o.set || {}).loser ? "yearend" : "other"];                      // the record of this kind of Buy
-    if (rec && !rec.ok) {
-      const q = rec.all || {}, z = rec.oos || {}, a = pct(q.net, 2, true), b = pct(z.net, 2, true), y = String(S.last || "").slice(0, 4);
-      const st = strictWhy(rec);
-      gates.push(st ? J(`no Buy label for this kind of moment in this market: ${st[0]}`, `no Buy for this kind of moment in this market for now: ${st[1]}`)
-        : q.n && z.n ? J(`no Buy label for this kind of moment in this market: its scores of 70 or more returned ${a} on average after costs over all years since 2015 and ${b} in the held-out years 2020–${y}, not reliably above zero`,
-        `no Buy for this kind of moment in this market for now: its scores of 70 or more made ${a} on average after costs over all years since 2015, and ${b} in 2020–${y}, years kept out of the score's averages. That is not reliably above zero`)
-        : J("no Buy label for this kind of moment in this market: too few past cases with a score of 70 or more", "no Buy for this kind of moment in this market for now: too few past cases scored 70 or more"));
-    }
-    return { id: r.id, x, fund, lev, stale, hard, danger, gates, usd, ex, change, plan: pl, ev, odds: od, low: lo, isLow: low, sit: o.sit, kind: setupKind(x, o, mo.parts.dip), state, left, due, known, news: newsPart(S, o), set: o.set, moment: mo, strength: strengthPart(x, rs), no: unearned(S),
+    const kk = kindOf(fund, o.set.loser), no = whyNot(S, r.market, kk);
+    if (no) gates.push(J(...no));
+    return { id: r.id, x, fund, lev, stale, hard, danger, gates, usd, ex, change, plan: pl, ev, odds: od, low: lo, isLow: low, sit: o.sit, kind: setupKind(x, o, mo.parts.dip), state, left, due, known, news: newsPart(S, o), set: o.set, moment: mo, strength: strengthPart(x, rs), no: unearned(S), record: kk, buy: buyGross((S.kinds || {})[kk]), sell: !fund && ((S.kinds || {}).other || {}).ok ? sellRule(r, x, pl) : null,
              safety: safetyPart({ x, down: od.down, due, known, usd }), rank, rs, beta: ctx.beta, asOf: r.price_date };
   }
 
@@ -691,7 +692,7 @@
   function move(S, fund, score, atrp, hard) {
     const M = ((S || {}).moves || {})[fund ? "fund" : "stock"];
     if (!M || !(M.at || []).length || !isNum(score) || !(atrp > 0) || (hard || []).length) return null;
-    // between two groups on a straight line; from 70 on the value of the Buys, and nothing below 70 borrows from them (at_score of the script)
+    // between two groups on a straight line; from 65 on the value of the Buys, and nothing below borrows from them (at_score of the script)
     const X = M.at, n = X.length, low = X.filter((a) => a < BUY).length;
     const at = (y) => { if (score >= BUY) return y[n - 1]; if (score <= X[0]) return y[0]; for (let i = 1; i < low; i++) if (score <= X[i]) return y[i - 1] + (y[i] - y[i - 1]) * (score - X[i - 1]) / (X[i] - X[i - 1]); return y[Math.max(0, low - 1)]; };
     const up = M.up + at(M.add), se = Math.hypot(M.se, at(M.add_se)), d = up - 0.5, side = Math.abs(d) < LEAN_T * se ? 0 : Math.sign(d);
@@ -704,7 +705,8 @@
 
   // ------------------------------------------------------------------ the score, with costs (default or the reader's)
   // c: { moment, strength, news, safety (points), gross, se, usual ([average, standard error] with an ordinary week's odds, or null),
-  //      gain (curve), up, hard[], danger[], gates[], no: words this market's scores have not earned, m: the market (or not given) }
+  //      gain (curve), up, hard[], danger[], gates[], no: words this market's scores have not earned,
+  //      buy: what past Buys of this kind made on average before costs (null: the kind has not earned the label), m: the market (or not given) }
   function finish(c, cost) {
     const net = c.gross - cost.roundTrip, sure = (g, se) => (se > 0 ? Phi((g - cost.roundTrip) / se) : g > cost.roundTrip ? 1 : 0);
     const now = sure(c.gross, c.se), usual = c.usual ? sure(c.usual[0], c.usual[1]) : 1, conf = Math.min(now, usual), win = curveAt(CURVE, c.gain, Math.max(0, cost.roundTrip));
@@ -714,7 +716,10 @@
     const points = { moment: two(c.moment), strength: two(c.strength), odds: two(odds.win + odds.avg + odds.big), news: two(c.news), safety: two(c.safety) };
     const sum = two(points.moment + points.strength + points.odds + points.news + points.safety), raw = Math.round(sum);
     const hard = c.hard.slice(), danger = c.danger || [], gates = danger.slice();
-    if (!(net > 0)) gates.push(J(`negative expected value: ${pct(net, 2, true)} on average after costs of ${pct(cost.roundTrip, 2)}`, `on average this trade loses money: ${pct(net, 2, true)} after costs of ${pct(cost.roundTrip, 2)}`));
+    // a kind of moment that has earned the label needs no other proof, only costs that leave something of what past Buys made on average
+    if (isNum(c.buy)) {
+      if (!(c.buy > cost.roundTrip)) gates.push(J(`transaction costs of ${pct(cost.roundTrip, 2)} exceed what past Buys returned on average before costs (${pct(c.buy, 2, true)})`, `your costs of ${pct(cost.roundTrip, 2)} to buy and sell are more than what past Buys made on average before costs (${pct(c.buy, 2, true)})`));
+    } else if (!(net > 0)) gates.push(J(`negative expected value: ${pct(net, 2, true)} on average after costs of ${pct(cost.roundTrip, 2)}`, `on average this trade loses money: ${pct(net, 2, true)} after costs of ${pct(cost.roundTrip, 2)}`));
     else if (!(conf >= P_SURE)) {
       const few = conf < 0.01 ? "less than 1%" : `only ${Math.floor(100 * conf)}%`, wk = usual < now ? [", counted with an ordinary week for the market", ", counted with an ordinary week for the whole market"] : ["", ""];
       gates.push(J(`expected value after costs ${pct(net, 2, true)}, with ${few} confidence that it is above zero${wk[0]} (${Math.round(100 * P_SURE)}% required)`, `the average result after costs is ${pct(net, 2, true)}, but we are ${few} sure that it is really above zero${wk[1]} (${Math.round(100 * P_SURE)}% is needed)`));
@@ -724,7 +729,7 @@
     const most = hard.length ? CAP_HARD : danger.length ? CAP_NEWS : gates.length ? CAP_GATE : 100;
     if (score > most) { score = most; cap = most; }
     if (!hard.length && score < BUY && !cap) {
-      // where the scores have not earned the word Buy (unearned), 70 would not be enough either: that is the reason, not the number
+      // where the scores have not earned the word Buy (unearned), 65 would not be enough either: that is the reason, not the number
       const there = c.m === "HK" ? "in Hong Kong" : c.m === "US" ? "in the US" : "in this market";
       gates.unshift((c.no || []).includes("Buy") ? J(`score ${raw}; no score earns a Buy label ${there} at present: past trades with high scores returned no reliable gain after costs`, `it scores ${raw}, but ${there} no score gives a Buy for now: past trades with high scores made no reliable gain after costs`)
         : J(`score ${raw}: at least ${BUY} is required`, `it scores ${raw}; at least ${BUY} is needed`));
@@ -738,11 +743,11 @@
     const c = core(r, P, ctx);
     if (!c) return null;
     const cost = costs(r, fees);
-    return Object.assign({ id: r.id, core: c, plan: c.plan, cost }, finish({ moment: c.moment.score, strength: c.strength.score, news: c.news.score, safety: c.safety.score, gross: c.ev.gross, se: c.ev.se, usual: c.ev.usual, gain: c.odds.gain, up: c.odds.up, hard: c.hard, danger: c.danger, gates: c.gates, no: c.no, m: r.market }, cost));
+    return Object.assign({ id: r.id, core: c, plan: c.plan, cost }, finish({ moment: c.moment.score, strength: c.strength.score, news: c.news.score, safety: c.safety.score, gross: c.ev.gross, se: c.ev.se, usual: c.ev.usual, gain: c.odds.gain, up: c.odds.up, hard: c.hard, danger: c.danger, gates: c.gates, no: c.no, buy: c.buy, m: r.market }, cost));
   }
 
   // the numbers finish() needs, from a row of quick_grades.json
-  const fromRow = (row) => ({ moment: row.pts.moment, strength: row.pts.strength, news: row.pts.news, safety: row.pts.safety, gross: row.ev.g, se: row.ev.se, usual: row.ev.u || null, gain: row.od.gain, up: row.od.up, hard: row.hard || [], danger: row.danger || [], gates: row.gates || [], no: row.no || [], m: row.m });
+  const fromRow = (row) => ({ moment: row.pts.moment, strength: row.pts.strength, news: row.pts.news, safety: row.pts.safety, gross: row.ev.g, se: row.ev.se, usual: row.ev.u || null, gain: row.od.gain, up: row.od.up, hard: row.hard || [], danger: row.danger || [], gates: row.gates || [], no: row.no || [], buy: row.buy, m: row.m });
 
   // does a market's short-term model (Eq 90) pass its own test? q: quick.json "quick"[market] (horizon weights and the
   // out-of-sample test of buying its top 10% against the average share). Passes when the weighted average of the z-scores of
@@ -764,8 +769,36 @@
     const s = rows.filter((x) => isNum(x.score)).slice().sort((a, b) => b.score - a.score);
     const bad = [];
     for (let i = 1; i < s.length; i++) if (RANK[s[i].label] > RANK[s[i - 1].label]) bad.push([s[i - 1], s[i]]);
-    for (const x of s) if (x.score >= BUY && x.label === "Watch" ? false : label(x.score) !== x.label) bad.push([x, x]);        // a Watch from 70 on: Buy isn't earned there
+    for (const x of s) if (x.score >= BUY && x.label === "Watch" ? false : label(x.score) !== x.label) bad.push([x, x]);        // a Watch from 65 on: Buy isn't earned there
     return bad;
+  }
+
+  // ------------------------------------------------------------------ how a Buy is sold (quick_exit of scripts/research/quick_stats.py)
+  // for somebody who buys now: s the emergency stop; line: [the last bar's day, the next trading day]: a close above it is a close above the
+  // 5-day average, so the position is sold at that close. A dividend that leaves the price before the next open lowers the levels too
+  function sellRule(r, x, pl) {
+    const E = pl.entry, k = E / pl.close, step = M.step(at(r, E));
+    return { s: Math.min(level(r, E - EXIT_STOP * x.atr, -1), level(r, E - step, -1)), line: x.line.map((v, i) => (isNum(v) ? (i ? v * k : v) : null)) };
+  }
+  // for somebody who has bought: P the stock's prices (as for facts), day the day of the purchase (a day number). Follows the rule from
+  // that day to the last bar; a purchase on the trading day after the last bar counts too (n = 0). null: the day is not in the prices. -> { n: trading days held with the last bar, stop, last: the 5th day,
+  // out: { t, p, why: "stop" | "line" | "time" } once the rule has sold, line: the price that decides on the next close }
+  function follow(P, day, market) {
+    const d = P && P.d;
+    if (!d || !d.c || d.c.length < 30) return null;
+    const a = adjust(d, P.div), c = a.c, n = c.length, k = a.t.findIndex((t) => t >= day), i0 = k < 0 && !P.partial && day === tradingDay(a.t[n - 1], 1, market) ? n : k;
+    if (i0 < 15 || (i0 < n && a.t[i0] !== day) || !(c[i0 - 1] > 0)) return null;
+    const atr = IND.atr(a.h, a.l, c, 14)[i0 - 1], whole = P.partial ? n - 1 : n, last = tradingDay(a.t[i0 - 1], H, market);
+    if (!isNum(atr)) return null;
+    const stop = c[i0 - 1] - EXIT_STOP * atr, before = (i) => (c[i - 1] + c[i - 2] + c[i - 3] + c[i - 4]) / 4;
+    let out = null;
+    for (let i = i0; i < n && !out; i++) {
+      if (i > i0 && a.o[i] <= stop) out = { t: a.t[i], p: a.o[i], why: "stop" };
+      else if (a.l[i] <= stop) out = { t: a.t[i], p: stop, why: "stop" };
+      else if (i < whole && c[i] > before(i)) out = { t: a.t[i], p: c[i], why: "line" };
+      else if (i < whole && (i - i0 + 1 >= H || a.t[i] >= last)) out = { t: a.t[i], p: c[i], why: "time" };
+    }
+    return { n: n - i0, stop, last, out, line: before(whole), partial: !!P.partial, start: day };
   }
 
   // ------------------------------------------------------------------ how many shares, risking a set share of an account
@@ -794,8 +827,8 @@
   }
 
   const API = { grade, core, finish, fromRow, modelEvidence, facts, adjust, breakout, lowPoints, isLow, stopDist, marketNow, stateOf, beta, official, setups, setupKind, SETUP, ranUp, momentPart, strengthPart, situation, expected, tilt, odds, curveAt, newsPart,
-                resultsDue, legalDate, dateKnown, losersEdge, strictWhy, safetyPart, exDividend, plan, show, costs, size, monotonic, label, unearned, warning, UNPROVEN, LABELS, Phi, leftInYear, tradingDay, tradingDays, toResults, closed, iso, dayOf, hm, closeTime, part, pct, KIND, CURVE, H, K1, KT, SHARP, PEG, PARTS, NAMES, LOW, MOMENT, STRENGTH, ODDS,
-                NEWS, SAFETY, BUY, WATCH, CAP_GATE, CAP_NEWS, CAP_HARD, P_SURE, CALM, MIN_TURNOVER_USD, RANK, move, moveOf, LEAN };
+                resultsDue, legalDate, dateKnown, losersEdge, whyNot, kindOf, buyGross, sellRule, follow, safetyPart, exDividend, plan, show, costs, size, monotonic, label, unearned, warning, UNPROVEN, LABELS, Phi, leftInYear, tradingDay, tradingDays, toResults, closed, iso, dayOf, hm, closeTime, part, pct, KIND, CURVE, H, K1, KT, SHARP, PEG, PARTS, NAMES, LOW, MOMENT, STRENGTH, ODDS,
+                NEWS, SAFETY, BUY, WATCH, CAP_GATE, CAP_NEWS, CAP_HARD, EXIT_STOP, P_SURE, CALM, MIN_TURNOVER_USD, RANK, move, moveOf, LEAN };
   if (node) module.exports = API;
   if (root && typeof window !== "undefined") root.QUICKGRADE = API;
 })(typeof window !== "undefined" ? window : globalThis);

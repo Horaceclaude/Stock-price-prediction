@@ -307,8 +307,8 @@ def test_a_fall_to_a_low_level_and_the_days_numbers(world):
     # the list and the chart: a step for every change, the closing score as the start, both limits drawn
     assert x["track"]["hi"] == lv["hi"] and f"{lv['hi'][-1][1]} at 11:00" in x["spark"]
     c = json.loads(re.search(r'data-ls-chart="([^"]*)"', x["chart"]).group(1).replace("&quot;", '"'))
-    assert c["p"][0] == [570, lv["cl"]] and c["p"][-1][0] == 660 and c["lo"] <= min(lv["cl"], lv["hi"][-1][1], 60) and c["hi"] >= 70
-    assert "Buy 70" in x["chart"] and "Watch 60" in x["chart"] and "NaN" not in x["chart"] + x["spark"] + x["box"]
+    assert c["p"][0] == [570, lv["cl"]] and c["p"][-1][0] == 660 and c["lo"] <= min(lv["cl"], lv["hi"][-1][1], 60) and c["hi"] >= 65
+    assert "Buy 65" in x["chart"] and "Watch 60" in x["chart"] and "NaN" not in x["chart"] + x["spark"] + x["box"]
     assert x["list"].count("<tr>") == len(lv["hi"]) + 2
 
 

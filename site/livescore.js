@@ -268,15 +268,15 @@
   function chart(lv, m, day, no) {
     if (!lv || !lv.hi || !lv.hi.length) return "";
     const h = CAL.hours(day, m), end = Math.min(h.close, lv.at || h.close), pts = steps(lv, h.open, end), vs = pts.map((p) => p[1]), W = 460, H = 170, l = 4, r = 92, t = 14, b = 24, c = LV.CITY[m];
-    const lo = Math.max(0, Math.min(60, ...vs) - 5), hi = Math.min(100, Math.max(70, ...vs) + 5), z = pts[pts.length - 1];
+    const lo = Math.max(0, Math.min(60, ...vs) - 5), hi = Math.min(100, Math.max(QG.BUY, ...vs) + 5), z = pts[pts.length - 1];
     const x = (q) => l + (W - l - r) * (q - h.open) / (h.close - h.open), y = (v) => H - b - (H - b - t) * (v - lo) / (hi - lo);
     const line = (v, a) => `<line x1="${l}" x2="${W - r}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--text-secondary)" stroke-width="1" stroke-dasharray="6 4"/><text x="${W - r + 6}" y="${(y(v) + 4).toFixed(1)}" class="ls-t">${a ? a + " " : ""}${v}</text>`;
     const ticks = []; for (let q = Math.ceil(h.open / 60) * 60; q <= h.close; q += h.close - h.open > 240 ? 120 : 60) ticks.push(q);
-    const first = x(Math.max(h.open, lv.hi[0][0])), yl = y(z[1]), near = [60, 70].some((v) => Math.abs(y(v) - yl) < 13);
+    const first = x(Math.max(h.open, lv.hi[0][0])), yl = y(z[1]), near = [QG.WATCH, QG.BUY].some((v) => Math.abs(y(v) - yl) < 13);
     const lunch = h.lunch ? `<rect x="${x(LUNCH[0]).toFixed(1)}" y="${t}" width="${(x(LUNCH[1]) - x(LUNCH[0])).toFixed(1)}" height="${H - b - t}" fill="var(--border)" opacity="0.45"/><text x="${((x(LUNCH[0]) + x(LUNCH[1])) / 2).toFixed(1)}" y="${t + 11}" text-anchor="middle" class="ls-t">lunch</text>` : "";
     return `<div class="ls-chart" data-ls-chart="${esc(JSON.stringify({ p: pts, o: h.open, c: h.close, l, r, w: W, h: H, t, b, lo, hi, no }))}" tabindex="0" role="group"${L.attr("aria-label", `Quick-trade score during ${dayText(day)}: ${lv.cl} at the last close, now ${z[1]}. Use the arrow keys to read it.`, `The quick-trade score during ${dayText(day)}: ${lv.cl} at the last closing price, now ${z[1]}. Use the arrow keys to read it.`)}>
       <svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${lunch}<line x1="${l}" x2="${W - r}" y1="${H - b}" y2="${H - b}" stroke="var(--border)"/>
-        ${ticks.map((q) => `<text x="${x(q).toFixed(1)}" y="${H - 8}" text-anchor="${q === h.close ? "end" : "middle"}" class="ls-t">${hm(q)}</text>`).join("")}${[[70, "Buy"], [60, "Watch"]].map(([v, w]) => line(v, no && no.includes(w) ? "" : w)).join("")}
+        ${ticks.map((q) => `<text x="${x(q).toFixed(1)}" y="${H - 8}" text-anchor="${q === h.close ? "end" : "middle"}" class="ls-t">${hm(q)}</text>`).join("")}${[[QG.BUY, "Buy"], [QG.WATCH, "Watch"]].map(([v, w]) => line(v, no && no.includes(w) ? "" : w)).join("")}
         <path d="${path(pts, x, y)}" fill="none" stroke="var(--bar)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
         <circle cx="${x(h.open).toFixed(1)}" cy="${y(lv.cl).toFixed(1)}" r="3.5" fill="var(--surface-1)" stroke="var(--bar)" stroke-width="2"/><circle cx="${x(z[0]).toFixed(1)}" cy="${yl.toFixed(1)}" r="4.5" fill="var(--bar)" stroke="var(--surface-1)" stroke-width="2"/>
         <text x="${(near ? x(z[0]) + 4 : x(z[0]) + 9).toFixed(1)}" y="${(near ? yl + (yl > t + 26 ? -10 : 20) : yl + 5).toFixed(1)}" text-anchor="${near ? (x(z[0]) > 40 ? "end" : "start") : "start"}" class="ls-v">${z[1]}</text>

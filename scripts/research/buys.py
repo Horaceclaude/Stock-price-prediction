@@ -51,6 +51,16 @@ years since 2018, so those years can't prove it. Therefore one more idea with ye
              The same bar; a loss in at most one of five years (2 of 13).
   If D passes, US stocks with 65 points or more that meet these conditions may be called a Buy. If not, no kind of moment has earned the word, and it stays that way.
 
+Result of D, December 31, 2026 (https://github.com/Horaceclaude/Stock-price-prediction/actions/runs/53015645264, looked at once; numbers in old_years.json): PASSED.
+  625 stocks, 1,741,890 stock-days. 43,624 trades on 2,788 days, +0.26% after costs of 0.10% (t 3.0 by days; 3.8 with every year as one case), 65% gains (t 21.7 by years), +0.18% against
+  the average stock (t 3.9), +0.16% with twice the costs, a loss in 1 of 13 years (2008, -0.24%). The t of 3.0 is just at the bar. Every stock on every day, sold the same way: +0.04%, 59%
+  gains. The gain is small, and the 65% come partly from the way of selling: many small gains and fewer, bigger losses. Only companies that are still listed today are in the data.
+  The plan said that the 70 points are not lowered. D uses 65: that was seen in 2018-2026 and written down here before 2000-2012 was looked at. The bar itself was not changed.
+  So US stocks with 65 points or more that meet the conditions carry the word Buy since December 31, 2026 (quick_stats.py, "kinds"); funds, Hong Kong and the year's losers do not.
+
+Added on December 31, 2026, before it was run: the page also works the score out during the day. midday.py repeats the test with hourly prices since 2024, with this way of selling. If such
+purchases lost money on average, the word Buy would be shown for closing scores only.
+
     python scripts/research/buys.py --data DIR --work DIR
     python scripts/research/buys.py --cache cache --work DIR --step old --market US          (on GitHub, where the full price histories are)
 """
@@ -68,7 +78,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import quick_stats as Q                                        # noqa: E402
 
-LAG, LEAD, H = Q.lag, Q.lead, 5
+LAG, LEAD, H, quick_exit = Q.lag, Q.lead, 5, Q.quick_exit             # quick_exit: how a Buy is sold
 CHOOSE, CONFIRM = (2018, 2021), (2022, 2026)
 
 
@@ -78,7 +88,7 @@ def base(data: Path, work: Path, m: str) -> dict:
     if not f.exists():
         import json
         Z = Q.prepare(data, m)
-        sc, _ = Z.unseen(2017)
+        sc = Z.unseen(2017)[1]["raw"]                                      # the points before the limit of 64 that holds a name without a Buy
         meta = json.loads((data / m / f"{m}_meta.json").read_text())
         np.savez(f, sc=sc.astype(np.float32), R=Z.R, st=Z.st, cost=Z.cost[0], stop=Q.stop_distance(Z.D), sector=np.array(meta["sector"]),
                  **{"D_" + k: v for k, v in Z.D.items() if isinstance(v, np.ndarray)})
@@ -134,20 +144,6 @@ def judge(B, R, z, cost, S, E):
     T = lambda y: float(Q.tstat(y, z)[1])
     return {"n": int(z.sum()), "days": int(z.any(1).sum()), "net": float(net[z].mean()), "t": T(net), "gain": float((net[z] > 0).mean()), "lead": float(np.nanmean(lead_[z])), "lead_t": T(np.nan_to_num(lead_)),
             "cost2": float((net - cost)[z].mean()), "y_net": yt([r[1] for r in rows.values()]), "y_gain": yt([r[2] for r in rows.values()], .5), "bad_years": sum(r[1] < 0 for r in rows.values()), "years": rows}
-
-
-def quick_exit(D, k=3.):
-    """bought at the next open; sold at the close of the first day above the 5-day average, at the latest on the 5th day, or at the emergency stop k typical days below the last close"""
-    c, o1 = D["c"], LEAD(D["o"], 1)
-    s, m5, R, live = c - k * D["A"], Q.mean(c, 5), np.full(c.shape, np.nan, np.float32), None
-    live = np.isfinite(o1) & (o1 > s)
-    for i in range(1, H + 1):
-        op, lo, cl = (LEAD(D[q], i) for q in "olc")
-        if i > 1:
-            z = live & (op <= s); R[z] = op[z] / o1[z] - 1; live &= ~z
-        z = live & (lo <= s); R[z] = s[z] / o1[z] - 1; live &= ~z
-        z = live & np.isfinite(cl) & ((i == H) | (cl > LEAD(m5, i))); R[z] = cl[z] / o1[z] - 1; live &= ~z
-    return R
 
 
 def passes(a):
@@ -407,8 +403,7 @@ def lite(folder, m, start, first, last, cost, first_day):
     Z = Q.prepare(folder, m)
     D = Z.D
     yr, S, E = D["yr"], D["S"], D["E"]
-    sc, _ = Z.unseen(first)
-    r = np.floor(sc + .5)
+    r = np.floor(Z.unseen(first)[1]["raw"] + .5)
     B = {"D_yr": yr, "D_c": D["c"], "D_o": D["o"], "D_l": D["l"], "D_A": D["A"]}
     ask = S & ((yr >= first) & (yr <= last))[:, None]
     gate = ask & (D["mk"] > -.03)[:, None] & ~D["soon"] & ~(D["res"] & Q.low_flag(D)) & ~Q.is_loser(D)

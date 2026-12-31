@@ -178,7 +178,14 @@
     if (sup) lines.push([sup.p, "Support", "Floor"]);
     if (res) lines.push([res.p, "Resistance", "Ceiling"]);
     if (plan && isNum(plan.target) && isNum(plan.stop)) {
-      const rel = (v) => pct(v / price - 1, 1, true), two = isNum(plan.t1) && plan.t1 < plan.target;
+      const rel = (v) => pct(v / price - 1, 1, true);
+      if (plan.line) {                                                       // a Buy has no target: it is sold by its own rule (site/quickgrade.js, sellRule)
+        pro.push(`{qt} (${plan.label}, ${plan.score}/100): no fixed target; sold at the first close above the 5-day average, at the latest on the 5th trading day; emergency stop ${px(plan.stop)} (${rel(plan.stop)}).`);
+        plain.push(`{qt} (${plan.label}, ${plan.score}/100): no fixed target. Sell at the end of the first day that closes above its 5-day average price, at the latest on the 5th trading day; emergency stop at ${px(plan.stop)} (${rel(plan.stop)}).`);
+        lines.push([plan.stop, "Emergency stop", "Emergency stop"]);
+        return { key: "lvl", stance, tags: ["key levels"], text: [pro.join(" "), plain.join(" ")], sup, res, lines };
+      }
+      const two = isNum(plan.t1) && plan.t1 < plan.target;
       pro.push(`{qt} (${plan.label}, ${plan.score}/100): target ${two ? `${px(plan.t1)}–${px(plan.target)} (${rel(plan.t1)} to ${rel(plan.target)})` : `${px(plan.target)} (${rel(plan.target)})`}, stop-loss ${px(plan.stop)} (${rel(plan.stop)}).`);
       plain.push(`{qt} (${plan.label}, ${plan.score}/100): aim ${two ? `${px(plan.t1)}–${px(plan.target)} (${rel(plan.t1)} to ${rel(plan.target)})` : `${px(plan.target)} (${rel(plan.target)})`}, sell at ${px(plan.stop)} (${rel(plan.stop)}) to limit a loss.`);
       lines.push([plan.target, "Target", "Target"], [plan.stop, "Stop-loss", "Stop-loss"]);
@@ -408,7 +415,7 @@
         const [bf, q, F] = await Promise.all([LV ? LV.bars(r0) : null, LV ? LV.quote(r0) : null, r0.is_etf ? null : json("filings.json"), LS ? LS.load([r0.market], false, r0.id) : null]);
         const m = LV && bf ? LV.merge(P0, I0, bf, r0.market, q) : null, live = !!(m && m.daily), P = live ? m.P : P0, row = LS ? LS.row(r0.id) : null;
         let plan = null;
-        if (row && row.plan && !row.change && window.QTUI) { try { const g = window.QTUI.priced(row); plan = { target: g.plan.target, t1: g.plan.t1, stop: g.plan.stop, label: g.label, score: g.score }; } catch (e) { plan = null; } }
+        if (row && row.plan && !row.change && window.QTUI) { try { const g = window.QTUI.priced(row); plan = { target: g.plan.target, t1: g.plan.t1, stop: g.plan.stop, line: g.plan.line, label: g.label, score: g.score }; } catch (e) { plan = null; } }
         const liq = M.liquidity(r0, P0.d, I0), nw = (row || {}).nw || {}, np = ((row || {}).pts || {}).news;
         const F1 = F ? { rows: (F.securities || {})[r0.id] || [], checked: (F.checked || []).includes(r0.id), asked: (F.generated_utc || "").slice(0, 10) } : null;
         X = { r: r0, market: r0.market, fund: !!r0.is_etf, P, live, full: P0.d, thin: liq.low, plan,

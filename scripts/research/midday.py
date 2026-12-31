@@ -3,12 +3,13 @@
 scripts/live_grades.js works the score out again every 5 minutes while a market trades: the day so far counts as today's bar.
 This script does the same with about three years of hourly prices of every stock and fund on the site. At every hour mark the
 whole score is worked out from the day so far, with averages and chances measured only on the years before (unseen years);
-a stock that scores 70 or more is bought at that hour's price and sold by the site's plan: at the stop, at the second target,
-or at the close of the 5th trading day after. It writes scripts/quick_midday.json, which the website's method text shows:
+a stock with enough points for a Buy (65; 70 until December 31, 2026) is bought at that hour's price and sold as the site says:
+at the close of the first day that closes above its 5-day average (the day of the purchase counts), at the latest at the close
+of the 5th day, or at the emergency stop. Funds and the year's losers in its last days are left out, because they are no Buys. It writes scripts/quick_midday.json, which the website's method text shows:
 
-  close     the usual way, for comparison: 70 or more at the close, bought at the next opening
-  first     bought at the first hour mark of the day at which the score is 70 or more (one trade per stock and day);
-            kept: how many of these were still 70 or more at the close; yearend and other: the two kinds of moment
+  close     the usual way, for comparison: a Buy at the close, bought at the next opening
+  first     bought at the first hour mark of the day at which the score is high enough (one trade per stock and day);
+            kept: how many of these were still high enough at the close
   marks     every hour mark on its own: Buys, their result, how many were still a Buy at the close, how often the label is
             the same as at the close, and the average difference in points
 
@@ -183,24 +184,25 @@ class Replay:
         return np.floor(out + .5), Q.is_loser(P) if "loser" in F else np.zeros((nd, self.J), bool)
 
     def trade(self, P: dict, k: int):
-        """buy at mark k's price; stop and second target of the site's plan for the rest of the day and 5 more days, then the close"""
+        """buy at mark k's price and sell by the rule of a Buy (quick_exit of quick_stats.py, with the rest of the first day hour by hour)"""
         B, E, Q, W = self.B, P["c"], self.Q, self.W
-        stop, target = E - Q.stop_distance(P) * P["A"], E + 2 * P["A"]
-        R, on = np.full(E.shape, np.nan, np.float32), np.isfinite(E) & (E > stop) & (E < target)
+        stop, m5 = E - Q.EXIT_STOP * P["A"], Q.mean(self.c, 5)
+        R, on = np.full(E.shape, np.nan, np.float32), np.isfinite(E) & np.isfinite(P["A"])
 
-        def step(op, hi, lo):
+        def sell(w, px):
             nonlocal on
-            for w, px in ((op <= stop, op), (op >= target, op), (lo <= stop, stop), (hi >= target, target)):     # a gap fills at the open; both touched: the stop
-                w = on & w
-                R[w] = px[w] / E[w] - 1
-                on = on & ~w
+            w = on & w
+            R[w] = px[w] / E[w] - 1
+            on = on & ~w
         for q in range(k + 1, len(START)):
-            step(B["o"][q], B["h"][q], B["l"][q])
-        for i in range(1, DAYS + 1):
-            step(*(Q.lead(x, i)[W] for x in (self.o, self.h, self.l)))
-        last = Q.lead(self.c, DAYS)[W]
-        w = on & np.isfinite(last)
-        R[w] = last[w] / E[w] - 1
+            sell(B["o"][q] <= stop, B["o"][q])                                             # a gap fills at the open
+            sell(B["l"][q] <= stop, stop)
+        for i in range(DAYS):                                                               # day 0 is the day of the purchase
+            op, lo, cl, avg = (Q.lead(x, i)[W] if i else x[W] for x in (self.o, self.l, self.c, m5))
+            if i:
+                sell(op <= stop, op)
+                sell(lo <= stop, stop)
+            sell(np.isfinite(cl) & ((cl > avg) | (i == DAYS - 1)), cl)
         return np.clip(R, -.6, .6)
 
 
@@ -226,30 +228,30 @@ def test(m: str, data: Path, hourly: Path) -> dict:
         sc[w] = np.where((D["S"] | D["E"])[w], G.Z.scored(Mx, w)[0], np.nan)
     close, S = np.floor(sc[W][:, cols] + .5), D["S"][W][:, cols]
     losers = (Q.is_loser(D) if m == "US" else np.zeros(D["c"].shape, bool))[W][:, cols]
-    label = lambda s: (s >= 70) * 2 + ((s >= 60) & (s < 70))     # noqa: E731
+    label = lambda s: (s >= Q.BUY) * 2 + ((s >= Q.WATCH) & (s < Q.BUY))     # noqa: E731
     marks, first = [], np.full(close.shape, -1)
     N, X, J = (np.full(close.shape, np.nan) for _ in range(3))
-    lose, atr = np.zeros(close.shape, bool), None
+    atr = None
     for k, name in enumerate(MARKS[m]):
         P = G.signals(k)
         s, lo = G.score(P)
         R = G.trade(P, k)
         x, j = Q.against(R, P["S"], P["n"])
-        buy, both, atr = (s >= 70) & P["S"], np.isfinite(s) & np.isfinite(close), P["n"]
-        marks.append({"mark": f"{name // 60:02d}:{name % 60:02d}", **result(Q, R - cost, x, j, buy), "kept": round(float((close[buy & np.isfinite(close)] >= 70).mean()), 3),
+        buy, both, atr = (s >= Q.BUY) & P["S"] & ~lo, np.isfinite(s) & np.isfinite(close), P["n"]
+        marks.append({"mark": f"{name // 60:02d}:{name % 60:02d}", **result(Q, R - cost, x, j, buy), "kept": round(float((close[buy & np.isfinite(close)] >= Q.BUY).mean()), 3),
                       "same_label": round(float((label(s) == label(close))[both].mean()), 4), "gap": round(float(np.abs(s - close)[both].mean()), 2)})
         if k < len(START) - 1:                                             # the last mark is the close itself
             w = (first < 0) & buy
             first[w] = k
-            N[w], X[w], J[w], lose[w] = (R - cost)[w], x[w], j[w], lo[w]
+            N[w], X[w], J[w] = (R - cost)[w], x[w], j[w]
         print(f"  {marks[-1]}", flush=True)
-    b, Rc = first >= 0, G.Z.R[W][:, cols]
+    b, Rc = first >= 0, Q.quick_exit(D)[W][:, cols]
     Xc, Jc = Q.against(Rc, S, atr)
-    cb = (close >= 70) & S
+    cb = (close >= Q.BUY) & S & ~losers
     iso = lambda d: (dt.date(1970, 1, 1) + dt.timedelta(int(d))).isoformat()     # noqa: E731
     return {"first_day": iso(D["T"][W][0]), "last_day": iso(D["T"][W][-1]), "days": G.nd, "securities": G.J,
-            "close": {**result(Q, Rc - cost, Xc, Jc, cb), "yearend": result(Q, Rc - cost, Xc, Jc, cb & losers), "other": result(Q, Rc - cost, Xc, Jc, cb & ~losers)},
-            "first": {**result(Q, N, X, J, b), "kept": round(float((close[b & np.isfinite(close)] >= 70).mean()), 3), "missed": int((cb & ~b).sum()), "yearend": result(Q, N, X, J, b & lose), "other": result(Q, N, X, J, b & ~lose),
+            "line": Q.BUY, "close": result(Q, Rc - cost, Xc, Jc, cb),
+            "first": {**result(Q, N, X, J, b), "kept": round(float((close[b & np.isfinite(close)] >= Q.BUY).mean()), 3), "missed": int((cb & ~b).sum()),
                       "by_year": {str(int(y)): result(Q, N, X, J, b & (yr == y)[:, None]) for y in np.unique(yr)}},
             "marks": marks}
 
