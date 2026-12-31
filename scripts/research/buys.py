@@ -31,6 +31,10 @@ Added on December 31, 2026, after choosing B on the indexes up to 2014 and befor
 gains. Rule: the version whose weaker one of the two yearly t-values (average, share of gains) is the highest. S&P 500: RSI(2) below 15, sold at the first close above the
 5-day average (3.4 and 9.9; 1,066 cases, 71% gains). Hang Seng Index: RSI(2) below 15, sold after 5 days (1.1 and 2.1; 671 cases, 57% gains). All funds without leverage count, as the plan says.
 
+Added on December 31, 2026, after B: it did not pass (US funds: 67% gains, more gains than losses in all 12 years, but on average only +0.15%, t 2.2, and a loss in 2 years; Hong
+Kong funds: +0.16%, t 0.7). One more look, B2, decided before it was run: only the funds that follow what the rule was chosen on, the broad US stock market (BROAD below: no single
+industry, no bonds, no raw materials, no other countries). The same rule, the same bar. It is a second try, so its result counts for less.
+
     python scripts/research/buys.py --data DIR --work DIR
 """
 from __future__ import annotations
@@ -185,6 +189,8 @@ def learn(B, X, M, n, R, y, seed=0):
     P["ridge"] = Ridge(alpha=len(a) * .02).fit(a, rel[tr]).predict(b)
     day = np.repeat(np.arange(len(yr))[:, None], pool.shape[1], 1)
     a, b = np.hstack([X[tr], M[day[tr]]]), np.hstack([X[te], M[day[te]]])
+    use = [j for j in range(a.shape[1]) if len(np.unique(a[np.isfinite(a[:, j]), j][:200000])) > 1]        # a fact that was the same in all years before teaches nothing
+    a, b = a[:, use], b[:, use]
     P["trees"] = np.mean([HistGradientBoostingRegressor(max_iter=250, learning_rate=.04, max_leaf_nodes=12, min_samples_leaf=1500, l2_regularization=20, max_features=.4, random_state=s, early_stopping=False).fit(a, g[tr]).predict(b) for s in range(3)], 0)
     return te, P
 
@@ -287,17 +293,20 @@ def test_a(data, work, m, show=6):
     return B, V, rank[0], pool, res
 
 
+BROAD = "SPY VOO IVV VTI RSP DIA QQQ IWM VTV VUG VIG SCHD QUAL USMV MTUM".split()
 FUND_DIP = {"US": (15, "average"), "HK": (15, "5 days")}
 
 
-def test_b(data, work, m):
+def test_b(data, work, m, broad=False):
     B = base(data, work, m)
     at, how = FUND_DIP[m]
     yr, E, no = B["D_yr"], B["D_E"], np.zeros(B["D_S"].shape, bool)
     z = E & B["D_a200"] & (B["D_rsi2"] < at) & (yr >= 2015)[:, None]
+    if broad:
+        z &= np.isin(B["D_ids"], ["US:" + k for k in BROAD])[None]
     R = fund_exit(B) if how == "average" else hold(B)
     a = judge(B, R, z, B["cost"], no, E)
-    print(line(f"{m} funds, RSI(2) < {at}, {how}", a), "| PASSED" if passes(a) else "| not passed")
+    print(line(f"{m} {'broad ' if broad else ''}funds, RSI(2) < {at}, {how}", a), "| PASSED" if passes(a) else "| not passed")
     print("   by year:", {y: (n, round(100 * v, 2), round(100 * g)) for y, (n, v, g) in a["years"].items()})
     return B, z, R
 
@@ -314,6 +323,8 @@ def main():
             test_a(a.data, a.work, m)
         if "funds" in a.step:
             test_b(a.data, a.work, m)
+            if m == "US":
+                test_b(a.data, a.work, m, True)
 
 
 if __name__ == "__main__":
