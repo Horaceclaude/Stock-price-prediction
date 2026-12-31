@@ -39,7 +39,20 @@ Added on December 31, 2026: B2 did not pass either (70% gains, +0.20%, t 2.1, a 
 looking at 2022-2026. US: trees, result of 5 days, the 3 highest of the day, bought at the next open (+0.48%, t 2.4). Hong Kong: trees, result of 5 days, the 3 highest of the day,
 only 0.5 typical days below the last close (+0.88%, t 2.4).
 
+Added on December 31, 2026, after A and C: neither passed. US: +0.42% in 2022-2026 (t 2.6), 53% gains, two years with a small loss: close, but not enough. Hong Kong: -0.06%.
+What the results show: the page's fixed target and stop cost more than they save, and names with 65 points or more did better than the rest. But that was seen AFTER looking at all
+years since 2018, so those years can't prove it. Therefore one more idea with years nobody has looked at:
+
+  D  old     US stocks (no funds) with 65 points or more, sold at the close of the first day above their 5-day average, at the latest on the 5th day, and at an emergency stop 3 typical
+             days below the last close. Not bought: results known to be due within 5 days, a fall on results, an index that fell 3% or more in 5 days, and the year's losers at the year end
+             (their own kind). On 2018-2026: +0.33% (t 3.0), 65% gains (all stocks sold the same way: 60%), a loss in 2018 and 2022: not passed there.
+             Looked at once on 2000-2012. The score is worked out again for every old day, each year only with averages of the years before it (from 1996 on). Old years have no filings, no model
+             ranks and few results dates; what is unknown is left out and takes no points. Costs are taken twice as high as today (0.10%), because spreads were wider.
+             The same bar; a loss in at most one of five years (2 of 13).
+  If D passes, US stocks with 65 points or more that meet these conditions may be called a Buy. If not, no kind of moment has earned the word, and it stays that way.
+
     python scripts/research/buys.py --data DIR --work DIR
+    python scripts/research/buys.py --cache cache --work DIR --step old --market US          (on GitHub, where the full price histories are)
 """
 from __future__ import annotations
 
@@ -123,8 +136,22 @@ def judge(B, R, z, cost, S, E):
             "cost2": float((net - cost)[z].mean()), "y_net": yt([r[1] for r in rows.values()]), "y_gain": yt([r[2] for r in rows.values()], .5), "bad_years": sum(r[1] < 0 for r in rows.values()), "years": rows}
 
 
+def quick_exit(D, k=3.):
+    """bought at the next open; sold at the close of the first day above the 5-day average, at the latest on the 5th day, or at the emergency stop k typical days below the last close"""
+    c, o1 = D["c"], LEAD(D["o"], 1)
+    s, m5, R, live = c - k * D["A"], Q.mean(c, 5), np.full(c.shape, np.nan, np.float32), None
+    live = np.isfinite(o1) & (o1 > s)
+    for i in range(1, H + 1):
+        op, lo, cl = (LEAD(D[q], i) for q in "olc")
+        if i > 1:
+            z = live & (op <= s); R[z] = op[z] / o1[z] - 1; live &= ~z
+        z = live & (lo <= s); R[z] = s[z] / o1[z] - 1; live &= ~z
+        z = live & np.isfinite(cl) & ((i == H) | (cl > LEAD(m5, i))); R[z] = cl[z] / o1[z] - 1; live &= ~z
+    return R
+
+
 def passes(a):
-    return bool(a["n"] >= 300 and a["net"] > 0 and a["t"] >= 3 and a["y_net"] >= 2 and a["y_gain"] >= 2 and a["lead"] > 0 and a["lead_t"] >= 2 and a["cost2"] > 0 and a["bad_years"] <= 1)
+    return bool(a["n"] >= 300 and a["net"] > 0 and a["t"] >= 3 and a["y_net"] >= 2 and a["y_gain"] >= 2 and a["lead"] > 0 and a["lead_t"] >= 2 and a["cost2"] > 0 and a["bad_years"] <= max(1, len(a["years"]) // 5))
 
 
 def line(name, a):
@@ -330,12 +357,87 @@ def confirm(data, work, m):
     return B, V, z, R, w, pool, res
 
 
+def old_folder(cache, work, m="US", first="1994-06-01", last="2013-03-01"):
+    """the price histories of the nightly run's cache, for the old years, in the form quick_stats.load reads"""
+    import json
+    import pandas as pd
+    import export_prices as XP
+    out = work / "old"
+    (out / m).mkdir(parents=True, exist_ok=True)
+    lo, hi = (int(np.datetime64(x, "D").astype(int)) for x in (first, last))
+    bs = []
+    for b in XP.bundles_of(cache, m):
+        px = b["prices"]
+        t = XP.norm(px.index)
+        w = (t >= lo) & (t < hi) & (px["close"].to_numpy(float) > 0)
+        if w.sum() >= 300:
+            bs.append((b, px[w], t[w]))
+    T = np.array(sorted({int(q) for _, _, t in bs for q in t}), np.int32)
+    n = len(bs)
+    c, v = np.full((len(T), n), np.nan, np.float32), np.zeros((len(T), n), np.uint16)
+    rel = {k: np.full((len(T), n), -32768, np.int16) for k in ("open", "high", "low")}
+    for j, (b, px, t) in enumerate(bs):
+        i, cl = np.searchsorted(T, t), px["close"].to_numpy(float)
+        c[i, j] = cl
+        for k in rel:
+            x = (px[k].to_numpy(float) / cl - 1) * 1e4
+            ok = np.isfinite(x) & (np.abs(x) < 32000)
+            rel[k][i[ok], j] = np.round(x[ok]).astype(np.int16)
+        v[i, j] = np.clip(np.round(np.log1p(np.maximum(np.nan_to_num(px["volume"].to_numpy(float)), 0)) * 2000), 0, 65535).astype(np.uint16)
+    np.savez(out / m / f"{m}_prices.npz", T=T, c=c, o=rel["open"], h=rel["high"], l=rel["low"], v=v)
+    meta = {"ids": [b["meta"]["id"] for b, _, _ in bs], "etf": [bool(b["meta"].get("is_etf")) for b, _, _ in bs], "lev": [b["meta"].get("leverage") for b, _, _ in bs],
+            "results": {b["meta"]["id"]: [int(pd.Timestamp(d).to_datetime64().astype("datetime64[D]").astype(int)) for d in XP.EV.trusted_dates(b.get("events"))] for b, _, _ in bs}}
+    (out / m / f"{m}_meta.json").write_text(json.dumps(meta))
+    lv = {}
+    for name in ("SPY", "_GSPC", "_HSI", "2800.HK"):
+        s = XP.BQ.index_series(cache, name)
+        if s is not None:
+            lv[name] = {"t": [int(x) for x in XP.norm(s.index)], "p": [float(x) for x in s.values]}
+    lv["SPY"] = lv["_GSPC"]                                   # the fund starts in 1993, the index long before
+    (out / m / "indexes.json").write_text(json.dumps(lv))
+    return out
+
+
+def lite(folder, m, start, first, last, cost, first_day):
+    """idea D with what old years have: the score without model ranks and filings, unknown results dates left out"""
+    np.savez(folder / m / f"{m}_ranks.npz", rank3=np.full(np.load(folder / m / f"{m}_prices.npz")["c"].shape, 255, np.uint8))
+    (folder / "filings").mkdir(exist_ok=True)
+    (folder / "filings" / "us_filings.json").write_text("{}")
+    Q.START, Q.LOSERS_FROM, Q.FIRST_DAY, Q.NO_DATE = start, start, first_day, 10 ** 6
+    Z = Q.prepare(folder, m)
+    D = Z.D
+    yr, S, E = D["yr"], D["S"], D["E"]
+    sc, _ = Z.unseen(first)
+    r = np.floor(sc + .5)
+    B = {"D_yr": yr, "D_c": D["c"], "D_o": D["o"], "D_l": D["l"], "D_A": D["A"]}
+    ask = S & ((yr >= first) & (yr <= last))[:, None]
+    gate = ask & (D["mk"] > -.03)[:, None] & ~D["soon"] & ~(D["res"] & Q.low_flag(D)) & ~Q.is_loser(D)
+    R = quick_exit(D)
+    print(f"{m} {first}-{last}: {int(ask.any(0).sum())} stocks, {int(ask.sum())} stock-days, {str(np.datetime64(int(D['T'][0]), 'D'))} to {str(np.datetime64(int(D['T'][-1]), 'D'))}, median {int(np.median(ask.sum(1)[ask.any(1)]))} stocks a day")
+    a = judge(B, R, gate & (r >= 65), cost, S, E)
+    print(line("THE TEST: 65 points or more", a), "| PASSED" if passes(a) else "| not passed")
+    print("   by year:", {y: (n, round(100 * v, 2), round(100 * g)) for y, (n, v, g) in a["years"].items()})
+    print("for information only:")
+    print("  ", line("every stock, sold the same way", judge(B, R, ask, cost, S, E)))
+    for k, z in {"60-64 points": (r >= 60) & (r < 65), "50-59 points": (r >= 50) & (r < 60), "under 50 points": r < 50, "short dip in a strong stock": D["dip"]}.items():
+        print("  ", line(k, judge(B, R, gate & z, cost, S, E)))
+    c = D["c"]
+    print("  ", line("65+, held 5 days, no stop", judge(B, hold(B), gate & (r >= 65), cost, S, E)))
+    print("  ", line("65+, bought at the next close", judge(B, np.where(np.isfinite(R), LEAD(c, H) / LEAD(c, 1) - 1, np.nan), gate & (r >= 65), cost, S, E)))
+    X, J = Q.against(R, S, D["n"])
+    print("   against equally jumpy stocks: %+.2f%% (t %.1f)" % tuple(q * f for q, f in zip(Q.tstat(J, gate & (r >= 65))[:2], (100, 1))))
+
+
 def main():
     a = argparse.ArgumentParser()
-    a.add_argument("--data", type=Path, required=True); a.add_argument("--work", type=Path, required=True)
+    a.add_argument("--data", type=Path); a.add_argument("--work", type=Path, required=True); a.add_argument("--cache", type=Path)
     a.add_argument("--market", default="US,HK"); a.add_argument("--step", default="model,choose")
     a = a.parse_args()
     for m in a.market.split(","):
+        if a.step == "old":
+            lite(old_folder(a.cache, a.work, m), m, 1996, 2000, 2012, .0010, 0)
+        if a.step == "lite":                                   # the same shortened score on the new years, to see how close it is to the full one
+            lite(a.data, m, 2015, 2018, 2026, .0005, 15856)
         if "model" in a.step:
             model(a.data, a.work, m)
         if "choose" in a.step:

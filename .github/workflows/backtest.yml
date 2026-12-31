@@ -13,6 +13,10 @@ on:
         description: "Years of history per stock"
         default: "14"
         required: false
+      what:
+        description: "quick: the ranking's backtest; old: test of real Buys on 2000-2012 (scripts/research/buys.py)"
+        default: "quick"
+        required: false
 
 permissions:
   contents: read
@@ -44,7 +48,12 @@ jobs:
       - name: Today's risk-free rates and equity premiums (from the last nightly run)
         run: git clone -q --depth 1 --branch data "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" store || true
 
+      - name: Real Buys in the old years
+        if: inputs.what == 'old'
+        run: python scripts/research/buys.py --cache cache --work old_years --step old --market US
+
       - name: Backtest
+        if: inputs.what != 'old'
         run: |
           echo "price bundles in the cache: $(ls cache/bundles 2>/dev/null | wc -l)"
           python scripts/backtest_quick.py --cache cache --out backtest --site-data store/site_data \

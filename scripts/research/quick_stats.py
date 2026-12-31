@@ -65,6 +65,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 H, KT, KS = 5, 2.0, (1.0, 1.5, 2.0)
 START = 2015
+FIRST_DAY, LOSERS_FROM = 15856, 2013                            # the first day used (June 2013), the first year end used
 GRID = np.round(np.arange(0, 8.01, .25), 2)                      # typical days, for "how far did it go"
 EDGE = np.r_[-99, np.round(np.arange(-3.4, 3.41, .2), 2), 99]   # bins of the trade's result, in typical days
 JUMPY = ((0, .015), (.015, .02), (.02, .03), (.03, .045), (.045, .065), (.065, .1))
@@ -253,7 +254,7 @@ def load(folder: Path, m: str) -> dict:
     hi, lo = np.full(c.shape, np.nan, np.float32), np.full(c.shape, np.nan, np.float32)
     hi[:-H], lo[:-H] = np.max(sw(h[1:], H, axis=0), -1), np.min(sw(l[1:], H, axis=0), -1)
     yr = years_of(T)
-    ok = np.isfinite(mean(c, 50)) & np.isfinite(rsi) & (v > 0) & (lev == 1)[None] & (tv >= 2e5) & (n <= .10) & (n >= .001) & (T >= 15856)[:, None]
+    ok = np.isfinite(mean(c, 50)) & np.isfinite(rsi) & (v > 0) & (lev == 1)[None] & (tv >= 2e5) & (n <= .10) & (n >= .001) & (T >= FIRST_DAY)[:, None]
     etf = np.array(meta["etf"])
     idx = json.loads((folder / m / "indexes.json").read_text())
     I = idx["SPY" if m == "US" else "2800.HK"]
@@ -577,7 +578,7 @@ def loser_effect(D, J, F, y0, y1):
     stocks on the same day, as every other effect, in typical days (the same in percent is only for the page: year, extra, stock-days). The rebound of a loser that has not run up; it is taken to
     fade in a straight line to nothing as the price runs up (least squares: result = effect x share)."""
     v, n = [], D["n"]
-    for y in range(max(2013, y0), min(2025, y1) + 1):
+    for y in range(max(LOSERS_FROM, y0), min(2025, y1) + 1):
         q = (F["loser"] > 0) & ~D["soon"] & (D["yr"] == y)[:, None] & np.isfinite(J)
         if q.sum() >= 5:
             w = F["loser"][q].astype(float)
@@ -894,7 +895,7 @@ def prepare(folder: Path, m: str) -> SimpleNamespace:
         per = full & (D["yr"] <= y1)
         base, eff, tab, years = market_average(D, y1), sign_effects(D, J, F, per), tables(D, o, per, plans), None
         if m == "US":
-            eff["loser"], years = loser_effect(D, J, F, 2013, y1)
+            eff["loser"], years = loser_effect(D, J, F, LOSERS_FROM, y1)
         return SimpleNamespace(base=base, eff=eff, tab=tab, gap=trade_gap(D, R, y1), years=years)
 
     def scored(M, z):                                           # the finished score on the days z, with the averages M
