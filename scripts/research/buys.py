@@ -2,7 +2,7 @@
 
 Since December 30, 2026 no kind of moment has earned the word Buy, so the best word on the page is Watch. The owner asks for a stronger method that finds Buys
 among the names with 60 points or more, and wants the safest one. This file tests three ideas. THE PLAN BELOW WAS WRITTEN AND COMMITTED BEFORE THE FIRST RESULT WAS
-SEEN; nothing in it may be changed afterwards, only added to, with the date.
+SEEN; nothing in it may be changed afterward, only added to, with the date.
 
 Plan
   A  model   many signs weighed together. About 45 facts per name and day (returns over 1 to 250 days, distance from averages and highs, RSI, volume, swings, results,
