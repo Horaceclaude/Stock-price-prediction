@@ -131,7 +131,7 @@ def test_a_day_on_which_a_share_becomes_another_thing(shop):
       console.log(JSON.stringify(["HK:0010", "HK:0011", "HK:0012"].map((i) => {{ const r = {{ ...G.rows[i], hard: [] }}; return !!Q.moveOf(S, {{ is_etf: false }}, r); }})));"""], capture_output=True, text=True, timeout=60)
     assert json.loads(out.stdout or "null") == [False, False, True], out.stderr[-500:]
     src = {f: (ROOT / "site" / f"{f}.js").read_text() for f in ("quicktrade", "quick", "brief", "sell", "livescore")}
-    assert "if (row.change) return `<div" in src["quicktrade"] and "g.change ? `<td" in src["quick"] and "!row.change && window.QTUI" in src["brief"] and ".change, d1" in src["sell"] and "if (g.change) return" in src["livescore"]
+    assert "if (row.change) return `<div" in src["quicktrade"] and "g.change ? `<td" in src["quick"] and "!row.change && window.QTUI" in src["brief"] and "if (scaled()) return;" in src["sell"] and "if (g.change) return" in src["livescore"]
 
 
 def test_half_corrected_prices_are_found():

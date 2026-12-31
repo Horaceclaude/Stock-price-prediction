@@ -95,7 +95,7 @@
   // the box in the quick-trade check of a stock page. r: the stock's file
   function box(r, g, extra) {
     const f = of(r.id, r.market, g), d = D[r.market], x = extra || {};
-    if (f.none) return `<div class="qt-ud nx"><h3>${L("Predicted next closing price", "What price tomorrow?")}</h3><p class="small muted">${L(...NONE[f.none])}${f.target ? ` (${day(f.target)})` : ""}</p></div>`;
+    if (f.none) return `<div class="qt-ud nx"><h3>${L("Predicted next closing price", "What price on the next trading day?")}</h3><p class="small muted">${L(...NONE[f.none])}${f.target ? ` (${day(f.target)})` : ""}</p></div>`;
     const c = esc(r.currency), px = (v) => `${c} ${show(r, v)}`, ex = (v) => `${c} ${est(r, v)}`, up = hundred(f.up), row = d.rows[r.id], today = T.clock(Date.now(), r.market).date === f.target, K = x.last && x.last[r.id];
     const say = up >= 45 && up <= 55 ? ["close to a coin flip", "that is close to a coin flip"] : up > 55 ? ["leaning up", "a rise is more likely than a fall"] : ["leaning down", "a fall is more likely than a rise"];
     const rows = proof(f, r, d, x.record);

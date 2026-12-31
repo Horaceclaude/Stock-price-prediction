@@ -480,7 +480,7 @@ What it found in the data (right formula, wrong input):
 
 - **Prices without trades.** 7 Hong Kong names (0247, 0853, 2252, 4333, 4335, 4336, 9638) have a price for every day, but nobody has traded them for 9 trading days or longer. The last real trade counts now: no forecast after 5 days without one.
 
-What this can't find: a wrong number in a company's report, such as its debt (a separate rule in `engine/data/fundamentals.py` says "unknown" when the interest paid doesn't fit the debt found), a wrong number that both price sources share, and a US split before the day it happens. It proves that the numbers are worked out right, not that a price will rise.
+What this can't find: a wrong number in a company's report, such as its debt (a separate rule in `engine/data/fundamentals.py` says "unknown" when only a part of the debt is found and the interest paid is too high for it; a wrong total can still slip through), a wrong number that both price sources share, and a US split before the day it happens. It proves that the numbers are worked out right, not that a price will rise.
 
 ## Longer trades in Hong Kong: tested on December 28, 2026, not added
 

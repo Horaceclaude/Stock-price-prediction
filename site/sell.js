@@ -220,8 +220,17 @@
 
     // the answer under the boxes, from numbers this card already has; the ratings are the ones in the page's header
     let last = null;
+    // a rights issue, a split or the like: from that day none of these prices can be compared with the ones here, so there is nothing to work out
+    function scaled() {
+      const C = ((window.LIVESCORE && window.LIVESCORE.row(r.id)) || {}).change, on = C ? L.date(C.q.x, { weekday: 1 }) : "";
+      if (!C) return false;
+      last = null; out.innerHTML = "";
+      ans.innerHTML = C.ahead ? L.p(`<b>New price scale from ${on}</b> (rights issue, split or similar). A stop, a take-profit or a probability worked out today would be wrong from that day on, so none is shown until our prices are on the new scale.`, `<b>Careful: from ${on} one share is worth something else</b> (new shares, a split or similar). A stop, a take-profit price or a chance worked out today would be wrong from that day on. So we show none until our prices fit the new share.`, "notice")
+        : L.p(`<b>New price scale since ${on}</b> (rights issue, split or similar). The older prices are not corrected for it yet, so no stop, take-profit or probability is shown.`, `<b>Careful: since ${on} one share is worth something else</b> (new shares, a split or similar). The older prices are not corrected for it yet, so we show no stop, no take-profit price and no chance.`, "notice");
+      return true;
+    }
     function answer() {
-      if (!last) return;
+      if (scaled() || !last) return;
       const { c, R } = last, nw = NOW(), lv = R.levels, pl = R.plans, sc = r.scorecard || {}, q1 = QT && QT.now ? QT.now(r) : null, has = s.paid > 0, gain = c.shares * (S0 - c.paid), up = S0 >= c.paid, per = esc(PERIOD[c.H]);
       const far = (p) => (p < 0.01 ? "under 1%" : p > 0.99 ? "over 99%" : pct(p, 0)), col = (t) => `<b class="${up ? "pos" : "neg"}">${t}</b>`, ref = s.from === "today" || !has ? nw : ["entry price", "price you paid"];
       const amt = c.shares > 0 ? `${cc} ${money(Math.abs(gain))} (${pct(S0 / c.paid - 1, 1, true)})` : pct(S0 / c.paid - 1, 1, true);
@@ -239,14 +248,11 @@
       // the quick-trade check has chances for almost the same prices, measured in another way
       const other = q1 && c.H <= 5 && (stop || take) ? L.p("<b>Not the same as the probabilities of the Quick-trade check:</b> that check counts how often past trades after similar moments reached the target before the stop. Here each level is taken by itself, touched at any time, on this card's own paths for this stock.",
         "<b>Why the quick-trade check shows other chances:</b> it counts how often past trades after similar moments got to the target price before the stop price. Here each price is looked at on its own, in the possible futures that this card plays out for this stock.", "small muted") : "";
-      // a rights issue, a split or the like: from that day none of these prices can be compared with the ones here
-      const C = ((window.LIVESCORE && window.LIVESCORE.row(r.id)) || {}).change, d1 = C ? L.date(C.q.x, { weekday: 1 }) : "";
-      const scale = !C ? "" : C.ahead ? L.p(`<b>New price scale from ${d1}</b> (rights issue, split or similar): the stop, the take-profit and every probability on this card hold only until the day before.`, `<b>Careful: from ${d1} one share is worth something else</b> (new shares, a split or similar). The stop, the take-profit price and every chance on this card are good only until the day before.`, "notice")
-        : L.p(`<b>New price scale since ${d1}</b> (rights issue, split or similar): the older prices are not corrected for it yet, so the levels and probabilities on this card can't be used.`, `<b>Careful: since ${d1} one share is worth something else</b> (new shares, a split or similar). The older prices are not corrected for it yet, so don't use the prices and chances on this card.`, "notice");
-      ans.innerHTML = `${scale}<p>${head} ${rate}</p>${stop || take ? `<p>${stop}${trail} ${take}</p>` : ""}${other}<p class="small muted">${L("Not an instruction to sell: the decision is yours.", "This is not an order to sell: you decide.")}${how}</p>`;
+      ans.innerHTML = `<p>${head} ${rate}</p>${stop || take ? `<p>${stop}${trail} ${take}</p>` : ""}${other}<p class="small muted">${L("Not an instruction to sell: the decision is yours.", "This is not an order to sell: you decide.")}${how}</p>`;
     }
 
     function draw() {
+      if (scaled()) return;
       out.innerHTML = `<p class="small muted">${L(`Simulating ${s.n.toLocaleString()} paths…`, `Trying ${s.n.toLocaleString()} possible futures…`)}</p>`;
       setTimeout(() => {
         const t0 = performance.now();
@@ -255,7 +261,7 @@
         try { c = compute(); } catch (e) { ans.innerHTML = ""; out.innerHTML = `<p class="small muted">${L("Calculation failed", "This could not be worked out")} (${esc(e.message)}).</p>`; return; }
         const R = c.res[c.cur[0]];
         if (!R) { ans.innerHTML = ""; out.innerHTML = `<p class="small muted">${L(`${METHOD[s.method][0]} is unavailable for ${sy} (insufficient price history). Select another method.`, `“${METHOD[s.method][1]}” doesn't work for ${sy} (not enough past prices). Pick another method.`)}</p>`; return; }
-        last = { c, R }; answer();
+        last = { c, R }; answer(); if (!last) return;
         const nw = NOW(), valueNow = c.shares * S0, costNow = c.shares * c.paid, lv = R.levels, plans = R.plans;
         const notes = [];
         const note = (pro, plain) => notes.push(L.li(pro, plain));
