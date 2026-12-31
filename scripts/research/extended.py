@@ -11,6 +11,9 @@ name on the site, how much of such a move is still there at the next close:
 
 at five moments, for every year on its own, and by the size of the move.
 
+The last part fits the rule the website uses (site/tomorrow.js), on the first years, and checks it on the last one: large moves, measured in
+usual days (s), keep more than small ones, and they leave a wider range. The line STATS goes into scripts/tomorrow_stats.json.
+
     python scripts/research/extended.py --site DIR          (on GitHub: one paced request per name to Yahoo's public chart endpoint)
 
 Limits: hourly prices reach back about 730 days; only names listed today are in the data; the source has no volume for these hours."""
@@ -24,6 +27,7 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
+from scipy.special import ndtr as Phi
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -68,6 +72,58 @@ def line(x: np.ndarray, y: np.ndarray) -> str:
     return f"k {k:5.2f}  error {a:.3f}  right {np.mean((x > 0)[z] == (y > 0)[z]):.3f}  n {len(x)}"
 
 
+# ---- the rule: move left = x * (small + (large - small) * h), h = 0 up to one usual day, 1 from three usual days on
+PHASES = {"post": ["18:00 the evening before", "20:00 the evening before"], "early": ["07:00"], "late": ["09:00", "09:30"]}
+SIZES = (0.0, 1.0, 3.0, 99.0)
+
+
+def size(x: np.ndarray, s: np.ndarray) -> np.ndarray:
+    return np.clip((np.abs(x) / s - 1) / 2, 0, 1)
+
+
+def fit_rule(x: np.ndarray, y: np.ndarray, s: np.ndarray, usual: float) -> dict:
+    """k: weight of a small and of a large move; width: 80% range of the misses against that of an ordinary day, by size; chance: a, b of
+    P(up) = Phi(a + b * forecast / (s * width)), by maximum likelihood"""
+    h = size(x, s)
+    X = np.column_stack([x * (1 - h), x * h]) / s[:, None]
+    k = np.linalg.lstsq(X.T @ X, X.T @ (y / s), rcond=None)[0]
+    f, cls = X @ k, np.digitize(np.abs(x) / s, SIZES[1:-1])
+    e = np.abs(y / s - f)
+    width = [float(np.quantile(e[cls == c], .8) / usual) if (cls == c).sum() > 100 else None for c in range(3)]
+    z, up = f / np.array([w or 1 for w in width])[cls], y > 0
+    best = min(((-np.log(np.clip(np.where(up, q := Phi(np.clip(a + b * z, -5, 5)), 1 - q), 1e-9, 1)).mean(), a, b) for a in np.arange(-.05, .11, .025) for b in np.arange(.2, 1.81, .1)))
+    return {"k": [round(float(v), 3) for v in k], "width": [w and round(w, 3) for w in width], "chance": [round(float(best[1]), 3), round(float(best[2]), 2)]}
+
+
+def check_rule(R: dict, x: np.ndarray, y: np.ndarray, s: np.ndarray, usual: float) -> str:
+    h, cls, up = size(x, s), np.digitize(np.abs(x) / s, SIZES[1:-1]), y > 0
+    f = x * (R["k"][0] * (1 - h) + R["k"][1] * h)
+    w = np.array([v or 1 for v in R["width"]])[cls]
+    p, moved, out = Phi(R["chance"][0] + R["chance"][1] * f / (s * w)), y != 0, []
+    for lab, q in [("all", np.ones(len(x), bool))] + [(f"{SIZES[c]:g}-{SIZES[c + 1]:g} days", cls == c) for c in range(3)]:
+        if q.sum() > 50:
+            out.append(f"{lab}: error {np.abs(y - f)[q].mean() / np.abs(y)[q].mean():.3f} right {((p >= .5) == up)[q & moved].mean():.3f} said {np.maximum(p, 1 - p)[q & moved].mean():.3f} inside {(np.abs(y - f)[q] <= usual * s[q] * w[q]).mean():.3f} n {q.sum()}")
+    return "\n      ".join(out)
+
+
+def rule(A: pd.DataFrame, funds: set[str]) -> dict:
+    A = A.sort_index(kind="stable")
+    s = A.groupby("id").y.transform(lambda v: v.shift(1).rolling(60, min_periods=40).std())
+    A, res = A.assign(s=s)[s > .001], {}
+    last = A.index.year.max()
+    for g, sel in (("stocks", ~A.id.isin(funds)), ("funds", A.id.isin(funds))):
+        B = A[sel]
+        usual = float(np.quantile((B.y.abs() / B.s), .8))
+        for ph, names in PHASES.items():
+            x = pd.concat([B[["y", "s"]].assign(x=B[n]) for n in names]).dropna()
+            x = x[(x.x.abs() < .6) & (x.x != 0)]
+            old, new = x[x.index.year < last], x[x.index.year == last]
+            v = lambda d: (d.x.to_numpy(), d.y.to_numpy(), d.s.to_numpy(), usual)
+            print(f"\n{ph}, {g}: fitted before {last} {fit_rule(*v(old))}, checked on {last}\n      {check_rule(fit_rule(*v(old)), *v(new))}")
+            res.setdefault(ph, {})[g] = fit_rule(*v(x))
+    return res
+
+
 def main() -> None:
     from engine.data.http import Http
     ap = argparse.ArgumentParser()
@@ -107,6 +163,7 @@ def main() -> None:
         both = z & ok.to_numpy()
         X = np.column_stack([A[name].to_numpy()[both], m[both]])
         print("  both together, weights own move and market:", np.round(np.linalg.lstsq(X, A.y.to_numpy()[both], rcond=None)[0], 2))
+    print("\nSTATS", json.dumps(rule(A, funds)))
 
 
 if __name__ == "__main__":
