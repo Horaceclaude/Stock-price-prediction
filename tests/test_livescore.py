@@ -259,6 +259,22 @@ def test_the_newer_of_the_live_and_the_closing_score_is_shown(world):
         assert view(world, "US", "18:01", old, [i], G=made)["ids"][i]["row"]["g"] == G["rows"][i]["g"]
 
 
+def test_live_scores_made_by_older_rules_never_show_a_buy(world):
+    """December 31, 2026: the rule for a Buy changed at noon, and the live run of that day went on with the old one. Its scores are shown, but none as a Buy"""
+    d, G = day(world, "US", ("16:06", quotes(world["roots"]["US"], "US", DAY, "16:06", session="post"), None)), world["G"]
+    a, b, c = [k for k in d["rows"] if k != "US:SPY"][:3]
+    for k, g, v in ((a, 88, "Buy"), (b, 69, "Watch"), (c, 58, "Avoid")):
+        d["rows"][k].update(g=g, v=v); d["rows"][k]["lv"].update(cl=70, hi=[[600, g]], pv=[600, g])
+    made = {**G, "history": {**(G.get("history") or {}), "made": "2027-01-01"}}
+    x = view(world, "US", "16:10", d, [a, b, c], G=made)["ids"]
+    for k in (a, b):
+        assert (x[k]["row"]["g"], x[k]["row"]["v"], x[k]["row"]["cap"]) == (64, "Watch", 64) and "older" not in x[k]["row"]["gates"][0] and "before the last change" in x[k]["row"]["gates"][0]
+        assert x[k]["track"]["hi"] == [[600, 64]] and x[k]["close"]["from"] == 64
+    assert (x[c]["row"]["g"], x[c]["row"]["v"]) == (58, "Avoid") and x[c]["row"]["gates"] == d["rows"][c]["gates"]
+    same = view(world, "US", "16:10", d, [a, b], G={**G, "history": {**(G.get("history") or {}), "made": d["rules"]}})["ids"]
+    assert same[a]["row"]["g"] == 88 and same[a]["row"]["v"] == "Buy" and same[b]["row"]["g"] == 69
+
+
 # ---------------------------------------------------------------------- what changed
 def test_new_and_lost_buys_are_highlighted(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("buys")

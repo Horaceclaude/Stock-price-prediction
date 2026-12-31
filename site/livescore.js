@@ -68,7 +68,24 @@
     const c = ((g.market || {})[m] || {}).day || "";
     return d.day > c || (d.day === c && d.base === d.day && Date.parse(d.generated) > Date.parse(g.generated) && (!(g.history || {}).made || d.rules === g.history.made));
   }
-  const current = (m) => (newer(D[m], G, m) ? D[m] : null);
+  const current = (m) => (newer(D[m], G, m) ? sameRules(D[m]) : null);
+  // live scores of a later day by a run that still works with older rules: they are shown, but none of them can be a Buy, because the
+  // old rules can't say whether it is one by the new rules, nor how to sell it. It ends with the next live run, or after the close
+  const OLDER = pair("today's live scores still follow the rules from before the last change; a Buy label is given again after the close update", "today's live scores still follow the rules from before our last change, so none can be a Buy until the update after the market closes");
+  function sameRules(d) {
+    const made = ((G || {}).history || {}).made, low = (v) => Math.min(v, QG.CAP_GATE);
+    if (d.older !== undefined || !made) return d;
+    d.older = d.rules !== made;
+    if (!d.older) return d;
+    for (const x of Object.values(d.rows)) {
+      if (x.g > QG.CAP_GATE || x.v === "Buy") Object.assign(x, { g: low(x.g), cap: QG.CAP_GATE, v: "Watch", gates: [L.join(OLDER[0], OLDER[1])] });
+      const lv = x.lv || {};
+      if (isNum(lv.cl)) lv.cl = low(lv.cl);
+      for (const h of [lv.pv].concat(lv.hi || [])) if (h) h[1] = low(h[1]);
+    }
+    if (d.counts) d.counts = Object.values(d.rows).reduce((a, x) => (a[x.v] = (a[x.v] || 0) + 1, a), { Buy: 0, Watch: 0, Avoid: 0 });
+    return d;
+  }
   const row = (id) => { const d = current(id.slice(0, 2)), x = (d && d.rows[id]) || (G && G.rows ? G.rows[id] : null); return x ? Object.assign(x, { m: id.slice(0, 2) }) : null; };      // m: its market, for the reasons in words
   // how a score moved on the last trading day, also after the full update's closing score has taken over
   function track(id) {
@@ -418,7 +435,7 @@
     return `<span class="nw"${L.attr("title", `Average ${m} ${fund ? "ETF" : "stock"}: ${of(v.avg)}%`, `For the average ${m} ${fund ? "fund" : "share"}: ${of(v.avg)} in 100`)}><b class="${v.lean > 0 ? "pos" : ""}">▲ ${u}%</b> <b class="${v.lean < 0 ? "neg" : ""}">▼ ${100 - u}%</b></span><div class="small muted nw">${pct(v.lo, 1, true)} to ${pct(v.hi, 1, true)}</div>`;
   }
 
-  const API = { load, checkText, failed, current, row, track, state, stateOf, stateText, warnings, stateHTML, slot, change, buyMove, marks, markHTML, pill, rise, warnText, moved, moveCell, priceCell, spark, chart, listHTML, boxHTML, dayHTML, button, closeDay, newer, hm, dayText, priceDay, minuteOf, LIMIT, FULL,
+  const API = { OLDER, load, checkText, failed, current, row, track, state, stateOf, stateText, warnings, stateHTML, slot, change, buyMove, marks, markHTML, pill, rise, warnText, moved, moveCell, priceCell, spark, chart, listHTML, boxHTML, dayHTML, button, closeDay, newer, hm, dayText, priceDay, minuteOf, LIMIT, FULL,
                 closing: () => G, live: (m) => D[m], _set: (g, d, st) => { if (g !== undefined) G = named(g); if (d) for (const m in d) D[m] = named(d[m]); if (st !== undefined) ST = st; } };
   if (node) module.exports = API; else window.LIVESCORE = API;
 })();
