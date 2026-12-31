@@ -8,7 +8,7 @@ on:
         required: true
         default: "MA XOM AVGO ITW VRSN TD"
       what:
-        description: "Checks to run: sec, news, prices, sources, backup, feedtest, collector, extended (space-separated)"
+        description: "Checks to run: sec, news, prices, sources, backup, feedtest, collector, extended, second (space-separated)"
         required: false
         default: "sec news"
       symbols:
@@ -106,3 +106,18 @@ jobs:
           git fetch -q --depth 1 origin data
           git archive FETCH_HEAD site_data/index.json | tar -x -C /tmp
           python scripts/research/extended.py --site /tmp/site_data
+  second:
+    # are the site's closing prices the same as those of a second source? (scripts/second_prices.py)
+    if: contains(github.event.inputs.what || '', 'second')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests==2.34.2
+      - run: |
+          git fetch -q --depth 1 origin data
+          git archive FETCH_HEAD site_data/index.json site_data/prices | tar -x -C /tmp
+          python scripts/second_prices.py /tmp/site_data --show
