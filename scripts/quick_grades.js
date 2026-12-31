@@ -76,7 +76,7 @@ function build(items, opts) {
     if (!x.r || !x.P) return null;
     const m = x.r.market, mk = flat && items.ix[m] ? QG.marketNow(later(items.ix[m], flat), m) : items.market[m];
     try {
-      return QG.grade(x.r, later(x.P, flat), { stats: items.stats, market: mk, left, beta: x.beta, rs: x.rs, filings: (F.securities || {})[x.r.id], checked: checked.has(x.r.id), dividends: (F.dividends || {})[x.r.id], web: o.web && o.web[x.r.id] });
+      return QG.grade(x.r, later(x.P, flat), { stats: items.stats, market: mk, left, beta: x.beta, rs: x.rs, filings: (F.securities || {})[x.r.id], checked: checked.has(x.r.id), dividends: (F.dividends || {})[x.r.id], changes: (F.changes || {})[x.r.id], web: o.web && o.web[x.r.id] });
     } catch (e) { return null; }
   };
   const rows = items.map((x) => {
@@ -119,10 +119,11 @@ function row(x, P) {
     // e: the price the plan is measured from; c: the last close, when a dividend lies in between (ex)
     plan: { e: r6(p.entry), c: p.close !== p.entry ? r6(p.close) : undefined, s: r6(p.stop), t1: r6(p.t1), t: r6(p.target), ks: r4(p.ks), rr: r2(p.rr) },
     ex: c.ex ? { next: c.ex.next.map(exd), later: c.ex.later.map(exd), off: r6(c.ex.off) } : undefined,
+    change: c.change ? { q: { k: c.change.q.k, x: c.change.q.x, n: c.change.q.n, per: c.change.q.per, p: c.change.q.p, d: c.change.q.d, u: c.change.q.u }, ahead: c.change.ahead ? 1 : 0 } : undefined,
     f: { atr: r6(f.atr), atrp: r5(f.atrPct), r1: r5(f.r1), r5: r5(f.r5), r20: r5(f.r20), r250: r5(f.r250), s20: r6(f.s20), s50: r6(f.s50), s200: r6(f.s200), d20: r5(f.d20), d50: r5(f.d50), d200: r5(f.d200),
          rsi: r1(f.rsi), rsi2: r1(f.rsi2), rs: r4(c.rs), mom: r5(f.mom), a200: f.above200 ? 1 : 0, o200: f.trend50 ? 1 : 0, vr: r2(f.brk.vr), sup: s ? [r6(s.p), r2(s.gap), s.w, QG.iso(s.t)] : null, hi: r6(f.high), dd: r5(f.dd), to: isNum(f.turnover) ? Math.round(f.turnover) : null, usd: isNum(c.usd) ? Math.round(c.usd) : null, dv: f.div20 > 0 ? r6(f.div20) : null },
     od: { sit: c.sit, n: d.n, days: d.days, p1: r4(d.p1), pt: r4(d.pt), ps: r4(d.ps), pn: r4(d.pn), rt: r5(d.rt), rs: r5(d.rs), rn: r5(d.rn), up: r4(d.up), dn: r4(d.down), gain: d.gain.map(r4) },
-    ev: { g: r5(c.ev.gross), se: r5(c.ev.se), u: c.ev.usual ? c.ev.usual.map(r5) : undefined, st: c.ev.steps.map(([k, v]) => [k, r6(v)]) },
+    ev: { g: r7(c.ev.gross), se: r7(c.ev.se), u: c.ev.usual ? c.ev.usual.map(r7) : undefined, st: c.ev.steps.map(([k, v]) => [k, r6(v)]) },
     nw: { pts: nw.pts, cause: nw.cause, why: nw.why, note: nw.note.length ? nw.note : undefined, eq: some(nw.eq), ch: nw.checked },
     due: c.due, nodate: c.known ? undefined : 1, state: c.state, isLow: c.isLow ? 1 : 0, beta: c.fund ? r2(c.beta) : undefined,
     cost: { b: r6(g.cost.buy), s: r6(g.cost.sell), rt: r6(g.cost.roundTrip) },

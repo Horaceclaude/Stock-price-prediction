@@ -168,6 +168,20 @@ def test_growth_table_gives_both_profits():
     assert (g["earn_growth"], g["earn_now"], g["earn_before"]) == (3.0, 400.0, -50.0)            # the model's figure stays cut at 300%
 
 
+def test_no_company_value_while_the_share_count_is_older_than_the_price(bundle):
+    """New World Development: from January 8, 2027 the price is that of a share with 11 new ones beside it; the new shares are in the count weeks later."""
+    day = bundle["prices"].index[-1].date()
+    count, before, ahead = FACTS.share_count(bundle["fund"]), str(day - pd.Timedelta(days=3)), str(day + pd.Timedelta(days=3))
+    row = {"k": "rights", "x": before, "n": 11, "per": 1, "p": 0.9, "f": 0.41, "s": count}
+    said = lambda *rows: FACTS.check_share_count(dict(bundle, meta=dict(bundle["meta"])), A.latest_fy(bundle["fund"])[0], 1.0, list(rows))      # noqa: E731
+    assert said(row) == "change" and said({**row, "x": ahead}) is None and said() is None
+    assert said({**row, "s": count / 12}) is None                                  # the new shares are in the count now
+    assert said({**row, "n": 1, "per": 25}) is None and said({**row, "s": None}) is None          # 4% more shares; nothing known from before
+    split = {"k": "split", "x": before, "f": 0.125, "s": count}
+    assert said(split) == "change" and said({**split, "s": count / 8}) is None and said({"k": "merge", "x": before, "f": 2.0, "s": count}) == "change"
+    assert said({"k": "gift", "x": before, "f": 0.97, "s": count}) is None
+
+
 def test_receipts_with_an_unknown_ratio_have_no_company_value(bundle, tmp_path):
     def b(**meta):
         return dict(bundle, meta=dict(bundle["meta"], **meta))

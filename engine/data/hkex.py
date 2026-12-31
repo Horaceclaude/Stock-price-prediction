@@ -255,6 +255,50 @@ def archived_quotations(day: date) -> dict[int, dict]:
     return {int(r["code"]): {k: _quote_num(r[c]) for k, c in (("c", "close"), ("h", "high"), ("l", "low"), ("v", "volume"), ("o", "open"))} for r in rows}
 
 
+def archived_market(codes, since: date) -> dict[date, dict[int, dict]]:
+    """Every archived trading day from `since` on, for the given stock codes, in the form of daily_quotations."""
+    out: dict[date, dict[int, dict]] = {}
+    for path in sorted((Path(config.STORE) / "hk_market").glob("*.csv.gz")):
+        if path.name[:7] < f"{since:%Y-%m}":
+            continue
+        with gzip.open(path, "rt", encoding="utf-8", newline="") as fh:
+            for r in csv.DictReader(fh):
+                d, c = date.fromisoformat(r["date"]), int(r["code"])
+                if d >= since:
+                    day = out.setdefault(d, {})
+                    if c in codes:
+                        day[c] = {k: _quote_num(r[n]) for k, n in (("c", "close"), ("h", "high"), ("l", "low"), ("v", "volume"), ("o", "open"), ("p", "prev"))}
+    return out
+
+
+def saved_changes() -> dict[int, list[tuple[date, float]]]:
+    """Days before the archive on which the exchange printed another previous close than the last one (price_changes), kept with the code."""
+    try:
+        j = json.loads((Path(__file__).parent / "hk_quotes.json").read_text(encoding="utf-8"))
+        return {int(c): [(date.fromisoformat(d), before / close) for d, close, before in rows] for c, rows in j["changes"].items()}
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        log.warning("saved changes of Hong Kong prices not read: %s", exc)
+        return {}
+
+
+def price_changes(quotes: dict[date, dict[int, dict]], shut) -> dict[int, list[tuple[date, float]]]:
+    """{stock code: [(day, factor)]}: the days on which the exchange itself puts the previous close on another scale. Its daily file prints
+    the previous close already lowered for what a buyer no longer gets from that day on: a dividend, the right to buy new shares, free
+    shares, shares of another company. factor: that price / the last close (China Resources Land on December 30, 2026: 26.203 / 26.86).
+    quotes: consecutive days are compared, so a day that is missing hides a change, but never makes one up."""
+    out: dict[int, list] = {}
+    days = sorted(quotes)
+    for a, b in zip(days, days[1:]):
+        n = (b - a).days
+        if any((x := a + timedelta(days=k)).weekday() < 5 and x.isoformat() not in shut for k in range(1, n)):
+            continue
+        for c, q in quotes[b].items():
+            p, last = q.get("p"), (quotes[a].get(c) or {}).get("c")
+            if p and last and abs(p / last - 1) > 2e-4:
+                out.setdefault(c, []).append((b, p / last))
+    return out
+
+
 def daily_quotations(http: Http, day: date) -> dict[int, dict] | None:
     """One trading day's official prices. The page is about 20 MB, so only the parsed table is kept (for good: a past
     day never changes). None when the exchange has no page for the day (holiday, or not published yet)."""

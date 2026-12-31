@@ -320,11 +320,13 @@ def main(argv=None):
     # Hong Kong: the exchange's own prices, as far as they can be read; missing or wrong days are repaired
     if "HK" in markets:
         try:
-            chk = COL.check_hk_prices(http, bundles)
+            prev = Path(config.STORE) / "site_data" / "filings.json"
+            chk = COL.check_hk_prices(http, bundles, announced=(json.loads(prev.read_text()).get("changes") or {}) if prev.exists() else None)
             log.info("Hong Kong prices checked against the exchange's own (%d days, %d of them kept with the code; last %s; %d days asked "
                      "for): %d days equal, %d corrected, %d added in %d securities; not comparable: %s", len(chk["days"]), chk["saved"],
                      (chk["days"] or ["none"])[-1], chk["asked"], chk["equal"], chk["corrected"], chk["added"], len(chk["repaired"]),
                      chk["unclear"][:20])
+            log.info("older prices brought to the scale after a rights issue or a gift, or a dividend added that the price source missed: %s", chk["scaled"])
         except Exception as exc:  # noqa: BLE001  (the prices as downloaded stay)
             log.warning("Hong Kong prices not checked: %s", exc)
     # tonight's universe decides what each security is (a cached bundle may predate a change, e.g. ETF tags)
@@ -372,6 +374,13 @@ def main(argv=None):
         prev = Path(config.STORE) / "site_data" / "filings.json"
         filings = FIL.collect(http, [{k: b["meta"].get(k) for k in ("id", "market", "is_etf", "cik", "hk_code")} for b in bundles],
                               old=json.loads(prev.read_text()) if prev.exists() else None)
+        for b in bundles:                         # announced changes that the older prices are corrected for: the quick-trade score needs to know
+            done = {d: f for d, f, what in b["meta"].get("price_changes") or [] if what in ("scaled", "done")}
+            for q in (filings.get("changes") or {}).get(b["meta"]["id"], []):
+                if q["x"] in done:
+                    q["f"] = done[q["x"]]
+                if q["x"] > str(b["prices"].index[-1].date()) and np.isfinite(count := FACTS.share_count(b.get("fund"))):
+                    q["s"] = count                # the share count before it: facts.old_count
         days = filings.pop("results", {})
         for b in stocks_only:
             b["events"] = FIL.merge_results(b.get("events"), days.get(b["meta"]["id"], []), b["meta"]["market"])
@@ -418,9 +427,9 @@ def main(argv=None):
     # a share count that can't be right, or a US receipt that stands for an unknown number of shares: no company value tonight. Before
     # everything that compares companies, so a wrong value can't reach its peers either
     for b in stocks_only:
-        FACTS.check_share_count(b, A.latest_fy(b["fund"])[0], fx_now[b["meta"]["id"]])
+        FACTS.check_share_count(b, A.latest_fy(b["fund"])[0], fx_now[b["meta"]["id"]], (filings.get("changes") or {}).get(b["meta"]["id"]))
     log.info("company value not known (reason: companies): %s", {w: [b["meta"]["id"] for b in stocks_only if b["meta"]["value_unknown"] == w]
-                                                                 for w in ("receipt", "absurd", "order")})
+                                                                 for w in ("receipt", "absurd", "order", "change")})
 
     # the charts' 5-minute bars need one paced request per name (10 minutes in all); they arrive while the models work
     ahead = CH.fetch_ahead([b["meta"].get("yahoo") for b in bundles], until=t0 + budget - 10 * 60)

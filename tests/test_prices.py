@@ -340,3 +340,73 @@ def test_the_first_quote_of_a_code_that_belonged_to_another_company():
     assert len(clean_prices(df, "stock")[0]) == len(df)
     jump = _fund(4, 4)                                                                      # a company's own large move stays (1396 in May 2024)
     assert len(clean_prices(jump, "stock")[0]) == len(jump) and not clean_prices(jump, "stock")[1]["splits"]
+
+
+# ---------------------------------------------------------------------- a rights issue, a gift of shares: the older prices on the new scale
+CRL = [27.66, 27.64, 26.96, 26.62, 26.42, 26.2, 26.18, 26.58, 26.88, 26.88, 26.78, 26.86, 26.76, 26.54]       # China Resources Land, 14 trading days to Dec 31, 2026
+
+
+def crl(corrected=6, factor=.97554):
+    """as the price source shows them: the last `corrected` days before December 30 are corrected for the rights issue"""
+    days = pd.to_datetime(["2026-12-11", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"])
+    f = np.array([factor if 12 - corrected <= k < 12 else 1.0 for k in range(14)])
+    c = np.array(CRL) * f
+    return pd.DataFrame({"open": c, "high": c + .1 * f, "low": c - .1 * f, "close": c, "volume": 1e6 / f, "adjclose": c, "dividend": 0.0}, index=days)
+
+
+def test_older_prices_are_brought_to_the_scale_after_a_rights_issue():
+    from datetime import date
+    from engine.data.prices import mend_older_days, on_new_scale, source_changes
+    day, right = date(2026, 12, 30), np.array(CRL[:12]) * .97554
+    for corrected in (6, 0):                                           # six days corrected by the source, or none (on the day itself)
+        px = crl(corrected)
+        out, notes = mend_older_days(px, [(day, 26.203 / 26.86)], {"2026-12-30"})
+        assert notes[0][0] == "2026-12-30" and notes[0][2] == "scaled" and notes[0][1] == pytest.approx(.97554, abs=2e-5)
+        assert out["close"].iloc[:12].to_numpy() == pytest.approx(right, rel=2e-5) and list(out["close"].iloc[12:]) == CRL[12:]
+        assert (out["close"] * out["volume"]).iloc[0] == pytest.approx(27.66e6)                                      # as much money changed hands as before
+        assert px["close"].iloc[0] == 27.66                                                                          # the input is not changed
+    whole, notes = mend_older_days(crl(12), [(day, 26.203 / 26.86)], {"2026-12-30"})
+    assert notes == [["2026-12-30", .97554, "done"]] and whole["close"].iloc[0] == pytest.approx(right[0])            # all corrected already: nothing to do
+    # nothing announced and a small step: a dividend that the source has missed. One that it has: nothing
+    paid, notes = mend_older_days(crl(0), [(day, 26.203 / 26.86)])
+    assert notes[0][2] == "dividend" and paid["dividend"].iloc[12] == pytest.approx(.657) and paid["close"].iloc[0] == 27.66 and paid["adjclose"].iloc[0] == pytest.approx(27.66 * .97554, rel=1e-4)
+    known = crl(0)
+    known.loc["2026-12-30", "dividend"] = .657
+    same, notes = mend_older_days(known, [(day, 26.203 / 26.86)])
+    assert same is known and notes == []
+    # without the exchange's file: from the source's own corrected prices
+    assert [(d, round(f, 4)) for d, f in source_changes(crl(6))] == [(day, .9755)] and source_changes(crl(0)) == [] and source_changes(crl(12)) == []
+    # the exchange's own prices of the days before are compared on the same scale
+    rows = on_new_scale({date(2026, 12, 29): {"c": 26.86, "h": 27.1, "l": 26.68, "o": 26.88, "v": 100.0}, day: {"c": 26.76, "v": 5.0}}, [["2026-12-30", .97554, "scaled"]])
+    assert rows[date(2026, 12, 29)]["c"] == pytest.approx(26.203, abs=1e-3) and rows[date(2026, 12, 29)]["v"] == pytest.approx(102.5, abs=.1) and rows[day]["c"] == 26.76
+
+
+def test_the_exchange_says_by_how_much_a_share_is_worth_less(monkeypatch, tmp_path):
+    """The file of each day prints the previous close, already lowered: by a dividend, a rights issue, a gift. Kept days fill in what was before the archive."""
+    import gzip
+    from datetime import date
+    from engine import config
+    from engine.data import hkex
+    from engine.pipeline import collect as COL
+    q = lambda c, p: {"c": c, "p": p}      # noqa: E731
+    days = {date(2026, 12, 28): {1109: q(26.78, 26.88)}, date(2026, 12, 29): {1109: q(26.86, 26.78)}, date(2026, 12, 30): {1109: q(26.76, 26.203), 5: q(1, 2)}}
+    assert hkex.price_changes(days, frozenset()) == {1109: [(date(2026, 12, 30), 26.203 / 26.86)]}
+    assert hkex.price_changes({d: v for d, v in days.items() if d.day != 29}, frozenset()) == {}                       # a day is missing: nothing is said
+    assert hkex.price_changes({d: v for d, v in days.items() if d.day != 29}, frozenset({"2026-12-29"}))[1109][0][0].day == 30       # unless it was a holiday
+    saved = hkex.saved_changes()
+    assert round(saved[123][0][1], 5) == .97284 and [round(f, 5) for _, f in saved[41]] == [.99773, .99777]
+    # the whole step of the nightly update: archive, announced terms, repair
+    (tmp_path / "hk_market").mkdir()
+    lines = ["date,code,name,currency,prev,open,high,low,close,volume,turnover,suspended"] + [f"{d},1109,,HKD,{r[1109]['p']},,,,{r[1109]['c']},1000000,," for d, r in days.items()]
+    (tmp_path / "hk_market" / "2026-12.csv.gz").write_bytes(gzip.compress("\n".join(lines).encode()))
+    monkeypatch.setattr(config, "STORE", tmp_path)
+    monkeypatch.setattr(COL.hkex, "daily_quotations", lambda http, d: None)
+    rights = {"HK:1109": [{"k": "rights", "x": "2026-12-30", "n": 15, "per": 100, "p": 21.82}]}
+    for corrected, with_file in ((6, True), (0, True), (6, False), (0, False)):
+        if not with_file:                                              # on the evening of the day itself: the terms alone
+            (tmp_path / "hk_market" / "2026-12.csv.gz").unlink(missing_ok=True)
+        b = [{"meta": {"id": "HK:1109", "market": "HK", "hk_code": 1109}, "prices": crl(corrected)}]
+        out = COL.check_hk_prices(None, b, today=date(2026, 12, 31), announced=rights)
+        assert out["scaled"]["HK:1109"][0][::2] == ["2026-12-30", "scaled"] and b[0]["prices"]["close"].iloc[0] == pytest.approx(27.66 * .97554, rel=3e-5), (corrected, with_file)
+    b = [{"meta": {"id": "HK:1109", "market": "HK", "hk_code": 1109}, "prices": crl(0)}]
+    assert COL.check_hk_prices(None, b, today=date(2026, 12, 31))["scaled"] == {} and "price_changes" not in b[0]["meta"]       # nothing known: nothing is changed

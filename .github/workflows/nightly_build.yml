@@ -58,7 +58,7 @@ jobs:
         if: always()
         run: |
           [ -f build/data/index.json ] || exit 0
-          parts="site scripts/quick_grades.js scripts/quick_stats.json scripts/quick_midday.json scripts/news_rules.js scripts/score_and_news.sh scripts/search_names.py"
+          parts="site scripts/quick_grades.js scripts/check_quick.py scripts/second_prices.py scripts/quick_stats.json scripts/quick_midday.json scripts/news_rules.js scripts/score_and_news.sh scripts/search_names.py scripts/tomorrow.js scripts/tomorrow_stats.json"
           if git fetch -q --depth 1 origin main && ! git diff --quiet HEAD FETCH_HEAD -- $parts; then
             git checkout -q FETCH_HEAD -- $parts && cp -r site/* build/ && echo "page code of $(git rev-parse --short FETCH_HEAD)"
           fi
@@ -67,6 +67,7 @@ jobs:
         if: always()
         run: |
           [ -f build/data/index.json ] || exit 0
+          timeout 240 python scripts/second_prices.py build/data || echo "the second price source gave no answer: closing prices not compared today"
           sh scripts/score_and_news.sh build/data                      # the news of the live job, then the quick-trade scores
 
       - name: Save download cache
@@ -81,6 +82,10 @@ jobs:
         run: |
           [ -d store ] || exit 0
           python scripts/news_log.py build/data store || echo "today's news numbers were not recorded"
+          # the predicted closing prices as they stood before the opening (kept by the live job), against what came
+          mkdir -p last/US last/HK
+          if git fetch -q --depth 1 origin live; then for m in US HK; do git show FETCH_HEAD:$m/forecast.json > last/$m/forecast.json 2>/dev/null || rm -f last/$m/forecast.json; done; fi
+          node scripts/tomorrow.js log build/data store last || echo "the record of the predicted prices was not updated"
           python scripts/hk_market_log.py cache store || echo "the archive of the Hong Kong market was not updated"
           # keep a copy of tonight's website data so design-only updates can reuse it
           if [ -d build/data ]; then rm -rf store/site_data && cp -r build/data store/site_data; fi

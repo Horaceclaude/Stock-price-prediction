@@ -472,6 +472,41 @@
     return next.length || later.length ? { next, later, off: known.reduce((a, q) => a + q.a, 0), unknown: next.length > known.length } : null;
   }
 
+  // Announced days from which a share is another thing (filings.json, "changes": { k kind, x first day, n new shares for every per held at p HK
+  // dollars, f the factor by which the older prices were corrected }). ahead: the first one inside the trade; open: one that has just passed and
+  // isn't in the older prices yet (a split is: the price source itself corrects the older prices for it)
+  function shareChange(rows, t, market) {
+    const end = tradingDay(t, H, market);
+    for (const q of (rows || []).slice().sort((a, b) => (a.x < b.x ? -1 : 1))) {
+      const d = dayOf(q.x);
+      if (d === null || d > end) continue;
+      if (d > t) return { q, ahead: true };
+      if (!isNum(q.f) && q.k !== "split" && q.k !== "merge") return { q, ahead: false };
+    }
+    return null;
+  }
+  // what one share should be worth after new shares at a price below the market's, or for nothing: the exchange works it out in the same way
+  function afterRights(q, price) {
+    const more = q.n > 0 && q.per > 0 && (q.k === "bonus" || q.p > 0) ? q.n / q.per : 0, v = more ? (price + more * (q.p || 0)) / (1 + more) : null;
+    return v && v < price ? v : null;
+  }
+  const CHANGE = {
+    rights: ["a rights issue: from that day a buyer no longer gets the right to the new shares", "it sells new shares to its shareholders, and from that day a buyer no longer gets the right to them"],
+    offer: ["an open offer of new shares: from that day a buyer no longer gets the right to them", "it offers new shares to its shareholders, and from that day a buyer no longer gets the right to them"],
+    bonus: ["a bonus issue: from that day a buyer no longer gets the free shares", "it gives free shares to its shareholders, and from that day a buyer no longer gets them"],
+    split: ["a share split: one share becomes several, and each costs that much less", "one share becomes several, and each costs that much less"],
+    merge: ["a share consolidation: several shares become one, which costs that much more", "several shares become one, and it costs that much more"],
+    gift: ["a distribution in kind: from that day a buyer no longer gets the shares or units it hands out", "it hands out shares or units of something else, and from that day a buyer no longer gets them"],
+  };
+  function changeSays(c, r, price) {
+    const { q } = c, w = CHANGE[q.k] || CHANGE.rights, to = c.ahead && isNum(price) ? afterRights(q, price) : null, cur = r.currency || "HKD";
+    const terms = q.n > 0 && q.per > 0 ? [` (${q.n} new share${q.n === 1 ? "" : "s"} for every ${q.per}${q.p > 0 && q.k !== "bonus" ? ` at ${cur} ${q.p}` : ""})`, ` (${q.n} new share${q.n === 1 ? "" : "s"} for every ${q.per}${q.p > 0 && q.k !== "bonus" ? `, for ${cur} ${q.p} each` : ""})`] : ["", ""];
+    const at = to ? [`; by the terms the price goes from ${cur} ${show(r, price)} to about ${show(r, to)} on that day (${pct(to / price - 1)})`, `; if nothing else happens, the price goes from ${cur} ${show(r, price)} to about ${show(r, to)} on that day (${pct(to / price - 1)})`] : ["", ""];
+    return c.ahead ? J(`new price scale from ${q.x}, inside a 1-week trade: ${w[0]}${terms[0]}${at[0]}. That is no loss in itself, but no stop, target or forecast holds across that day`,
+      `from ${q.x}, within a week, one share is worth something else: ${w[1]}${terms[1]}${at[1]}. That alone is no loss, but no stop, target or forecast works across that day`)
+      : J(`new price scale since ${q.x}: ${w[0]}${terms[0]}. The older prices are not corrected for it yet, so no rise or fall can be measured`, `since ${q.x} one share is worth something else: ${w[1]}${terms[1]}. The older prices are not corrected for it yet, so we can't tell how far it rose or fell`);
+  }
+
   // the year-end rebound of the year's losers in the US: how much better they did than comparable stocks on average (the number of
   // the test table; without it, every year counts by its number of cases, 50 at most), and in how many years they did
   function losersEdge(S) {
@@ -615,6 +650,8 @@
     if (x.atrPct > 0.10) hard.push(J(`too volatile for a 1-week trade (ATR ${pct(x.atrPct)} of the price; maximum 10%)`, `too jumpy for a week's trade: it moves about ${pct(x.atrPct)} on a typical day (10% at most)`));
     if (!(x.atrPct >= 0.001)) hard.push(J("negligible price movement (ATR below 0.1% of the price)", "the price hardly moves (less than 0.1% on a typical day), so there is nothing to gain"));
     if (news.takeover && x.atrPct < 0.01) hard.push(J(`takeover offer (official document of ${news.takeover.d}): the price is pinned to the offer (ATR ${pct(x.atrPct)} of the price)`, `a takeover offer (official paper of ${news.takeover.d}) holds the price almost still (it moves about ${pct(x.atrPct)} on a typical day), so there is little left to gain`));
+    const change = shareChange(ctx.changes, x.day, r.market);
+    if (change) hard.unshift(changeSays(change, r, r.price));             // the reason that matters most comes first
     if (lev) hard.push(J("leveraged or inverse fund: daily resets multiply gains and losses, so over a week its return diverges from the index multiple (regulators warn these products are for experienced traders, typically for one day)", "a fund that multiplies or reverses an index's moves (leveraged or inverse): its gains and losses are multiplied and it starts again every day, so over a week it drifts away from the index (regulators warn these are for experienced traders, usually for one day)"));
     // what stands in the way of a Buy, whatever the costs
     const gates = [];
@@ -641,7 +678,7 @@
         `no Buy for this kind of moment in this market for now: its scores of 70 or more made ${a} on average after costs over all years since 2015, and ${b} in 2020–${y}, years kept out of the score's averages. That is not reliably above zero`)
         : J("no Buy label for this kind of moment in this market: too few past cases with a score of 70 or more", "no Buy for this kind of moment in this market for now: too few past cases scored 70 or more"));
     }
-    return { id: r.id, x, fund, lev, stale, hard, danger, gates, usd, ex, plan: pl, ev, odds: od, low: lo, isLow: low, sit: o.sit, kind: setupKind(x, o, mo.parts.dip), state, left, due, known, news: newsPart(S, o), set: o.set, moment: mo, strength: strengthPart(x, rs), no: unearned(S),
+    return { id: r.id, x, fund, lev, stale, hard, danger, gates, usd, ex, change, plan: pl, ev, odds: od, low: lo, isLow: low, sit: o.sit, kind: setupKind(x, o, mo.parts.dip), state, left, due, known, news: newsPart(S, o), set: o.set, moment: mo, strength: strengthPart(x, rs), no: unearned(S),
              safety: safetyPart({ x, down: od.down, due, known, usd }), rank, rs, beta: ctx.beta, asOf: r.price_date };
   }
 

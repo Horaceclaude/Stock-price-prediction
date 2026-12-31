@@ -403,6 +403,131 @@ def repair_from_exchange(df: pd.DataFrame, rows: dict, tol: float = 2e-4, gaps_o
     return out, info
 
 
+MEND_BACK = 260                         # trading days before a change whose scale is looked at one by one
+
+
+def _scales(prices: np.ndarray, factor: float, etp: bool) -> str | None:
+    """Is a day's bar on the old scale ("raw": every price on a step of the exchange) or already multiplied by the factor ("done": every price
+    would be on one after dividing by it)? None: it can't be told."""
+    from ..equations.microstructure import tick_size
+    v = prices[np.isfinite(prices) & (prices > 0)]
+    if not len(v):
+        return None
+    off = lambda x: max(abs(q / (t := tick_size("HK", q, etp)) - round(q / t)) for q in x)        # noqa: E731
+    if off(v) < 0.03:
+        return "raw"
+    return "done" if off(v / factor) < 0.2 else None
+
+
+def source_changes(df: pd.DataFrame, back: int = MEND_BACK) -> list[tuple[date, float]]:
+    """The same from the price source alone, for a Hong Kong share and a day the exchange's file isn't at hand for: at least four days in a row whose
+    prices lie between the exchange's steps, right after five days whose prices lie on them. The factor is the one that puts every price of
+    those days back on a step; where two would do, none is given. (Great Eagle, before March 12, 2026: 0.99777.)"""
+    from ..equations.microstructure import tick_size
+    if df is None or len(df) < 12:
+        return []
+    P = df[["open", "high", "low", "close"]].to_numpy(float)[-back:]
+    first, raw = len(df) - len(P), [_scales(q, 1.0, False) == "raw" for q in P]
+    out, k = [], 5
+    while k < len(P):
+        if raw[k] or not all(raw[k - 5:k]):
+            k += 1
+            continue
+        end = k
+        while end < len(P) and not raw[end]:
+            end += 1
+        if 4 <= end - k <= 15 and end < len(P):
+            v = np.unique(P[k:end][np.isfinite(P[k:end]) & (P[k:end] > 0)])
+            c, found = P[end - 1][3], []
+            s = tick_size("HK", c)
+            for n in range(int(c / s * 0.99), int(c / s * 1.6) + 2):
+                f = c / (n * s)
+                if abs(f - 1) > 5e-4:
+                    e = max(abs(q / f / (t := tick_size("HK", q / f)) - round(q / f / t)) for q in v)
+                    found.append((e, f))
+            found.sort()
+            if len(found) > 1 and found[0][0] < 0.03 and found[1][0] > 2 * found[0][0] + 0.005:
+                out.append((df.index[first + end].date(), found[0][1]))
+        k = end
+    return out
+
+
+def mend_older_days(df: pd.DataFrame, changes: list[tuple[date, float]], known: set[str] = frozenset(), etp: bool = False) -> tuple[pd.DataFrame, list]:
+    """Work a change of a Hong Kong share's rights into the prices before it. changes: hkex.price_changes, the exchange's own factors.
+
+    Yahoo puts only the last six trading days before such a day on the new scale and leaves the older ones as they were: China Resources Land's
+    rights issue (December 30, 2026, factor 0.97554) and Yuexiu Property's gift of trust units (December 3, factor 0.97284). The older highs then look
+    higher than they are, and so does the fall from them. For each change that the recorded dividends don't explain:
+      * the days right before it are already on the new scale: the older ones that are not are multiplied by the factor;
+      * they are not, and the change is an announced one (known: days of filings.hk_changes), or no dividend could be so large (above 20%): the same;
+      * they are not, and nothing was announced: a cash dividend the price source has missed. It is recorded as one.
+    Returns (prices, [[day, factor, "scaled" / "dividend" / "done"]]); the input is not changed."""
+    out, notes = df, []
+    if df is None or not len(df):
+        return df, notes
+    for day, factor in sorted(changes, reverse=True):
+        t = pd.Timestamp(day)
+        i = int(out.index.searchsorted(t))
+        if i <= 0 or i >= len(out) or not 0.02 < factor < 50:
+            continue
+        paid = float(out["dividend"].iloc[i]) if out.index[i] == t and "dividend" in out else 0.0
+        first = max(0, i - MEND_BACK)
+        P = out[["open", "high", "low", "close"]].to_numpy(float)[first:i]
+        states = [_scales(q, factor, etp) for q in P]
+        told = [(k, s) for k, s in enumerate(states) if s]
+        done = bool(told) and [s for _, s in told[-3:]].count("done") >= 2
+        last = P[-1][3] / (factor if done else 1.0)
+        if paid > 0:
+            if abs((1 - paid / last) - factor) < 0.004:
+                continue                                                 # an ordinary dividend: closing prices stay as they were traded
+            factor /= max(1 - paid / last, 0.05)                         # what the recorded dividend doesn't explain
+        if not told:
+            notes.append([str(day), round(factor, 5), "unclear"])
+            continue
+        if not done and str(day) not in known and 0.8 < factor < 1:
+            if out is df:
+                out = df.copy()
+            out["dividend"] = out["dividend"].astype(float)
+            out.iloc[i, out.columns.get_loc("dividend")] = round(paid + last * (1 - factor), 4)
+            if "adjclose" in out:
+                out["adjclose"] = out["adjclose"].astype(float)
+                out.loc[out.index[:i], "adjclose"] *= factor
+            notes.append([str(day), round(factor, 5), "dividend"])
+            continue
+        # the newest day still on the old scale: it and everything before it
+        cut = next((k for k in range(len(told) - 1, -1, -1) if told[k][1] == "raw" and [s for _, s in told[max(0, k - 2):k + 1]].count("raw") >= min(2, k + 1)), None)
+        if cut is None:
+            notes.append([str(day), round(factor, 5), "done"])
+            continue
+        end = first + told[cut][0] + 1
+        if done:                                                         # the exact factor of the source: the exchange prints a rounded price
+            from ..equations.microstructure import tick_size
+            r = [c / (round(c / factor / (s := tick_size("HK", c / factor, etp))) * s) for c in P[told[cut][0] + 1:, 3] if c > 0]
+            factor = float(np.median(r)) if r else factor
+        if out is df:
+            out = df.copy()
+        old = out.index[:end]
+        for c in ("open", "high", "low", "close", "adjclose", "dividend"):
+            if c in out:
+                out[c] = out[c].astype(float)
+                out.loc[old, c] *= factor
+        if "volume" in out:
+            out["volume"] = out["volume"].astype(float)
+            out.loc[old, "volume"] /= factor
+        notes.append([str(day), round(factor, 5), "scaled"])
+    if out is not df:
+        out.attrs.update(df.attrs)
+    return out, notes
+
+
+def on_new_scale(rows: dict, notes: list) -> dict:
+    """The exchange's own prices of the days before a change, brought to the scale of the mended history (mend_older_days)."""
+    for day, factor, what in notes:
+        if what in ("scaled", "done"):
+            rows = {d: {**o, **{k: o[k] * factor for k in "chlo" if o.get(k)}, "v": o["v"] / factor if o.get("v") else o.get("v")} if o and str(d) < day else o for d, o in rows.items()}
+    return rows
+
+
 MIN_NAMES = 20                          # with fewer names on a day nothing is said about the whole market
 BUSY = {"HK": 5e6, "US": 1e6}           # usual turnover a day (local currency) from which a day without one trade is not credible
 

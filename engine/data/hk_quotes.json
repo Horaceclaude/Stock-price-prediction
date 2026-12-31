@@ -9,6 +9,11 @@
   "shares traded",
   "first trade of the day"
  ],
+ "changes_about": "Days before the archive of the exchange's daily file (it starts on December 8, 2026) on which the file printed a previous close on another scale than the last close: [day, last close, previous close as printed that day]. 0123: units of Yuexiu REIT given to the shareholders. Read on December 31, 2026 from https://www.hkex.com.hk/eng/stat/smstat/dayquot/d261202e.htm and d261203e.htm; hkex.saved_changes reads them. 41: trust units given to the shareholders of Great Eagle (1 for every 15 shares); the exchange no longer shows its files of those days, so the two prices are those with which all prices of the six days before fit the exchange's price steps; days: https://www1.hkexnews.hk/listedco/listconews/sehk/2025/1008/2025100801820.pdf and https://www1.hkexnews.hk/listedco/listconews/sehk/2026/0225/2026022500756.pdf.",
+ "changes": {
+  "41": [["2025-10-21", 14.25, 14.2177], ["2026-03-12", 17.38, 17.3413]],
+  "123": [["2026-12-03", 2.835, 2.758]]
+ },
  "days": {
   "2026-12-18": {
    "2800": [22.2, 22.4, 22.1, 762774009, 22.22],

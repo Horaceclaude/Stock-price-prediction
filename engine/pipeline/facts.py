@@ -27,6 +27,7 @@ NO_VALUE = {
     "receipt": "company value not known: how many ordinary shares one US-traded share (receipt, ADS) stands for is not known",
     "absurd": "company value not known: the share count on file gives an impossible company value, so it must be wrong",
     "order": "company value not known: the share count on file doesn't fit the company's place in the SEC's list of companies by size, so it is wrong or only a part",
+    "change": "company value not known: a rights issue, bonus issue or split has changed the price of one share, and the share count on file is still the old one",
     "shares": "market value unavailable (shares outstanding missing)",
 }
 
@@ -49,7 +50,21 @@ def impossible_value(value: float, currency: str | None, profit: float, equity: 
                                         or (over(profit, MAX_PE) and over(equity, MAX_PB)) or over(assets, MAX_PER_ASSETS)))
 
 
-def check_share_count(b: dict, cur: dict, fx: float = 1.0) -> str | None:
+def old_count(b: dict, changes: list[dict] | None) -> bool:
+    """A rights issue, a bonus issue or a split has passed (filings.json, "changes") and the share count on file is still the one from before it,
+    "s" there, so price x count and every value per share would be wrong by the same factor. New World Development, January 8, 2027: 11 new shares
+    for every one held, issued weeks after the price has fallen to the new scale. Steps under 5% don't count."""
+    day, now = str(b["prices"].index[-1].date()), share_count(b.get("fund"))
+    for q in changes or []:
+        if q["x"] <= day and q.get("s") and np.isfinite(now):
+            grown = 1 + q["n"] / q["per"] if q["k"] in ("rights", "offer", "bonus") and q.get("n") and q.get("per") else 1 / q["f"] if q["k"] in ("split", "merge") and q.get("f") else 1.0
+            step = abs(np.log(grown))
+            if step > 0.05 and abs(np.log(now / q["s"])) < step / 2:
+                return True
+    return False
+
+
+def check_share_count(b: dict, cur: dict, fx: float = 1.0, changes: list[dict] | None = None) -> str | None:
     """Takes a share count out of tonight's data when price x count would not be the company's value, and notes why. From there on the
     company goes the way of every company without a share count: no value, no fair value, neutral valuation points, and it doesn't
     enter its peers' typical price-to-earnings. The file in the cache stays as it is, so the count is back as soon as it can be trusted.
@@ -57,7 +72,8 @@ def check_share_count(b: dict, cur: dict, fx: float = 1.0) -> str | None:
     "receipt": a foreign company in the US (20-F, 40-F or 6-K forms, or accounts in another currency than its price) whose number of
     ordinary shares per receipt isn't known (engine/data/receipts.py). An ordinary US company without the ratio keeps its count.
     "order": the value is far from that of its neighbors in the SEC's list by size (collect.by_order): two kinds of shares of which only one is
-    counted (Berkshire, Interactive Brokers), or a split since the last report (SanDisk)."""
+    counted (Berkshire, Interactive Brokers), or a split since the last report (SanDisk).
+    "change": see old_count."""
     meta, fund = b["meta"], b.get("fund")
     meta["value_unknown"] = None
     if meta.get("is_etf") or fund is None or not len(fund):
@@ -72,6 +88,8 @@ def check_share_count(b: dict, cur: dict, fx: float = 1.0) -> str | None:
         why = "absurd"
     elif meta.get("value_off"):
         why = "order"
+    elif old_count(b, changes):
+        why = "change"
     if why:
         b["fund"] = receipts.per_receipt(fund, None)
         meta["value_unknown"] = why

@@ -19,7 +19,8 @@ from .. import config
 from ..data import fundamentals as F
 from ..data import hkex, receipts, sectors, us_extra
 from ..data.http import Http
-from ..data.prices import complete_to, half_days, is_current, lost_days, price_history, repair_from_exchange, settle_volumes
+from ..data.prices import (complete_to, half_days, holidays, is_current, lost_days, mend_older_days, on_new_scale, price_history, repair_from_exchange, settle_volumes,
+                           source_changes, _scales)
 from ..equations import text_signals
 
 log = logging.getLogger(__name__)
@@ -482,7 +483,22 @@ def settle_prices(bundles: list[dict]) -> dict:
     return out
 
 
-def check_hk_prices(http: Http, bundles: list[dict], today: date | None = None, days: int = 14, budget: float = 600) -> dict:
+def by_the_terms(px: pd.DataFrame, row: dict, fund: bool = False) -> float | None:
+    """The factor of announced new shares from their terms (filings.change_factor), for a day that the history has reached. The last close before it
+    is either still as traded, or already corrected: the one that puts the day's prices on the exchange's steps is right. None: it can't be told."""
+    from ..data.filings import change_factor
+    i = int(px.index.searchsorted(pd.Timestamp(row["x"])))
+    if i <= 0 or i >= len(px) or not row.get("n") or not row.get("per"):
+        return None
+    bar, more, paid = px[["open", "high", "low", "close"]].to_numpy(float)[i - 1], row["n"] / row["per"], row.get("p") or 0.0
+    f = change_factor(row, bar[3])
+    if f and _scales(bar, f, fund) == "raw":
+        return f
+    f = change_factor(row, bar[3] * (1 + more) - more * paid)
+    return f if f and _scales(bar, f, fund) == "done" else None
+
+
+def check_hk_prices(http: Http, bundles: list[dict], today: date | None = None, days: int = 14, budget: float = 600, announced: dict | None = None) -> dict:
     """Compare Hong Kong prices with the exchange's own, and repair missing or wrong days (prices.repair_from_exchange):
     the days kept with the code (hkex.saved_quotations), and the last two weeks from the exchange's daily quotations as
     far as its site answers (after four days in a row without an answer no more are asked for). The file of a day comes out in the
@@ -490,9 +506,11 @@ def check_hk_prices(http: Http, bundles: list[dict], today: date | None = None, 
     York's close, fills it in. Older half days, whose volume, high and low the price source loses, come from the archive
     of these files (hkex.archived_quotations). Changes the bundles in memory only: the check is repeated in every run. The newest
     days come first; after `budget` seconds no further day is downloaded (each file is about 20 MB, and only days not read before
-    are downloaded)."""
+    are downloaded).
+    The same files say by how much a share is worth less from the day on which its buyer no longer gets new shares, free shares or a dividend
+    (hkex.price_changes): the older prices are brought to that scale (prices.mend_older_days). announced: {id: [announced changes]} (filings.hk_changes)."""
     today, start = today or datetime.now(timezone.utc).date(), time.monotonic()
-    out: dict = {"days": [], "saved": 0, "asked": 0, "equal": 0, "corrected": 0, "added": 0, "unclear": [], "repaired": []}
+    out: dict = {"days": [], "saved": 0, "asked": 0, "equal": 0, "corrected": 0, "added": 0, "unclear": [], "repaired": [], "scaled": {}}
     hk = [b for b in bundles if b["meta"].get("market") == "HK" and b["meta"].get("hk_code") and b.get("prices") is not None]
     if not hk:
         return out
@@ -514,9 +532,24 @@ def check_hk_prices(http: Http, bundles: list[dict], today: date | None = None, 
             quotes[d] = q
     out["days"] = [d.isoformat() for d in sorted(quotes)]
     past = {d: q for d in half_days("HK") if d < today and d not in quotes and (q := hkex.archived_quotations(d))}
+    archive = hkex.archived_market({int(b["meta"]["hk_code"]) for b in hk}, today - timedelta(days=400))
+    changes = hkex.price_changes({**archive, **{d: q for d, q in quotes.items() if any("p" in r for r in q.values())}}, holidays().get("HK") or frozenset())
+    for c, rows in hkex.saved_changes().items():
+        changes[c] = rows + changes.get(c, [])
     for b in hk:
         code, px = int(b["meta"]["hk_code"]), b["prices"]
         rows = {d: q[code] for d, q in quotes.items() if code in q}
+        fund, said = bool(b["meta"].get("is_etf")), (announced or {}).get(b["meta"]["id"], [])
+        steps = list(changes.get(code) or [])
+        # a day the file isn't at hand for: from the price source's own corrected prices, or by the announced terms (on the day itself, before the
+        # exchange's file comes out in the evening)
+        steps += [q for q in ([] if fund else source_changes(px)) if all(abs((q[0] - d).days) > 5 for d, _ in steps)]
+        steps += [(d, f) for r in said if (d := date.fromisoformat(r["x"])) not in {q[0] for q in steps} and (f := by_the_terms(px, r, fund))]
+        if steps:
+            px, notes = mend_older_days(px, steps, {r["x"] for r in said}, fund)
+            rows = on_new_scale(rows, notes)
+            if notes:
+                out["scaled"][b["meta"]["id"]] = b["meta"]["price_changes"] = notes
         # an old day counts only when both sources show the same close: after a share split the archive has another scale
         rows.update({d: o for d, q in past.items() if (o := q.get(code)) and o["c"] and (t := pd.Timestamp(d)) in px.index and abs(px.loc[t, "close"] / o["c"] - 1) < 0.002})
         b["prices"], info = repair_from_exchange(px, rows)

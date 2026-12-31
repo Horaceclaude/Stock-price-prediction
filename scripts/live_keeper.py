@@ -111,7 +111,7 @@ def keep_timers(repo: str, token: str) -> int:
 
 
 SCORE_WHY = {"failed": "the program that works them out stopped with an error", "source": "too many securities have no usable price", "history": "the site's own daily prices are missing a day",
-             "index": "the fund that stands for the whole market has no price"}
+             "index": "the fund that stands for the whole market has no price", "check": "a second program worked them out again and got other numbers for too many names"}
 
 
 def minutes_since(t: str | None, now: datetime) -> float:
@@ -126,11 +126,12 @@ def since_text(minutes: float) -> str:
     return f"more than {ALARM_MIN} minutes" if minutes > 900 else f"{round(minutes)} minutes"
 
 
-def trouble(now: datetime, markets: dict, closing: dict, feeds_read: str | None = None, news_read: str | None = None, gaps: dict | None = None, unsaved: float = 0) -> list[str]:
+def trouble(now: datetime, markets: dict, closing: dict, feeds_read: str | None = None, news_read: str | None = None, gaps: dict | None = None, unsaved: float = 0, check: dict | None = None) -> list[str]:
     """What the owner should know, in simple words: no new prices or no new scores for an hour while a market trades, updates that can't be
     saved, or closing prices that are a trading day behind. closing: {market: day of the closing prices the scores are built on}, looked at
     while that market trades. feeds_read: when the news feed with analysts' actions was last read; news_read: when the open list of news
     articles was. gaps: {market: {day: names without a closing price that day}} (engine/pipeline/collect.py, price_gaps).
+    check: what the second calculation of the scores found in the last full update (scripts/check_quick.py).
     unsaved: for how many minutes nothing could be saved on the branch the website reads. (What this job can't see, because it doesn't run
     or because it is about another job: scripts/check_site.py.)"""
     out = []
@@ -139,6 +140,12 @@ def trouble(now: datetime, markets: dict, closing: dict, feeds_read: str | None 
     for m, days in (gaps or {}).items():
         out += [f"{NAMES[m]}: the price source left out {d} for {n} names. Their day's change and scores are a little off until the next full update brings the day back."
                 for d, n in days.items()]
+    for m, q in ((check or {}).get("markets") or {}).items():
+        names = [i.split(":")[1] for i in (check.get("wrong") or {}) if i.startswith(m)]
+        if m in (check.get("held") or []):
+            out.append(f"{NAMES[m]}: no quick-trade scores are shown, because a second program worked them out again and got other numbers for {q['wrong']} of {q['names']} names.")
+        elif names:
+            out.append(f"{NAMES[m]}: {len(names)} of {q['names']} names have no quick-trade score since the last full update, because a price or a number didn't pass the check: {', '.join(names[:8])}{' ...' if len(names) > 8 else ''}.")
     if news_read and (now - datetime.fromisoformat(news_read.replace("Z", "+00:00"))).total_seconds() > FEED_ALARM_H * 3600:
         out.append(f"News articles: the open list of GDELT (https://www.gdeltproject.org) could not be read since {news_read}. The lists of news stay as they were.")
     if feeds_read and (now - datetime.fromisoformat(feeds_read.replace("Z", "+00:00"))).total_seconds() > FEED_ALARM_H * 3600:
@@ -502,10 +509,10 @@ class Branch:
 class SiteData:
     """The closing data the scores are built on: the parts of the branch "data" that scripts/live_grades.js reads, fetched
     again when that branch has changed (after each full update)."""
-    PARTS = ("/site_data/index.json", "/site_data/filings.json", "/site_data/experts.json", "/site_data/meta.json", "/site_data/stocks/", "/site_data/prices/")
+    PARTS = ("/site_data/index.json", "/site_data/filings.json", "/site_data/experts.json", "/site_data/meta.json", "/site_data/stocks/", "/site_data/prices/", "/site_data/tomorrow/", "/site_data/quick_grades.json", "/site_data/quick_check.json")
 
     def __init__(self, folder: Path, repo: str, token: str):
-        self.folder, self.url, self.sha, self.read_utc, self.gaps = folder, f"https://x-access-token:{token}@github.com/{repo}.git", "", None, {}
+        self.folder, self.url, self.sha, self.read_utc, self.gaps, self.check = folder, f"https://x-access-token:{token}@github.com/{repo}.git", "", None, {}, {}
 
     def git(self, *args, timeout=300):
         r = subprocess.run(["git", "-C", str(self.folder), *args], capture_output=True, text=True, timeout=timeout,
@@ -540,6 +547,10 @@ class SiteData:
                     self.gaps = {m: d for m, d in g.items() if m in NAMES and isinstance(d, dict)} if isinstance(g, dict) else {}
                 except (OSError, ValueError):
                     self.gaps = {}
+                try:
+                    self.check = json.loads((site / "quick_check.json").read_text())
+                except (OSError, ValueError):
+                    self.check = {}
                 print(f"closing data of the site: {head[:9]}, official news read until {self.read_utc}", flush=True)
         except (RuntimeError, subprocess.SubprocessError) as exc:
             if not self.sha:
@@ -616,10 +627,36 @@ class Collector:
             self.job = None
 
 
+def keep_forecasts(data: Path, out: Path, now: datetime) -> None:
+    """The predicted next closing prices as they stand now (scripts/tomorrow.js), for the record: the last ones before the opening count.
+    A failure costs one entry of that record and nothing else."""
+    try:
+        r = subprocess.run(["node", str(Path(__file__).with_name("tomorrow.js")), "last", str(data), str(out), str(int(now.timestamp()))], capture_output=True, text=True, timeout=60)
+        print((r.stdout.strip() or r.stderr[-300:]) if r.returncode == 0 else f"forecasts not kept: {r.stderr[-300:]}", flush=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print("forecasts not kept:", exc, flush=True)
+
+
+def check_scores(data: Path, out: Path, market: str) -> dict | str | None:
+    """Every number of the scores just made, worked out a second time (scripts/check_quick.py), before they are published. "wrong": too many
+    differ, so the program itself is wrong; None: the check could not run (the scores go out, and the pages say that they are unchecked)."""
+    try:
+        r = subprocess.run([sys.executable, str(Path(__file__).with_name("check_quick.py")), str(data), str(out), market], capture_output=True, text=True, timeout=90)
+        print(r.stdout.strip()[-1500:] or r.stderr[-300:], flush=True)
+        if r.returncode == 3:
+            return "wrong"
+        res = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 else None
+        return {k: res[k] for k in ("checked", "numbers", "n_wrong")} if res else None
+    except (OSError, ValueError, IndexError, KeyError, subprocess.SubprocessError) as exc:
+        print("scores not checked:", type(exc).__name__, exc, flush=True)
+        return None
+
+
 def score(out: Path, market: str, reading: Future, now: datetime) -> dict:
     """The quick-trade scores of one market from the prices just fetched and the news just read. A failure leaves the last
     scores as they are (the website shows their age) and is written to status.json."""
-    t0, stamp = time.time(), now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    t0, stamp, file = time.time(), now.strftime("%Y-%m-%dT%H:%M:%SZ"), out / market / "grades.json"
+    before = file.read_bytes() if file.exists() else None
     try:
         data = reading.result(timeout=120)
         r = subprocess.run(["node", str(Path(__file__).with_name("live_grades.js")), str(data), str(out), market, str(int(now.timestamp()))],
@@ -628,8 +665,13 @@ def score(out: Path, market: str, reading: Future, now: datetime) -> dict:
             raise RuntimeError(f"live_grades.js: {(r.stderr or r.stdout)[-300:]}")
         res = json.loads(r.stdout.strip().splitlines()[-1])
         print(json.dumps(res), flush=True)
+        keep_forecasts(data, out, now)
+        checked = check_scores(data, out, market)
+        if checked == "wrong":                                       # not a single name, the program: the last good scores stay
+            file.write_bytes(before) if before else file.unlink(missing_ok=True)
+            return {"ok": False, "updated": stamp, "why": "check"}
         return {"ok": not res["off"], "updated": stamp, "why": res["off"], "live": res["live"], "waiting": res["waiting"], "done": res["done"],
-                "not_updated": res["not_updated"], "counts": res["counts"], "from": res.get("from"), "news_ok": res["news_ok"], "seconds": round(time.time() - t0)}
+                "not_updated": res["not_updated"], "counts": res["counts"], "from": res.get("from"), "news_ok": res["news_ok"], "checked": checked, "seconds": round(time.time() - t0)}
     except Exception as exc:  # noqa: BLE001  (whatever went wrong with the scores, the prices go out)
         print(f"scores of {market} not updated: {type(exc).__name__} {exc}", flush=True)
         return {"ok": False, "updated": stamp, "why": "failed"}
@@ -782,7 +824,7 @@ def main(argv=None):
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 news_read = None
             checked = time.time()
-            health(repo, token, now, markets, closing, feeds_read, news_read, site.gaps, (time.time() - lost) / 60 if lost else 0)
+            health(repo, token, now, markets, closing, feeds_read, news_read, site.gaps, (time.time() - lost) / 60 if lost else 0, site.check)
         for key, inputs in due_updates(now, held(done, tried, now), phase_name):
             try:
                 before = begun_already(repo, token, key, now)

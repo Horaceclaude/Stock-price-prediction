@@ -2,7 +2,7 @@
 results calendar kept current by it, and what happens when a list can't be read. No network: every row below is real,
 copied from the SEC's filing lists and from HKEXnews in December 2026."""
 import json
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
@@ -216,3 +216,63 @@ def test_ex_dividend_dates_are_kept_and_extended(monkeypatch):
     asked.clear()
     short = FIL.hk_dividends(FakeHttp(dividends=more), codes, date(2026, 12, 22), old=out, budget=-1)
     assert not asked and short["dividends_read"] == "2026-12-21" and short["dividends"]["HK:1112"] == d["HK:1112"]
+
+
+# ---------------------------------------------------------------------- rights issues, splits, gifts of shares
+NWD = """PROPOSED RIGHTS ISSUE ON THE BASIS OF ELEVEN (11) RIGHTS SHARES FOR EVERY ONE (1) SHARE HELD ON THE RECORD DATE at the Subscription Price of
+HK$0.90 per Rights Share. Date of the EGM . . . . . . Wednesday, 6 January 2027 Last day of dealings in the Shares on a cum-rights basis . . . . . Thursday, 7 January
+2027 First day of dealings in the Shares on an ex-rights basis . . . . . . . Friday, 8 January 2027 Record Date . . . . Thursday, 14 January 2027. a discount of approximately
+26.9% to the theoretical ex-rights price of approximately HK$1.23 per Share, based on the closing price of HK$4.87 on 12 November 2026"""
+
+
+def test_days_and_terms_of_new_shares_are_read_from_the_announcement():
+    p = FIL.parse_change
+    got = p(NWD, "rights")
+    assert got == {"x": "2027-01-08", "n": 11, "per": 1, "p": 0.9}
+    # as the exchange works out its previous close: 26.86 before China Resources Land's 15 new shares at HK$21.82 for every 100 became 26.203
+    crl = p("basis of fifteen (15) Rights Shares for every one hundred (100) existing Shares ... Subscription Price of HK$21.82 per Rights Share ... First day of dealings in the "
+            "Shares on ex-rights basis relating to the Rights Issue . . . . . Wednesday, 30 December 2026", "rights")
+    assert crl == {"x": "2026-12-30", "n": 15, "per": 100, "p": 21.82} and round(26.86 * FIL.change_factor({"k": "rights", **crl}, 26.86), 3) == 26.203
+    assert round(2.525 * FIL.change_factor({"k": "rights", **got}, 2.525), 4) == 1.0354
+    assert FIL.change_factor({"k": "rights", **crl}, 20.0) is None                              # dearer than the market: nobody takes them
+    assert FIL.change_factor({"k": "bonus", "n": 1, "per": 10}, 11.0) == pytest.approx(10 / 11) and FIL.change_factor({"k": "gift"}, 5) is None
+    # a split is said to become effective; a bonus issue has an ex-dividend date; a letter lost at the end of a line
+    assert p("the Share Subdivision has become effective on Friday, July 10, 2026 (the \u201cEffective Date\u201d)", "split") == {"x": "2026-07-10"}
+    assert p("SHARE CONSOLIDATION BECOMING EFFECTIVE ON 14 OCTOBER 2026", "merge") == {"x": "2026-10-14"}
+    assert p("Ex-dividend date 19 November 2026", "bonus") == {"x": "2026-11-19"}
+    assert p("dealing in the Shares on an ex\ufffeentitlement basis Thursday, 3 December 2026", "gift") == {"x": "2026-12-03"}
+    assert p("The dates will be announced in due course.", "rights") is None
+    # a fund that only may consolidate its units one day (ChinaAMC, Dec 1, 2026): not a day on which it happens
+    assert p("the Instrument is revised with effect from 1 December 2026 (the \u201cEffective Date\u201d) regarding consolidation of Shares", "merge") is None
+
+
+def test_announced_changes_are_kept_and_replaced_by_the_newest_paper(monkeypatch):
+    from engine.data import hkex
+    first = NWD.replace("Friday, 8 January", "Thursday, 7 January").replace("Thursday, 7 January\n2027 First", "Wednesday, 6 January 2027 First")
+    texts, asked = {"nov.pdf": first, "dec.pdf": NWD, "split.pdf": "the Share Subdivision became effective on Friday, July 10, 2026"}, []
+    monkeypatch.setattr(hkex, "pdf_text", lambda http, url, news_id=None: asked.append(url.split("/")[-1]) or texts.get(url.split("/")[-1]))
+    A, C = "Announcements and Notices - [Rights Issue]", "Circulars - [Rights Issue]"
+    title = "PROPOSED RIGHTS ISSUE ON THE BASIS OF ELEVEN (11) RIGHTS SHARES"
+    rows = [hk("00017<br/>04526", "15/11/2026 18:00", A, title, "/a/nov.pdf"), hk("00017", "11/12/2026 06:13", C, title, "/a/dec.pdf"), hk("09999", "11/12/2026 06:13", C, title, "/a/other.pdf"),
+            hk("02525", "10/07/2026 08:00", "Announcements and Notices - [Capital Reorganisation]", "SHARE SUBDIVISION BECOMING EFFECTIVE", "/a/split.pdf"),
+            hk("00586", "06/11/2026 08:00", A, "CONSOLIDATION OF THE FINANCIAL RESULTS", "/a/results.pdf")]
+    found = [rows]
+    search = lambda http, words, start, end: None if found[0] is None else [r for r in found[0] if words in r["TITLE"] and start <= datetime.strptime(r["DATE_TIME"], "%d/%m/%Y %H:%M").date() <= end]      # noqa: E731
+    monkeypatch.setattr(FIL, "title_search", search)
+    codes = {17: "HK:0017", 2525: "HK:2525", 586: "HK:0586"}
+    early = FIL.hk_changes(None, codes, date(2026, 11, 20))
+    assert [q["x"] for q in early["changes"]["HK:0017"]] == ["2027-01-07"] and set(early["changes"]) == {"HK:0017"} and asked == ["nov.pdf"]       # the split is long past
+    asked.clear()
+    now = FIL.hk_changes(None, codes, date(2026, 12, 12), old={**early, "changes_read": "2026-12-10"})
+    q = now["changes"]["HK:0017"]
+    assert asked == ["dec.pdf"] and len(q) == 1 and (q[0]["x"], q[0]["n"], q[0]["p"], q[0]["d"]) == ("2027-01-08", 11, 0.9, "2026-12-11") and now["changes_read"] == "2026-12-12"
+    long = {**now, "changes": {"HK:0017": [{**q[0], "s": 2.5e9, "f": 0.41}]}}
+    saved, found[0] = found[0], []
+    assert FIL.hk_changes(None, codes, date(2027, 7, 20), old=long)["changes"] == long["changes"] and FIL.hk_changes(None, codes, date(2027, 8, 1), old=long)["changes"] == {}
+    found[0] = saved
+    found[0] = None                                                                              # the list can't be read: nothing is lost, and the same days are asked for again
+    assert FIL.hk_changes(None, codes, date(2026, 12, 14), old=now) == now
+    found[0] = [hk("00017", "05/01/2027 20:00", A, "LAPSE OF THE RIGHTS ISSUE", "/a/off.pdf")]
+    assert FIL.hk_changes(None, codes, date(2027, 1, 5), old=now)["changes"] == {}
+    found[0] = []
+    assert FIL.hk_changes(None, codes, date(2027, 1, 18), old=now)["changes"] == now["changes"] and FIL.hk_changes(None, codes, date(2027, 1, 19), old=now)["changes"] == {}

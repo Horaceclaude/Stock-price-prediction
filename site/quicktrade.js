@@ -299,7 +299,9 @@
 
   // the ex-dividend dates inside the trade, in both wordings: [Pro, Plain] sentences (none for most)
   function exBits(row, r) {
-    const M = window.METRICS, c = esc(r.currency), out = [], X = row.ex;
+    const M = window.METRICS, c = esc(r.currency), out = [], X = row.ex, C = row.change;
+    if (C) out.push([`<b>New price scale ${C.ahead ? "from" : "since"} ${day(C.q.x)}</b>${C.q.u ? link(C.q.u) : ""}: ${C.ahead ? "the stop, the targets and the chances here hold only until the day before" : "the older prices are not corrected for it yet, so the levels here can't be used"}. The announcement names all days and terms.`,
+      `<b>${C.ahead ? "From" : "Since"} ${day(C.q.x)} one share is worth something else</b>${C.q.u ? link(C.q.u) : ""}: ${C.ahead ? "the stop, the targets and the chances here are good only until the day before" : "the older prices are not corrected for it yet, so don't use the prices here"}. The company's paper names all days and terms.`]);
     if (!X) return out;
     const amt = (q) => (isNum(q.a) ? `${/^HKD /.test(q.raw || "HKD ") ? "" : "about "}${c} ${+q.a.toFixed(3)}` : ""), src = (q) => (q.u ? link(q.u) : "");
     for (const q of X.next) {
@@ -480,6 +482,7 @@
     return `<div class="card qt"><h2>⚡ ${L("Quick-trade check: up to 5 trading days", "Quick-trade check: a good moment to buy it for up to a week (5 trading days)?")}</h2>
       <p><span class="pill ${pill}" style="font-size:13px">${esc(g.label)}</span> <b style="font-size:18px">${g.score}/100</b> <span class="small">${headline(g, S, r.market, row)}</span></p>
       <p class="notice small warn-t" id="qt-below" hidden></p>
+      <div id="nx-box"></div>
       ${riseHTML(g, r, row)}
       ${checksHTML(g, r, row)}
       ${twoQuestions(g, row, r.scorecard)}
@@ -593,16 +596,24 @@
     const when = (row) => { const O = LS.state(r.market), t = O.d && O.upd ? LS.hm(LS.minuteOf(O.upd, r.market)) + " " + window.LIVE.CITY[r.market] : "", lv = O.d && row.lv;
       if (O.missing || O.kind === "off" || (lv && lv.s === "off")) return L("not updated: data unavailable", "not updated: data unavailable");
       return lv && lv.s === "live" ? L(`updated ${t}`, `updated ${t}`) : L(`close of ${day(row.d)}`, `closing price of ${day(row.d)}`); };
+    // the predicted next closing price (site/nextclose.js); Hong Kong's moves with New York's prices
+    const NX = window.NEXTCLOSE;
+    let extra = null;
+    const nextBox = (row) => { const b = document.getElementById("nx-box"); if (!NX || !b || !row) return; const was = b.querySelector("details"), open = was && was.open; b.innerHTML = extra ? NX.box(r, row, extra) : ""; if (open && b.querySelector("details")) b.querySelector("details").open = true; };
+    const nextLoad = async (fresh) => { if (!NX) return; await NX.load([r.market], fresh); extra = await NX.extras(fresh); if (document.body.contains(el)) nextBox(LS.row(r.id)); };
     const draw = () => {
       if (!document.body.contains(el)) return false;
       const row = G && G.version >= 4 && G.rows ? LS.row(r.id) : null;
       const none = () => { const q = document.getElementById("qt-ring"); if (q) q.innerHTML = `<div class="muted small">${L(...(G ? ["Quick-trade score: not available for this security", "Quick-trade score: not available for this one yet"] : ["Quick-trade score: data unavailable", "Quick-trade score: data unavailable right now"]))}</div>`; };
       if (!G) { none(); el.innerHTML = `<div class="card">${title}${window.PAGECORE.gone("Quick-trade score", "The quick-trade score")}</div>`; return true; }      // the file failed: that says nothing about the share
+      const bad = !row && LS.failed(r.id);
+      if (bad) { none(); el.innerHTML = `<div class="card">${title}<p class="small muted">${L(`No quick-trade score at present: a second, separate calculation or price source disagreed (${esc(bad[0])}). No score is shown rather than a wrong one.`, `No quick-trade score right now: when a second program checked it, something didn't match (${esc(bad[0])}). We show no score rather than a wrong one.`)}</p></div>`; return true; }
       if (!row || !row.plan || !row.f) { none(); el.innerHTML = `<div class="card">${title}<p class="small muted">${L("Insufficient price history for this security.", "Not enough price history for this one yet.")}</p></div>`; return true; }
       let g = null;
       try { g = priced(row); g.own = own(row, r); } catch (e) { g = null; }
       if (!g) { none(); el.innerHTML = `<div class="card">${title}<p class="small muted">${L("Insufficient data for this security.", "Not enough data for this one yet.")}</p></div>`; return true; }
       el.innerHTML = cardHTML(g, row, r);
+      nextBox(row);
       // a trade before the opening or after the close may already be below the stop: then the plan no longer holds
       const LV = window.LIVE, below = el.querySelector("#qt-below");
       if (LV && LV.quote && below) LV.quote(r).then((q) => {
@@ -652,9 +663,11 @@
       bad.forEach(([k, v]) => { const i = el.querySelector(`[data-qa="${k}"]`); if (i) { i.value = v; i.onchange(); } });
     };
     draw();
+    nextLoad().catch(() => {});
     if (el._qtLive) el._qtLive();
     el._qtLive = window.LIVE.watch(async (ch) => {
       if (!document.body.contains(el)) { el._qtLive(); return; }
+      if (ch[r.market] || (r.market === "HK" && ch.US)) nextLoad(true).catch(() => {});
       if (!ch[r.market]) return;
       G = GRADES = (await LS.load([r.market], true, r.id)) || GRADES;
       if (document.body.contains(el)) again();

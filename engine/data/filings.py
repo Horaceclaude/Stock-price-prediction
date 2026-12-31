@@ -369,12 +369,140 @@ def hk_dividends(http: Http, codes: dict[int, str], today: date, old: dict | Non
     return {"dividends": {i: v for i, v in out.items() if v}, "dividends_read": today.isoformat() if not unread else last, "rmb": rmb}
 
 
+# ---------------------------------------------------------------------- Hong Kong: days on which a share becomes another thing
+# From such a day on a buyer no longer gets the new shares (or the free shares, or the shares of another company), or one share has become
+# several: the price is on another scale, without anybody having won or lost. Prices, stops and forecasts from before don't hold after it.
+CHANGE_TITLES = {                     # kind: (what the exchange's title search is asked for, what the title must say)
+    "rights": (("RIGHTS ISSUE",), r"RIGHTS ISSUE"),
+    "offer": (("OPEN OFFER", "PREFERENTIAL OFFER"), r"OPEN OFFER|PREFERENTIAL OFFER"),
+    "bonus": (("BONUS ISSUE", "BONUS SHARES"), r"BONUS (?:ISSUE|SHARES)"),
+    "split": (("SUBDIVISION", "SUB-DIVISION"), r"(?:SHARES?|UNITS?) SUB-?DIVISION|SUB-?DIVISION OF (?:\w+ ){0,3}(?:SHARES|UNITS)"),
+    "merge": (("CONSOLIDATION",), r"(?:SHARES?|UNITS?) CONSOLIDATION|CONSOLIDATION OF (?:\w+ ){0,3}(?:SHARES|UNITS)"),
+    "gift": (("IN SPECIE",), r"IN SPECIE"),
+}
+CHANGE_OFF = re.compile(r"LAPSE|TERMINAT|NOT (?:TO )?PROCEED|CANCEL|WITHDRAW")
+_MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December"
+_DAY = rf"((?:\d{{1,2}}(?:st|nd|rd|th)? (?:{_MONTHS})|(?:{_MONTHS}) \d{{1,2}}),? 20\d\d)"
+_EX = [re.compile(rf"\bex-? ?(?:rights?|entitlements?|distribution|bonus|all|dividend)(?! price)(?:(?!\bcum\b).){{0,110}}?{_DAY}", re.I)]
+_EFFECTIVE = [re.compile(rf"(?:(?:become|became|becoming|becomes|take|took|taking) (?:effect(?:ive)?)|effective date)(?:(?!\bex-).){{0,110}}?{_DAY}", re.I)]
+_FOR_EVERY = re.compile(r"(?:\((\d{1,4})\)|\b(\d{1,4})) (?:Rights?|Offer|Bonus) Shares? for every (?:[\w -]{1,30}\((\d{1,4})\)|(\d{1,4}))", re.I)
+_PAID = re.compile(r"(?:Subscription|Offer) Price (?:of|:|is)? ?(?:approximately )?HK\$ ?([\d.]+\d)", re.I)
+
+
+def parse_change(text: str, kind: str) -> dict | None:
+    """{"x" the first day on the new scale, and for new shares "n" of them for every "per" held at "p" HK dollars} from the text of an
+    announcement; None when it names no day. A day named most often counts (a circular repeats it, in the timetable and in the text)."""
+    t = re.sub(r"(?:\s*[.…]){3,}\s*", " ", re.sub(r"\s+", " ", (text or "").replace("\ufffe", "-")))
+    found: dict[date, int] = {}
+    for pattern in (_EFFECTIVE + _EX if kind in ("split", "merge") else _EX):
+        for m in pattern.finditer(t):
+            s = re.sub(r"(?<=\d)(?:st|nd|rd|th)\b|,", "", m.group(1), flags=re.I).title()
+            for form in ("%d %B %Y", "%B %d %Y"):
+                try:
+                    d = datetime.strptime(s, form).date()
+                    found[d] = found.get(d, 0) + 1
+                except ValueError:
+                    continue
+        if found:
+            break
+    if not found:
+        return None
+    out: dict = {"x": max(found, key=lambda d: (found[d], d)).isoformat()}
+    m, q = _FOR_EVERY.search(t), _PAID.search(t)
+    if kind in ("rights", "offer", "bonus") and m:
+        n, per = int(m.group(1) or m.group(2)), int(m.group(3) or m.group(4))
+        if n > 0 and per > 0:
+            out.update(n=n, per=per)
+            if q and kind != "bonus":
+                out["p"] = float(q.group(1))
+    return out
+
+
+def change_factor(row: dict, last: float | None) -> float | None:
+    """By how much one share is worth less from the day on, by the terms alone: new shares at a price, or for nothing (the exchange works out
+    its previous close in the same way). None when the terms are not known."""
+    if not last or not row.get("n") or not row.get("per") or (row["k"] != "bonus" and not row.get("p")):
+        return None
+    more = row["n"] / row["per"]
+    f = (last + more * (row.get("p") or 0.0)) / (1 + more) / last
+    return f if 0 < f < 1 else None                                      # new shares above the market price: nobody takes them, nothing changes
+
+
+def title_search(http: Http, words: str, start: date, end: date) -> list[dict] | None:
+    """Every announcement whose title has these words, from start to end (asked for month by month), or None when a part can't be read."""
+    out, d = [], start
+    while d <= end:
+        e = min(d + timedelta(days=29), end)
+        j = http.get_json(HKEX_SEARCH, {
+            "sortDir": "0", "sortByOptions": "DateTime", "category": "0", "market": "SEHK", "stockId": "-1", "documentType": "-1",
+            "fromDate": d.strftime("%Y%m%d"), "toDate": e.strftime("%Y%m%d"), "title": words, "searchType": "0", "t1code": "-2",
+            "t2Gcode": "-2", "t2code": "-2", "rowRange": "2000", "lang": "E"}, max_age=None if (end - e).days > 2 else 1800)
+        try:
+            out += json.loads(j["result"]) if j.get("result") and j["result"] != "null" else []
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return None
+        d = e + timedelta(days=1)
+    return out
+
+
+def hk_changes(http: Http, codes: dict[int, str], today: date, old: dict | None = None, first_days: int = 130, limit: int = 60) -> dict:
+    """{"changes": {id: [{"k" kind (CHANGE_TITLES), "x" first day on the new scale, "n", "per", "p", "h", "d", "t", "u"}]}, "changes_read"}: days from
+    10 days ago on (200 for one with "s", the share count of before it, and "f", the factor of the older prices; both come from engine/run.py). The first time the titles of the last 130 days are searched, later only new ones; of several papers about the same thing
+    the newest one that names a day counts. When a list or a paper can't be read, the earlier rows stay and it is tried again next time."""
+    from . import hkex
+    old = old or {}
+    have = {i: [dict(q) for q in v] for i, v in (old.get("changes") or {}).items()}
+    last = old.get("changes_read")
+    start = max(date.fromisoformat(last) - timedelta(days=2), today - timedelta(days=first_days)) if last else today - timedelta(days=first_days)
+    todo, whole = {}, True
+    for kind, (asked, must) in CHANGE_TITLES.items():
+        for words in asked:
+            rows = title_search(http, words, start, today)
+            if rows is None:
+                whole = False
+                continue
+            for r in rows:
+                title, cat = _hk_text(r.get("TITLE")), _hk_text(r.get("LONG_TEXT"))
+                ids = {codes[int(c)] for c in re.findall(r"\d{4,5}", str(r.get("STOCK_CODE"))) if int(c) in codes}
+                if ids and r.get("FILE_LINK") and re.search(must, title.upper()) and not cat.startswith(("Proxy Forms", "(Cancelled")):
+                    todo[(kind, r["FILE_LINK"])] = (datetime.strptime(str(r["DATE_TIME"]), "%d/%m/%Y %H:%M"), kind, ids, title, r)
+    begun = time.monotonic()
+    for t, kind, ids, title, r in sorted(todo.values(), key=lambda q: q[0])[-limit:]:
+        if time.monotonic() - begun > 300:
+            whole = False
+            break
+        u, d = HKEX + r["FILE_LINK"], t.date().isoformat()
+        if all(any(q["u"] == u and q["k"] == kind for q in have.get(i, [])) for i in ids):
+            continue
+        off = bool(CHANGE_OFF.search(title.upper()))
+        text = None if off else hkex.pdf_text(http, u, str(r.get("NEWS_ID") or "") or None)
+        if text is None and not off:
+            whole = False
+            continue
+        got = None if off else parse_change(text, kind)
+        if not off and (got is None or date.fromisoformat(got["x"]) < t.date() - timedelta(days=5)):
+            continue                                                     # names no day yet, or one of an earlier change
+        for i in ids:
+            rows = have.setdefault(i, [])
+            same = [q for q in rows if q["k"] == kind and q["d"] <= d and (off and q["x"] > d or got and abs((date.fromisoformat(q["x"]) - date.fromisoformat(got["x"])).days) <= 90)]
+            rows[:] = [q for q in rows if q not in same]
+            if got:
+                kept = {k: v for q in same for k, v in q.items() if k in ("n", "per", "p", "s")}
+                rows.append({"k": kind, **kept, **got, "h": title[:150], "d": d, "t": t.strftime("%H:%M"), "u": u})
+    since = (today - timedelta(days=10)).isoformat()
+    long = (today - timedelta(days=200)).isoformat()                       # with the share count of before it: until the new shares are in the count on file
+    out = {i: sorted((q for q in v if q["x"] >= (long if q.get("s") and q.get("f") else since)), key=lambda q: q["x"]) for i, v in have.items()}
+    log.info("rights issues, bonus shares, splits and gifts of shares: %d papers of our names since %s; days from %s on: %s", len(todo), start, since,
+             {i: [(q["k"], q["x"]) for q in v] for i, v in out.items() if v})
+    return {"changes": {i: v for i, v in out.items() if v}, "changes_read": today.isoformat() if whole else last}
+
+
 # ---------------------------------------------------------------------- everything together
 def collect(http: Http, metas: list[dict], today: date | None = None, window: int = WINDOW_DAYS, keep_buybacks: int = 2,
             old: dict | None = None, form_seconds: float = 1500) -> dict:
     """metas: [{"id", "market", "is_etf", "cik" (US), "hk_code" (HK)}]. Returns the content of filings.json:
     {"generated_utc", "window_days", "since", "read": {market: number of stocks whose news was read}, "missed": {...},
-     "securities": {id: [filings]}, "results": {id: [results days]}, "dividends": see hk_dividends}. A stock that is not in "read"
+     "securities": {id: [filings]}, "results": {id: [results days]}, "dividends": see hk_dividends, "changes": see hk_changes}. A stock that is not in "read"
     could not be checked; a stock that was read and has no entry filed nothing of note. old: the previous filings.json; form_seconds: the most time to spend on dividend forms."""
     today = today or datetime.now(timezone.utc).date()
     since = today - timedelta(days=window)
@@ -431,6 +559,11 @@ def collect(http: Http, metas: list[dict], today: date | None = None, window: in
         except Exception as exc:  # noqa: BLE001  (the news list is complete without it)
             log.warning("dividend forms failed: %s", exc)
             out.update({k: old[k] for k in ("dividends", "dividends_read", "rmb") if old and k in old})
+        try:
+            out.update(hk_changes(http, codes, today, old))
+        except Exception as exc:  # noqa: BLE001
+            log.warning("announcements of new shares and splits failed: %s", exc)
+            out.update({k: old[k] for k in ("changes", "changes_read") if old and k in old})
     return out
 
 

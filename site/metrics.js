@@ -239,6 +239,7 @@
     receipt: "company value not known: how many ordinary shares one US-traded share (receipt, ADS) stands for is not known",
     order: "company value not known: the share count on file doesn't fit the company's place in the SEC's list of companies by size, so it is wrong or only a part",
     absurd: "company value not known: the share count on file gives an impossible company value, so it must be wrong",
+    change: "company value not known: a rights issue, bonus issue or split has changed the price of one share, and the share count on file is still the old one",
     shares: "market value unavailable (shares outstanding missing)",
   };
   // a foreign company listed in the US: it files 20-F, 40-F or 6-K forms, or its accounts are in another currency than its price

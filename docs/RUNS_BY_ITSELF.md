@@ -9,6 +9,8 @@ the result. You can close the page at any time; the next time you open it, the n
 |---|---|---|
 | Every 5 minutes while the US or Hong Kong trades; every 10 minutes in the US pre-market and after hours | New prices for all 584 US and 560 Hong Kong securities, then the quick-trade score, label, target prices, stop-loss and today's score history | `scripts/live_keeper.py`, `live_prices.py`, `live_grades.js` |
 | With each of these updates | The newest official company papers (SEC, HKEXnews) | `scripts/live_news.py` |
+| With each update of the scores | A second program works out every number again and takes a name with a wrong one out | `scripts/check_quick.py` |
+| With each full update | Closing prices of a second source, the numbers of the predicted next close, and yesterday's forecasts compared with the real closes | `scripts/second_prices.py`, `scripts/tomorrow.js` |
 | Every 10 minutes | Analysts' actions and bad company news, judged by fixed rules | `engine/headlines.py`, `scripts/news_rules.js` |
 | 12:00 to 13:00 in Hong Kong, and 12:00 in New York | A fixed snapshot of the scores ("at lunch", "at noon") | `scripts/live_grades.js` |
 | 16:40 Hong Kong time and 16:25 New York time; on half days 12:40 and 13:25 | The full update: closing prices, all models, charts, then that market's company accounts and papers | `.github/workflows/nightly.yml` |

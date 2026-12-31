@@ -101,14 +101,14 @@
     lists: ["newsmath.js", "quickgrade.js", "livescore.js"],
     news: ["simple.js", "experts.js"],
     stories: ["simple.js", "newsmath.js", "quickgrade.js", "news.js", "experts.js"],
-    stock: ["simple.js", "fees.js", "indicators.js", "newsmath.js", "quickgrade.js", "livescore.js", "newsbox.js", "quicktrade.js", "brief.js", "vendor/lightweight-charts.standalone.production.js", "chart.js"],
+    stock: ["simple.js", "fees.js", "indicators.js", "newsmath.js", "quickgrade.js", "livescore.js", "newsbox.js", "tomorrow.js", "nextclose.js", "quicktrade.js", "brief.js", "vendor/lightweight-charts.standalone.production.js", "chart.js"],
     trade: ["simple.js", "fees.js", "simcore.js", "sellcore.js", "sim.js", "sell.js", "invest.js"],
     year: ["simple.js", "fees.js", "invest.js"],
     board: ["scoreboard.js"],
     company: ["simple.js", "experts.js", "pro.js"],
     score: ["simple.js", "equations.js", "school.js"],
     math: ["simple.js", "newsmath.js", "quickgrade.js", "equations.js", "school.js"],
-    quick: ["newsmath.js", "quickgrade.js", "livescore.js", "fees.js", "quicktrade.js", "quick.js"],
+    quick: ["newsmath.js", "quickgrade.js", "livescore.js", "fees.js", "tomorrow.js", "nextclose.js", "quicktrade.js", "quick.js"],
     learn: ["simple.js", "pro.js"],
   };
   const got = {};

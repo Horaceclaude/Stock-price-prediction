@@ -51,7 +51,7 @@ def test_no_page_asks_for_the_readers_clock_or_writes_the_day_first():
         t = f.read_text(encoding="utf8")
         assert not re.search(r"your (own |local )?time\b(?! frame|s )", re.sub(r"your goal and your time", "", t)), f.name
         assert "resolvedOptions" not in t and "toLocaleString(undefined, { timeZone" not in t, f.name
-        assert len(re.findall('"en-GB"', t)) == (1 if f.name == "live.js" else 0), f.name                # live.js: only to take a date apart
+        assert len(re.findall('"en-GB"', t)) == (1 if f.name in ("live.js", "tomorrow.js") else 0), f.name       # these two: only to take a date apart
 
 
 ISO = re.compile(r"(?<![\w/-])\d{4}-\d\d-\d\d(?![\w-])")                                              # "2026-12-24"; not a file name, not "2026-12-24b" (a version)

@@ -124,6 +124,9 @@ or ETF it gives:
   average stock and rose more often than they fell, with every year counted as one case: at the moment none, so both markets have no Buy (since December 30, 2026). It is never forced. The score follows the market every 5 minutes during the day.
   The table "Reality check" shows how many people would have lost money by following the page for a year, and "Before you buy" lists the checks that would have protected them.
   Method, tests and limits: `docs/QUICK_TRADE_GRADE.md`; how 116 other websites rank: `docs/RANKING_100_SITES.md`.
+- **Predicted next closing price** for every stock and ETF, with the range that should hold it 8 times out of 10 and the chance of a higher close, tested on almost 4 million past forecasts and compared with the real close
+  every day. In the US it is close to a coin flip from the last close alone; the page says so.
+- **Every quick-trade number is worked out twice**, by two programs written apart, at every update; closing prices are compared with a second source. A name with a number that doesn't agree loses its score.
 - **Official company news, read every night and three times a day** for every stock: SEC filings and HKEXnews announcements
   (results, new shares, investigations, takeovers, buybacks) and Hong Kong ex-dividend dates from the exchange's dividend forms.
 - **Hong Kong prices that don't get lost**: the free price source drops days of Hong Kong funds it already had; the nightly update

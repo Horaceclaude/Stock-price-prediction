@@ -109,7 +109,24 @@
     index: pair("there is no price for the market's index fund, which the scores are measured against", "the price of the fund that stands for the whole market is missing, and the scores need it"),
     close: pair("the source's previous close does not match the official one", "the source's last closing price isn't the official one, so its numbers can't be trusted today"),
   };
+  WHY.check = pair("a second program worked out its numbers again and got others", "a second program worked out its numbers again and got something else, so we don't show them");
   const NOT = "not updated — data unavailable";
+  // every number is worked out twice (scripts/check_quick.py). one short line for the list: how many, and who has no score because of it
+  function checkText(ms) {
+    let n = 0, second = 0, out = [], no = false;
+    for (const m of ms) {
+      const c = (G || {}).check || null, q = c && (c.markets || {})[m], d = current(m), day = d && d.check;
+      if (!q) { no = true; continue; }
+      n += day ? day.numbers : q.numbers; second += q.second;
+      out = out.concat((c.held || []).includes(m) ? [`all of ${NAME[m]}`] : Object.keys(c.wrong || {}).filter((i) => i.startsWith(m)).map((i) => i.slice(3)));
+    }
+    if (no || !n) return pair("The second calculation of these scores hasn't run for this update.", "These scores have not been worked out a second time yet, as they normally are.");
+    const k = (x) => x.toLocaleString("en-US"), some = out.slice(0, 6).join(", ") + (out.length > 6 ? " ..." : "");
+    return pair(`Double-checked: ${k(n)} numbers recalculated by a second, separate program${second ? `; ${k(second)} closing prices compared with a second source` : ""}. ${out.length ? `No score, because the check failed: ${some}.` : "No differences."}`,
+      `Checked twice: a second, separate program worked out all ${k(n)} numbers again${second ? `, and ${k(second)} closing prices were compared with a second source` : ""}. ${out.length ? `No score, because something didn't match: ${some}.` : "Everything matched."}`);
+  }
+  // why this one has no score: what the check found, or null
+  const failed = (id) => { const c = (G || {}).check; return !c ? null : (c.wrong || {})[id] ? c.wrong[id] : (c.held || []).includes(id.slice(0, 2)) ? ["too many names of this market failed"] : null; };
   // the day of the prices behind the scores that are shown: before the first prices of a day, its live file is there already, but holds the last close
   const priceDay = (o) => (o.kind === "wait" || o.kind === "off" ? (o.d && o.d.base) || o.day : o.day);
   // one market's line: [Pro, Plain], both as page HTML
@@ -400,7 +417,7 @@
     return `<span class="nw"${L.attr("title", `Average ${m} ${fund ? "ETF" : "stock"}: ${of(v.avg)}%`, `For the average ${m} ${fund ? "fund" : "share"}: ${of(v.avg)} in 100`)}><b class="${v.lean > 0 ? "pos" : ""}">▲ ${u}%</b> <b class="${v.lean < 0 ? "neg" : ""}">▼ ${100 - u}%</b></span><div class="small muted nw">${pct(v.lo, 1, true)} to ${pct(v.hi, 1, true)}</div>`;
   }
 
-  const API = { load, current, row, track, state, stateOf, stateText, warnings, stateHTML, slot, change, buyMove, marks, markHTML, pill, rise, warnText, moved, moveCell, priceCell, spark, chart, listHTML, boxHTML, dayHTML, button, closeDay, newer, hm, dayText, priceDay, minuteOf, LIMIT, FULL,
+  const API = { load, checkText, failed, current, row, track, state, stateOf, stateText, warnings, stateHTML, slot, change, buyMove, marks, markHTML, pill, rise, warnText, moved, moveCell, priceCell, spark, chart, listHTML, boxHTML, dayHTML, button, closeDay, newer, hm, dayText, priceDay, minuteOf, LIMIT, FULL,
                 closing: () => G, live: (m) => D[m], _set: (g, d, st) => { if (g !== undefined) G = named(g); if (d) for (const m in d) D[m] = named(d[m]); if (st !== undefined) ST = st; } };
   if (node) module.exports = API; else window.LIVESCORE = API;
 })();
