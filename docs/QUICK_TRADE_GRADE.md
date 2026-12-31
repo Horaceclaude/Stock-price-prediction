@@ -228,7 +228,7 @@ above its 5-day average (the day of the purchase counts), at the latest at the c
 
 | what was bought, all sold in this way | years | trades | after costs (t) | against the average stock (t) | gains |
 |---|---|---|---|---|---|
-| **US stocks, 65 points or more** | **2000-2012, never looked at before** | 43,624 on 2,788 days | +0.26% (3.0) | +0.18% (3.9) | 65% |
+| **US stocks, 65 points or more** | **2000-2012, stock prices never looked at before** | 43,624 on 2,788 days | +0.26% (3.0) | +0.18% (3.9) | 65% |
 | US stocks, 65 points or more | 2018-2026, where the rule was found | 21,392 on 1,871 days | +0.33% (3.0) | +0.23% (3.5) | 65% |
 | every US stock on every day | 2000-2012 | 1,740,584 | +0.04% | | 59% |
 | every US stock on every day | 2018-2026 | 1,690,675 | +0.06% (1.4) | | 60% |
@@ -243,12 +243,16 @@ Costs: 0.10% a round trip for the old years, the stock's own (0.05% on average) 
 **What to keep in mind**
 
 - **The gain is small:** about $3 on $1,000 a trade. A gain came in 65 of 100 cases, but 59 to 60 of 100 is what this way of selling gives for any US stock: it takes many small gains and fewer, bigger losses
-  (since 2018 the average gain was +2.4%, the average loss -3.5%, and 1 trade in 20 lost more than 7%). The score adds about 5 or 6 in 100 to that.
+  (since 2018 the average gain was +2.4%, the average loss -3.5%, and 1 trade in 20 lost 6.7% or more). The score adds about 5 or 6 in 100 to that.
 - **It passed just barely:** the t of the old years is 3.0, the bar was 3. The average Buy lost money in 2008, 2018 and 2022, and the Buys of one day mostly rise and fall together.
+- **The old years are strong evidence, not a perfect proof.** The stock prices of 2000-2012 had not been looked at, but one part of the rule was not blind to those years: the sale at the first close above the 5-day
+  average was picked on the prices of indexes from 1970 to 2014 (idea B). The lead over the average stock (+0.18%, t 3.9) is the fairer number here, because that stock is sold in the same way.
+- **2018-2026 alone doesn't pass the same bar:** the average Buy lost money in 2 of those 9 years, and only one is allowed.
 - **The line went from 70 to 65 points.** The plan said that the 70 points are not lowered. That names with 65 points did better was seen in 2018-2026; it was written down before the years 2000-2012 were looked at, and
   the bar was not changed. Since more than 100 versions of all ideas were tried on the newer years, only the old years count as proof.
 - **Old years are not today.** They have no filings, no model ranks and few results dates; what is unknown takes no points there. Only companies that are still listed today are in the prices, which flatters all results.
-- **An index fund did better.** In the replay of one year of following the page, people who took only Buys (five at a time) ended at +12% in the middle; an index fund, bought once and kept, at +17%.
+- **An index fund did better in the middle case.** In the replay of one year of following the page (2020-2026), people who took only Buys (five at a time) ended at +12% in the middle; an index fund, bought once and kept, at
+  +17%. 62 of 100 of them ended ahead of the fund that was held in the same year. The replay covers years in which the rule was found, so it flatters the Buys.
 
 **Buying during the day** (hourly prices, 2024-01-26 to 2026-12-21, `scripts/research/midday.py`; the rule for what to do with the result was written down before the run). Stocks with 65 points or more, all sold by the
 rule above; the rest of the first day is followed hour by hour.
