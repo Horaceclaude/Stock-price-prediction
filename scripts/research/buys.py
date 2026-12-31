@@ -35,6 +35,10 @@ Added on December 31, 2026, after B: it did not pass (US funds: 67% gains, more 
 Kong funds: +0.16%, t 0.7). One more look, B2, decided before it was run: only the funds that follow what the rule was chosen on, the broad US stock market (BROAD below: no single
 industry, no bonds, no raw materials, no other countries). The same rule, the same bar. It is a second try, so its result counts for less.
 
+Added on December 31, 2026: B2 did not pass either (70% gains, +0.20%, t 2.1, a loss in 3 of 12 years). A and C, chosen by the rule of the plan on 2018-2021 (54 versions a market), before
+looking at 2022-2026. US: trees, result of 5 days, the 3 highest of the day, bought at the next open (+0.48%, t 2.4). Hong Kong: trees, result of 5 days, the 3 highest of the day,
+only 0.5 typical days below the last close (+0.88%, t 2.4).
+
     python scripts/research/buys.py --data DIR --work DIR
 """
 from __future__ import annotations
@@ -311,6 +315,21 @@ def test_b(data, work, m, broad=False):
     return B, z, R
 
 
+CHOSEN = {"US": "trees, hold, top 3, next open", "HK": "trees, hold, top 3, 0.5 day lower"}
+
+
+def confirm(data, work, m):
+    B, V, first, pool, res = test_a(data, work, m, 1)
+    assert first == CHOSEN[m], first
+    w = ((B["D_yr"] >= CONFIRM[0]) & (B["D_yr"] <= CONFIRM[1]))[:, None]
+    z, R = V[first]
+    a = judge(B, R, z & w, B["cost"], B["D_S"], B["D_E"])
+    print(line(f"{m} CONFIRMING {CONFIRM[0]}-{CONFIRM[1]}", a), "| PASSED" if passes(a) else "| not passed")
+    print("   by year:", {y: (n, round(100 * v, 2), round(100 * g)) for y, (n, v, g) in a["years"].items()})
+    print("   every name with 60 or more      ", line("page", judge(B, res["page", 0], pool & w, B["cost"], B["D_S"], B["D_E"])))
+    return B, V, z, R, w, pool, res
+
+
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--data", type=Path, required=True); a.add_argument("--work", type=Path, required=True)
@@ -321,6 +340,8 @@ def main():
             model(a.data, a.work, m)
         if "choose" in a.step:
             test_a(a.data, a.work, m)
+        if "confirm" in a.step:
+            confirm(a.data, a.work, m)
         if "funds" in a.step:
             test_b(a.data, a.work, m)
             if m == "US":
