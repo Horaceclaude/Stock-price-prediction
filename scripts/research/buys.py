@@ -27,5 +27,294 @@ The bar (all of it, on the confirming years)
 
 What passes may carry the word Buy. What fails stays a Watch, whatever its average looks like. The number of points needed (70) and the bar are not lowered.
 
+Added on December 31, 2026, after choosing B on the indexes up to 2014 and before looking at a single fund: the plan did not say how to weigh the average against the share of
+gains. Rule: the version whose weaker one of the two yearly t-values (average, share of gains) is the highest. S&P 500: RSI(2) below 15, sold at the first close above the
+5-day average (3.4 and 9.9; 1,066 cases, 71% gains). Hang Seng Index: RSI(2) below 15, sold after 5 days (1.1 and 2.1; 671 cases, 57% gains). All funds without leverage count, as the plan says.
+
     python scripts/research/buys.py --data DIR --work DIR
 """
+from __future__ import annotations
+
+import argparse
+import sys
+import warnings
+from pathlib import Path
+
+import numpy as np
+
+warnings.filterwarnings("ignore")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import quick_stats as Q                                        # noqa: E402
+
+LAG, LEAD, H = Q.lag, Q.lead, 5
+CHOOSE, CONFIRM = (2018, 2021), (2022, 2026)
+
+
+def base(data: Path, work: Path, m: str) -> dict:
+    """prices, signs, the finished score in unseen years (each year with the averages of the years before) and the results of the page's trade"""
+    f = work / f"base_{m}.npz"
+    if not f.exists():
+        import json
+        Z = Q.prepare(data, m)
+        sc, _ = Z.unseen(2017)
+        meta = json.loads((data / m / f"{m}_meta.json").read_text())
+        np.savez(f, sc=sc.astype(np.float32), R=Z.R, st=Z.st, cost=Z.cost[0], stop=Q.stop_distance(Z.D), sector=np.array(meta["sector"]),
+                 **{"D_" + k: v for k, v in Z.D.items() if isinstance(v, np.ndarray)})
+    z = np.load(f, allow_pickle=True)
+    return {k: z[k] for k in z.files}
+
+
+# ---------------------------------------------------------------------- results of a trade
+def hold(B, off=None):
+    """bought at the next open (or, off typical days below the last close, only if the price falls through that level on the next day), sold at the close of the 5th day"""
+    c, A = B["D_c"], B["D_A"]
+    o1, l1, c5 = LEAD(B["D_o"], 1), LEAD(B["D_l"], 1), LEAD(c, H)
+    if off is None:
+        return c5 / o1 - 1
+    want = c - off * A
+    entry = np.minimum(o1, want)
+    return np.where(l1 < want * .9995, c5 / entry - 1, np.nan)
+
+
+def bracket(B, off):
+    """the page's own trade (target 2 typical days above the last close, stop, 5 days) with the lower entry. Careful: on the day of the purchase a touch of the stop
+    counts as the stop, and the target counts only from the next day on"""
+    c, A = B["D_c"], B["D_A"]
+    s, t = c - B["stop"] * A, c + Q.KT * A
+    want = c - off * A
+    o1, l1 = LEAD(B["D_o"], 1), LEAD(B["D_l"], 1)
+    entry = np.minimum(o1, want)
+    live = (l1 < want * .9995) & (entry > s)
+    R = np.full(c.shape, np.nan, np.float32)
+    z = live & (l1 <= s); R[z] = s[z] / entry[z] - 1; live &= ~z
+    for i in range(2, H + 1):
+        op, hi, lo = (LEAD(B[k], i) for k in ("D_o", "D_h", "D_l"))
+        z = live & (op <= s); R[z] = op[z] / entry[z] - 1; live &= ~z
+        z = live & (op >= t); R[z] = op[z] / entry[z] - 1; live &= ~z
+        z = live & (lo <= s); R[z] = s[z] / entry[z] - 1; live &= ~z
+        z = live & (hi >= t); R[z] = t[z] / entry[z] - 1; live &= ~z
+    z = live & np.isfinite(LEAD(c, H)); R[z] = LEAD(c, H)[z] / entry[z] - 1
+    return R
+
+
+def judge(B, R, z, cost, S, E):
+    """every number of the bar for the trades z. R: result before costs"""
+    z = z & np.isfinite(R)
+    yr, net = B["D_yr"], R - cost
+    ok = (S | E) & np.isfinite(R)
+    avg = lambda w: np.nanmean(np.where(w & ok, R, np.nan), 1, keepdims=True)
+    lead_ = R - np.where(E, avg(E), avg(S))
+    ys = [y for y in np.unique(yr[z.any(1)]) if z[yr == y].sum() >= 10]
+    rows = {int(y): (int(z[yr == y].sum()), float(net[z & (yr == y)[:, None]].mean()), float((net[z & (yr == y)[:, None]] > 0).mean())) for y in ys}
+    yt = lambda v, a=0.: float((np.mean(v) - a) / (np.std(v, ddof=1) / np.sqrt(len(v)))) if len(v) > 2 else np.nan
+    if z.sum() < 10:
+        return {"n": int(z.sum())}
+    T = lambda y: float(Q.tstat(y, z)[1])
+    return {"n": int(z.sum()), "days": int(z.any(1).sum()), "net": float(net[z].mean()), "t": T(net), "gain": float((net[z] > 0).mean()), "lead": float(np.nanmean(lead_[z])), "lead_t": T(np.nan_to_num(lead_)),
+            "cost2": float((net - cost)[z].mean()), "y_net": yt([r[1] for r in rows.values()]), "y_gain": yt([r[2] for r in rows.values()], .5), "bad_years": sum(r[1] < 0 for r in rows.values()), "years": rows}
+
+
+def passes(a):
+    return bool(a["n"] >= 300 and a["net"] > 0 and a["t"] >= 3 and a["y_net"] >= 2 and a["y_gain"] >= 2 and a["lead"] > 0 and a["lead_t"] >= 2 and a["cost2"] > 0 and a["bad_years"] <= 1)
+
+
+def line(name, a):
+    if a["n"] < 10:
+        return f"{name:34s} n {a['n']}"
+    return (f"{name:34s} n {a['n']:6d} on {a['days']:4d} days | net {100 * a['net']:+.2f}% (t {a['t']:+.1f}; years {a['y_net']:+.1f}) | gain {100 * a['gain']:.0f}% (years {a['y_gain']:+.1f}) | lead {100 * a['lead']:+.2f} (t {a['lead_t']:+.1f})"
+            f" | 2x cost {100 * a['cost2']:+.2f} | loss years {a['bad_years']} of {len(a['years'])}")
+
+
+# ---------------------------------------------------------------------- idea A: the facts and the model
+def facts(B):
+    from scipy.stats import rankdata
+    c, o, h, l, A = (B["D_" + k] for k in ("c", "o", "h", "l", "A"))
+    S, E = B["D_S"], B["D_E"]
+    n, r1, f = A / c, c / LAG(c, 1) - 1, {}
+    ret = {k: c / LAG(c, k) - 1 for k in (1, 2, 3, 10, 60, 120)}
+    lr = np.log(c / LAG(c, 1))
+    sd = lambda x, k: np.sqrt(np.clip(Q.mean(x * x, k) - Q.mean(x, k) ** 2, 0, None))
+    f.update({f"r{k}": v for k, v in ret.items()})
+    f.update(r5=B["D_r5"], r20=B["D_r20"], r250=B["D_r250"], mom=B["D_mom"], rs=B["D_rs"], rank=B["D_rank"], rsi=B["D_rsi"], rsi2=B["D_rsi2"], d20=B["D_d20"], beta=B["D_beta"], vr=B["D_vr"], near=B["D_near"], n=n,
+             tv=np.log(np.maximum(B["D_tv"], 1)), r5a=B["D_r5"] / n, r20a=B["D_r20"] / n, r1a=r1 / n, d50=c / Q.mean(c, 50) - 1, d200=c / Q.mean(c, 200) - 1, hi250=c / Q.sofar(h, 250, np.max) - 1, lo250=c / Q.sofar(l, 250, np.min) - 1,
+             hi20=c / Q.sofar(h, 20, np.max) - 1, ibs=(c - l) / np.maximum(h - l, 1e-9), v20=sd(lr, 20), vx=sd(lr, 10) / sd(lr, 60), max20=Q.sofar(r1.astype(np.float32), 20, np.max), min20=Q.sofar(r1.astype(np.float32), 20, np.min),
+             night=Q.mean((o / LAG(c, 1) - 1).astype(np.float32), 20), day=Q.mean((c / o - 1).astype(np.float32), 20), range_=(h - l) / A)
+    for k in ("soon", "res", "bad", "good", "dip", "brk", "hot", "high", "a200", "o200"):
+        f["x_" + k] = B["D_" + k].astype(np.float32)
+    f["x_score"] = B["sc"]
+    sec = B["sector"]                                          # against the own industry
+    for k in ("r5", "r20", "mom"):
+        g = np.full(c.shape, np.nan, np.float32)
+        for q in np.unique(sec[sec != ""]):
+            j = np.where(sec == q)[0]
+            if len(j) >= 5:
+                g[:, j] = f[k][:, j] - np.nanmean(np.where(S[:, j], f[k][:, j], np.nan), 1, keepdims=True)
+        f["i_" + k] = g
+    names, X = list(f), np.full((*c.shape, len(f)), np.nan, np.float32)
+    pool = S | E
+    for q, k in enumerate(names):                              # the place among the day's names, from -0.5 to 0.5
+        x = f[k]
+        if k.startswith("x_") and k != "x_score":
+            X[..., q] = x
+            continue
+        for i in np.where(pool.sum(1) > 20)[0]:
+            w = pool[i] & np.isfinite(x[i])
+            if w.sum() > 20:
+                X[i, w, q] = (rankdata(x[i, w]) - .5) / w.sum() - .5
+    mk = {"mk5": B["D_mk"], "above": np.nanmean(np.where(S, B["D_a200"], np.nan), 1), "above50": np.nanmean(np.where(S, f["d50"] > 0, np.nan), 1), "vol": np.nanmedian(np.where(S, f["v20"], np.nan), 1), "med20": np.nanmedian(np.where(S, B["D_r20"], np.nan), 1),
+          "low": np.nanmean(np.where(S, B["D_rsi2"] < 10, np.nan), 1), "left": np.minimum(B["D_left"], 30).astype(float)}
+    M = np.stack([np.asarray(v, np.float32) for v in mk.values()], -1)
+    return X, names, M, list(mk), n.astype(np.float32)
+
+
+def learn(B, X, M, n, R, y, seed=0):
+    """forecast for year y from the years before: ridge (place on the day) and trees (place on the day, plus the market's state). Result in typical days, after costs"""
+    from sklearn.ensemble import HistGradientBoostingRegressor
+    from sklearn.linear_model import Ridge
+    yr, pool = B["D_yr"], (B["D_S"] | B["D_E"])
+    ok = pool & np.isfinite(R)
+    tr = ok & ((yr < y) & (yr >= 2014))[:, None]
+    tr[max(0, np.searchsorted(yr, y) - H - 1):] = False        # the last trades of the year before end in the new year
+    tr &= (np.arange(len(yr)) % 3 == 0)[:, None]
+    te = pool & (yr == y)[:, None]
+    g = np.clip((R - B["cost"]) / n, -4, 4)
+    rel = g - np.nanmean(np.where(ok, g, np.nan), 1, keepdims=True)
+    P = {}
+    a, b = np.nan_to_num(X[tr]), np.nan_to_num(X[te])
+    P["ridge"] = Ridge(alpha=len(a) * .02).fit(a, rel[tr]).predict(b)
+    day = np.repeat(np.arange(len(yr))[:, None], pool.shape[1], 1)
+    a, b = np.hstack([X[tr], M[day[tr]]]), np.hstack([X[te], M[day[te]]])
+    P["trees"] = np.mean([HistGradientBoostingRegressor(max_iter=250, learning_rate=.04, max_leaf_nodes=12, min_samples_leaf=1500, l2_regularization=20, max_features=.4, random_state=s, early_stopping=False).fit(a, g[tr]).predict(b) for s in range(3)], 0)
+    return te, P
+
+
+def top(score, z, k):
+    """the k highest of each day among z"""
+    out = np.zeros(z.shape, bool)
+    s = np.where(z & np.isfinite(score), score, -np.inf)
+    j = np.argsort(-s, 1, kind="stable")[:, :k]
+    i = np.repeat(np.arange(len(s))[:, None], k, 1)
+    out[i, j] = np.isfinite(s[i, j])
+    return out
+
+
+# ---------------------------------------------------------------------- idea B: the dip of a fund
+def rsi2(c):
+    d = np.diff(c, prepend=np.nan)
+    up, dn, u, w = np.full(len(c), np.nan), np.full(len(c), np.nan), 0., 0.
+    for i in range(1, len(c)):
+        u, w = (u + max(d[i], 0)) / 2, (w + max(-d[i], 0)) / 2
+        up[i], dn[i] = u, w
+    return np.where(dn > 0, 100 - 100 / (1 + up / np.maximum(dn, 1e-12)), 100.)
+
+
+def index_dips(t, p, first, last):
+    """closing prices only: bought at the close of the day after the signal's day (late, so careful)"""
+    y = Q.years_of(np.array(t))
+    p, r = np.array(p, float), rsi2(np.array(p, float))
+    m = lambda k: np.r_[np.full(k - 1, np.nan), np.convolve(p, np.ones(k) / k, "valid")]
+    m5, m200, N, out = m(5), m(200), len(p), {}
+    for at in (5, 10, 15, 20, 30):
+        for how in ("5 days", "above 5-day average"):
+            v, yy = [], []
+            for i in np.where((r < at) & (p > m200) & (y >= first) & (y <= last))[0]:
+                a = i + 1
+                b = a + H - 1
+                if b >= N:
+                    continue
+                if how != "5 days":
+                    b = next((q for q in range(a + 1, b + 1) if p[q] > m5[q]), b)
+                v.append(p[b] / p[a] - 1); yy.append(i)
+            out[at, how] = (np.array(v), np.array(yy))
+    return out
+
+
+def fund_exit(B):
+    """bought at the next open, sold at the close of the first day above the 5-day average, at the latest on the 5th day"""
+    c, m5, o1 = B["D_c"], Q.mean(B["D_c"], 5), LEAD(B["D_o"], 1)
+    R, live = np.full(c.shape, np.nan, np.float32), np.isfinite(o1)
+    for i in range(1, H + 1):
+        ci, mi = LEAD(c, i), LEAD(m5, i)
+        z = live & np.isfinite(ci) & ((ci > mi) | (i == H)); R[z] = ci[z] / o1[z] - 1; live &= ~z
+    return R
+
+
+def model(data, work, m):
+    """step 1 of A: the forecasts of every year from 2018 on"""
+    B = base(data, work, m)
+    X, names, M, mk, n = facts(B)
+    print(m, len(names), "facts and", len(mk), "of the market", flush=True)
+    res = {"page": B["R"], "hold": hold(B)}
+    P = {f"{a}_{b}": np.full(B["D_c"].shape, np.nan, np.float32) for a in ("ridge", "trees") for b in res}
+    for y in range(CHOOSE[0], CONFIRM[1] + 1):
+        for b, R in res.items():
+            te, q = learn(B, X, M, n, R, y)
+            for a, v in q.items():
+                P[f"{a}_{b}"][te] = v
+        print(m, y, "learned", flush=True)
+    np.savez(work / f"model_{m}.npz", **P)
+
+
+def versions(B, P):
+    """all versions of A and C, as in the plan: name -> (the trades, their results before costs)"""
+    pool = (B["D_S"] | B["D_E"]) & (np.floor(B["sc"] + .5) >= 60)
+    day = lambda x: np.argsort(np.argsort(np.where(pool & np.isfinite(x), x, np.inf), 1), 1) / np.maximum(pool.sum(1, keepdims=True), 1)
+    res = {("page", 0): B["R"], ("hold", 0): hold(B), **{("page", q): bracket(B, q) for q in (.5, 1.)}, **{("hold", q): hold(B, q) for q in (.5, 1.)}}
+    out = {}
+    for b in ("page", "hold"):
+        F = {"ridge": P["ridge_" + b], "trees": P["trees_" + b]}
+        F["both"] = day(F["ridge"]) + day(F["trees"])
+        for a, f in F.items():
+            for k in (3, 5, 10):
+                z = top(f, pool, k)
+                for q in (0, .5, 1.):
+                    out[f"{a}, {b}, top {k}, " + ("next open" if not q else f"{q:g} day lower")] = (z, res[b, q])
+    return out, pool, res
+
+
+def test_a(data, work, m, show=6):
+    B, P = base(data, work, m), np.load(work / f"model_{m}.npz")
+    V, pool, res = versions(B, P)
+    yr = B["D_yr"]
+    w = lambda p: ((yr >= p[0]) & (yr <= p[1]))[:, None]
+    J = {k: judge(B, R, z & w(CHOOSE), B["cost"], B["D_S"], B["D_E"]) for k, (z, R) in V.items()}
+    rank = sorted((k for k in J if J[k]["n"] >= 200), key=lambda k: -J[k]["t"])
+    print(f"{m}: {len(J)} versions; the best on {CHOOSE[0]}-{CHOOSE[1]}:")
+    for k in rank[:show]:
+        print("  ", line(k, J[k]))
+    print("   every name with 60 or more      ", line("page", judge(B, res["page", 0], pool & w(CHOOSE), B["cost"], B["D_S"], B["D_E"])))
+    return B, V, rank[0], pool, res
+
+
+FUND_DIP = {"US": (15, "average"), "HK": (15, "5 days")}
+
+
+def test_b(data, work, m):
+    B = base(data, work, m)
+    at, how = FUND_DIP[m]
+    yr, E, no = B["D_yr"], B["D_E"], np.zeros(B["D_S"].shape, bool)
+    z = E & B["D_a200"] & (B["D_rsi2"] < at) & (yr >= 2015)[:, None]
+    R = fund_exit(B) if how == "average" else hold(B)
+    a = judge(B, R, z, B["cost"], no, E)
+    print(line(f"{m} funds, RSI(2) < {at}, {how}", a), "| PASSED" if passes(a) else "| not passed")
+    print("   by year:", {y: (n, round(100 * v, 2), round(100 * g)) for y, (n, v, g) in a["years"].items()})
+    return B, z, R
+
+
+def main():
+    a = argparse.ArgumentParser()
+    a.add_argument("--data", type=Path, required=True); a.add_argument("--work", type=Path, required=True)
+    a.add_argument("--market", default="US,HK"); a.add_argument("--step", default="model,choose")
+    a = a.parse_args()
+    for m in a.market.split(","):
+        if "model" in a.step:
+            model(a.data, a.work, m)
+        if "choose" in a.step:
+            test_a(a.data, a.work, m)
+        if "funds" in a.step:
+            test_b(a.data, a.work, m)
+
+
+if __name__ == "__main__":
+    main()
