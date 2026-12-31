@@ -699,7 +699,8 @@
   }
   const LEAN = { "2": J("Leans up", "More likely to rise"), "1": J("Slight lean up", "A little more likely to rise"), "0": J("No lean: about even", "About even: it can go either way"),
                  "-1": J("Slight lean down", "A little more likely to drop"), "-2": J("Leans down", "More likely to drop") };
-  const moveOf = (S, r, row) => move(S, r.is_etf, row.g, (row.f || {}).atrp, row.hard);      // the same from a row of quick_grades.json
+  // the same from a row of quick_grades.json. A share that becomes another thing within these days (a rights issue, a split) has no such number
+  const moveOf = (S, r, row) => (row.change ? null : move(S, r.is_etf, row.g, (row.f || {}).atrp, row.hard));
 
   // ------------------------------------------------------------------ the score, with costs (default or the reader's)
   // c: { moment, strength, news, safety (points), gross, se, usual ([average, standard error] with an ordinary week's odds, or null),

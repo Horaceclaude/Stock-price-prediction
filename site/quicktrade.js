@@ -300,8 +300,8 @@
   // the ex-dividend dates inside the trade, in both wordings: [Pro, Plain] sentences (none for most)
   function exBits(row, r) {
     const M = window.METRICS, c = esc(r.currency), out = [], X = row.ex, C = row.change;
-    if (C) out.push([`<b>New price scale ${C.ahead ? "from" : "since"} ${day(C.q.x)}</b>${C.q.u ? link(C.q.u) : ""}: ${C.ahead ? "the stop, the targets and the chances here hold only until the day before" : "the older prices are not corrected for it yet, so the levels here can't be used"}. The announcement names all days and terms.`,
-      `<b>${C.ahead ? "From" : "Since"} ${day(C.q.x)} one share is worth something else</b>${C.q.u ? link(C.q.u) : ""}: ${C.ahead ? "the stop, the targets and the chances here are good only until the day before" : "the older prices are not corrected for it yet, so don't use the prices here"}. The company's paper names all days and terms.`]);
+    if (C) out.push([`<b>New price scale ${C.ahead ? "from" : "since"} ${day(C.q.x)}</b>${C.q.u ? link(C.q.u) : ""}: ${C.ahead ? "a trade of up to 5 trading days would run across that day, so no stop, target or probability is shown, and every range and simulation on this page holds only until the day before" : "the older prices are not corrected for it yet, so no stop, target or probability is shown"}. The announcement names all days and terms.`,
+      `<b>${C.ahead ? "From" : "Since"} ${day(C.q.x)} one share is worth something else</b>${C.q.u ? link(C.q.u) : ""}: ${C.ahead ? "a trade of up to 5 trading days would run across that day, so we show no stop, no target and no chance. Every price range and simulation on this page is good only until the day before" : "the older prices are not corrected for it yet, so we show no stop, no target and no chance"}. The company's paper names all days and terms.`]);
     if (!X) return out;
     const amt = (q) => (isNum(q.a) ? `${/^HKD /.test(q.raw || "HKD ") ? "" : "about "}${c} ${+q.a.toFixed(3)}` : ""), src = (q) => (q.u ? link(q.u) : "");
     for (const q of X.next) {
@@ -425,6 +425,15 @@
       <tr class="qt-sum"><td><b>${L("Total score", "All parts together")}</b></td><td class="num" style="white-space:nowrap"><b>${g.raw} ${L("of 100", "of 100")}</b></td><td class="muted">${sum} = ${p2(g.sum)}. ${L(`Maximum: ${most} = 100`, `The most possible is ${most} = 100`)}</td></tr>
       ${g.cap ? `<tr><td><b>${L("After the cap", "After the limit")}</b></td><td class="num"><b>${g.score} ${L("of 100", "of 100")}</b></td><td class="muted">${g.cap === 49 ? L("limit 49: see the reason above", "held at 49: see the reason above") : g.cap === 59 ? L("limit 59: a lasting cause or an open danger in the news", "held at 59: bad news that will probably last, or an open danger") : L("limit 69: a Buy condition is missing", "held at 69: something needed for a Buy is missing")}</td></tr>` : ""}
       </tbody></table></div>`;
+
+    // a share that becomes another thing within these days: the levels and chances would be measured on a scale that is gone by then
+    if (row.change) return `<div class="card qt"><h2>⚡ ${L("Quick-trade check: up to 5 trading days", "Quick-trade check: a good moment to buy it for up to a week (5 trading days)?")}</h2>
+      <p><span class="pill ${pill}" style="font-size:13px">${esc(g.label)}</span> <b style="font-size:18px">${g.score}/100</b> <span class="small">${headline(g, S, r.market, row)}</span></p>
+      <p class="notice small warn-t" id="qt-below" hidden></p>
+      <div id="nx-box"></div>
+      ${exBits(row, r).map(([a, b]) => `<p class="notice small">${L(a, b)}</p>`).join("")}
+      <div class="grid g4 qt-tiles">${tile(tr0 ? L("Last trade", "Price now") : L("Last close", "Last closing price"), P(p.close), tr0 ? `${day(row.d)}, ${tr0} ${zone}` : day(row.d))}</div>
+      ${LS.boxHTML(r, row, (x) => M.price(r, x))}</div>`;
 
     // 1 moment
     const lift = row.lift && { break: [`Breakout on ${num(f.vr, 1)} times the average volume: at least ${p1(row.lift[1])} points`, `A breakout with ${num(f.vr, 1)} times its usual trading earns at least ${p1(row.lift[1])} points`],
@@ -634,13 +643,15 @@
         if (ans) ans.innerHTML = rs[0] ? L(`${hd} — ${esc(rs[0])}`, `${hd} — ${esc(rs[1])}`) : hd;
         const why = rowEl.querySelector(".muted"), p = g.plan, od = row.od, v = (x) => esc(QG.show(r, x)), up = [p.t1, p.target].map((x) => pct(x / p.entry - 1, 1, true)), link = `<a href="#qt-card">${L("Quick-trade check", "Quick-trade check")}</a>`;
         const [ka, kb] = L.split(QG.SETUP[row.kind] || QG.SETUP.none).map(esc), uv = QG.moveOf(past(r.market), r, row);
-        if (why) why.innerHTML = L(`Set-up: ${ka}. Target range ${v(p.t1)}–${v(p.target)} (${up[0]} to ${up[1]}) within 5 trading days, reached before the stop with a probability of ${pct(od.p1, 0)} / ${pct(od.pt, 0)}; stop-loss ${v(p.stop)} (${pct(p.stop / p.entry - 1, 1, true)}).${uv ? ` P(higher after 5 trading days): ${ofHundred(uv.up)}%.` : ""} Details: ${link}.`,
+        if (why && row.change) why.innerHTML = `${L.dual(exBits(row, r)[0])} ${L("Details", "Details")}: ${link}.`;
+        else if (why) why.innerHTML = L(`Set-up: ${ka}. Target range ${v(p.t1)}–${v(p.target)} (${up[0]} to ${up[1]}) within 5 trading days, reached before the stop with a probability of ${pct(od.p1, 0)} / ${pct(od.pt, 0)}; stop-loss ${v(p.stop)} (${pct(p.stop / p.entry - 1, 1, true)}).${uv ? ` P(higher after 5 trading days): ${ofHundred(uv.up)}%.` : ""} Details: ${link}.`,
           `What is happening now: ${kb}. It could rise to ${v(p.t1)}–${v(p.target)} (${up[0]} to ${up[1]}) within 5 trading days; the chance of getting there before the stop is ${pct(od.p1, 0)} for the lower price and ${pct(od.pt, 0)} for the higher one. Sell at ${v(p.stop)} (${pct(p.stop / p.entry - 1, 1, true)}) to limit the loss.${uv ? ` Out of 100 past ones with such a score, about ${ofHundred(uv.up)} ended higher after a week.` : ""} Details: ${link}.`);
       }
       };
       HEAD = { id: r.id, fill, g }; fill();
       document.dispatchEvent(new CustomEvent("qt:score", { detail: { id: r.id } }));      // for the cards that show this score too
       const box = el.querySelector(".qt-size");
+      if (!box) return true;                                      // no trade to size: the share moves to another price scale
       const bindAcc = () => box.querySelectorAll("[data-qa]").forEach((i) => { i.onchange = () => {
         // a value outside the limits stays in its box, with a message; the sum goes on with the value before it
         const a = account(r), k = i.dataset.qa, F = window.SIMPLE.field;

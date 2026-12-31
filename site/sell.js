@@ -239,7 +239,11 @@
       // the quick-trade check has chances for almost the same prices, measured in another way
       const other = q1 && c.H <= 5 && (stop || take) ? L.p("<b>Not the same as the probabilities of the Quick-trade check:</b> that check counts how often past trades after similar moments reached the target before the stop. Here each level is taken by itself, touched at any time, on this card's own paths for this stock.",
         "<b>Why the quick-trade check shows other chances:</b> it counts how often past trades after similar moments got to the target price before the stop price. Here each price is looked at on its own, in the possible futures that this card plays out for this stock.", "small muted") : "";
-      ans.innerHTML = `<p>${head} ${rate}</p>${stop || take ? `<p>${stop}${trail} ${take}</p>` : ""}${other}<p class="small muted">${L("Not an instruction to sell: the decision is yours.", "This is not an order to sell: you decide.")}${how}</p>`;
+      // a rights issue, a split or the like: from that day none of these prices can be compared with the ones here
+      const C = ((window.LIVESCORE && window.LIVESCORE.row(r.id)) || {}).change, d1 = C ? L.date(C.q.x, { weekday: 1 }) : "";
+      const scale = !C ? "" : C.ahead ? L.p(`<b>New price scale from ${d1}</b> (rights issue, split or similar): the stop, the take-profit and every probability on this card hold only until the day before.`, `<b>Careful: from ${d1} one share is worth something else</b> (new shares, a split or similar). The stop, the take-profit price and every chance on this card are good only until the day before.`, "notice")
+        : L.p(`<b>New price scale since ${d1}</b> (rights issue, split or similar): the older prices are not corrected for it yet, so the levels and probabilities on this card can't be used.`, `<b>Careful: since ${d1} one share is worth something else</b> (new shares, a split or similar). The older prices are not corrected for it yet, so don't use the prices and chances on this card.`, "notice");
+      ans.innerHTML = `${scale}<p>${head} ${rate}</p>${stop || take ? `<p>${stop}${trail} ${take}</p>` : ""}${other}<p class="small muted">${L("Not an instruction to sell: the decision is yours.", "This is not an order to sell: you decide.")}${how}</p>`;
     }
 
     function draw() {

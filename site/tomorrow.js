@@ -82,7 +82,7 @@
      `from`, target: the day, kind: what it rests on, move and seen: the moves behind it (natural logarithms), off: a dividend } or { none: why there is none } */
   function forecast(D, id, quotes, us, now) {
     const r = D && D.rows[id];
-    if (!r) return { none: "data" };
+    if (!r) return { none: D && D.check && D.check.wrong.includes(id) ? "check" : "data" };      // scripts/check_tomorrow.py found a wrong number
     const m = D.market, P = phase(m, D.day, now), q = quote(quotes && quotes[id], m), fund = r.g === 1, S = D.stats[m][["stocks", "funds", "both"][r.g]] || D.stats[m].stocks;
     if (r.c && r.c[0] <= P.target) return { none: "change", target: P.target, day: r.c[0] };         // another scale from that day on: a rights issue, a split
     if (r.old > OLD_DAYS) return { none: "old", target: P.target };

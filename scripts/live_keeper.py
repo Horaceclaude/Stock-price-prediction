@@ -633,6 +633,9 @@ def keep_forecasts(data: Path, out: Path, now: datetime) -> None:
     try:
         r = subprocess.run(["node", str(Path(__file__).with_name("tomorrow.js")), "last", str(data), str(out), str(int(now.timestamp()))], capture_output=True, text=True, timeout=60)
         print((r.stdout.strip() or r.stderr[-300:]) if r.returncode == 0 else f"forecasts not kept: {r.stderr[-300:]}", flush=True)
+        if r.returncode == 0:                                       # and a second time, by a program of its own: a wrong one is not kept
+            r = subprocess.run([sys.executable, str(Path(__file__).with_name("check_tomorrow.py")), str(data), str(out), str(int(now.timestamp()))], capture_output=True, text=True, timeout=60)
+            print((r.stdout.strip() if r.returncode == 0 else f"forecasts not checked: {r.stderr[-300:]}")[-1500:], flush=True)
     except (OSError, subprocess.SubprocessError) as exc:
         print("forecasts not kept:", exc, flush=True)
 

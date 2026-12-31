@@ -434,9 +434,9 @@ What it rests on:
 - **United States, before the opening and after the close:** the part of the move in these hours that was still there at the next close in the past. If nobody has traded the name yet: SPY's
   move times its beta, partly. With no price at all: the last close plus the average drift of a day.
 - **While the market is open:** the price now; the range is wider, because the rest of the day comes on top.
-- A dividend that a buyer no longer gets that day is taken off. Across a rights issue, a split or a similar day there is no forecast.
+- A dividend that a buyer no longer gets that day is taken off. Across a rights issue, a split or a similar day there is no forecast, and none from a trade more than 5 trading days old.
 
-The test: every day from 2016 to 2026, each forecast made with earlier data only, names of today (delisted companies are missing). "Miss" is the average distance from the real close.
+The test: every day from 2016 to 2026, each predicted price made with earlier data only, names of today (delisted companies are missing). "Miss" is the average distance from the real close.
 
 | Group | Forecasts | Right about up or down | Miss | Miss of "no change" | Right from the opening to the close |
 |---|---|---|---|---|---|
@@ -447,32 +447,40 @@ The test: every day from 2016 to 2026, each forecast made with earlier data only
 | Hong Kong stocks with a US share | 23,544 | 72.5% | 1.432% | 1.850% | 57.5% |
 
 US names with a price in the last 90 minutes before the opening (2026, not used for fitting): stocks 64.3% right, the miss 13% smaller than for "no change" (228,997 cases); funds 72.1% and 26%
-(40,310). After the close it is close to nothing: 51.6% and 51.9%. The 80% range held 77% to 83% of the closes in each year.
+(40,310). After the close it is close to nothing: 51.6% and 51.9%. The 80% range held 77% to 83% of the closes in each year; its width was set on these same years, so that is no independent test
+(except US names before the opening: 2026 was kept apart there).
 
 How to read it: from the last close alone the US direction is a coin flip, and the range is the useful part. Where the forecast is better, most of the move is already in the opening price (last
 column), so it can't be bought at the old price. The page says this, too, and shows a live record: each forecast is saved before the opening and compared with the real close, right or wrong.
 
 ## Two programs, one answer (December 31, 2026)
 
-Fiserv was a Buy while a wrong number stood behind it (debt of $1.2 billion instead of $29.0 billion in the 1-year score). So every number of the quick-trade score is now worked out twice:
+Two things were wrong with Fiserv in December 2026: its Buy rested on a year-end rule whose proof was too weak (changed on December 30), and its 1-year score counted $1.2 billion of debt instead of
+$29.0 billion. The debt didn't cause the Buy, but nobody would have noticed it. So every number of the quick-trade score and of the predicted price is now worked out twice:
 
 - `scripts/check_quick.py` is a second program, written apart from the first, in another language (Python instead of JavaScript). At every full update and in every round of live scores it works out
   about 58 numbers per name again: moving averages, RSI, ATR, support, targets, stop, chances, average result, the five parts, limits, score and label.
 - A name with a number that doesn't agree loses its score, and its page says that the check refused it. If more than 2% of a market fail, the program itself must be wrong: the market's new scores are held back.
+- `scripts/check_tomorrow.py` does the same for the predicted next close, in Python instead of JavaScript: about 14,800 numbers behind the 1,145 forecasts at every update (last trade, drift, weights, beta,
+  dividend days, new price scales), and in the live job the forecasts themselves before they are kept for the record. The width of the range and the drift come from the nightly model and are only compared
+  with its files. A name with a wrong number gets no forecast, and the page says why.
 - `scripts/second_prices.py` reads the closing prices of a second source (Tencent) at every full update. A close that differs, a jump like an unnoted split, a price outside its day's range or a
   history that is corrected only in part counts as wrong, too.
 - The first run compared 65,265 numbers of all 1,145 names: "how sure" was up to 0.5 percentage points off in 101 US names and some in Hong Kong, because of rounding. That is repaired; there are no differences left.
   1,136 closes were the same in both sources (largest gap 0.001%); 9 Hong Kong names had no trade that day.
 
-What it found in the data, both of the Fiserv kind (right formula, wrong input):
+What it found in the data (right formula, wrong input):
 
 - **A rights issue or a gift of shares corrected only in part.** From that day a buyer no longer gets the new shares, so the price starts lower and all older prices must be lowered by the same factor. The
   price source did this for the last 4 to 6 days only: China Resources Land (December 30, 2026, factor 0.9755; its 1-year high was shown as 38.43, right is 37.49), Yuexiu Property (December 3, 0.9727) and
   Great Eagle (March 12, 0.9978, and October 21, 2025). The factor now comes from the exchange's own daily file, else from the announced terms, else from the source's own corrected days (`engine/data/prices.py`, `mend_older_days`).
-- **A rights issue ahead.** New World Development sells 11 new shares for each one held at HK$0.90; from January 8, 2027 the price should start near HK$1.04 instead of HK$2.53, and nobody loses anything by that alone. The announcements
-  are read (`engine/data/filings.py`, `hk_changes`); a trade that would run across such a day can't score above 49, and there is no forecast across it. No value per share is shown until the new shares are in the share count.
+- **A rights issue ahead.** New World Development plans to sell 11 new shares for each one held at HK$0.90. If its owners approve that on January 6, 2027, the price should start near HK$1.04 instead of HK$2.53 on January 8;
+  that alone is no loss for those who take part or sell their rights. The announcements are read (`engine/data/filings.py`, `hk_changes`); a trade that would run across such a day can't score above 49, no stop, target or
+  chance is shown for it, and there is no forecast across that day. No value per share is shown until the new shares are in the share count.
 
-What this can't find: an error in the company's own report, a wrong number that both price sources share, and a US split before the day it happens. It proves that the numbers are worked out right, not that a price will rise.
+- **Prices without trades.** 7 Hong Kong names (0247, 0853, 2252, 4333, 4335, 4336, 9638) have a price for every day, but nobody has traded them for 9 trading days or longer. The last real trade counts now: no forecast after 5 days without one.
+
+What this can't find: a wrong number in a company's report, such as its debt (a separate rule in `engine/data/fundamentals.py` says "unknown" when the interest paid doesn't fit the debt found), a wrong number that both price sources share, and a US split before the day it happens. It proves that the numbers are worked out right, not that a price will rise.
 
 ## Longer trades in Hong Kong: tested on December 28, 2026, not added
 

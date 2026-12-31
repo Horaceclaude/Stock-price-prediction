@@ -7,7 +7,7 @@
 //                                                        the closing prices, and writes <data>/tomorrow/record.json and last.json
 //
 // One file per market: { market, day: its last day with closing prices, funds, last: the index fund's last daily move (Hong Kong), stats, rows }.
-// A row: p the last close, d its day if older, old: trading days since, e the drift of a day, s the spread of a day, q the 80% range (both
+// A row: p the last close, d the day of its last trade if older, old: trading days since, e the drift of a day, s the spread of a day, q the 80% range (both
 // from the short-term model, natural logarithms), g 0 stock, 1 fund, 2 listed in both cities, b beta against SPY (US), w weights of the New
 // York session (Hong Kong; tests/test_tomorrow.py compares them with scripts/research/tomorrow.py), o its US share, l its own last move,
 // f: 1 when results are due within that day, x: [[day, dividend], ...] when it goes ex-dividend on one of the next two trading days,
@@ -113,9 +113,12 @@ function build(dir, only) {
       const P = prices(it.id), r = read(`stocks/${it.id.replace(":", "_")}.json`), h = r && (((r.short_term || {}).horizons || {})["1"]), q = h && h.price_quantiles;
       if (!P || !P.d || !P.d.t.length || !h || !(h.sigma > 0) || !q || !(r.price > 0) || !(q["0.1"] > 0)) continue;
       const d = P.d, k = d.t.length - 1, p = d.c[k], fund = it.t === "ETF", row = { p: sig(p, 9), e: sig(h.expected_gross), s: sig(h.sigma), q: [sig(ln(q["0.1"] / r.price)), sig(ln(q["0.9"] / r.price))], g: fund ? 1 : 0 };
-      const old = T.daysBetween(iso(d.t[k]), date, m);
+      // days without a trade can carry a price, too: the last real trade counts (an unknown volume is taken for one)
+      let l = k;
+      while (l >= 0 && d.v && isNum(d.v[l]) && d.v[l] <= 0) l--;
+      const seen = l < 0 ? "1970-01-01" : iso(d.t[l]), old = T.daysBetween(seen, date, m);
       if (h.includes_results) row.f = 1;
-      if (old) { row.d = iso(d.t[k]); row.old = old; }
+      if (old) { row.d = seen; row.old = old; }
       const own = next(P, table(P), days), y = own.slice(from, to);
       if (m === "US") {
         let a = 0, b = 0;

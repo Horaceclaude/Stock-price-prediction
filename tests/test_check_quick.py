@@ -126,6 +126,12 @@ def test_a_day_on_which_a_share_becomes_another_thing(shop):
     for t in ahead["hard"] + since["hard"]:
         pro, plain = t.split("\u2063")
         assert not any(one_sided(pro, plain)), t
+    # and the pages show no target, stop or chance for them: the card, the list, the brief; the card for selling says until when it holds
+    out = subprocess.run([NODE, "-e", f"""const Q = require({json.dumps(str(ROOT / "site/quickgrade.js"))}), G = JSON.parse(require("fs").readFileSync({json.dumps(str(shop / "quick_grades.json"))})), S = G.history.markets.HK;
+      console.log(JSON.stringify(["HK:0010", "HK:0011", "HK:0012"].map((i) => {{ const r = {{ ...G.rows[i], hard: [] }}; return !!Q.moveOf(S, {{ is_etf: false }}, r); }})));"""], capture_output=True, text=True, timeout=60)
+    assert json.loads(out.stdout or "null") == [False, False, True], out.stderr[-500:]
+    src = {f: (ROOT / "site" / f"{f}.js").read_text() for f in ("quicktrade", "quick", "brief", "sell", "livescore")}
+    assert "if (row.change) return `<div" in src["quicktrade"] and "g.change ? `<td" in src["quick"] and "!row.change && window.QTUI" in src["brief"] and ".change, d1" in src["sell"] and "if (g.change) return" in src["livescore"]
 
 
 def test_half_corrected_prices_are_found():
@@ -225,7 +231,7 @@ def test_the_owner_hears_about_it():
 def test_the_jobs_run_the_check():
     sh, night, keeper = ((ROOT / p).read_text() for p in ("scripts/score_and_news.sh", ".github/workflows/nightly_build.yml", "scripts/live_keeper.py"))
     assert sh.index("quick_grades.js\"") < sh.index("check_quick.py\"") < sh.index("tomorrow.js\"")
-    assert night.index("second_prices.py build/data") < night.index("score_and_news.sh build/data") and "scripts/check_quick.py scripts/second_prices.py" in night
+    assert night.index("second_prices.py build/data") < night.index("score_and_news.sh build/data") and "scripts/check_quick.py scripts/check_tomorrow.py scripts/second_prices.py" in night
     assert "scripts/check_quick.py" in (ROOT / ".github" / "workflows" / "site.yml").read_text() and "/site_data/quick_grades.json" in keeper
     body = keeper[keeper.index("def score("):keeper.index("def hand_over(")]
     assert body.index("live_grades.js") < body.index("check_scores(") < body.index('"why": "check"')

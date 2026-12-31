@@ -213,6 +213,7 @@ ul.why li { margin: 3px 0; }
 
 .qtable td.num { white-space: nowrap; }
 .slist tr:not(.open) .t-close, .slist tr.open .t-open { display: none; } .sr-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.slist .why-none { white-space: normal; min-width: 110px; } .slist .s-px > div { white-space: normal; min-width: 96px; }
 @media (min-width: 641px) { .slist .s-mo, .slist .s-ph { display: none; } }
 .views { margin: 0 0 12px; } .tabs button { font-family: inherit; }
 .lead { margin: 0 0 12px; max-width: 70ch; } .stand { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 12px 0; } .warn-t { color: var(--warn-text); font-weight: 600; white-space: normal; }

@@ -33,6 +33,7 @@
   const NONE = {
     file: ["not available: the file could not be loaded", "not available right now: its file could not be loaded"],
     data: ["not available: too short a price history", "not available: it has too few past prices"],
+    check: ["not shown: a second, separate calculation did not match", "not shown: a second program worked it out again and got something else"],
     change: ["not available: from that day the share is on another price scale (rights issue, split or similar)", "not available: from that day one share is worth something else (new shares, a split or similar)"],
     old: ["not available: no trade in the last 5 trading days", "not available: nobody traded it in the last 5 trading days"],
     behind: ["not available: the last closing prices are missing", "not available: the last closing prices are missing"],
@@ -46,7 +47,7 @@
   // the cell of the list. r: a row of the list (market m, type t), g: its scores
   function cell(r, g) {
     const f = of(r.id, r.m, g), w = { market: r.m, is_etf: r.t === "ETF" };
-    if (f.none) return `<span class="muted">–</span><div class="small muted">${L(...NONE[f.none])}</div>`;
+    if (f.none) return `<span class="muted">–</span><div class="small muted why-none">${L(...NONE[f.none])}</div>`;
     return `<b>${est(w, f.price)}</b> <span class="small ${tone(f.up)}">${P(change(w, f), 1, true)}</span><div class="small muted nw">${f.live ? "vs now" : "vs close"} ${show(w, f.from)}</div><div class="small muted nw">${est(w, f.lo)} – ${est(w, f.hi)}</div>
       <div class="small muted nw">${L(`P(up) ${hundred(f.up)}%`, `up: ${hundred(f.up)} in 100`)}</div><div class="small muted nw">${day(f.target)}</div>`;
   }
@@ -82,8 +83,8 @@
     const al = us && f.kind === "market" ? ((f.session === "pre" && E.late.alone) || null) : null;
     if (al) out.push([`<b>Without a trade of its own</b>, as now, the market's move alone gave the right direction in ${P(al.right, 1)} of ${n(al.n)} cases since ${+al.since}, with an average miss only ${P(1 - al.error, 1)} smaller than for “no change”.`,
       `<b>As long as nobody has traded it yet</b>, as now, the whole market's move alone was right about up or down ${P(al.right, 1)} of the time (${n(al.n)} cases since ${+al.since}), and the forecast was off by only ${P(1 - al.error, 1)} less than saying “no change”.`]);
-    out.push([`<b>The 80% range</b> held between ${P(Math.min(...ys), 0)} and ${P(Math.max(...ys), 0)} of the closes in each year of the test: about 2 of 10 closes fall outside, and large news moves far outside.`,
-      `<b>The range for 8 out of 10</b> held between ${P(Math.min(...ys), 0)} and ${P(Math.max(...ys), 0)} of the closing prices in each year of the test. About 2 out of 10 end outside, and after big news far outside.`]);
+    out.push([`<b>The 80% range</b> held between ${P(Math.min(...ys), 0)} and ${P(Math.max(...ys), 0)} of the closes in each year of the test (its width was set on these same years, so this is not an independent test): about 2 of 10 closes fall outside, and large news moves far outside.`,
+      `<b>The range for 8 out of 10</b> held between ${P(Math.min(...ys), 0)} and ${P(Math.max(...ys), 0)} of the closing prices in each year of the test. We set its width on these same years, so that is no fully fair test. About 2 out of 10 end outside, and after big news far outside.`]);
     const R = rec && rec[r.market];
     out.push(R && R.n ? [`<b>Live record</b> since ${day(R.since)}: ${R.days} trading day${R.days === 1 ? "" : "s"}, ${n(R.n)} forecasts of all ${us ? "US" : "Hong Kong"} names, right direction in ${P(R.right, 1)}, ${P(R.inside, 1)} inside the range, average miss ${P(R.miss, 2)} (“no change”: ${P(R.miss0, 2)}).${R.days < 20 ? " Fewer than 20 days: too few to judge." : ""}`,
       `<b>Real results</b> since ${day(R.since)}: ${R.days} trading day${R.days === 1 ? "" : "s"}, ${n(R.n)} forecasts of all ${us ? "US" : "Hong Kong"} names. Up or down was right ${P(R.right, 1)} of the time, ${P(R.inside, 1)} ended inside the range, and they were off by ${P(R.miss, 2)} on average (saying “no change”: ${P(R.miss0, 2)}).${R.days < 20 ? " Fewer than 20 days: too few to judge." : ""}`]

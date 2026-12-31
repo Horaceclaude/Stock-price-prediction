@@ -13,5 +13,6 @@ fi
 node "$(dirname "$0")/quick_grades.js" "$data" "$tmp" || echo "quick-trade scores failed (the site works without them)"
 python3 "$(dirname "$0")/check_quick.py" "$data" || echo "the second calculation of the scores did not run: the pages say so"
 node "$(dirname "$0")/tomorrow.js" build "$data" || echo "the predicted next closing prices failed (the site works without them)"
+python3 "$(dirname "$0")/check_tomorrow.py" "$data" || echo "the second calculation of the predicted prices did not run"
 python3 "$(dirname "$0")/search_names.py" "$data" || echo "other names for the search failed (it still knows codes and official names)"
 rm -rf "$tmp"

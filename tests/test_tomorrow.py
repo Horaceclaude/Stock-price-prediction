@@ -8,6 +8,7 @@ import importlib.util
 import json
 import math
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -349,3 +350,91 @@ def test_the_jobs_carry_the_new_files():
     for part in ("stock", "quick"):
         line = next(x for x in app.splitlines() if x.strip().startswith(part + ": ["))
         assert line.index('"quickgrade.js"') < line.index('"tomorrow.js"') < line.index('"nextclose.js"') < line.index('"quicktrade.js"')
+
+
+# ---------------------------------------------------------------------- worked out a second time
+def second():
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import check_tomorrow
+    return check_tomorrow
+
+
+def test_the_last_real_trade_counts_not_a_price_without_volume(site, tmp_path):
+    """MicroPort (0853), December 31, 2026: no trade since August 31, but a price for every day since. A forecast from such a price is worth nothing."""
+    d = tmp_path / "data"
+    shutil.copytree(site, d)
+    f = d / "prices" / "HK_0001.json"
+    P = json.loads(f.read_text())
+    P["d"]["v"][-9:] = [0] * 9
+    f.write_text(json.dumps(P))
+    subprocess.run([NODE, str(ROOT / "scripts" / "tomorrow.js"), "build", str(d)], check=True, capture_output=True, timeout=60)
+    D = json.loads((d / "tomorrow" / "HK.json").read_text())
+    assert D["rows"]["HK:0001"]["old"] == 9 and num(D["rows"]["HK:0001"]["d"]) == P["d"]["t"][-10] and "old" not in D["rows"]["HK:9618"]
+    r = js(f"const T = require({LIB}), D = {json.dumps(D)}; console.log(JSON.stringify(['HK:0001', 'HK:9618'].map((i) => T.forecast(D, i, {{}}, {{}}, {ms('2026-12-31T12:00:00Z')}).none || 'yes')))")
+    assert r == ["old", "yes"] and not any(q["wrong"] for q in second().behind(d).values())
+    P["d"]["v"][-9:] = [None] * 9                                # an unknown volume is no proof that nobody traded
+    f.write_text(json.dumps(P))
+    subprocess.run([NODE, str(ROOT / "scripts" / "tomorrow.js"), "build", str(d)], check=True, capture_output=True, timeout=60)
+    assert "old" not in json.loads((d / "tomorrow" / "HK.json").read_text())["rows"]["HK:0001"]
+
+
+@pytest.mark.parametrize("m, i, key, change", [("HK", "HK:9618", "w", lambda v: v[:2] + [v[2] + .002] + v[3:]), ("HK", "HK:0001", "p", lambda v: v * 1.001), ("US", "US:JD", "b", lambda v: v + .01),
+                                               ("US", "US:JD", "q", lambda v: [v[0] * 1.02, v[1]]), ("HK", "HK:0001", "x", lambda v: [[v[0][0], v[0][1] * 2]]), ("HK", "HK:0002", "c", lambda v: None),
+                                               ("HK", "HK:9618", "l", lambda v: v + .0001), ("US", "US:FXI", "e", lambda v: -v), ("HK", "HK:0001", "g", lambda v: 1)])
+def test_a_wrong_number_behind_a_forecast_is_found_and_its_forecast_not_shown(site, tmp_path, m, i, key, change):
+    d = tmp_path / "data"
+    shutil.copytree(site, d)
+    assert not any(q["wrong"] for q in second().behind(d).values())
+    f = d / "tomorrow" / f"{m}.json"
+    D = json.loads(f.read_text())
+    D["rows"][i][key] = change(D["rows"][i][key])
+    f.write_text(json.dumps(D))
+    assert set(second().behind(d)[m]["wrong"]) == {i}
+    second().MOST_WRONG = .5                                     # this small site has only a few names
+    try:
+        second().sys.argv = ["check_tomorrow.py", str(d)]
+        assert second().main() == 0
+    finally:
+        second().MOST_WRONG = .02
+    D = json.loads(f.read_text())
+    assert i not in D["rows"] and D["check"]["wrong"] == [i]
+    assert js(f"const T = require({LIB}); console.log(JSON.stringify(T.forecast({json.dumps(D)}, '{i}', {{}}, {{}}, {ms('2026-12-31T12:00:00Z')})))") == {"none": "check"}
+
+
+@pytest.mark.parametrize("now", ["2026-12-31T11:00:00Z", "2026-12-31T14:10:00Z", "2026-12-31T19:00:00Z", "2027-01-02T12:00:00Z"])
+def test_the_kept_forecasts_are_worked_out_a_second_time(site, tmp_path, now):
+    """before the opening in New York, with prices outside trading hours for some names, during its session and at the weekend"""
+    live, t = tmp_path / "live", sec(now)
+    D = {m: json.loads((site / "tomorrow" / f"{m}.json").read_text()) for m in ("US", "HK")}
+    rng = np.random.default_rng(t)
+    how = "pre" if t < sec("2026-12-31T14:30:00Z") else "regular" if t < sec("2026-12-31T21:00:00Z") else "post"
+    at = min(t, sec("2027-01-01T00:55:00Z")) - 60
+    q = {}
+    for i in ("US:SPY", "US:FXI", "US:KWEB", "US:JD"):
+        p = D["US"]["rows"][i]["p"]
+        o, c = p * math.exp(rng.normal(0, .02)), p * math.exp(rng.normal(0, .05))
+        q[i] = [round(c, 4), p, at, None if how == "pre" else round(c * 1.001, 4), how, None if how == "pre" else round(o, 4)]
+    if how == "pre":
+        del q["US:JD"]                                           # nobody trades it yet: the market's move counts
+    for m in ("US", "HK"):
+        (live / m).mkdir(parents=True)
+        (live / m / "quotes.json").write_text(json.dumps({"q": q if m == "US" else {}}))
+    subprocess.run([NODE, str(ROOT / "scripts" / "tomorrow.js"), "last", str(site), str(live), str(t)], check=True, capture_output=True, timeout=60)
+    first = {m: json.loads((live / m / "forecast.json").read_text()) for m in ("US", "HK") if (live / m / "forecast.json").exists()}
+    assert "HK" in first and ("US" in first) == (how == "pre")
+    seen = second().kept(site, live, t)
+    assert set(seen) == set(first) and all(q["names"] == len(first[m]["rows"]) and not q["wrong"] for m, q in seen.items()), seen
+    first["HK"]["rows"]["HK:9618"][1] *= 1.0005                  # a wrong one is taken out of the record, the others stay
+    (live / "HK" / "forecast.json").write_text(json.dumps(first["HK"]))
+    assert set(second().kept(site, live, t)["HK"]["wrong"]) == {"HK:9618"}
+    assert set(json.loads((live / "HK" / "forecast.json").read_text())["rows"]) == set(first["HK"]["rows"]) - {"HK:9618"}
+
+
+def test_the_second_calculation_runs_in_every_job():
+    assert 'check_tomorrow.py" "$data"' in (ROOT / "scripts" / "score_and_news.sh").read_text() and "check_tomorrow.py" in (ROOT / "scripts" / "live_keeper.py").read_text()
+    for f in ("site", "nightly_build"):
+        assert "scripts/check_tomorrow.py" in (ROOT / ".github" / "workflows" / f"{f}.yml").read_text()
+    assert "check_tomorrow" in (ROOT / ".github" / "workflows" / "tests.yml").read_text()
+    src = (ROOT / "scripts" / "check_tomorrow.py").read_text()
+    assert "import numpy" not in src and "import pandas" not in src
