@@ -8,7 +8,7 @@ on:
         required: true
         default: "MA XOM AVGO ITW VRSN TD"
       what:
-        description: "Checks to run: sec, news, prices, sources, backup, feedtest, collector (space-separated)"
+        description: "Checks to run: sec, news, prices, sources, backup, feedtest, collector, extended (space-separated)"
         required: false
         default: "sec news"
       symbols:
@@ -91,3 +91,18 @@ jobs:
           git fetch -q --depth 1 origin data
           git archive FETCH_HEAD site_data/index.json site_data/experts.json | tar -x -C /tmp
           python scripts/diagnose_collector.py /tmp/site_data "${{ github.event.inputs.symbols || '300' }}"
+  extended:
+    # research behind site/tomorrow.js: how much of a US move before the opening or after the close is left at the next close
+    if: contains(github.event.inputs.what || '', 'extended')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: |
+          git fetch -q --depth 1 origin data
+          git archive FETCH_HEAD site_data/index.json | tar -x -C /tmp
+          python scripts/research/extended.py --site /tmp/site_data
