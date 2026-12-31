@@ -247,7 +247,8 @@ Costs: 0.10% a round trip for the old years, the stock's own (0.05% on average) 
 - **It passed just barely:** the t of the old years is 3.0, the bar was 3. The average Buy lost money in 2008, 2018 and 2022, and the Buys of one day mostly rise and fall together.
 - **The old years are strong evidence, not a perfect proof.** The stock prices of 2000-2012 had not been looked at, but one part of the rule was not blind to those years: the sale at the first close above the 5-day
   average was picked on the prices of indexes from 1970 to 2014 (idea B). The lead over the average stock (+0.18%, t 3.9) is the fairer number here, because that stock is sold in the same way.
-- **2018-2026 alone doesn't pass the same bar:** the average Buy lost money in 2 of those 9 years, and only one is allowed.
+- **2018-2026 alone doesn't pass the same bar:** the average Buy lost money in 2 of those 9 years (one is allowed), the results varied too much from year to year (t 1.1 with
+  each year as one case, 2 required), and the t by days is 2.99, just under 3.
 - **The line went from 70 to 65 points.** The plan said that the 70 points are not lowered. That names with 65 points did better was seen in 2018-2026; it was written down before the years 2000-2012 were looked at, and
   the bar was not changed. Since more than 100 versions of all ideas were tried on the newer years, only the old years count as proof.
 - **Old years are not today.** They have no filings, no model ranks and few results dates; what is unknown takes no points there. Only companies that are still listed today are in the prices, which flatters all results.
