@@ -76,7 +76,7 @@ def test_both_programs_agree_at_the_close(shop):
 
 
 @pytest.mark.parametrize("where,change", [(("plan", "s"), .995), (("plan", "t1"), 1.01), (("plan", "e"), 1.01), (("plan", "rr"), 1.05), (("f", "atr"), 1.01), (("f", "r5"), 1.1), (("f", "s200"), 1.001), (("f", "rs"), .9),
-                                          (("od", "p1"), 1.01), (("od", "up"), 1.2), (("ev", "g"), 1.05), (("ev", "conf"), 1.02), (("ev", "win"), 1.01), (("cost", "rt"), 1.1), (("pts", "moment"), 1.02), (("raw",), 1.05), (("g",), 1.05), (("lp",), 1.2)])
+                                          (("od", "p1"), 1.01), (("od", "up"), 1.2), (("ev", "g"), 1.05), (("ev", "conf"), 1.02), (("ev", "win"), 1.01), (("cost", "rt"), 1.1), (("pts", "moment"), 1.02), (("mv", 0), 1.01), (("mv", 1), 1.01), (("mv", 2), 1.03), (("mv", 3), 1.03), (("f", "sd"), 2), (("raw",), 1.05), (("g",), 1.05), (("lp",), 1.2)])
 def test_every_wrong_number_is_found(shop, where, change):
     """one number of one name changed by a little: the check names this security, and says which number it is"""
     out, G = CQ.closing(shop)
@@ -85,18 +85,30 @@ def test_every_wrong_number_is_found(shop, where, change):
     at_ = row
     for k in where[:-1]:
         at_ = at_[k]
-    at_[where[-1]] = at_[where[-1]] * change if len(where) > 1 else round(at_[where[-1]] * change + .5)
+    at_[where[-1]] = at_[where[-1]] + change if where[-1] == "sd" else at_[where[-1]] * change if len(where) > 1 else round(at_[where[-1]] * change + .5)
     X = CQ.LOOK and {k: v for k, v in CQ.measure_all(CQ.reader(shop), [x["id"] for x in json.loads((shop / "index.json").read_text())], json.loads((shop / "filings.json").read_text())["dividends"], CQ.Days(), {}).items()}
     S = json.loads((ROOT / "scripts" / "quick_stats.json").read_text())
     wrong, _ = CQ.judge({i: row}, X, "US", json.loads((shop / "filings.json").read_text()), S, CQ.Days())
     assert list(wrong) == [i] and wrong[i], where
 
 
+def test_a_wrong_measured_speed_is_found(shop, tmp_path):
+    """the card "Rise speed vs. drop speed" stands on numbers of its own file: one of them changed by a little"""
+    for where, change in ((("w", "60", 3), 1.0001), (("w", "250", 7), 1.001), (("w", "20", 1), 2)):
+        d = fresh(shop, tmp_path / str(where[1]))
+        f = d / "score" / "US_S31.json"
+        doc = json.loads(f.read_text())
+        doc["moves"][where[0]][where[1]][where[2]] *= change
+        f.write_text(json.dumps(doc))
+        out, _ = CQ.closing(d)
+        assert list(out["wrong"]) == ["US:S31"] and f"over {where[1]} days" in out["wrong"]["US:S31"][0], where
+
+
 def test_a_label_or_limit_that_does_not_fit_is_found(shop):
     out, G = CQ.closing(shop)
     X = CQ.measure_all(CQ.reader(shop), [x["id"] for x in json.loads((shop / "index.json").read_text())], json.loads((shop / "filings.json").read_text())["dividends"], CQ.Days(), {})
     S, F = json.loads((ROOT / "scripts" / "quick_stats.json").read_text()), json.loads((shop / "filings.json").read_text())
-    i = max((k for k in G["rows"] if k.startswith("US") and not G["rows"][k]["hard"]), key=lambda k: G["rows"][k]["raw"])
+    i = max((k for k in G["rows"] if k.startswith("US") and not G["rows"][k]["hard"] and G["rows"][k]["v"] != "Buy"), key=lambda k: G["rows"][k]["raw"])
     for more in ({"v": "Buy"}, {"g": 88, "v": "Buy", "raw": 88}, {"due": {"date": "2026-12-24"}}, {"state": "fall5"}):
         wrong, _ = CQ.judge({i: {**G["rows"][i], **more}}, X, "US", F, S, CQ.Days())
         assert i in wrong, more

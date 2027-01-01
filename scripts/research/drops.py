@@ -20,7 +20,10 @@ What was tried besides and did not help, or next to nothing (January 1, 2027): t
 250 days, the distance from the 200-day average, RSI, beta, turnover, official news of the last 5 days, and decision trees in place of the formula.
 Whether rises were faster than drops, or a name had more rises, said nothing about the next 5 days' return: the page shows that as a fact, not as a signal.
 
-    python scripts/research/drops.py --data DIR [--out scripts/move_stats.json]          (DIR: as for quick_stats.py)
+The weights are fitted by quick_stats.py (walk() below) and stored in scripts/quick_stats.json ("pace"); the website works the four numbers out in
+site/movepace.js, and scripts/check_quick.py does it a second time. This file on its own counts the sudden moves of the past and their causes:
+
+    python scripts/research/drops.py --data DIR --site DIR          (data: as for quick_stats.py; site: the website's data folder) -> scripts/sudden_moves.json
 """
 from __future__ import annotations
 
@@ -153,3 +156,84 @@ def walk(D, first, what=WHAT, every=5, r=None, last_year=9999):
                 else:
                     out[q][j] = value(q, Z @ b)
     return out, final, Y, seen & fin
+
+
+# ---------------------------------------------------------------------- what was behind the sudden moves of the past?
+CAUSES = ("results", "bad", "market", "industry", "news", "jumpy", "back", "on", "none")
+
+
+def causes(folder: Path, m: str, site: Path, first=2016) -> dict:
+    """Every day since `first` on which a tradable name closed 3% or more below (above) the close before, put under the first cause that fits:
+      results   its results came out on that day or the day before
+      bad       bad official news or new shares on that day or the day before
+      market    the index, times the name's usual share in its moves (beta), moved the same way by at least half as much as the name
+      industry  the middle stock of its industry did (industries with 8 names or more)
+      news      other official news on that day or the day before
+      jumpy     the move was at most 1.5 typical days of this name (ATR at the close before): for it, 3% is nothing special
+      back, on  it had moved 5% or more in 5 days the other way (and went back), or the same way (and went on)
+      none      none of these. Newspapers' stories of past years aren't in our data, so some of these had a reason we can't see
+    site: the website's data folder (industries in index.json, dividends in prices/, so that a dividend isn't taken for a drop)."""
+    import quick_stats as Q
+    D = Q.load(folder, m)
+    meta, c, T, yr, etf = json.loads((folder / m / f"{m}_meta.json").read_text()), D["c"].astype(float), D["T"], D["yr"], D["etf"]
+    N, no = c.shape, np.zeros((1, c.shape[1]), bool)
+    r, lag = changes(c), lambda x: np.vstack([np.full((1, N[1]), np.nan), x[:-1]])
+    industry = {x["id"]: x.get("sec") or "" for x in json.loads((site / "index.json").read_text())}
+    for j, i in enumerate(meta["ids"]):
+        p = site / "prices" / (i.replace(":", "_") + ".json")
+        for t, a in (json.loads(p.read_text()).get("div") or []) if p.exists() else []:
+            k = int(np.searchsorted(T, t))
+            if 0 < k < len(T) and T[k] == t and c[k - 1, j] > a:
+                r[k, j] = c[k, j] / (c[k - 1, j] - a) - 1
+    fl, ann = Q.us_flags(folder, D) if m == "US" else Q.hk_flags(folder, D), np.zeros(N, bool)
+    for j, i in enumerate(meta["ids"]):
+        for d in meta["results"].get(i, []):
+            k = int(np.searchsorted(T, d))
+            if k < len(T) and T[k] - d <= 6:
+                ann[k, j] = True
+    two = lambda f: f | np.vstack([no, f[:-1]])
+    known = np.vstack([no, (D["S"] | D["E"])[:-1]]) & np.isfinite(r) & (yr >= first)[:, None]          # tradable at the close before
+    I = D["idx"]["SPY" if m == "US" else "2800.HK"]
+    ip = np.array(I["p"], float)[np.clip(np.searchsorted(np.array(I["t"]), T, "right") - 1, 0, len(I["p"]) - 1)]
+    b = lag(Q.beta(D["c"], np.r_[np.nan, np.diff(np.log(ip))], np.ones(N[1], bool)))
+    index = np.where(np.isfinite(b), b, 1.) * np.r_[np.nan, ip[1:] / ip[:-1] - 1][:, None]
+    sec, middle = np.array([industry.get(i, "") for i in meta["ids"]]), np.full(N, np.nan)
+    for s in np.unique(sec[~etf]):
+        j = np.where((sec == s) & ~etf)[0]
+        if s and len(j) >= 8:
+            middle[:, j] = np.nanmedian(np.where(known[:, j], r[:, j], np.nan), 1)[:, None]
+    typ, r5 = lag(D["n"].astype(float)), lag(D["r5"].astype(float))
+    out = {"first": str(np.datetime64(int(T[yr >= first][0]), "D")), "last": str(np.datetime64(int(T[-1]), "D"))}
+    for kind, who in (("stock", ~etf), ("fund", etf)):
+        for name, sign in (("drop", -1), ("rise", 1)):
+            z, R = known & who[None], sign * r
+            hit = z & (R >= SUDDEN)
+            tests = {"results": two(ann | fl["results"]), "bad": two(fl["bad"] | fl["dilute"]), "market": sign * index >= .5 * R, "industry": sign * middle >= .5 * R, "news": two(fl["other"]),
+                     "jumpy": R <= 1.5 * typ, "back": -sign * r5 >= .05, "on": sign * r5 >= .05, "none": np.ones(N, bool)}
+            left, rows, size = hit.copy(), {}, float(hit.sum())
+            for k in CAUSES:
+                x = left & tests[k]
+                left &= ~x
+                rows[k] = [int(x.sum()), round(float(x.sum() / size), 4), round(float(r[x].mean()), 4) if x.any() else None]
+            per = [float((hit[yr == y].sum(0) > 0)[z[yr == y].sum(0) > 150].mean()) for y in np.unique(yr) if y >= first and (z[yr == y].sum(0) > 150).any()]
+            on = lambda f: round(float(hit[z & f].mean()), 4) if (z & f).any() else None
+            out.setdefault(kind, {})[name] = {"n": int(size), "days": int(z.sum()), "share": round(float(size / z.sum()), 5), "names": round(float(np.mean(per)), 3), "middle": round(float(np.median(r[hit])), 4),
+                                              "causes": rows, "on_results": on(tests["results"]), "on_bad": on(tests["bad"])}
+    return out
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", type=Path, required=True)
+    ap.add_argument("--site", type=Path, required=True)
+    ap.add_argument("--market", default="US,HK")
+    ap.add_argument("--out", type=Path, default=ROOT / "scripts" / "sudden_moves.json")
+    a = ap.parse_args()
+    old = json.loads(a.out.read_text()) if a.out.exists() else {}
+    mk = {**old.get("markets", {}), **{m: causes(a.data, m, a.site) for m in a.market.split(",")}}
+    a.out.write_text(json.dumps({"made": dt.date.today().isoformat(), "sudden": SUDDEN, "markets": mk}, separators=(",", ":")) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

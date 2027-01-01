@@ -13,6 +13,22 @@ def test_next_results_date_follows_last_years_calendar():
     assert EV.days_to_next_results(dates, "2026-03-10") == 8
 
 
+def test_an_early_notice_is_not_the_results():
+    """The fresh tester, January 1, 2027: Tesla's deliveries of January 2 and Target's sales of February were shown as the next results"""
+    tsla = ["2025-10-02", "2025-10-22", "2026-01-02", "2026-01-28", "2026-04-02", "2026-04-22"]
+    filed = ["2025-10-23", "2026-01-29", "2026-04-23"]
+    d = pd.Timestamp
+    assert EV.next_events(tsla, "2026-12-31", filed) == (d("2027-01-27"), d("2027-01-01"))
+    assert EV.next_events(tsla, "2026-12-31") == (d("2027-01-27"), d("2027-01-01"))                     # also without the dates of the reports
+    assert EV.next_events(tsla, "2027-01-05", filed) == (d("2027-01-27"), None)                         # the notice is behind us
+    # a notice after the results (old figures in a new layout, Ecolab): the annual report says which one held the results
+    ecl = ["2025-10-28", "2026-02-10", "2026-03-27", "2026-04-28"]
+    assert EV.next_events(ecl, "2026-12-31", ["2025-10-30", "2026-02-20", "2026-04-30"]) == (d("2027-02-09"), None)
+    usual = ["2025-07-31", "2025-10-30", "2026-01-29", "2026-04-30"]
+    assert EV.next_events(usual, "2026-12-31", ["2026-01-30"])[0] == EV.next_results_date(usual, "2026-12-31") == d("2027-01-28")
+    assert EV.next_events([], "2026-12-31") == (None, None)
+
+
 def test_event_variance_detects_bigger_moves_on_results_days():
     rng = np.random.default_rng(0)
     idx = pd.bdate_range("2020-01-01", periods=1200)

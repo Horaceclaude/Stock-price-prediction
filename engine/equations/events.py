@@ -49,6 +49,30 @@ def next_results_date(dates, today) -> pd.Timestamp | None:
     return None
 
 
+NOTICE_DAYS = 45            # an early notice comes at most this long before the results themselves
+
+
+def own_results(dates, filed=None) -> list[pd.Timestamp]:
+    """The days on which a US company gave its results, without its early notices. A few companies file form 8-K item 2.02 twice for one
+    period: first a notice (Tesla's deliveries on January 2, Target's sales in February), weeks later the results. Each quarterly or annual
+    report (form 10-Q or 10-K, `filed`) belongs to the last notice at most 60 days before it: that one holds the results. Where no report
+    settles it, the later of two notices within 45 days counts."""
+    ds, reports = _dates(dates), _dates(filed)
+    sure = {max(near) for a in reports if (near := [d for d in ds if timedelta(0) <= a + timedelta(days=1) - d <= timedelta(days=60)])}
+    out = []
+    for k, d in enumerate(ds):
+        near = [e for e in ds if e != d and abs(e - d) <= timedelta(days=NOTICE_DAYS)]
+        if d in sure or not (sure.intersection(near) or (near and max(near) > d)):
+            out.append(d)
+    return out
+
+
+def next_events(dates, today, filed=None) -> tuple[pd.Timestamp | None, pd.Timestamp | None]:
+    """(the next results, an early notice that is expected more than 3 days before them or None)"""
+    main, first = next_results_date(own_results(dates, filed), today), next_results_date(dates, today)
+    return main, first if main is not None and first is not None and first < main - timedelta(days=3) else None
+
+
 def days_to_next_results(dates, today) -> float:
     d = next_results_date(dates, today)
     return float((d - pd.Timestamp(today).normalize()).days) if d is not None else np.nan

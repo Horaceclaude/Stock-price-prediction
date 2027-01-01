@@ -69,7 +69,7 @@ def stock(d, market="US", spread=0.0001, fees=0.000014, sid="TEST", **kw):
 
 
 def market(left=7, r5=0.0, day_="2026-12-22"):
-    return {"day": day_, "r5": r5, "left": left, "state": "?"}
+    return {"day": day_, "r5": r5, "left": left, "state": "?", "size": [.016, .016, .017]}         # size: how much its average stock moves a day
 
 
 def call(tmp_path, *calls):
@@ -386,9 +386,9 @@ def test_chances_are_the_plain_history_when_the_average_is_the_historical_one(tm
 # ------------------------------------------------------------------ the score, its caps and its label
 def test_the_most_points_add_up_to_exactly_100(tmp_path):
     P, M, S, O, N, F = call(tmp_path, *[(k, []) for k in ("PARTS", "MOMENT", "STRENGTH", "ODDS", "NEWS", "SAFETY")])
-    assert P == {"moment": 30, "strength": 20, "odds": 25, "news": 10, "safety": 15} and sum(P.values()) == 100
+    assert P == {"moment": 30, "strength": 20, "odds": 20, "news": 10, "safety": 20} and sum(P.values()) == 100
     assert M["usual"] + M["dip"] == P["moment"] == M["loser"] and sum(S.values()) == P["strength"] and sum(q[0] for q in O.values()) == P["odds"]
-    assert N["neutral"] * 2 == N["most"] == P["news"] and F["down"][0] + F["support"] + F["due"] + F["turnover"] == P["safety"]
+    assert N["neutral"] * 2 == N["most"] == P["news"] and F["sudden"][0] + F["support"] + F["due"] + F["turnover"] == P["safety"]
 
 
 GRID = [0, 0.0005, 0.001, 0.002, 0.003, 0.004, 0.006, 0.01, 0.015, 0.02, 0.03]
@@ -397,16 +397,18 @@ GRID = [0, 0.0005, 0.001, 0.002, 0.003, 0.004, 0.006, 0.01, 0.015, 0.02, 0.03]
 def test_score_labels_and_caps(tmp_path):
     ranges = call(tmp_path, *[("label", [s]) for s in (0, 59, 60, 64, 65, 100, None)])
     assert ranges == ["Avoid", "Avoid", "Watch", "Watch", "Buy", "Buy", None]
-    c = {"moment": 26.0, "strength": 17.5, "news": 5.0, "safety": 13.0, "gross": .0035, "se": .001, "usual": None, "gain": [.52 - 4 * q for q in GRID], "up": .08, "hard": [], "gates": []}
+    c = {"moment": 26.0, "strength": 17.5, "news": 5.0, "safety": 13.0, "gross": .0035, "se": .001, "usual": None, "gain": [.52 - 4 * q for q in GRID], "hard": [], "gates": []}
     good, danger, both, gated, hard, unsure, season, loses, dear = call(
         tmp_path, ("finish", [c, {"roundTrip": .001}]), ("finish", [{**c, "danger": ["bad"], "gates": ["x"]}, {"roundTrip": .001}]), ("finish", [{**c, "danger": ["bad"], "hard": ["x"]}, {"roundTrip": .001}]), ("finish", [{**c, "gates": ["x"]}, {"roundTrip": .001}]), ("finish", [{**c, "hard": ["x"]}, {"roundTrip": .001}]), ("finish", [{**c, "se": .003}, {"roundTrip": .001}]),
         ("finish", [{**c, "usual": [.0025, .003]}, {"roundTrip": .001}]), ("finish", [{**c, "gross": .0005}, {"roundTrip": .001}]), ("finish", [c, {"roundTrip": .003}]))
     win = .52 - 4 * .001
-    odds = 10 * clip01((win - .44) / .12) + 10 * clip01((.0025 + .003) / .007) + 5 * clip01((.08 - .03) / .22)
+    odds = 10 * clip01((win - .44) / .12) + 10 * clip01((.0025 + .003) / .007)
     assert good["points"]["odds"] == pytest.approx(odds, abs=.00501) and good["score"] == math.floor(26 + 17.5 + odds + 5 + 13 + .5) and good["label"] == "Buy" and good["cap"] is None and not good["gates"]
     assert good["conf"] == pytest.approx(NormalDist().cdf(.0025 / .001), abs=1e-6) and good["sum"] == pytest.approx(sum(good["points"].values()), abs=1e-9)
     assert gated["score"] == 64 and gated["raw"] == good["raw"] and gated["label"] == "Watch" and gated["cap"] == 64          # one Buy condition fails
     assert danger["score"] == 59 == danger["cap"] and danger["label"] == "Avoid" and danger["raw"] == good["raw"] and danger["gates"] == ["bad", "x"] and both["score"] == 49     # real bad news; the strictest limit counts
+    risky, worst = call(tmp_path, ("finish", [{**c, "risk": ["drop"], "danger": ["bad"], "gates": ["x"]}, {"roundTrip": .001}]), ("finish", [{**c, "risk": ["drop"], "hard": ["y"]}, {"roundTrip": .001}]))
+    assert risky["score"] == 59 == risky["cap"] and risky["label"] == "Avoid" and risky["gates"] == ["drop", "bad", "x"] and worst["score"] == 49             # a sudden drop is too likely: not even a Watch
     assert hard["score"] == 49 and hard["label"] == "Avoid" and hard["cap"] == 49                                              # can't be traded sensibly
     assert unsure["score"] == 64 and unsure["conf"] < .95 and len(unsure["gates"]) == 1                                        # fewer than 95 in 100
     # at the turn of the year we must be sure with an ordinary week's average too: the lower certainty counts, and the page can show both
@@ -440,7 +442,7 @@ def test_each_market_must_earn_a_buy_and_a_weak_watch_says_so(tmp_path):
         assert ("Watch" in no) == (w["n"] < 300 or w["net"] <= 0) and ("Buy" in no) == (not any(k["ok"] for k in S["kinds"].values())), m
     names = call(tmp_path, *[("label", [s, no]) for no in ([], ["Buy", "Watch"], ["Buy"], None) for s in (59, 60, 64, 65, None)])
     assert names == ["Avoid", "Watch", "Watch", "Buy", None] + ["Avoid", "Watch", "Watch", "Watch", None] * 2 + ["Avoid", "Watch", "Watch", "Buy", None]
-    c = {"moment": 26.0, "strength": 17.5, "news": 5.0, "safety": 13.0, "gross": .0035, "se": .001, "usual": None, "gain": [.52 - 4 * q for q in GRID], "up": .08, "hard": [], "gates": []}
+    c = {"moment": 26.0, "strength": 17.5, "news": 5.0, "safety": 13.0, "gross": .0035, "se": .001, "usual": None, "gain": [.52 - 4 * q for q in GRID], "hard": [], "gates": []}
     a, b = call(tmp_path, ("finish", [c, {"roundTrip": .001}]), ("finish", [{**c, "no": ["Buy", "Watch"]}, {"roundTrip": .001}]))
     assert a["label"] == "Buy" and b["label"] == "Watch" and {**a, "label": 0} == {**b, "label": 0}
     # the note: "not proven" with the numbers of the market's own table behind it, none where Watch is earned
@@ -466,7 +468,7 @@ def test_older_files_still_show_a_watch():
 
 def test_where_no_score_earns_a_buy_the_reason_is_not_the_number(tmp_path):
     """Hong Kong, Dec 24, 2026: "it scores 67; at least 70 is needed" (the line at that time), but 70 would not have been a Buy there either. The text follows the evidence table."""
-    c = {"moment": 12.0, "strength": 17.5, "news": 5.0, "safety": 13.0, "gross": .0035, "se": .001, "usual": None, "gain": [.52 - 4 * q for q in GRID], "up": .08, "hard": [], "gates": []}
+    c = {"moment": 12.0, "strength": 17.5, "news": 5.0, "safety": 13.0, "gross": .0035, "se": .001, "usual": None, "gain": [.52 - 4 * q for q in GRID], "hard": [], "gates": []}
     cost = {"roundTrip": .001}
     us, hk, watch, unnamed, limited = call(tmp_path, ("finish", [{**c, "no": [], "m": "US"}, cost]), ("finish", [{**c, "no": ["Buy", "Watch"], "m": "HK"}, cost]), ("finish", [{**c, "no": ["Watch"], "m": "HK"}, cost]),
                                            ("finish", [{**c, "no": ["Buy"]}, cost]), ("finish", [{**c, "no": ["Buy", "Watch"], "m": "HK", "gates": ["x"], "moment": 26.0}, cost]))
@@ -741,9 +743,9 @@ def test_a_hong_kong_fall_without_news_is_not_called_temporary(tmp_path):
 
 def test_safety_points(tmp_path):
     x, none = {"support": {"gap": 1}}, {"support": None}
-    o = lambda x, down, usd, **k: {"x": x, "down": down, "usd": usd, "due": None, "known": True, **k}                          # noqa: E731
-    q = [(o(x, .16, 5e6), 7 * .5 + 8), (o(none, .02, 5e6), 13), (o(x, 0, 5e6, due={"date": "x"}), 12), (o(x, 0, 5e6, known=False), 12),
-         (o(x, 0, 1e6), 12 + 3 * math.log(5) / math.log(25)), (o(x, 0, 2e5), 12), (o(x, 0, 1e9), 15), (o(none, .9, 1, due={"date": "x"}), 0)]
+    o = lambda x, sudden, usd, **k: {"x": x, "sudden": sudden, "usd": usd, "due": None, "known": True, **k}                          # noqa: E731
+    q = [(o(x, .225, 5e6), 12 * .5 + 8), (o(none, .05, 5e6), 18), (o(x, 0, 5e6, due={"date": "x"}), 17), (o(x, 0, 5e6, known=False), 17), (o(x, .40, 5e6), 8), (o(x, None, 5e6), 8),
+         (o(x, 0, 1e6), 17 + 3 * math.log(5) / math.log(25)), (o(x, 0, 2e5), 17), (o(x, 0, 1e9), 20), (o(none, .9, 1, due={"date": "x"}), 0)]
     for (o, want), got in zip(q, call(tmp_path, *[("safetyPart", [o]) for o, _ in q])):
         assert got["score"] == pytest.approx(want)
 
@@ -806,7 +808,7 @@ def test_a_readers_own_costs_change_the_result(tmp_path):
     site, broker = grade(tmp_path, (r, {"d": d}, ctx), (r, {"d": d}, ctx, {"exchange": .000003, "brokerage": .001, "minComm": 5, "value": 1000}))
     side = .0001 / 2 + .000003 + max(5, 1) / 1000
     assert broker["g"]["cost"]["roundTrip"] == pytest.approx(2 * side) and broker["g"]["net"] == pytest.approx(site["g"]["core"]["ev"]["gross"] - 2 * side)
-    assert broker["g"]["score"] < site["g"]["score"]
+    assert broker["g"]["sum"] < site["g"]["sum"] and broker["g"]["score"] <= site["g"]["score"]
 
 
 # ------------------------------------------------------------------ the nightly build
@@ -878,7 +880,8 @@ def test_build_stores_rows_that_give_the_same_score(tmp_path):
     assert about == {**two, "rows": {}} and {**one, "generated": 0} == {**two, "generated": 0}
     assert {f.stem for f in (root / "score").iterdir()} == {"about"} | {i.replace(":", "_") for i in two["rows"]}
     for i, w in two["rows"].items():
-        assert json.loads((root / "score" / (i.replace(":", "_") + ".json")).read_text()) == {"generated": two["generated"], "rows": {i: w}}
+        own = json.loads((root / "score" / (i.replace(":", "_") + ".json")).read_text())
+        assert {"day", "w", "last"} == set(own.pop("moves")) and own == {"generated": two["generated"], "rows": {i: w}}
 
 
 # ------------------------------------------------------------------ the history tables and the research script
@@ -951,7 +954,9 @@ def test_browser_and_research_script_use_the_same_rules(research, tmp_path):
     assert M["dip"] == m["most"] - m["usual"] and M["good"] == {k: v for k, v in m["good"].items() if v > m["usual"]} and M["loser"] == m["most"]
     assert S == {"rank": st["rank"], "above200": st["above200"], "trend50": st["50over200"]} and O == {k: list(v) for k, v in o.items()}
     assert {k: N[k] for k in ("neutral", "market", "results", "bad", "event")} == {k: n[k] for k in ("neutral", "market", "results", "bad", "event")} and P["news"] == n["most"]
-    assert A == {**a, "down": list(a["down"])} and (calm, sure, buy, watch) == (research.CALM, research.CONF, research.BUY, research.WATCH)
+    assert A == {**a, "sudden": list(a["sudden"])} and (calm, sure, buy, watch) == (research.CALM, research.CONF, research.BUY, research.WATCH)
+    most, run, risk = call(tmp_path, *[(k, []) for k in ("SUDDEN_MOST", "SUDDEN_RUN", "CAP_RISK")])
+    assert (most, tuple(run), risk) == (research.SUDDEN_MOST, tuple(research.SUDDEN_RUN), research.CAP_RISK)
 
 
 def test_the_market_average_is_the_smaller_of_two_and_knows_only_the_past(research):
@@ -974,7 +979,7 @@ def test_the_research_script_gives_the_same_points(research, tmp_path):
     """points() of the research script on the facts of the browser's code, against the browser's own points"""
     rng = np.random.default_rng(7)
     d = [path(seed=s, n=300, year=rng.uniform(-.5, .9), week=rng.uniform(-.14, .14), noise=.008 + .001 * s) for s in range(24)]
-    F, rs, down, win, net, big = call(tmp_path, *[("facts", [{"d": x}]) for x in d]), rng.uniform(0, 1, 24), rng.uniform(0, .35, 24), rng.uniform(.4, .6, 24), rng.uniform(-.004, .005, 24), rng.uniform(0, .3, 24)
+    F, rs, sudden, win, net = call(tmp_path, *[("facts", [{"d": x}]) for x in d]), rng.uniform(0, 1, 24), rng.uniform(0, .5, 24), rng.uniform(.4, .6, 24), rng.uniform(-.004, .005, 24)
     flags = [{"results": bool(k % 5 == 0), "bad": bool(k % 7 == 0), "due": bool(k % 4 == 0), "unknown": bool(k % 6 == 1)} for k in range(24)]
     for mk, left in (("US", 60), ("HK", 60), ("US", 4)):
         R = lambda f: np.array([[f(k) for k in range(24)]])                                                # noqa: E731
@@ -983,8 +988,8 @@ def test_the_research_script_gives_the_same_points(research, tmp_path):
         D = {"m": mk, "S": np.ones((1, 24), bool), "E": np.zeros((1, 24), bool), "rs": rs[None], "rsi2": R(lambda k: F[k]["rsi2"]), "r5": R(lambda k: F[k]["r5"]), "r20": R(lambda k: F[k]["r20"]), "d20": R(lambda k: F[k]["d20"]), "rsi": R(lambda k: F[k]["rsi"]),
              "near": R(lambda k: F[k]["support"]["gap"] if F[k]["support"] else np.inf), "trend": R(lambda k: F[k]["above200"] and F[k]["trend50"]), "a200": R(lambda k: F[k]["above200"]), "o200": R(lambda k: F[k]["trend50"]),
              "vr": R(lambda k: F[k]["brk"]["vr"]), "brk": brk, "res": res, "bad": bad, "good": res & (R(lambda k: F[k]["r5"]) >= .05) & ~bad, "left": np.array([left]), "r250": R(lambda k: F[k]["r250"]), "mk": np.array([.01]),
-             "soon": R(lambda k: flags[k]["due"]), "nodate": R(lambda k: flags[k]["unknown"]), "tv": np.full((1, 24), 1.5e6)}
-        want = research.points(D, {"win": win[None], "net": net[None], "big": big[None], "down": down[None]})
+             "soon": R(lambda k: flags[k]["due"]), "nodate": R(lambda k: flags[k]["unknown"]), "tv": np.full((1, 24), 1.5e6), "sudden": sudden[None]}
+        want = research.points(D, {"win": win[None], "net": net[None], "big": net[None], "down": net[None]})
         news = [{**NO_NEWS, "results": {"d": "2026-12-20"} if q["results"] else None, "bad": {"d": "2026-12-20", "k": "legal"} if q["bad"] else None} for q in flags]
         o = [{"market": mk, "fund": False, "left": left, "rs": float(rs[k]), "news": news[k]} for k in range(24)]
         jumped = research.is_loser(D) & (research.ran_up(D) > 0)
@@ -992,10 +997,10 @@ def test_the_research_script_gives_the_same_points(research, tmp_path):
         low = [q["score"] for q in call(tmp_path, *[("lowPoints", [f]) for f in F])]
         sets = call(tmp_path, *[("setups", [f, q]) for f, q in zip(F, o)])
         got = {"moment": call(tmp_path, *[("momentPart", [f, {**q, "set": z}, v]) for f, q, z, v in zip(F, o, sets, low)]), "strength": call(tmp_path, *[("strengthPart", [f, float(v)]) for f, v in zip(F, rs)]),
-               "safety": call(tmp_path, *[("safetyPart", [{"x": f, "down": float(v), "due": {"date": "x"} if q["due"] else None, "known": not q["unknown"], "usd": 1.5e6}]) for f, v, q in zip(F, down, flags)])}
+               "safety": call(tmp_path, *[("safetyPart", [{"x": f, "sudden": float(v), "due": {"date": "x"} if q["due"] else None, "known": not q["unknown"], "usd": 1.5e6}]) for f, v, q in zip(F, sudden, flags)])}
         for k, v in got.items():
             assert [q["score"] for q in v] == pytest.approx(want[k][0].tolist(), abs=1e-4), (mk, k)
-        fin = call(tmp_path, *[("finish", [{"moment": 0, "strength": 0, "news": 0, "safety": 0, "gross": float(net[k]), "se": .001, "usual": None, "gain": [float(win[k])] * 11, "up": float(big[k]), "hard": [], "gates": []}, {"roundTrip": 0}]) for k in range(24)])
+        fin = call(tmp_path, *[("finish", [{"moment": 0, "strength": 0, "news": 0, "safety": 0, "gross": float(net[k]), "se": .001, "usual": None, "gain": [float(win[k])] * 11, "hard": [], "gates": []}, {"roundTrip": 0}]) for k in range(24)])
         assert [sum(q["rise"].values()) for q in fin] == pytest.approx(want["odds"][0].tolist(), abs=1e-6)
 
 
@@ -1072,7 +1077,7 @@ def test_the_reality_check_and_the_five_checks_say_what_was_measured(tmp_path):
         assert x["checks"][1][0] is None and "now, so that is fine" not in x["checks"][1][2] and "; now" not in x["checks"][1][1]
     assert "is from Dec 28, 2026, 12:00 New York time. It isn't the price now" in late["checks"][1][2] and "It isn't the price now" in slow["checks"][1][2] and "Trading has ended for today" in ended["checks"][1][2] and "100.50 at most" in ended["checks"][1][2]
     assert not re.search(r"\d\.\d\d%", hk["checks"][0][2])                                                                    # the record of the market stands once, in its own box
-    assert "worse" not in calm["checks"][1][2] and "0.9% worse" in hk["checks"][1][2] and M["HK"]["chased"]["t"] <= -2 < M["US"]["chased"]["t"]         # said only where it was measured
+    assert "worse" not in calm["checks"][1][2] and all(("worse" in x["checks"][1][2]) == (M[m]["chased"]["t"] <= -2) for m, x in (("US", calm), ("HK", hk)))          # said only where it was measured
     assert "buy 24 shares at most" in calm["checks"][2][2] and "costs about 1% of your money" in calm["checks"][2][2]         # 100 dollars at risk, 4 dollars and the costs per share
     assert hk["checks"][0][0] is False and "Watch, not Buy" in hk["checks"][0][2] and "about 20% of the money in a year" in hk["checks"][4][2] and avoid["checks"] == []
     for m, c in (("US", calm), ("HK", hk)):

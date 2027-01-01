@@ -212,6 +212,7 @@
     const next = () => {                                                       // two sentences at most: the date goes into the second one when there are two already
       if (!x.due || !x.due.date) return;
       const on = `${x.due.sure ? "on" : "around"} ${mdy(x.due.date)}`, k = text[0].length - 1;
+      if (x.due.notice) return k < 1 ? say(`Early company notice expected ${on}.`, `It may give an early notice about its figures ${on}.`) : void [0, 1].forEach((i) => { text[i][k] = text[i][k].replace(/\.$/, i ? `; it may give an early notice about its figures ${on}.` : `; early company notice expected ${on}.`); });
       if (k < 1) return say(`Results due ${on}.`, `Its next results come out ${on}.`);
       text[0][k] = text[0][k].replace(/\.$/, `; results due ${on}.`); text[1][k] = text[1][k].replace(/\.$/, `; its next results come out ${on}.`);
     };

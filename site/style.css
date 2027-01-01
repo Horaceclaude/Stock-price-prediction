@@ -128,6 +128,7 @@ select { max-width: 100%; }
 .btn.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .btn.primary, button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .scroll-x { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; } .scroll-x::-webkit-scrollbar { display: none; }
+#qt-card:empty, .qt-wait { min-height: 100vh; }          /* keeps the place of the card until its numbers are here: nothing below jumps */
 .skel { border-radius: 8px; background: var(--surface-0); animation: skel 1.4s ease-in-out infinite alternate; } @keyframes skel { to { background: var(--border); } }
 @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
 .tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
@@ -329,9 +330,9 @@ button.linkish { background: none; border: 0; color: var(--accent); cursor: poin
   .qt-subs td, .qt-subs .qt-sum td { display: block; padding: 0; border: 0; } .qt-subs td:nth-child(3) { grid-column: 1 / -1; } .qt-subs .qt-sum { border-top: 2px solid var(--text-secondary); }
   /* the quick-trade list on a phone: two lines for each share (name, price, score; target, stop), the other numbers behind "More" */
   .slist, .slist tbody { display: block; } .slist thead { display: none; }
-  .slist tr { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 68px; grid-template-areas: "sn px sg" "nx ud mo" "tg st st"; gap: 4px 10px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .slist tr { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 68px; grid-template-areas: "sn px sg" "nx ud mo" "tg st sm"; gap: 4px 10px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--border); }
   .slist td, .slist td.num { display: none; padding: 0; border: 0; text-align: left; white-space: normal; } .slist td[colspan] { display: block; grid-column: 1 / -1; }
-  .slist td.sn { display: block; grid-area: sn; } .slist td.s-px { display: block; grid-area: px; } .slist td.sg { display: block; grid-area: sg; text-align: right; } .slist td.s-ud { display: block; grid-area: ud; } .slist td.s-nx { display: block; grid-area: nx; } .slist .s-dk { display: none; } .slist td.s-tg { display: block; grid-area: tg; } .slist td.s-st { display: block; grid-area: st; } .slist td.s-mo { display: block; grid-area: mo; text-align: right; }
+  .slist td.sn { display: block; grid-area: sn; } .slist td.s-px { display: block; grid-area: px; } .slist td.sg { display: block; grid-area: sg; text-align: right; } .slist td.s-ud { display: block; grid-area: ud; } .slist td.s-nx { display: block; grid-area: nx; } .slist .s-dk { display: none; } .slist td.s-tg { display: block; grid-area: tg; } .slist td.s-st { display: block; grid-area: st; } .slist td.s-sm { display: block; grid-area: sm; text-align: right; } .slist td.s-mo { display: block; grid-area: mo; text-align: right; }
   .slist tr.open .s-x { display: block; } .slist tr.open td.slow { grid-column: 1 / -1; }
   .slist .ml { display: block; font-size: 12px; color: var(--text-secondary); } .slist .sn .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .slist .slow { min-width: 0; } .slist .sx .tag { max-width: none; text-align: left; } .slist .s-mo .btn { padding: 4px 12px; font-size: 13px; }
@@ -522,7 +523,7 @@ input, select, textarea { font-size: 16px !important; }
 /* period and method buttons go on to a second line instead of being cut off */
 .sim-bar .seg { flex-wrap: wrap; } .sim-bar .seg button, .sim-bar .seg button + button { flex: 1 0 auto; max-width: 100%; white-space: normal; border: 0; box-shadow: 0 0 0 .5px var(--border); }
 /* quick trades: the table fits its card on a computer; on phones the row says which price the score uses, and the small line of today's scores stays in its column */
-@media (min-width: 641px) { .slist td, .slist th { padding-left: 4px; padding-right: 4px; } .slist .sn { min-width: 128px; overflow-wrap: anywhere; } .sl-score .s-px { min-width: 126px; } .sl-score .slow { min-width: 204px; } .sl-score .s-px .nw, .sl-score .slow .nw { white-space: normal; } }
+@media (min-width: 641px) { .slist td, .slist th { padding-left: 4px; padding-right: 4px; } .slist .sn { min-width: 128px; overflow-wrap: anywhere; } .sl-score .s-px { min-width: 126px; } .sl-score .slow { min-width: 170px; } .sl-score .slow .nw { white-space: normal; } .sl-score .s-sm { min-width: 66px; } .sl-score td.s-st .small { white-space: normal; } .sl-score td.s-st { min-width: 84px; max-width: 100px; } .sl-score .s-px .nw, .sl-score .slow .nw { white-space: normal; } }
 @media (max-width: 640px) { .slist .sg .ls-spark { width: 68px; height: 18px; } .slist tr:not(.open) .s-px > .small.muted.nw { display: block; font-size: 12px; } }
 
 /* past results of a market's scores: one table above the list and on a stock's page */
@@ -539,4 +540,9 @@ input, select, textarea { font-size: 16px !important; }
 .qt-ud { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin: 10px 0; background: var(--surface-0); } .qt-ud h3 { margin: 0 0 4px; } .qt-ud .ud-top { margin: 0 0 8px; font-size: 17px; }
 .ud { display: flex; gap: 2px; max-width: 520px; margin: 0 0 10px; font-weight: 700; font-size: 14px; } .ud span { padding: 5px 10px; white-space: nowrap; color: var(--text-primary); }
 .ud-u { background: color-mix(in srgb, var(--good) 26%, var(--surface-1)); border-radius: 8px 0 0 8px; } .ud-d { background: color-mix(in srgb, var(--critical, #d03b3b) 22%, var(--surface-1)); border-radius: 0 8px 8px 0; text-align: right; }
+.pb { max-width: 640px; } .pb-row { display: grid; grid-template-columns: 9em 3.2em minmax(90px, 1fr) minmax(0, 13em); gap: 4px 10px; align-items: center; margin: 4px 0; } .pb-n { text-align: right; font-size: 17px; }
+.pb-bar { position: relative; display: block; height: 10px; border-radius: 5px; background: var(--border); } .pb-bar > span { display: block; height: 100%; border-radius: 5px; } .pb-bar > i { position: absolute; top: -4px; height: 18px; width: 2px; background: var(--text-primary); }
+.pb-u { background: var(--good); } .pb-d { background: var(--critical, #d03b3b); } .qt-ud h4 { margin: 12px 0 4px; } @media (max-width: 640px) { .pb-row { grid-template-columns: 1fr 3.2em; } .pb-row .pb-bar, .pb-row .small { grid-column: 1 / -1; } }
+@media (max-width: 640px) { .buys-t .b-x { display: none; } .buys-t { font-size: 12px; } .buys-t td, .buys-t th { padding-left: 2px; padding-right: 4px; } .buys-t .nw .muted, .buys-t .nw .tag, .buys-t .small.muted.nw { display: none; } .buys-t th { white-space: normal; } .buys-t td:first-child .muted { display: block; max-width: 62px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .buys-t td.num { white-space: nowrap; } }
 .ud-why ul { margin: 4px 0 0; padding-left: 18px; } .ud-why p { margin: 4px 0 0; } .r-ud { margin-top: 3px; } .r-ud > span { margin-right: 6px; } .r-ud > div { display: inline; }
+@media (max-width: 640px) { #methods-card td, #methods-card th { overflow-wrap: anywhere; } #methods-card .tier { white-space: normal; display: inline-block; max-width: 100%; } #methods-card table { font-size: 12px; } #methods-card td, #methods-card th { padding-left: 4px; padding-right: 4px; } }

@@ -20,15 +20,15 @@ The score measures exactly these points for the next 5 trading days.
 
 ## Five parts, 100 points
 
-Every part only adds points. The most possible is 30 + 20 + 25 + 10 + 15 = **100**.
+Every part only adds points. The most possible is 30 + 20 + 20 + 10 + 20 = **100** (since January 1, 2027; before: 30 + 20 + 25 + 10 + 15, see "Sudden drops and rises").
 
 | Part | Points | What goes in |
 |---|---|---|
 | Is now a good moment? | 0 to 30 | 10 is an ordinary day. **Dip:** up to +20 for a very low RSI(2) (none at 20, all at 5) times strength (none when the stock is stronger than 50% of its market, all at 90%), only in an uptrend. **Low price:** up to +5 for how low it is; the larger of the two counts. **Just ran up:** up to -10 for a 5-day rise above 5% (all at 15%) or an RSI(14) above 70 (all at 85) with a 20-day rise of at least 2%. **Breakout:** at least 15 to 20. **Good results in Hong Kong:** at least 28. **The year's losers in the US** (down 20% or more over 250 trading days at the last full close; the price during the day doesn't move a stock in or out of the group) with 4 or fewer trading days left in the year: at least 30, fading to 10 when the price has just run up (measured the same way: a 5-day rise from 5% to 15%, or an RSI(14) from 70 to 85) |
 | Is it one of the strong ones? | 0 to 20 | 14 x the share of its market's stocks with a lower 12-month return (the last month left out), +3 above its 200-day average, +3 when the 50-day average is above the 200-day average |
-| How likely and how big is a gain? | 0 to 25 | chance that the trade ends with a gain after costs (10: none at 44%, all at 56%), average result after costs (10: none at -0.3%, all at +0.4%), chance of touching +8% within 5 days (5: none at 3%, all at 25%) |
+| How likely and how big is a gain? | 0 to 20 | chance that the trade ends with a gain after costs (10: none at 44%, all at 56%), average result after costs (10: none at -0.3%, all at +0.4%) |
 | News | 0 to 10 | 5 is neutral; see "News points" |
-| How safe is it if things go wrong? | 0 to 15 | chance of touching -8% within 5 days (7: none at 30%, all at 2%), support below the price (2), no results due within the week (3), turnover (3: none at US$200,000 a day, all at US$5 million) |
+| How safe is it if things go wrong? | 0 to 20 | chance of a sudden drop, a day that closes 3% or more lower, within 5 trading days (12: none at 40%, all at 5%), support below the price (2), no results due within the week (3), turnover (3: none at US$200,000 a day, all at US$5 million) |
 
 **Why RSI needs a real rise.** RSI compares rises with falls, not with the price. A money-market fund that creeps up 0.3% a month, or a share that moved once, has an RSI near 100 without having run away. At the closes of
 December 28 (US) and 29, 2026 (Hong Kong) the old rule took 5 to 10 points from nine names for that (the funds 3053, 3137, 3152, 3472 and BIL, the shares 4333, 4335, 4336 and INSM). They got them back; all of them were Avoid and
@@ -46,6 +46,8 @@ below by itself (`unearned`, `whyNot` and `warning` in `site/quickgrade.js`), so
 shows the place in its market (for example "US no. 1 of 584"), as most ranking sites do; the place is not part of the label.
 
 **Limits on the score:**
+
+- **59 at most (so Avoid)** when a sudden drop is too likely: its chance within 5 trading days is above 40% or unknown, or the name dropped suddenly on 4 or more of its last 20 trading days (since January 1, 2027).
 
 - **69 at most (so no Buy)** when one of these is true: the average result after costs is zero or less; less than 95% confidence
   that it is above zero (at the turn of the year the lower of two confidences counts: with that week's average and with an ordinary
@@ -207,6 +209,47 @@ dividend and the price should open lower by about that much, so the target range
 without it. Upcoming US ex-dividend dates are not read (the site has no official source for them); most US companies that pay do so every quarter, in smaller amounts.
 The holidays and half days of both exchanges until 2045 are in `site/calendar.js` (until 2027 from HKEX circular CT/077/26 and the NYSE
 Group's calendar, after that worked out from the exchanges' fixed rules by `scripts/make_calendar.js`).
+
+## Sudden drops and rises (January 1, 2027)
+
+Fiserv was a Buy at 64 points and fell. The owner asked for every sudden move of the past, its causes, both chances for every name, a better score and no names in quick trades that are likely to drop suddenly.
+**Sudden** means: a day that closes 3% or more away from the close before. Code: `scripts/research/drops.py` (study), `scripts/sudden_moves.json` (result), `site/movepace.js` (formulas), `site/pacebox.js` (card and list).
+
+**All sudden moves since 2016 and what stood behind them** (shares of the days; one cause per move, the first that fits):
+
+| | US stocks: drops | US stocks: rises | Hong Kong stocks: drops |
+|---|---|---|---|
+| number (share of all days) | 116,821 (5.74%) | 123,788 (6.09%) | 118,636 (9.32%) |
+| nothing special: a stock that always moves this much | 40.7% | 45.4% | 60.8% |
+| the whole market moved | 17.8% | 12.0% | 13.9% |
+| no cause found | 12.7% | 12.4% | 5.3% |
+| its industry moved | 10.5% | 10.1% | 12.8% |
+| results | 6.9% | 7.7% | 2.9% |
+
+What foresees them (each year tested only with the years before it): how much the name moved in the last 5, 20, 60 and 250 days, its typical day, how much the whole market moved in the last 5, 20 and 250 days, results due within the week,
+a market that fell 3% in 5 days. What added almost nothing: RSI, beta, turnover, past returns, distance from the 200-day average, the worst day, headlines, and decision trees in place of the equation.
+
+**The equations.** `chance = 1 / (1 + e^-(b0 + b1 z1 + ... + b11 z11))`, one set of weights for a drop and one for a rise, for stocks and for funds. The expected size of a rising day and of a falling day: `e^(c0 + c1 z1 + ... + c11 z11)`.
+Names with fewer than 200 prices in 250 days or 55 in 60 days get no number. Said and came true, 2018-2026: US stocks drop 22.6% / 24.1%, rise 25.4% / 25.5%; US funds 18.4% / 20.4%, 18.5% / 20.0%; Hong Kong stocks 35.9% / 37.0%, 38.1% / 38.0%;
+Hong Kong funds 29.3% / 32.7%, 31.1% / 33.4%. So the chance of a drop was a little too low everywhere. Whether a name had more sudden rises than drops in the past says nothing about the next 5 days.
+
+**The exam of the new score.** Plan and bar were committed before the older years were looked at (ideas F and F2 in `scripts/research/buys.py`); each run was looked at once:
+[F](https://github.com/Horaceclaude/Stock-price-prediction/actions/runs/53149603969), [F2](https://github.com/Horaceclaude/Stock-price-prediction/actions/runs/53150936313). US, at most 6 a day:
+
+| rule | years | trades | after costs (t) | gains | a sudden drop within 5 days of a Buy | 1 trade in 20 lost | passed |
+|---|---|---|---|---|---|---|---|
+| before (E) | 2000-2014 | 16,850 | +0.27% (3.9) | 64% | 37.8% | 8.8% or more | |
+| new score (F) | 2000-2014 | 14,811 | +0.19% (3.4) | 65% | 21.9% | 6.6% or more | yes |
+| **with "4 of the last 20 days" (F2, in use)** | **2000-2014** | 14,728 | **+0.19% (3.5)** | 65% | **21.5%** | 6.5% or more | **yes** |
+| before (E), full score | 2018-2026 | | +0.31% (3.2) | 64% | 35.4% | 8.2% or more | |
+| in use, full score | 2018-2026 | 8,646 | +0.15% (2.1) | 64% | 20.7% | 6.0% or more | not alone: t 3 required |
+
+- **The price of calmer Buys:** the average gain is a third to a half smaller. About 1 Buy in 5 still had a sudden drop within 5 trading days: no stock is free of them, 97 of 100 US stocks have at least one in a year.
+- **Why "4 of the last 20":** since 2018, US names with 4 such days in 20 had another one within 5 trading days in 50% of the cases, names without any in 13 to 14%.
+- **Fiserv** (December 31, 2026): 28 sudden drops in the last 250 trading days, 5 in the last 20; chance of the next within 5 days 23%. It is held at 59 (Avoid) and left out of the quick-trade list.
+- **During the day** the chance is worked out twice, with the last full day and with the day so far; the higher chance of a drop counts.
+- The list leaves out the names over these limits; a button shows them. `scripts/check_quick.py` works out both chances, both speeds, the counts and the limits a second time with other formulas.
+- The tables and results below this section were made with the score as it was before, unless they say otherwise.
 
 ## The US Buy (since December 31, 2026)
 
@@ -816,7 +859,8 @@ the score, and few names at the top. What it does differently: it says how past 
   Yahoo's were wrong or missing, and the official factors of days before the archive. HKEX's own daily file is asked for every night (`engine/data/hkex.py`) and kept in the `data` branch (`hk_market/`, since
   December 8, 2026); its site refused GitHub's computers on December 22, 2026 and has answered since
 - `site/tomorrow.js`, `site/nextclose.js`, `scripts/tomorrow.js`: the predicted next close; `scripts/check_quick.py`, `scripts/second_prices.py`: the second calculation and the second price source
-- `tests/test_quick_grade.py`: the tests
+- `site/movepace.js`, `site/pacebox.js`, `scripts/sudden_moves.json`: sudden moves and how fast a name rises and drops
+- `tests/test_quick_grade.py`, `tests/test_movepace.py`: the tests
 - `scripts/live_grades.js`, `scripts/live_keeper.py`, `scripts/live_prices.py`, `scripts/live_news.py`: the score during the day (prices, official news, scores) every 5 minutes; `site/livescore.js`: which score is the current one and everything the page says about it
 - `scripts/quick_midday.json`: the test of scores during the day; made by `scripts/research/midday.py`
 - `docs/RANKING_100_SITES.md`: how other websites rank stocks and funds

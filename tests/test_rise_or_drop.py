@@ -125,7 +125,8 @@ def test_what_the_number_has_in_it_at_the_turn_of_the_year(tmp_path):
     buy, watch, usual = js("audit", {"rise": [{"r": r, "S": us, "row": {**ROW, "m": "US", "g": g, "v": v, "pts": {**ROW["pts"], "moment": 28 if v == "Buy" else 10, "strength": 18}, "rec": "other", "cost": {"b": .0005, "s": .0005, "rt": .001}, "buy": .0036, "sell": {"s": 40, "line": [51, 50.5]}, "ev": ev, "state": st}} for g, v, st in ((77, "Buy", "yearend"), (62, "Watch", "yearend"), (62, "Watch", "normal"))]}, tmp_path)["rise"]
     n = [round(100 * x["move"]["up"]) for x in (buy, watch, usual)]
     K = us["kinds"]["other"]
-    assert f"{100 * K['now']['gain']:.0f} of 100 past Buys ended with a gain" in buy["card"] and f"(not in the {n[0]})" in buy["card"] and "keeping it all 5 trading days" in buy["card"]
+    won = sorted({f"{100 * K[k]['gain']:.0f}" for k in ("old", "now")})                       # both periods: 64 to 65
+    assert f"{' to '.join(won)} of 100 past Buys ended with a gain" in buy["card"] and f"(not in the {n[0]})" in buy["card"] and "keeping it all 5 trading days" in buy["card"]
     assert f"The {n[1]} is for an ordinary week" in watch["card"] and "past Buys" not in watch["card"] and f"(not in the {n[1]})" in watch["card"]
     assert "ordinary week. What" not in usual["card"] and "(not in the" not in usual["card"]
 
@@ -181,5 +182,6 @@ def test_a_loss_is_called_a_loss_only_when_luck_is_unlikely(tmp_path):
         o = H["kinds"]["other"]                                               # the record of the Buys names the test on years nobody had looked at
         assert ("years that we did not use to choose which shares to buy" in x["record"]) == o["ok"] and (not o["ok"] or f"{o['old']['n']:,}" in x["record"])
     b = next(q for q in STATS["markets"]["HK"]["test_oos"] if q["label"] == "Watch")
-    assert ("too close to zero to call it a gain or a loss" in hk["record"]) == (-2 < b["net_t"] < 2 and b["net"] <= 0)
+    assert ("too close to zero to call it a gain or a loss" in hk["record"]) == (-2 < b["net_t"] < 2 and b["net"] <= 0 and b["extra"] > 0 and b["extra_t"] >= 2)
+    assert ("did not reliably rise more than the average share" in hk["record"]) == (b["net"] <= 0 and b["extra_t"] < 2)
     assert json.loads(json.dumps(STATS["markets"]["HK"]))["moves"]

@@ -86,7 +86,9 @@ def run(tmp_path, root, market, date, *steps, earned=False):
     December 30, 2026), so that what happens to a new or a lost Buy can still be tested"""
     stats = tmp_path / "earned.json"
     if earned:
-        stats.write_text(json.dumps(as_if_earned("yearend")))
+        S = as_if_earned("yearend")
+        S["markets"]["US"]["kinds"]["other"]["ok"] = False          # only theirs: otherwise the six places of the day are taken before the opening
+        stats.write_text(json.dumps(S))
     out = [{"now": at(market, date, hm), "quotes": q, "news": n if n is not None else news(at(market, date, hm))} for hm, q, n in steps]
     return js("liveday", {"dir": str(root), "market": market, "steps": out, "stats": str(stats) if earned else None}, tmp_path)
 
@@ -107,8 +109,8 @@ def test_the_day_so_far_gives_the_score_of_the_closing_data(tmp_path):
     rows = {x["id"]: x["row"] for x in js("qgbuild", {"dir": str(after)}, tmp_path)["rows"]}
     assert set(rows) == set(end["rows"])
     for i, w in rows.items():
-        g = end["rows"][i]
-        assert g["g"] == w["g"] and g["v"] == w["v"] and g["raw"] == w["raw"], i
+        g, out = end["rows"][i], (end["rows"][i].get("pk") or [1])[0] == 0          # out: enough points, but not among the day's six (qgbuild doesn't choose)
+        assert g["g"] == (64 if out else w["g"]) and g["v"] == ("Watch" if out else w["v"]) and g["raw"] == w["raw"], i
         assert g["pts"] == pytest.approx(w["pts"], abs=.011) and g["plan"] == w["plan"], i
     assert sum(rows[i]["g"] != end["rows"][i]["lv"]["cl"] for i in rows) > 10        # and the day moved the scores
 

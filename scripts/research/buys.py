@@ -103,6 +103,10 @@ dropped suddenly on 5 of the last 20 trading days. Since 2018, US stocks with 4 
 and 41%; none: 13% and 14%), so a second condition on top of F:
   F2 US      a name with 4 or more sudden drops among its last 20 trading days can't be a Buy either. 2018-2026 with the full score: 8,646 trades, +0.15% (t 2.1), 64% gains, sudden drops after 20.7%.
              Looked at once: US 2000-2014. It stays if the average after costs is above zero with t of 2 or more AND sudden drops come after no more of its Buys than of those of F.
+Result of F2, January 1, 2027, looked at once (numbers in old_years.json), https://github.com/Horaceclaude/Stock-price-prediction/actions/runs/53150936313:
+  US         2000-2014: 14,728 trades on 3,062 days, +0.19% after costs (t 3.5; years 3.5), 65% gains, lead +0.17% (t 4.2), +0.09% with twice the costs, a loss in 3 of 15 years (2001 -0.11%, 2008 -0.02%, 2014
+             -0.10%), sudden drops after 21.5% (F: 21.9%), 1 in 20 lost 6.5% or more. PASSED, so both conditions are part of the score (quick_stats.py SUDDEN_MOST, SUDDEN_RUN). From here on this file works E out from
+             the new score, by putting its old points back; single trades can differ by a rounded point.
 """
 from __future__ import annotations
 
@@ -467,9 +471,9 @@ def lite(folder, m, start, first, last, cost, first_day):
     D = Z.D
     yr, S, E = D["yr"], D["S"], D["E"]
     P = Z.unseen(first)[1]
-    r = np.floor(P["raw"] + .5)
-    sudden = DR.walk(D, first, ("drop",))[0]["drop"]             # idea F: 12 points for a low chance of a sudden drop in place of 5 for the chance of +8% and 7 against the chance of -8%
-    rf = np.floor(P["raw"] - Q.pts(P["big"], (5, .03, .25)) - Q.pts(P["down"], (7, .30, .02)) + Q.pts(sudden, (12, .40, .05)) + .5)
+    sudden, rf = D["sudden"], np.floor(P["raw"] + .5)            # the score since January 1, 2027: 12 points for a low chance of a sudden drop (idea F)
+    before = P["raw"] - Q.pts(sudden, Q.SAFETY["sudden"]) + Q.pts(P["big"], (5, .03, .25)) + Q.pts(P["down"], (7, .30, .02))          # ideas D and E: 5 for the chance of +8% and 7 against the chance of -8%
+    r = np.floor(before + .5)
     B = {"D_yr": yr, "D_c": D["c"], "D_o": D["o"], "D_l": D["l"], "D_A": D["A"]}
     ask = S & ((yr >= first) & (yr <= last))[:, None]
     gate = ask & (D["mk"] > -.03)[:, None] & ~D["soon"] & ~(D["res"] & Q.low_flag(D)) & ~Q.is_loser(D)
@@ -485,7 +489,7 @@ def lite(folder, m, start, first, last, cost, first_day):
     c = D["c"]
     print("  ", line("65+, held 5 days, no stop", judge(B, hold(B), gate & (r >= 65), cost, S, E)))
     print("  ", line("65+, bought at the next close", judge(B, np.where(np.isfinite(R), LEAD(c, H) / LEAD(c, 1) - 1, np.nan), gate & (r >= 65), cost, S, E)))
-    e = few(D, gate & (r >= 65), r) if m == "US" else few(D, gate & (r >= 60), P["raw"])
+    e = few(D, gate & (r >= 65), r) if m == "US" else few(D, gate & (r >= 60), before)
     RE = R if m == "US" else hold_stop(D)
     a = judge(B, RE, e, cost, S, E)
     print(line("E, THE TEST: the few Buys", a), "| PASSED" if passes(a) and a["bad_years"] <= 2 else "| not passed")
@@ -497,7 +501,7 @@ def lite(folder, m, start, first, last, cost, first_day):
         print(f"   average gain {100 * N[N > 0].mean():+.2f}%, average loss {100 * N[N <= 0].mean():+.2f}%, 1 trade in 20 lost {-100 * np.quantile(N, .05):.1f}% or more")
     if m == "US":
         f, came = few(D, gate & (rf >= 65) & (sudden <= .40), rf), DR.outcomes(DR.changes(c))[0]["drop"][0]
-        f2 = few(D, gate & (rf >= 65) & (sudden <= .40) & (DR.rolled((DR.changes(c) <= -DR.SUDDEN) * 1., 20) < 4), rf)
+        f2 = few(D, gate & (rf >= 65) & (sudden <= .40) & ~D["run"], rf)
         a, a2, share = judge(B, RE, f, cost, S, E), judge(B, RE, f2, cost, S, E), {}
         for k, z in {"F2": f2, "F": f, "E": e, "every stock": ask}.items():
             z = z & np.isfinite(RE) & np.isfinite(sudden)

@@ -7,23 +7,27 @@
                     volume, good results (Hong Kong) and the year-end rebound of the year's losers (US) earn more; a price
                     that has just run away earns less
      strength 0-20  its 12-month return against all stocks of its market, and its trend
-     odds     0-25  chance of a gain after costs, average result after costs, chance of a rise of 8% or more
+     odds     0-20  chance of a gain after costs, average result after costs
      news     0-10  5 is neutral; one formula from counted words, analysts' actions, official papers and dates (site/newsmath.js)
-     safety   0-15  chance of a fall of 8% or more, support below the price, results due, turnover
+     safety   0-20  chance of a sudden drop (a close 3% or more below the close before, within 5 trading days: site/movepace.js), support below
+                    the price, results due, turnover
    The label comes only from the score: Buy 65-100, Watch 60-64, Avoid 0-59. Buy must be earned by each kind of moment (kinds in
-   scripts/quick_stats.json): its trades passed a bar written down beforehand on years nobody had looked at (2000-2012), and still made money
+   scripts/quick_stats.json): its trades passed a bar written down beforehand on years nobody had looked at (2000-2014), and still made money
    after costs since 2018. So far only US stocks have earned it, not the year's losers at the turn of the year, not funds, not Hong Kong.
    A Buy is sold in the way that was tested, not at the targets (sellRule): at the close of the first day that closes above its 5-day average,
    at the latest on the 5th trading day, or at the emergency stop 3 typical days below the last close before the purchase.
-   Where trades of 60 to 64 points made no money after costs, every Watch carries a warning that says so (warning). Three limits are part of the score:
+   Where trades of 60 to 64 points made no money after costs, every Watch carries a warning that says so (warning). Four limits are part of the score:
    - at most 49 when it can't be traded sensibly (old price, thin trading, very jumpy, hardly moves, leveraged or inverse fund,
      price pinned to a takeover offer);
+   - at most 59 when a sudden drop within 5 trading days has a chance above 40%, or its chance isn't known (less than 200 days of prices), or
+     when it has dropped suddenly on 4 or more of its last 20 trading days;
    - at most 59 when bad news found by key words in the last 5 trading days is confirmed by the price (scripts/news_rules.js);
    - at most 64 (so never a Buy) unless this kind of moment has earned the Buy label, the reader's own costs leave something of the average
      gain of past Buys, the whole market isn't falling, the next results date is known and not within the week, a fall didn't come with
      results, there is no bad official news, new shares or takeover, and the official company news could be read.
-   Until December 31, 2026 the line was 70 and a Buy had to come out ahead with fixed targets and stops; nothing did. How the new rule was
-   found and tested: scripts/research/buys.py (idea D) and docs/QUICK_TRADE_GRADE.md.
+   Until December 31, 2026 the line was 70 and a Buy had to come out ahead with fixed targets and stops; nothing did. Since January 1, 2027 the
+   chance of a sudden drop counts, in place of the chances of +8% and -8%. How both rules were found and tested: scripts/research/buys.py
+   (ideas D, E and F) and docs/QUICK_TRADE_GRADE.md.
 
    The chances come from history, not from a feeling: scripts/research/quick_stats.py replayed this same trade on every
    stock and fund of the site since 2015 and stored how it ended after each kind of moment (scripts/quick_stats.json).
@@ -39,6 +43,7 @@
   const IND = node ? require("./indicators.js") : root.IND;
   const CAL = node ? require("./calendar.js") : root.CALENDAR;
   const NM = node ? require("./newsmath.js") : root.NEWSMATH;
+  const MP = node ? require("./movepace.js") : root.MOVEPACE;
   // every reason is written in both wordings, Pro and Plain, joined in one string (site/lang.js: L.join; L.dual shows it)
   const J = (node ? require("./lang.js") : root.L).join;
   const isNum = (x) => typeof x === "number" && isFinite(x);
@@ -50,7 +55,7 @@
   const K1 = 1, KT = 2;                // the target range: 1 and 2 typical days (ATR) above the last close
   const SHARP = 0.08;                  // a sharp rise: 8% or more
   const PEG = 7.8;                     // HK dollars per US dollar (the peg: 7.75-7.85), to compare turnover across markets
-  const PARTS = { moment: 30, strength: 20, odds: 25, news: 10, safety: 15 };        // the most points of each part: 100 together
+  const PARTS = { moment: 30, strength: 20, odds: 20, news: 10, safety: 20 };        // the most points of each part: 100 together
   const NAMES = { moment: J("Entry timing", "Is now a good moment?"), strength: J("Relative strength and trend", "Is it one of the strong ones?"),
     odds: J("Probability and size of the gain", "How likely and how big is a gain?"), news: J("News", "News"), safety: J("Downside protection", "How safe is it if things go wrong?") };
   // the points, the same numbers as in scripts/research/quick_stats.py (tests/test_quick_grade.py compares them)
@@ -58,10 +63,12 @@
   const LOW = { drop5: [10, 0.10], drop20: [5, 0.20], avg20: [5, 0.10], rsi: [5, 25], support: [5] };
   const MOMENT = { usual: 10, dip: 20, depth: [20, 5], strong: [0.5, 0.9], rebound: 5, breakout: [15, 5, 1.5, 3], good: { HK: 28 }, run: [10, 0.05, 0.15, 70, 85], loser: 30 };
   const STRENGTH = { rank: 14, above200: 3, trend50: 3 };
-  const ODDS = { win: [10, 0.44, 0.56], avg: [10, -0.003, 0.004], big: [5, 0.03, 0.25] };             // points, the value that earns none, the value that earns all
+  const ODDS = { win: [10, 0.44, 0.56], avg: [10, -0.003, 0.004] };             // points, the value that earns none, the value that earns all
   const NEWS = NM.W;                   // the formula and its weights: site/newsmath.js
-  const SAFETY = { down: [7, 0.30, 0.02], support: 2, due: 3, turnover: 3 };
-  const BUY = 65, WATCH = 60, CAP_GATE = 64, CAP_NEWS = 59, CAP_HARD = 49;
+  const SAFETY = { sudden: [12, 0.40, 0.05], support: 2, due: 3, turnover: 3 };
+  const SUDDEN_MOST = 0.40;            // a name with a higher chance of a sudden drop within 5 trading days is not for quick trades,
+  const SUDDEN_RUN = [4, 20];          // nor one with this many sudden drops in so many trading days: since 2018, half of them had another one within 5 days
+  const BUY = 65, WATCH = 60, CAP_GATE = 64, CAP_NEWS = 59, CAP_RISK = 59, CAP_HARD = 49;
   const PICKS = 6;                     // a market has at most this many Buys a day: the ones that rose most over 12 months (tested: scripts/research/buys.py, idea E)
   const EXIT_STOP = 3;                 // a Buy's emergency stop: this many typical days below the last close before the purchase
   const P_SURE = 0.95;                 // where no kind of moment has earned the Buy label: the confidence that the average result after costs is above zero that would be needed
@@ -193,12 +200,14 @@
     // the 20% line during the day doesn't switch a label on and off
     const kf = P.partial && !skip ? k - 1 : k, j250 = Math.min(kf, kf - 250 + skip), y250 = j250 >= 0 && c[j250] > 0 && c[kf] > 0 ? c[kf] / c[j250] - 1 : null;
     const s20 = avg(20), s50 = avg(50), s200 = avg(200), rel = (s) => (isNum(s) ? c[k] / s - 1 : null);
+    // how much it moves, for the chance of a sudden drop: at the last full close, and during a trading day with the day so far as well
+    const chg = MP.changes(c), sizes = (P.partial ? [k - 1, k] : [k]).map((j) => ({ own: MP.own(chg, j), range: IND.atr(a.h, a.l, c, 14)[j] / c[j] }));
     // a close is above its 5-day average exactly when it is above the average of the 4 closes before it: that price for the last bar's day, and for the next one
     const four = (j) => (j >= 3 ? (c[j] + c[j - 1] + c[j - 2] + c[j - 3]) / 4 : null);
     return { close: c[k], line: [four(k - 1), four(k)], atr, atrPct: atr / c[k], rsi, r1: ret(1), r5: ret(5), r20: ret(20), r250: ret(250), y250, s20, s50, s200, d20: rel(s20), d50: rel(s50), d200: rel(s200),
              rsi2: IND.rsi(c, 2)[k], above200: isNum(s200) && c[k] > s200, trend50: isNum(s50) && isNum(s200) && s50 > s200, brk: skip ? { on: false, vr: null } : breakout(a, k), top: n >= 250 && c[k] >= 0.97 * hi,
              mom: n > 252 && c[k - 252] > 0 && c[k - 21] > 0 ? c[k - 21] / c[k - 252] - 1 : null,        // 12 months without the last one
-             support: sup, high: hi, dd: c[k] / hi - 1, div5: paid(5), div20: paid(20), turnover: M.median(tv), idle: [tv.filter((v) => !(v > 0)).length, tv.length], day: skip ? flat[skip - 1] : d.t[k], days: skip ? d.t.concat(flat) : d.t };
+             sizes, drops20: Math.max(...(P.partial ? [k - 1, k] : [k]).map((j) => MP.drops(chg, SUDDEN_RUN[1], j))), chg: { t: a.t.slice(-251), r: chg.slice(-251) }, support: sup, high: hi, dd: c[k] / hi - 1, div5: paid(5), div20: paid(20), turnover: M.median(tv), idle: [tv.filter((v) => !(v > 0)).length, tv.length], day: skip ? flat[skip - 1] : d.t[k], days: skip ? d.t.concat(flat) : d.t };
   }
 
   // a breakout: the close is above every high of the 50 days before, on at least 1.5 times their average volume, out of a quiet
@@ -561,7 +570,7 @@
     if (T.analysts) add(J(`analyst ratings: ${some(q.up, "upgrade", "upgrades")}, ${some(q.down, "downgrade", "downgrades")}${act[0]}`, `analysts: ${some(q.up, "bank thinks", "banks think")} better of it than before, ${some(q.down, "bank", "banks")} worse${act[1]}`), T.analysts);
     if (T.targets) add(J(`price targets (changes of 5% or more): ${q.raised} raised, ${q.cut} cut`, `target prices changed by 5% or more: ${q.raised} up, ${q.cut} down`), T.targets);
     if (T.confirm) add(J(`the price confirms the headlines: ${pct(q.x, 1, true)} against its market on ${q.day}`, `the price agrees with the headlines: on ${q.day} it did ${pct(q.x, 1, true)} compared with its market`), T.confirm);
-    if (T.event) add(due.after ? J("results just published, not in the price yet", "its results have just come out and the price doesn't include them yet") : J(`results or a legally required report due by ${due.date}`, `its results or a report required by law come out by about ${due.date}`), T.event, null, "due");
+    if (T.event) add(due.after ? J("results just published, not in the price yet", "its results have just come out and the price doesn't include them yet") : due.notice ? J(`early company notice expected around ${due.date}`, `it may give an early notice about its figures around ${due.date}`) : J(`results or a legally required report due by ${due.date}`, `its results or a report required by law come out by about ${due.date}`), T.event, null, "due");
     if (T.bad) { const [a, b] = paper ? said(paper) : two(sure.title); add(paper ? J(`${a} (${paper.d})`, `${b} (${paper.d})`) : J(a, b), T.bad, paper ? paper.u : sure.u); }
     if (T.results) add(J(`the fall came with results (${news.results.d})`, `the fall came with its results (${news.results.d})`), T.results, news.results.u);
     if (T.market) add(J("the fall is market-wide", "the whole market fell, not just this one"), T.market);
@@ -598,6 +607,8 @@
     if (r.is_etf || news.results) return null;
     if (said !== null && said > x.day && said <= x.day + 7) return { date: web.results.date, sure: false, said: true };
     if (st.next_results_date && isNum(n) && n >= 1 && n <= H) return { date: st.next_results_date, sure: false };
+    const e = dayOf(st.next_notice_date), k = e === null ? null : tradingDays(x.day, e, r.market);          // an early notice, weeks before the results
+    if (isNum(k) && k >= 1 && k <= H) return { date: st.next_notice_date, sure: false, notice: true };
     const by = legalDate(r, x);
     return by ? { date: iso(by), sure: false, law: true } : null;
   }
@@ -623,12 +634,20 @@
   // It isn't for most foreign companies on US exchanges: their filings (Form 6-K) don't say which report holds results
   const dateKnown = (r, news, web) => !!(r.is_etf || news.pending || news.results || (web && web.results) || (r.short_term || {}).next_results_date);
 
-  // ------------------------------------------------------------------ how safe is it if things go wrong? (0-15, more is safer)
+  // how fast it is expected to rise and drop, and the chances of sudden moves within 5 trading days (site/movepace.js). During a trading day a
+  // large move today raises them at once; a quiet morning doesn't lower them, because the day isn't over: the higher chance of a drop counts
+  function pace(S, x, mk, fund, due) {
+    const all = (x.sizes || []).map((q) => MP.expect((S.pace || {}).b, { own: q.own, range: q.range, market: mk.size, due: !!due, fell: mk.r5 <= -0.03 }, fund)).filter(Boolean);
+    return all.length ? all.reduce((a, b) => (b.drop > a.drop ? b : a)) : null;
+  }
+
+  // ------------------------------------------------------------------ how safe is it if things go wrong? (0-20, more is safer)
+  // sudden: the chance of a sudden drop; null: not known, no points
   function safetyPart(o) {
-    const { x, down, due, known, usd } = o;
-    const p = { down: part(down, SAFETY.down), support: x.support ? SAFETY.support : 0, due: due || !known ? 0 : SAFETY.due,
+    const { x, sudden, due, known, usd } = o;
+    const p = { sudden: part(sudden, SAFETY.sudden), support: x.support ? SAFETY.support : 0, due: due || !known ? 0 : SAFETY.due,
                 turnover: isNum(usd) && usd > 0 ? SAFETY.turnover * clamp(Math.log(Math.max(usd, MIN_TURNOVER_USD) / MIN_TURNOVER_USD) / Math.log(25), 0, 1) : 0 };
-    return { score: p.down + p.support + p.due + p.turnover, parts: p };
+    return { score: p.sudden + p.support + p.due + p.turnover, parts: p };
   }
 
   // ------------------------------------------------------------------ everything about one security that doesn't depend on costs
@@ -667,6 +686,7 @@
     if (state === "fall3" || state === "fall5") gates.push(J(`market-wide decline (index ${pct(mk.r5, 1, true)} over 5 trading days, limit −3%): rebounds are positive on average but not reliable, and losses cluster in crashes`, `the whole market is falling (${pct(mk.r5, 1, true)} in 5 trading days; the limit is −3%): bounces make money on average, but not reliably, and in crashes many of them lose at once`));
     if (due) gates.push(due.after ? J(`results published after this price (${due.date}): it has not reacted yet`, `its results came out after this price (${due.date}), so the price doesn't include them yet`)
       : due.said ? J(`results expected on ${due.date} (date from a news article, unconfirmed): the price can gap through the stop`, `results may come out on ${due.date} (a news article says so, not confirmed): the price can jump past the stop`)
+        : due.notice ? J(`early company notice on its figures expected around ${due.date}, as last year: the price can gap through the stop`, `it may give an early notice about its figures around ${due.date}, as it did last year: the price can jump past the stop`)
         : due.law ? J(`no results found since the period ended, and the law's last day is about ${due.date}: the price can gap through the stop`, `we haven't seen its latest results yet, and the law wants them by about ${due.date}: the price can jump past the stop`)
         : J(`results expected around ${due.date} (estimated from past announcement dates, unconfirmed): the price can gap through the stop`, `results may come out around ${due.date} (our guess from past dates, not confirmed): the price can jump past the stop`));
     if (!known) gates.push(J("next results date unknown to our sources: check it first, because the price can gap through the stop on that day", "we don't know when its next results come out, so check the date first: the price can jump past the stop on that day"));
@@ -678,10 +698,14 @@
     // real bad news of the last 5 trading days, found by key words and confirmed by the price
     const danger = [];
     if (web && web.danger) danger.push(web.danger);
+    const pc = pace(S, x, mk, fund, due), risk = [];
+    if (!pc) risk.push(J("chance of a sudden drop (3% or more in a day) unknown: fewer than 200 of the last 250 trading days have a price", "we can't tell how likely a sudden drop (3% or more in a day) is: fewer than 200 of its last 250 trading days have a price"));
+    else if (pc.drop > SUDDEN_MOST) risk.push(J(`${pct(pc.drop, 0)} chance of a sudden drop (3% or more in a day) within 5 trading days; the limit for a quick trade is ${pct(SUDDEN_MOST, 0)}`, `a sudden drop (3% or more in one day) is too likely: about ${Math.round(100 * pc.drop)} in 100 within a week; for a quick trade we allow at most ${Math.round(100 * SUDDEN_MOST)} in 100`));
+    if (x.drops20 >= SUDDEN_RUN[0]) risk.push(J(`${x.drops20} sudden drops (3% or more in a day) in the last ${SUDDEN_RUN[1]} trading days; from ${SUDDEN_RUN[0]} on it is not for quick trades: about half of such stocks dropped suddenly again within 5 trading days (US, since 2018)`, `it dropped suddenly (3% or more in one day) on ${x.drops20} of its last ${SUDDEN_RUN[1]} trading days. With ${SUDDEN_RUN[0]} or more we keep it out of quick trades: since 2018, about half of such US shares dropped suddenly again within 5 trading days`));
     const kk = kindOf(fund, o.set.loser), no = whyNot(S, r.market, kk);
     if (no) gates.push(J(...no));
     return { id: r.id, x, fund, lev, stale, hard, danger, gates, usd, ex, change, plan: pl, ev, odds: od, low: lo, isLow: low, sit: o.sit, kind: setupKind(x, o, mo.parts.dip), state, left, due, known, news: newsPart(S, o), set: o.set, moment: mo, strength: strengthPart(x, rs), no: unearned(S), record: kk, buy: buyGross((S.kinds || {})[kk]), sell: !fund && ((S.kinds || {}).other || {}).ok ? sellRule(r, x, pl) : null,
-             safety: safetyPart({ x, down: od.down, due, known, usd }), rank, rs, beta: ctx.beta, asOf: r.price_date };
+             safety: safetyPart({ x, sudden: pc ? pc.drop : null, due, known, usd }), pace: pc, risk, rank, rs, beta: ctx.beta, asOf: r.price_date };
   }
 
   // ------------------------------------------------------------------ can it rise or drop? (moves() of scripts/research/quick_stats.py)
@@ -706,18 +730,18 @@
 
   // ------------------------------------------------------------------ the score, with costs (default or the reader's)
   // c: { moment, strength, news, safety (points), gross, se, usual ([average, standard error] with an ordinary week's odds, or null),
-  //      gain (curve), up, hard[], danger[], gates[], no: words this market's scores have not earned,
+  //      gain (curve), hard[], risk[] (a sudden drop is too likely), danger[], gates[], no: words this market's scores have not earned,
   //      pick: null, or for a name that meets every other condition of a Buy: [1: it is one of the day's Buys, 0: not; its place by 12-month strength; of how many],
   //      buy: what past Buys of this kind made on average before costs (null: the kind has not earned the label), m: the market (or not given) }
   function finish(c, cost) {
     const net = c.gross - cost.roundTrip, sure = (g, se) => (se > 0 ? Phi((g - cost.roundTrip) / se) : g > cost.roundTrip ? 1 : 0);
     const now = sure(c.gross, c.se), usual = c.usual ? sure(c.usual[0], c.usual[1]) : 1, conf = Math.min(now, usual), win = curveAt(CURVE, c.gain, Math.max(0, cost.roundTrip));
-    const odds = { win: part(win, ODDS.win), avg: part(net, ODDS.avg), big: part(c.up, ODDS.big) };
+    const odds = { win: part(win, ODDS.win), avg: part(net, ODDS.avg) };
     // points with two decimals, as the card shows them: whoever adds them up gets the same score
     const two = (x) => Math.round(x * 100) / 100;
-    const points = { moment: two(c.moment), strength: two(c.strength), odds: two(odds.win + odds.avg + odds.big), news: two(c.news), safety: two(c.safety) };
+    const points = { moment: two(c.moment), strength: two(c.strength), odds: two(odds.win + odds.avg), news: two(c.news), safety: two(c.safety) };
     const sum = two(points.moment + points.strength + points.odds + points.news + points.safety), raw = Math.round(sum);
-    const hard = c.hard.slice(), danger = c.danger || [], gates = danger.slice();
+    const hard = c.hard.slice(), risk = c.risk || [], danger = c.danger || [], gates = [...risk, ...danger];
     // a kind of moment that has earned the label needs no other proof, only costs that leave something of what past Buys made on average
     if (isNum(c.buy)) {
       if (!(c.buy > cost.roundTrip)) gates.push(J(`transaction costs of ${pct(cost.roundTrip, 2)} exceed what past Buys returned on average before costs (${pct(c.buy, 2, true)})`, `your costs of ${pct(cost.roundTrip, 2)} to buy and sell are more than what past Buys made on average before costs (${pct(c.buy, 2, true)})`));
@@ -729,7 +753,7 @@
     gates.push(...c.gates);
     if (c.pick && !c.pick[0]) gates.push(notPicked(c.pick));
     let score = raw, cap = null;
-    const most = hard.length ? CAP_HARD : danger.length ? CAP_NEWS : gates.length ? CAP_GATE : 100;
+    const most = hard.length ? CAP_HARD : risk.length ? CAP_RISK : danger.length ? CAP_NEWS : gates.length ? CAP_GATE : 100;
     if (score > most) { score = most; cap = most; }
     if (!hard.length && score < BUY && !cap) {
       // where the scores have not earned the word Buy (unearned), 65 would not be enough either: that is the reason, not the number
@@ -754,11 +778,11 @@
     const c = core(r, P, ctx);
     if (!c) return null;
     const cost = costs(r, fees);
-    return Object.assign({ id: r.id, core: c, plan: c.plan, cost }, finish({ moment: c.moment.score, strength: c.strength.score, news: c.news.score, safety: c.safety.score, gross: c.ev.gross, se: c.ev.se, usual: c.ev.usual, gain: c.odds.gain, up: c.odds.up, hard: c.hard, danger: c.danger, gates: c.gates, no: c.no, buy: c.buy, m: r.market }, cost));
+    return Object.assign({ id: r.id, core: c, plan: c.plan, cost }, finish({ moment: c.moment.score, strength: c.strength.score, news: c.news.score, safety: c.safety.score, gross: c.ev.gross, se: c.ev.se, usual: c.ev.usual, gain: c.odds.gain, hard: c.hard, risk: c.risk, danger: c.danger, gates: c.gates, no: c.no, buy: c.buy, m: r.market }, cost));
   }
 
   // the numbers finish() needs, from a row of quick_grades.json
-  const fromRow = (row) => ({ moment: row.pts.moment, strength: row.pts.strength, news: row.pts.news, safety: row.pts.safety, gross: row.ev.g, se: row.ev.se, usual: row.ev.u || null, gain: row.od.gain, up: row.od.up, hard: row.hard || [], danger: row.danger || [], gates: row.gates || [], no: row.no || [], buy: row.buy, m: row.m, pick: row.pk || null });
+  const fromRow = (row) => ({ moment: row.pts.moment, strength: row.pts.strength, news: row.pts.news, safety: row.pts.safety, gross: row.ev.g, se: row.ev.se, usual: row.ev.u || null, gain: row.od.gain, hard: row.hard || [], risk: row.risk || [], danger: row.danger || [], gates: row.gates || [], no: row.no || [], buy: row.buy, m: row.m, pick: row.pk || null });
 
   // does a market's short-term model (Eq 90) pass its own test? q: quick.json "quick"[market] (horizon weights and the
   // out-of-sample test of buying its top 10% against the average share). Passes when the weighted average of the z-scores of
@@ -839,7 +863,7 @@
 
   const API = { grade, core, finish, fromRow, modelEvidence, facts, adjust, breakout, lowPoints, isLow, stopDist, marketNow, stateOf, beta, official, setups, setupKind, SETUP, ranUp, momentPart, strengthPart, situation, expected, tilt, odds, curveAt, newsPart,
                 resultsDue, legalDate, dateKnown, losersEdge, whyNot, kindOf, buyGross, sellRule, follow, safetyPart, exDividend, plan, show, costs, size, monotonic, label, unearned, warning, UNPROVEN, LABELS, Phi, leftInYear, tradingDay, tradingDays, toResults, closed, iso, dayOf, hm, closeTime, part, pct, KIND, CURVE, H, K1, KT, SHARP, PEG, PARTS, NAMES, LOW, MOMENT, STRENGTH, ODDS,
-                NEWS, SAFETY, BUY, WATCH, PICKS, CAP_GATE, CAP_NEWS, CAP_HARD, EXIT_STOP, P_SURE, CALM, MIN_TURNOVER_USD, RANK, move, moveOf, LEAN };
+                NEWS, SAFETY, SUDDEN_MOST, SUDDEN_RUN, BUY, WATCH, PICKS, CAP_GATE, CAP_NEWS, CAP_RISK, CAP_HARD, EXIT_STOP, P_SURE, CALM, MIN_TURNOVER_USD, RANK, move, moveOf, LEAN };
   if (node) module.exports = API;
   if (root && typeof window !== "undefined") root.QUICKGRADE = API;
 })(typeof window !== "undefined" ? window : globalThis);

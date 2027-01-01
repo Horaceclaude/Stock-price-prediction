@@ -98,17 +98,17 @@
   }
   // scripts that only some pages use are fetched when such a page is opened; index.html has the ones every page needs
   const PARTS = {
-    lists: ["newsmath.js", "quickgrade.js", "livescore.js"],
+    lists: ["newsmath.js", "movepace.js", "quickgrade.js", "livescore.js"],
     news: ["simple.js", "experts.js"],
-    stories: ["simple.js", "newsmath.js", "quickgrade.js", "news.js", "experts.js"],
-    stock: ["simple.js", "fees.js", "indicators.js", "newsmath.js", "quickgrade.js", "livescore.js", "newsbox.js", "tomorrow.js", "nextclose.js", "quicktrade.js", "brief.js", "vendor/lightweight-charts.standalone.production.js", "chart.js"],
+    stories: ["simple.js", "newsmath.js", "movepace.js", "quickgrade.js", "news.js", "experts.js"],
+    stock: ["simple.js", "fees.js", "indicators.js", "newsmath.js", "movepace.js", "quickgrade.js", "livescore.js", "newsbox.js", "tomorrow.js", "nextclose.js", "pacebox.js", "quicktrade.js", "brief.js", "vendor/lightweight-charts.standalone.production.js", "chart.js"],
     trade: ["simple.js", "fees.js", "simcore.js", "sellcore.js", "sim.js", "sell.js", "invest.js"],
     year: ["simple.js", "fees.js", "invest.js"],
     board: ["scoreboard.js"],
     company: ["simple.js", "experts.js", "pro.js"],
     score: ["simple.js", "equations.js", "school.js"],
-    math: ["simple.js", "newsmath.js", "quickgrade.js", "equations.js", "school.js"],
-    quick: ["newsmath.js", "quickgrade.js", "livescore.js", "fees.js", "tomorrow.js", "nextclose.js", "quicktrade.js", "quick.js"],
+    math: ["simple.js", "newsmath.js", "movepace.js", "quickgrade.js", "equations.js", "school.js"],
+    quick: ["newsmath.js", "movepace.js", "quickgrade.js", "livescore.js", "fees.js", "tomorrow.js", "nextclose.js", "pacebox.js", "quicktrade.js", "quick.js"],
     learn: ["simple.js", "pro.js"],
   };
   const got = {};
@@ -133,9 +133,9 @@
     : L(`${esc(t.code)} (US) is not covered. ${esc(t.row.s)} is the same company's Hong Kong listing, quoted in Hong Kong dollars.`, `We don't cover ${esc(t.code)} in the US. ${esc(t.row.s)} is the Hong Kong listing of the same company, with its price in Hong Kong dollars.`));
   function renderSuggest() {
     const text = q.value.trim(), empty = !matches.length && text;
-    sug.innerHTML = (other ? `<p class="small">${otherListing(other)}</p>` : guess ? `<p class="small">${L(`No match for “${esc(text)}”. Did you mean:`, `Nothing found for “${esc(text)}”. Did you mean:`)}</p>` : "") + matches.map((x, i) => `<a role="option" id="sg${i}" aria-selected="${i === active}" class="${i === active ? "active" : ""}" href="${C.stockHref(x.id)}">
+    sug.innerHTML = (other ? `<p class="small">${otherListing(other)}</p>` : guess ? `<p class="small">${L(`“${esc(text)}” is not covered by this site. Did you mean:`, `We don't have “${esc(text)}” on this site. Did you mean:`)}</p>` : "") + matches.map((x, i) => `<a role="option" id="sg${i}" aria-selected="${i === active}" class="${i === active ? "active" : ""}" href="${C.stockHref(x.id)}">
       <span class="sg-n"><b>${esc(x.s)}</b>${x.t === "ETF" ? ' <span class="tag">ETF</span>' : ""} ${esc(x.n)}</span><span class="muted small">${esc(x.m)} · ${esc(x.rt)}</span></a>`).join("")
-      + (empty ? `<p class="small"><b>${L(`No match for “${esc(text)}”.`, `Nothing found for “${esc(text)}”.`)}</b> ${TRY}</p>` : "");
+      + (empty ? `<p class="small"><b>${L(`“${esc(text)}” is not covered by this site.`, `We don't have “${esc(text)}” on this site.`)}</b> ${TRY}</p>` : "");
     const open = !!(matches.length || empty);
     sug.style.display = open ? "block" : "none";
     q.setAttribute("aria-expanded", open ? "true" : "false");

@@ -115,15 +115,17 @@ or ETF it gives:
   and 118 simulation platforms, one by one, is in `docs/CHARTS_AND_SIMULATION_RESEARCH.md`;
 - **Quick-trade score** for every stock and ETF, out of 100 (higher is always better): is now a good moment for a trade of up to a
   week? Five parts that only add points: the moment (30: a short dip in a strong rising stock, a breakout, good results), strength
-  against the whole market (20), chance and size of a gain after costs (25), news (10) and safety (15). The chances come
+  against the whole market (20), chance and size of a gain after costs (20), news (10) and safety (20, most of it for a low chance of a sudden drop). The chances come
   from replaying the same trade (buy at the next open, a stop just under the nearest support, a target 1 to 2 typical days up,
   5 trading days at most) on every stock and fund since 2015. The label comes only from the score: Buy 65-100, Watch 60-64,
   Avoid 0-59 ("no quick trade now"). Where past trades with 60 to 64 points made no money after costs, the table "Past results" above
   the list says so once (Hong Kong: not proven). A kind of stock gets the word Buy only after its scores earned it on older years that played no part in finding the rule: US stocks have, at most 6 a day (the names with enough points that rose most over 12 months;
-  2000-2014: 16,850 trades, 64% gains, +0.27% on average after costs), funds and Hong Kong have not. A Buy also needs a known date of the next results that is not within the week and no bad company news. It is sold in
+  2000-2014: 14,728 trades, 65% gains, +0.19% on average after costs), funds and Hong Kong have not. Names that are likely to drop 3% or more in one day (chance above 40% within 5 trading days, or 4 such days in the last 20) stop at 59 points and are left out of the list. A Buy also needs a known date of the next results that is not within the week and no bad company news. It is sold in
   the way that was tested: at the close of the first day above its 5-day average, at the latest on the 5th day, with an emergency stop far below. It is never forced. The score follows the market every 5 minutes during the day.
   The table "Reality check" shows how many people would have lost money by following the page for a year, and "Before you buy" lists the checks that would have protected them.
   Method, tests and limits: `docs/QUICK_TRADE_GRADE.md`; how 116 other websites rank: `docs/RANKING_100_SITES.md`.
+- **Rise speed vs. drop speed** for every stock and ETF: how far it moves on a typical rising and falling day, and the chances of a sudden rise and a sudden drop (3% or more in one day) within 5 trading days, tested on past years; with the
+  causes of all 486,000 sudden moves of stocks since 2016.
 - **Predicted next closing price** for every stock and ETF, with the range that should hold it 8 times out of 10 and the chance of a higher close, tested on almost 4 million past forecasts and compared with the real close
   every day. In the US it is close to a coin flip from the last close alone; the page says so.
 - **Every quick-trade number is worked out twice**, by two programs written apart, at every update; closing prices are compared with a second source. A name with a number that doesn't agree loses its score.

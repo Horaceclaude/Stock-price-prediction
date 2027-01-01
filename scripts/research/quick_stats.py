@@ -8,9 +8,9 @@ adds points and the most points add up to exactly 100:
                   quiet spell on heavy volume, good results (Hong Kong), the year-end rebound of the year's losers (US;
                   the bonus fades when the price has already run up); a price that has just run away gets less than 10
   strength  0-20  is it one of the strong ones? its 12-month return against all stocks of its market, and its trend
-  odds      0-25  how likely and how big is the gain? chance of a gain after costs, average result, chance of +8%
+  odds      0-20  how likely and how big is the gain? chance of a gain after costs, average result
   news      0-10  is there a reason? 5 is neutral
-  safety    0-15  what could go wrong? chance of -8%, support, results due, turnover
+  safety    0-20  what could go wrong? chance of a sudden drop (3% or more in a day, scripts/research/drops.py), support, results due, turnover
 
 This script replays one fixed trade on 12 years of daily prices of every stock and fund on the site and writes
 scripts/quick_stats.json, which site/quickgrade.js turns into chances:
@@ -65,6 +65,8 @@ warnings.filterwarnings("ignore")
 ROOT = Path(__file__).resolve().parents[2]
 OLD = Path(__file__).resolve().parent / "old_years.json"          # what buys.py found in 2000-2012, the years nobody had looked at
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import drops as DR                                              # noqa: E402
 H, KT, KS = 5, 2.0, (1.0, 1.5, 2.0)
 START = 2015
 FIRST_DAY, LOSERS_FROM = 15856, 2013                            # the first day used (June 2013), the first year end used
@@ -76,9 +78,12 @@ STATES = ["normal", "fall3", "fall5", "yearend"]
 # points: (most points, value that earns none, value that earns all)
 MOMENT = {"most": 30, "usual": 10, "depth": (20, 5), "strong": (.5, .9), "rebound": 5, "break": (15, 5, 1.5, 3.0), "good": {"US": 10, "HK": 28}, "hot": (10, .05, .15, 70, 85)}
 STRENGTH = {"rank": 14, "above200": 3, "50over200": 3}
-ODDS = {"win": (10, .44, .56), "avg": (10, -.003, .004), "big": (5, .03, .25)}
+ODDS = {"win": (10, .44, .56), "avg": (10, -.003, .004)}
 NEWS = {"most": 10, "neutral": 5, "results": -2, "bad": -4, "market": 1, "event": -1}       # headlines and analysts (site/newsmath.js) have no past to test
-SAFETY = {"down": (7, .30, .02), "support": 2, "due": 3, "turnover": 3}
+# the chance of a sudden drop within the 5 days: 40% or more earns nothing and allows no Buy, 5% or less earns all. Until December 31, 2026 these 12 points were
+# 5 for the chance of +8% and 7 against the chance of -8%: together they rewarded jumpy shares almost as much as they punished them (buys.py, idea F)
+SAFETY = {"sudden": (12, .40, .05), "support": 2, "due": 3, "turnover": 3}
+SUDDEN_MOST, SUDDEN_RUN = .40, (4, 20)                            # no Buy above this chance, nor after this many sudden drops in so many trading days (buys.py, idea F2)
 COST = {"US": (.0005, .0003), "HK": (.0040, .0015)}            # round trip in the tests (stocks, funds): fees, stamp duty, spread and
                                                                 # a little slippage, slightly more than the site's usual estimates
 PLAN = {"US": -.0005, "HK": -.0010}                            # what using the stop costs on average (measured: plan minus holding)
@@ -92,7 +97,7 @@ CALM = .6                                                       # the average re
 # over 5 days). Otherwise the score stops at CAP. Where no kind has proven itself the page also says how sure we are that the average result is
 # above zero (CONF is what would be needed). Until December 31, 2026 the line was 70; see scripts/research/buys.py, idea D, for why it is 65 now.
 CONF = .95
-BUY, WATCH, CAP = 65, 60, 64
+BUY, WATCH, CAP, CAP_RISK = 65, 60, 64, 59
 EXIT_STOP = 3.                                                  # a Buy's emergency stop: this many typical days (ATR) below the last close
 PEOPLE, DRAWS, LOAN, CHASE = 250, 5, .06, .25                                         # people(): one year in trading days, people per start date, what borrowed money costs a year; chased(): a quarter of a typical day
 RANGES = ((0, 30), (30, 40), (40, 50), (50, 60), (60, 65), (65, 101))
@@ -651,14 +656,14 @@ def score(D, o, tab, ev, se, cost, usual):
     P["raw"] = raw = np.round(sum(np.round(P[k], 2) for k in PARTS), 2)
     L = np.where(D["E"], low_flag(D, True), low_flag(D))
     ok = (D["mk"] > -.03)[:, None] & ~D["soon"] & ~D["nodate"] & (D["cov"] | D["E"]) & ~(D["bad"] & D["S"]) & ~(D["res"] & L & D["S"])
-    return np.where(ok, raw, np.minimum(raw, CAP)), P
+    return np.where(~(D["sudden"] <= SUDDEN_MOST) | D["run"], np.minimum(raw, CAP_RISK), np.where(ok, raw, np.minimum(raw, CAP))), P
 
 
 PARTS = ("moment", "strength", "odds", "news", "safety")
 
 
 def points(D, P):
-    """the five parts of the score; the most points are 30, 20, 25, 10 and 15"""
+    """the five parts of the score; the most points are 30, 20, 20, 10 and 20"""
     M, S, E, us, L = MOMENT, D["S"], D["E"], D["m"] == "US", np.where(D["E"], low_flag(D, True), low_flag(D))
     rs = np.nan_to_num(D["rs"])
     depth, strong = clip01((M["depth"][0] - D["rsi2"]) / (M["depth"][0] - M["depth"][1])), clip01((rs - M["strong"][0]) / (M["strong"][1] - M["strong"][0]))
@@ -672,8 +677,8 @@ def points(D, P):
     news = NEWS["neutral"] + NEWS["market"] * ((D["mk"] <= -.03)[:, None] & L) + NEWS["results"] * (L & D["res"] & S) + NEWS["bad"] * (L & D["bad"] & S) + NEWS["event"] * D["soon"]
     A = SAFETY
     return dict(moment=np.clip(mo, 0, M["most"]), strength=STRENGTH["rank"] * rs + STRENGTH["above200"] * D["a200"] + STRENGTH["50over200"] * D["o200"],
-                odds=pts(P["win"], ODDS["win"]) + pts(P["net"], ODDS["avg"]) + pts(P["big"], ODDS["big"]), news=np.clip(news, 0, NEWS["most"]),
-                safety=pts(P["down"], A["down"]) + A["support"] * np.isfinite(D["near"]) + A["due"] * ~(D["soon"] | D["nodate"]) + A["turnover"] * clip01(np.log(np.maximum(D["tv"], 2e5) / 2e5) / np.log(25)))
+                odds=pts(P["win"], ODDS["win"]) + pts(P["net"], ODDS["avg"]), news=np.clip(news, 0, NEWS["most"]),
+                safety=np.where(np.isfinite(D["sudden"]), pts(D["sudden"], A["sudden"]), 0) + A["support"] * np.isfinite(D["near"]) + A["due"] * ~(D["soon"] | D["nodate"]) + A["turnover"] * clip01(np.log(np.maximum(D["tv"], 2e5) / 2e5) / np.log(25)))
 
 
 def quick_exit(D, k=EXIT_STOP):
@@ -723,7 +728,7 @@ def record(D, R, P, test, cost):
               for i, k in enumerate(STATES) if (q := z & (st == i)).sum() >= 30} if by_year else None
         return {"label": name, "n": int(z.sum()), "days": int(z.any(1).sum()), "of_days": int(g.any(1).sum()), "years": int(len(np.unique(D["yr"][z.any(1)]))), "net": float(N[z].mean()), "net_t": t1[1] if t1[2] >= 30 else None,
                 "extra": float(np.nanmean(X[z])), "extra_t": t2[1] if t2[2] >= 30 else None, "alike": t3[0] if t3[2] >= 30 else None, "alike_t": t3[1] if t3[2] >= 30 else None, "gain": float((N[z] > 0).mean()), "said_gain": float(np.nanmean(P["win"][z])), "up8": float((D["up"][z] >= .08).mean()),
-                "said_up8": float(np.nanmean(P["big"][z])), "dn8": float((D["dn"][z] <= -.08).mean()), "said_net": float(P["net"][z].mean()), "gross": float(R[z].mean()),
+                "said_up8": float(np.nanmean(P["big"][z])), "dn8": float((D["dn"][z] <= -.08).mean()), "sudden": float(D["pace"][2]["drop"][0][z].mean()), "said_sudden": float(np.nanmean(D["sudden"][z])), "said_net": float(P["net"][z].mean()), "gross": float(R[z].mean()),
                 "up": float(N[z & (N > 0)].mean()), "down": float(N[z & (N <= 0)].mean()), "worst20": float(np.quantile(N[z], .05)), "by_year": yr, **({"by_state": ph, "strict": by_years(N, X, z, D["yr"])} if by_year else {})}
     return one, g
 
@@ -914,9 +919,30 @@ def moves(D, sc, st):
     return out
 
 
+def pace(D, first=2018):
+    """for site/movepace.js: the weights from all years, and the check: for each year from `first` on, what the weights of the years before it said
+    and what came, in ten groups from the lowest to the highest. up, down: average size of a rising and of a falling day; drop, rise: the chance
+    of at least one sudden drop (rise) in 5 days"""
+    said, b, Y, seen = D["pace"]
+    out = {"signs": DR.SIGNS, "b": {k: {q: [float(f"{x:.6g}") for x in w] for q, w in v.items()} for k, v in b.items()}, "first": first, "check": {}}
+    for kind, who in (("stock", D["S"]), ("fund", D["E"] | D["lever"])):
+        for q in DR.WHAT:
+            z = seen & who & (D["yr"] >= first)[:, None] & np.isfinite(said[q])
+            p, (t, k) = said[q][z].astype(float), Y[q]
+            t, k = t[z].astype(float), np.ones(len(p)) if k is None else k[z]
+            g = np.clip(np.searchsorted(np.quantile(p, np.linspace(0, 1, 11)), p, "right") - 1, 0, 9)
+            n = np.bincount(g, k, 10)
+            out["check"].setdefault(kind, {})[q] = {"n": len(p), "said": round(float((p * k).sum() / k.sum()), 5), "came": round(float(t.sum() / k.sum()), 5),
+                                                    "tenths": [[round(float(x), 4), round(float(y), 4)] for x, y in zip(np.bincount(g, p * k, 10) / n, np.bincount(g, t, 10) / n)]}
+    return out
+
+
 def prepare(folder: Path, m: str) -> SimpleNamespace:
     """everything the tests need: the data, the trade's results, and the two steps "measure the averages" and "score the days"."""
     D = load(folder, m)
+    D["pace"] = DR.walk(D, START)                               # how fast it rises and drops, and the chances of sudden moves: each year with weights fitted on the years before it
+    D["sudden"] = D["pace"][0]["drop"]
+    D["run"] = DR.rolled((DR.changes(D["c"]) <= -DR.SUDDEN) * 1., SUDDEN_RUN[1]) >= SUDDEN_RUN[0]
     o, st = situations(D), market_state(D)
     F = signs(D, o)
     R, code, _ = play(D, stop_distance(D))
@@ -982,6 +1008,7 @@ def run(folder: Path, m: str) -> dict:
     out["buy_ok"] = bool(proven.any())
     out["moves"] = moves(D, held(since[0]), Z.st)
     out["fallen"] = fallen(D)
+    out["pace"] = pace(D)
     sc, P, _ = tests["all"]
     sc = held(sc)
     out["tested"] = tested(D, R, Z.X, Z.J, Z.cost)

@@ -253,7 +253,7 @@ def older_keeper(runs: list[dict], me: int, predecessor: int | None) -> int | No
 
 
 # the files that make a score. A run reads them once, when it starts; when they change on main, it ends early and the next run starts with the new ones
-RULE_FILES = {"site": ("quickgrade.js", "metrics.js", "calendar.js"), "scripts": ("quick_stats.json", "quick_grades.js", "live_grades.js", "news_rules.js")}
+RULE_FILES = {"site": ("quickgrade.js", "movepace.js", "newsmath.js", "metrics.js", "calendar.js"), "scripts": ("quick_stats.json", "quick_grades.js", "live_grades.js", "news_rules.js")}
 RULES_CHECK_S = 600
 
 

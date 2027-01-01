@@ -243,7 +243,7 @@ def short_term(sid: str, market: str, price: float, rf: float, re_annual: float,
     event = event or {}
     out = {"round_trip_cost": cost, "spread": spread, "fees_per_side": MS.fees_per_side(market, stamp_duty),
            "stamp_duty": bool(stamp_duty and market == "HK"), "horizons": {},
-           "next_results_date": event.get("next_date"), "results_in_trading_days": event.get("days"),
+           "next_results_date": event.get("next_date"), "results_in_trading_days": event.get("results_days", event.get("days")), "next_notice_date": event.get("notice_date"),
            "results_day_variance_ratio": event.get("ratio"), "results_events_used": event.get("n_events"),
            "vol_weights": vol_weights or {}, "lev_grid": LEV_GRID, "intraday_dip": float(dip),
            "maintenance_default": MAINTENANCE[market], "gaps": gaps or {"ok": False}}

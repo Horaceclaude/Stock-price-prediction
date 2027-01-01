@@ -1022,9 +1022,17 @@ def analyze(bundle: dict, ctx: dict) -> dict:
     # Eq 77: results calendar and results-day risk
     ev_dates = EV.trusted_dates(bundle.get("events"))
     evv = EV.event_variance(r, ev_dates) if ev_dates else {"ok": False}
-    nxt = EV.next_results_date(ev_dates, px.index[-1]) if ev_dates else None
+    nxt, early = None, None                     # early: a notice before the results (only US companies' forms mix the two)
+    if ev_dates and (bundle.get("events") or {}).get("source") == EV.TRUSTED_SOURCES[0]:
+        filed = fund.loc[fund["source"] == "SEC EDGAR", "available"] if fund is not None and len(fund) else None      # the days of forms 10-Q and 10-K
+        nxt, early = EV.next_events(ev_dates, px.index[-1], filed)
+    elif ev_dates:
+        nxt = EV.next_results_date(ev_dates, px.index[-1])
     tdays = trading_days(px.index[-1].date(), nxt.date(), meta["market"]) if nxt is not None else None
-    event = {"next_date": str(nxt.date()) if nxt is not None else None, "days": tdays,
+    # the forecast's extra variance belongs to the first of the two days: the price moves on both
+    soon = trading_days(px.index[-1].date(), early.date(), meta["market"]) if early is not None else tdays
+    event = {"next_date": str(nxt.date()) if nxt is not None else None, "days": soon, "results_days": tdays,
+             "notice_date": str(early.date()) if early is not None else None,
              "jump_var": evv.get("jump_var") if evv.get("ok") else None, "ratio": evv.get("ratio"),
              "n_events": evv.get("n_events")}
     if is_etf:

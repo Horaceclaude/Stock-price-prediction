@@ -10,6 +10,7 @@ const fs = require("fs");
 const path = require("path");
 const QG = require(path.join(__dirname, "../site/quickgrade.js"));
 const NR = require(path.join(__dirname, "news_rules.js"));
+const MP = require(path.join(__dirname, "../site/movepace.js"));
 const idle = require(path.join(__dirname, "../site/pagecore.js")).idle;      // [days without a trade, the day of the last one]
 const isNum = (x) => typeof x === "number" && isFinite(x);
 const INDEX = { US: "US_SPY", HK: "HK_2800" };               // the fund that stands for each market
@@ -58,6 +59,12 @@ function compare(items) {
   const peers = {};
   items.forEach(({ r }, i) => { const x = X[i]; if (x && isNum(x.mom) && !r.is_etf && usual(r, x)) (peers[r.market] = peers[r.market] || []).push(x.mom); });
   for (const m of Object.keys(peers)) peers[m].sort((a, b) => a - b);
+  // how much the market moves: the average |change| of its tradable stocks over 5, 20 and 250 full trading days (site/movepace.js)
+  for (const [m, P] of Object.entries(items.ix)) {
+    if (!items.market[m]) continue;
+    const t = P.d.t, days = P.partial ? t.slice(0, -1) : t;
+    items.market[m].size = MP.market(items.map(({ r }, i) => (X[i] && r.market === m && !r.is_etf && usual(r, X[i]) ? X[i].chg : null)).filter(Boolean), days);
+  }
   const place = (v, xs) => { let lo = 0, eq = 0; for (const q of xs) { if (q < v) lo++; else if (q === v) eq++; else break; } return (lo + eq / 2) / xs.length; };
   items.forEach((x, i) => {
     const xs = x.r ? peers[x.r.market] : null;
@@ -74,7 +81,7 @@ function build(items, opts) {
   const later = (P, flat) => (flat ? Object.assign({}, P, { flat }) : P);
   const one = (x, left, flat) => {
     if (!x.r || !x.P) return null;
-    const m = x.r.market, mk = flat && items.ix[m] ? QG.marketNow(later(items.ix[m], flat), m) : items.market[m];
+    const m = x.r.market, mk = flat && items.ix[m] ? Object.assign(QG.marketNow(later(items.ix[m], flat), m), { size: items.market[m].size }) : items.market[m];
     try {
       return QG.grade(x.r, later(x.P, flat), { stats: items.stats, market: mk, left, beta: x.beta, rs: x.rs, filings: (F.securities || {})[x.r.id], checked: checked.has(x.r.id), dividends: (F.dividends || {})[x.r.id], changes: (F.changes || {})[x.r.id], web: o.web && o.web[x.r.id] });
     } catch (e) { return null; }
@@ -121,15 +128,17 @@ function row(x, P) {
     ex: c.ex ? { next: c.ex.next.map(exd), later: c.ex.later.map(exd), off: r6(c.ex.off) } : undefined,
     change: c.change ? { q: { k: c.change.q.k, x: c.change.q.x, n: c.change.q.n, per: c.change.q.per, p: c.change.q.p, d: c.change.q.d, u: c.change.q.u }, ahead: c.change.ahead ? 1 : 0 } : undefined,
     f: { atr: r6(f.atr), atrp: r5(f.atrPct), r1: r5(f.r1), r5: r5(f.r5), r20: r5(f.r20), r250: r5(f.r250), s20: r6(f.s20), s50: r6(f.s50), s200: r6(f.s200), d20: r5(f.d20), d50: r5(f.d50), d200: r5(f.d200),
-         rsi: r1(f.rsi), rsi2: r1(f.rsi2), rs: r4(c.rs), mom: r5(f.mom), a200: f.above200 ? 1 : 0, o200: f.trend50 ? 1 : 0, vr: r2(f.brk.vr), sup: s ? [r6(s.p), r2(s.gap), s.w, QG.iso(s.t)] : null, hi: r6(f.high), dd: r5(f.dd), to: isNum(f.turnover) ? Math.round(f.turnover) : null, usd: isNum(c.usd) ? Math.round(c.usd) : null, dv: f.div20 > 0 ? r6(f.div20) : null },
+         sd: f.drops20, rsi: r1(f.rsi), rsi2: r1(f.rsi2), rs: r4(c.rs), mom: r5(f.mom), a200: f.above200 ? 1 : 0, o200: f.trend50 ? 1 : 0, vr: r2(f.brk.vr), sup: s ? [r6(s.p), r2(s.gap), s.w, QG.iso(s.t)] : null, hi: r6(f.high), dd: r5(f.dd), to: isNum(f.turnover) ? Math.round(f.turnover) : null, usd: isNum(c.usd) ? Math.round(c.usd) : null, dv: f.div20 > 0 ? r6(f.div20) : null },
     od: { sit: c.sit, n: d.n, days: d.days, p1: r4(d.p1), pt: r4(d.pt), ps: r4(d.ps), pn: r4(d.pn), rt: r5(d.rt), rs: r5(d.rs), rn: r5(d.rn), up: r4(d.up), dn: r4(d.down), gain: d.gain.map(r4) },
     ev: { g: r7(c.ev.gross), se: r7(c.ev.se), u: c.ev.usual ? c.ev.usual.map(r7) : undefined, st: c.ev.steps.map(([k, v]) => [k, r6(v)]) },
+    // expected for the next 5 trading days: average rising day, average falling day, chance of a sudden drop, of a sudden rise (3% or more in a day)
+    mv: c.pace ? [r5(c.pace.up), r5(c.pace.down), r4(c.pace.drop), r4(c.pace.rise)] : undefined,
     nw: { pts: nw.pts, cause: nw.cause, why: nw.why, note: nw.note.length ? nw.note : undefined, eq: some(nw.eq), ch: nw.checked },
     // the record this kind of moment belongs to, what its past Buys made on average before costs (none: it has not earned the label), and how a Buy is sold
     rec: c.record, buy: isNum(c.buy) ? r7(c.buy) : undefined, sell: c.sell ? { s: r6(c.sell.s), line: c.sell.line.map(r6) } : undefined,
     due: c.due, nodate: c.known ? undefined : 1, state: c.state, isLow: c.isLow ? 1 : 0, beta: c.fund ? r2(c.beta) : undefined,
     cost: { b: r6(g.cost.buy), s: r6(g.cost.sell), rt: r6(g.cost.roundTrip) },
-    idle: (P && idle(P.d)) || undefined, gates: c.gates, no: c.no.length ? c.no : undefined, danger: c.danger.length ? c.danger : undefined, hard: c.hard, lev: c.lev ? 1 : 0, d: c.asOf,
+    idle: (P && idle(P.d)) || undefined, gates: c.gates, risk: c.risk.length ? c.risk : undefined, no: c.no.length ? c.no : undefined, danger: c.danger.length ? c.danger : undefined, hard: c.hard, lev: c.lev ? 1 : 0, d: c.asOf,
     ahead: x.ahead ? { day: x.ahead.day, g: x.ahead.score, v: x.ahead.label, net: r5(x.ahead.net), win: r4(x.ahead.win), p1: r4(x.ahead.p1), pt: r4(x.ahead.pt), ps: r4(x.ahead.ps) } : undefined,
   };
   const q = QG.finish(QG.fromRow(out), { roundTrip: out.cost.rt });
@@ -165,6 +174,16 @@ function places(rows) {
   for (const xs of Object.values(by)) xs.sort((a, b) => best(b) - best(a)).forEach((g, i) => { g.rk = [i + 1, xs.length]; });
 }
 
+// what its closing prices did, for the card "Rise speed vs. drop speed": over 20, 60 and 250 trading days [days with a known change, rising days,
+// falling days, average rising day, average size of a falling day, sudden drops, sudden rises, average day], and its newest sudden moves:
+// [day, change, the market's change that day, 1 if its results came out on that day or on the trading day before]
+function moves(x, index, results) {
+  const { t, r } = x.chg, of = index ? new Map(index.chg.t.map((d, i) => [d, index.chg.r[i]])) : new Map(), out = new Set((results || []).map((q) => (Array.isArray(q) ? q[0] : q)));
+  const w = Object.fromEntries([20, 60, 250].map((n) => [n, t.length > n ? MP.gauge(r, n) : null]).filter(([, q]) => q).map(([n, q]) => [n, [q.days, q.ups, q.downs, r7(q.up), r7(q.down), q.drops, q.rises, r7(q.average)]]));
+  const near = (d) => { const k = t.indexOf(d); for (let i = (k > 0 ? t[k - 1] : d); i <= d; i++) if (out.has(i)) return 1; return 0; };
+  return { day: QG.iso(t[t.length - 1]), w, last: MP.sudden(t, r, 250).slice(0, 12).map(([d, v]) => [QG.iso(d), r5(v), r5(of.get(d)), near(d)]) };
+}
+
 // when the two news feeds with analysts' actions were last read, for the pages: { us, world, names }; null: never
 const headlinesRead = (H) => (H && H.read ? { us: H.read.us || null, world: H.read.world || null, names: Object.keys(H.names || {}).length } : null);
 
@@ -186,17 +205,18 @@ if (require.main === module) {
   const whole = (v) => (isNum(v) ? Math.round(v) : null), year = Object.fromEntries(items.map((x) => x.it).filter((it) => rows[it.id] && isNum(it.sc)).map((it) => [it.id, [whole(it.sc), whole(isNum(it.sc2) ? it.sc2 : it.sc)]]));
   const out = {
     generated: new Date().toISOString(), version: 5, horizon_days: QG.H, parts: QG.PARTS, ranges: { Buy: [QG.BUY, 100], Watch: [QG.WATCH, QG.BUY - 1], Avoid: [0, QG.WATCH - 1] }, unearned: map(items.stats.markets, QG.unearned),
-    picks: QG.PICKS, caps: { gate: QG.CAP_GATE, news: QG.CAP_NEWS, hard: QG.CAP_HARD }, sure: QG.P_SURE, market: items.market,
+    picks: QG.PICKS, caps: { gate: QG.CAP_GATE, news: QG.CAP_NEWS, risk: QG.CAP_RISK, hard: QG.CAP_HARD }, sudden_most: QG.SUDDEN_MOST, sudden_run: QG.SUDDEN_RUN, sure: QG.P_SURE, market: items.market,
     history: { made: items.stats.made, markets: map(items.stats.markets, ({ situations, ...m }) => m), midday: (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, "quick_midday.json"), "utf8")).markets; } catch (e) { return undefined; } })() },
     filings: { read_utc: F.generated_utc || null, read: F.read || {}, checked: (F.checked || []).length, dividends_read: F.dividends_read || null },
-    costs: "the site's default trading costs (spread estimate, fees and stamp duty)", headlines: headlinesRead(items.headlines), counts, year, rows,
+    costs: "the site's default trading costs (spread estimate, fees and stamp duty)", headlines: headlinesRead(items.headlines), sudden: (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, "sudden_moves.json"), "utf8")); } catch (e) { return undefined; } })(), counts, year, rows,
   };
   fs.writeFileSync(path.join(dir, "quick_grades.json"), JSON.stringify(out));
   // for a share's own page: the same in two small files, everything but the rows (about.json) and its own row
   fs.mkdirSync(path.join(dir, "score"), { recursive: true });
   const small = (name, x) => fs.writeFileSync(path.join(dir, "score", name + ".json"), JSON.stringify(x));
   small("about", Object.assign({}, out, { year: undefined, rows: {} }));
-  for (const id of Object.keys(rows)) small(id.replace(":", "_"), { generated: out.generated, rows: { [id]: rows[id] } });
+  const at = new Map(items.map((x) => [x.it.id, x])), core = new Map(B.rows.filter(Boolean).map((x) => [x.id, x.g.core.x]));
+  for (const id of Object.keys(rows)) small(id.replace(":", "_"), { generated: out.generated, rows: { [id]: rows[id] }, moves: moves(core.get(id), core.get(INDEX[id.slice(0, 2)].replace("_", ":")), at.get(id).P.results) });
   console.log(`quick-trade scores: ${Object.keys(rows).length} securities in ${((Date.now() - t0) / 1000).toFixed(1)}s`, JSON.stringify(counts), JSON.stringify(items.market), "official news read:", JSON.stringify(F.read || {}));
 }
 

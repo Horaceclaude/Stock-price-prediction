@@ -4,8 +4,8 @@ scripts/quick_grades.js (with site/quickgrade.js) writes quick_grades.json; this
 the official filings and the measured averages (quick_stats.json), shares no code with it, and uses other methods where there are some
 (the normal distribution from the error function, the chances by halving an interval, sums with exact rounding). It runs in every build of the
 website, right after the scores (scripts/score_and_news.sh). For each security it compares: the chart facts, the plan (price, stop, targets),
-the points of all five parts, the average result step by step, the chances, what limits the score, the score, the label, its place in the
-market, and which names are the (at most six) Buys of the day. It also looks at the prices themselves: a last day that is missing, a jump that looks like a split nobody noted, a high below the low.
+the points of all five parts, the average result step by step, the chances, how fast it rises and drops and the chances of a sudden move,
+what limits the score, the score, the label, its place in the market, and which names are the (at most six) Buys of the day. It also looks at the prices themselves: a last day that is missing, a jump that looks like a split nobody noted, a high below the low.
 
 A security with a wrong number loses its row: the pages then say that it has no score, which is better than a wrong one. When more than 2% of
 a market's securities are wrong, it isn't a single bad file but the program: then this market gets no scores at all, and the owner's alarm says
@@ -166,6 +166,13 @@ def facts(A: dict, partial: bool = False) -> dict | None:
     x["above200"] = x["s200"] is not None and now > x["s200"]
     x["trend50"] = x["s50"] is not None and x["s200"] is not None and x["s50"] > x["s200"]
     x["closes"] = c[-5:]
+    # its changes from close to close (none beyond 60%: a split or a wrong price), and how much it moves at the last full close; while today still trades, with today as well
+    jumps = [(A["t"][i], c[i] / c[i - 1] - 1) for i in range(max(1, n - 251), n) if c[i] and c[i - 1] and abs(c[i] / c[i - 1] - 1) <= 0.6]
+    x["jumps"], x["pace"], x["drops20"], x["days_known"] = jumps, [], 0, A["t"][-251:]
+    for end in ((n - 1, n) if partial else (n,)):
+        since = lambda w: [abs(s) for d, s in jumps if A["t"][max(0, end - w)] <= d <= A["t"][end - 1]]
+        x["pace"].append(([statistics.fmean(since(w)) for w in (5, 20, 60, 250)] if len(since(250)) >= 200 and len(since(60)) >= 55 and since(5) else None, wilder(ranges[:end], 14) / c[end - 1]))
+        x["drops20"] = max(x["drops20"], sum(s <= -0.03 for d, s in jumps if A["t"][max(0, end - 20)] <= d <= A["t"][end - 1]))
     x["top"] = n >= 250 and now >= 0.97 * x["high"]
     # the breakout: above the highs of 50 days, on 1.5 times their volume, out of a quiet spell
     before = [q for q in v[-51:-1] if num(q)]
@@ -326,6 +333,35 @@ def chances(S: dict, T: dict, ks: float, size: float, want: float) -> dict:
     return o
 
 
+def market_moves(names: list[dict], days: list[int]) -> list[float] | None:
+    """How much the average tradable stock moved a day, over the last 5, 20 and 250 full trading days (days with 20 stocks or more)."""
+    by = {d: [] for d in days[-250:]}
+    for x in names:
+        for d, s in x["jumps"]:
+            if d in by:
+                by[d].append(abs(s))
+    mean = [statistics.fmean(v) if len(v) >= 20 else None for v in by.values()]
+    out = [[v for v in mean[-w:] if v is not None] for w in (5, 20, 250)]
+    return [statistics.fmean(v) for v in out] if all(out) else None
+
+
+def pace(B: dict, x: dict, market: list[float] | None, due: bool, fell: bool) -> dict | None:
+    """Expected for the next 5 trading days: the average rising and falling day, the chances of a sudden drop and a sudden rise (3% or more in a
+    day). The speeds as a product of powers, the chances from the hyperbolic tangent; of two moments of a trading day the one with the higher chance of a drop."""
+    out = []
+    for own, size in x["pace"]:
+        if not own or not market:
+            continue
+        ratio = [max(v, 1e-4) / 0.03 for v in (*own, size)]
+        middle = math.log(math.prod(ratio)) / 5
+        more = [max(v, 1e-4) / 0.03 for v in market]
+        rest = lambda b: b[0] + b[6] * middle ** 2 + b[10] * due + b[11] * fell
+        speed = lambda b: math.exp(rest(b)) * math.prod(v ** w for v, w in zip(ratio + more, b[1:6] + b[7:10]))
+        chance = lambda b: (1 + math.tanh(math.log(speed(b)) / 2)) / 2
+        out.append({"up": speed(B["up"]), "down": speed(B["down"]), "drop": chance(B["drop"]), "rise": chance(B["rise"])})
+    return max(out, key=lambda v: v["drop"]) if out else None
+
+
 def average(M: dict, q: dict, state: str, calm: float) -> tuple[float, float]:
     """The average result before costs of this kind of moment, and its standard error."""
     b = (q["beta"] or 0) if q["fund"] else 1
@@ -364,7 +400,8 @@ def one(r: dict, x: dict, q: dict, M: dict, S: dict, D: Days, g: dict) -> dict:
         due = True
     elif not fund and not n["results"]:
         reported = max([d for d in q["results"] if d <= x["day"]], default=None)
-        due = (nxt is not None and 1 <= D.between(x["day"], nxt, m) <= 5) or legal(r, x["day"], reported) or "article" in q
+        early = day(st.get("next_notice_date"))
+        due = any(d is not None and 1 <= D.between(x["day"], d, m) <= 5 for d in (nxt, early)) or legal(r, x["day"], reported) or "article" in q
     # the moment
     strong_up = x["above200"] and x["trend50"]
     rs, up_rsi = q["rs"], x["rsi"] if x["rsi"] is not None and r20 >= 0.02 else 0
@@ -420,8 +457,9 @@ def one(r: dict, x: dict, q: dict, M: dict, S: dict, D: Days, g: dict) -> dict:
     usd = None if x["turnover"] is None else x["turnover"] / (7.8 if r.get("currency") == "HKD" else 1)
     known = fund or n["pending"] or n["results"] or bool(st.get("next_results_date")) or "article" in q
     strength = 14 * (rs or 0) + 3 * x["above200"] + 3 * x["trend50"]
-    safety = 7 * held((0.30 - o["dn"]) / 0.28) + 2 * bool(x["support"]) + 3 * (known and not due) + (3 * held(math.log(max(usd, 2e5) / 2e5) / math.log(25)) if usd else 0)
-    odds = points(win, [10, .44, .56]) + points(net, [10, -.003, .004]) + points(o["up"], [5, .03, .25])
+    fast = pace(M["pace"]["b"]["fund" if fund else "stock"], x, q["moves"], due, q["index"] <= -0.03)
+    safety = (12 * held((0.40 - fast["drop"]) / 0.35) if fast else 0) + 2 * bool(x["support"]) + 3 * (known and not due) + (3 * held(math.log(max(usd, 2e5) / 2e5) / math.log(25)) if usd else 0)
+    odds = points(win, [10, .44, .56]) + points(net, [10, -.003, .004])
     flag = {"b": low and not fund and (n["bad"] or n["shares"]), "r": low and not fund and n["results"], "m": low and falling}
     z = lambda k: eq.get(k) or 0
     loud = 0.75 if eq.get("v") is None else held(0.5 + eq["v"] / 4, 0.5, 1)
@@ -437,9 +475,10 @@ def one(r: dict, x: dict, q: dict, M: dict, S: dict, D: Days, g: dict) -> dict:
     mean = min(kind["now"]["gross"], kind["old"]["net"] + kind["old"]["cost"]) if kind.get("ok") else None         # what past Buys of this kind made before costs
     gate = (mean is None or mean <= cost or falling or due or not known or (low and not fund and n["results"]) or bad or (n["takeover"] and x["atrp"] >= 0.01) or (not fund and not q["checked"])
             or any(not (num(w.get("a")) and w["a"] > 0) for w in soon))
-    most = 49 if hard else 59 if danger else 64 if gate else 100
+    risk = not fast or fast["drop"] > 0.40 or x["drops20"] >= 4                       # a sudden drop is too likely for a quick trade
+    most = 49 if hard else 59 if risk or danger else 64 if gate else 100
     score = min(raw, most)
-    return {"state": state, "sit": sit, "due": due, "low": low, "plan": p, "gross": gross, "se": se, "usual": usual, "o": o, "cost": cost, "net": net, "conf": conf, "win": win, "parts": parts, "lp": how_low,
+    return {"state": state, "sit": sit, "due": due, "low": low, "plan": p, "gross": gross, "se": se, "usual": usual, "o": o, "cost": cost, "net": net, "conf": conf, "win": win, "parts": parts, "lp": how_low, "fast": fast, "risk": risk,
             "raw": raw, "most": most, "score": score, "label": "Buy" if score >= 65 and mean is not None else "Watch" if score >= 60 else "Avoid", "usd": usd, "change": change and change["x"],
             "record": name, "buy": mean, "sell": None if fund or not ((M.get("kinds") or {}).get("other") or {}).get("ok") else selling(r, x, p)}
 
@@ -534,7 +573,7 @@ def measure(i: str):
         return None
     paid = LOOK["divs"].get(i) or []
     r = {k: r.get(k) for k in ("id", "market", "currency", "price", "price_step", "stale_days", "is_etf", "etf", "short_term", "fiscal_year_end")}
-    r["short_term"] = {k: v for k, v in (r["short_term"] or {}).items() if k in ("spread", "fees_per_side", "next_results_date", "quick_score")}
+    r["short_term"] = {k: v for k, v in (r["short_term"] or {}).items() if k in ("spread", "fees_per_side", "next_results_date", "next_notice_date", "quick_score")}
     base, odd = P["d"]["t"][-1], odd_prices(P, r, LOOK["base"].get(m), LOOK["days"])
     P["div"] = lowered(P, paid)["paid"]                                            # those of the exchange's forms, up to the last close
     bar = LOOK["bars"].get(i)
@@ -568,13 +607,15 @@ def judge(rows: dict, X: dict, m: str, F: dict, S: dict, D: Days, able: dict | N
     ix = X[FUND[m]]["x"]
     usd = lambda i: (X[i]["x"]["turnover"] or 0) / (7.8 if X[i]["r"].get("currency") == "HKD" else 1)
     peers = sorted(X[i]["x"]["mom"] for i in mine if X[i]["x"]["mom"] is not None and not X[i]["r"].get("is_etf") and (X[i]["r"].get("stale_days") or 0) <= 1 and usd(i) >= 2e5 and 0.001 <= X[i]["x"]["atrp"] <= 0.10)
+    days = LOOK["index"][m]["t"]
+    moves = market_moves([X[i]["x"] for i in mine if not X[i]["r"].get("is_etf") and (X[i]["r"].get("stale_days") or 0) <= 1 and usd(i) >= 2e5 and 0.001 <= X[i]["x"]["atrp"] <= 0.10], days[:-1] if X[FUND[m]]["partial"] else days)
     papers, checked, divs, wrong, numbers = F.get("securities") or {}, set(F.get("checked") or []), F.get("dividends") or {}, {}, 0
     for i in mine:
         if i not in rows:
             continue
         w, g = X[i], rows[i]
         r, x = w["r"], w["x"]
-        q = {"m": m, "index": ix["r5"], "left": D.left(ix["day"], m), "beta": w["beta"], "results": w["results"], "checked": i in checked, "dividends": divs.get(i) or [], "changes": (F.get("changes") or {}).get(i) or [], "today": w["partial"],
+        q = {"m": m, "moves": moves, "index": ix["r5"], "left": D.left(ix["day"], m), "beta": w["beta"], "results": w["results"], "checked": i in checked, "dividends": divs.get(i) or [], "changes": (F.get("changes") or {}).get(i) or [], "today": w["partial"],
              "papers": filings(papers.get(i), w["days"], w["results"], m, D),
              "rs": (bisect.bisect_left(peers, x["mom"]) + bisect.bisect_right(peers, x["mom"])) / 2 / len(peers) if x["mom"] is not None and len(peers) >= 50 else None}
         if (g.get("due") or {}).get("said") or (g.get("nodate") is None and not (r.get("is_etf") or q["papers"]["pending"] or q["papers"]["results"] or (r["short_term"] or {}).get("next_results_date"))):
@@ -615,6 +656,37 @@ def places(rows: dict) -> dict:
     return {i: [f"place {rows[i].get('rk')}, not {k + 1}"] for k, i in enumerate(order) if abs((rows[i].get("rk") or [0])[0] - k - 1) > 3}
 
 
+def past(M: dict | None, x: dict, index: dict) -> tuple[list[str], int]:
+    """The measured speeds of the card "Rise speed vs. drop speed" (data/score/ID.json): counted again from the closes, with the average day
+    from the sum of all changes instead of from the rises and drops. (the differences, how many numbers were compared)"""
+    if not M:
+        return ["the measured speeds are missing"], 0
+    bad, n, whole, of = [], 0, len(x["days_known"]), dict(index["jumps"])
+    for w in (20, 60, 250):
+        got = M["w"].get(str(w))
+        if (got is not None) != (whole > w):
+            bad.append(f"speeds over {w} days: {'there' if got else 'missing'} with {whole} days")
+            continue
+        if not got:
+            continue
+        some = [v for d, v in x["jumps"] if d >= x["days_known"][-w]]
+        up, down = [v for v in some if v > 0], [v for v in some if v < 0]
+        mine = [len(some), len(up), len(down), statistics.fmean(up) if up else None, -statistics.fmean(down) if down else None, sum(v <= -0.03 for v in some), sum(v >= 0.03 for v in some), math.fsum(some) / len(some)]
+        for name, a, b in zip(("days", "rising days", "falling days", "average rising day", "average falling day", "sudden drops", "sudden rises", "average day"), got, mine):
+            n += 1
+            if (a is None) != (b is None) or (a is not None and abs(a - b) > 6e-8):
+                bad.append(f"{name} over {w} days: {a}, not {b}")
+    last = [(d, v) for d, v in x["jumps"] if abs(v) >= 0.03 and d >= x["days_known"][-min(250, whole)]][::-1][:12]
+    if [text(d) for d, _ in last] != [q[0] for q in M["last"]]:
+        bad.append("other days with a sudden move")
+    else:
+        for (d, v), q in zip(last, M["last"]):
+            n += 2
+            if abs(v - q[1]) > 6e-6 or (of.get(d) is None) != (q[2] is None) or (q[2] is not None and abs(of[d] - q[2]) > 6e-6):
+                bad.append(f"sudden move of {q[0]}: {q[1:3]}, not {[v, of.get(d)]}")
+    return bad, n
+
+
 def closing(dir_: Path) -> tuple[dict, dict]:
     """The scores of the closing prices: (what was found, quick_grades.json)."""
     read, D = reader(dir_), Days()
@@ -644,6 +716,12 @@ def closing(dir_: Path) -> tuple[dict, dict]:
                     same += 1
         for i, v in places(mine).items():
             wrong.setdefault(i, []).extend(v)
+        for i in mine:
+            if X.get(i):
+                v, k = past(read(f"score/{i.replace(':', '_')}.json", {}).get("moves"), X[i]["x"], X[FUND[m]]["x"])
+                numbers += k
+                if v:
+                    wrong.setdefault(i, []).extend(v)
         out["markets"][m] = {"day": text(X[FUND[m]]["x"]["day"]), "names": len(mine), "numbers": numbers, "second": same, "wrong": len(wrong)}
         out["wrong"].update(wrong)
     return out, G
@@ -725,6 +803,10 @@ def compare(g: dict, y: dict, x: dict, q: dict) -> tuple[list[str], int]:
     same("how low", g["lp"], y["lp"], .0051)
     for a in ("p1", "pt", "ps", "pn", "up", "dn"):
         same("chance " + a, o[a], y["o"][a], 1.1e-4, 0)
+    same("sudden drops in the last 20 days", f.get("sd"), x["drops20"])
+    for k, (a, tol) in enumerate((("up", 6e-6), ("down", 6e-6), ("drop", 6e-5), ("rise", 6e-5))):
+        same("rise and drop: " + a, (g.get("mv") or [None] * 4)[k], y["fast"] and y["fast"][a], tol, 0)
+    same("a sudden drop is too likely", bool(g.get("risk")), bool(y["risk"]))
     same("average before costs", e["g"], y["gross"], 6e-6, 0)
     same("its standard error", e["se"], y["se"], 6e-6, 0)
     if y["usual"]:

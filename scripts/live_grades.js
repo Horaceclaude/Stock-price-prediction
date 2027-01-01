@@ -191,7 +191,8 @@ function live(items, market, quotes, news, old, now) {
   A.compare(items);
 
   const rows = rowsOf(items), none = () => Object.fromEntries(QG.LABELS.map((k) => [k, 0])), counts = none(), then = none(), n = { live: 0, wait: 0, done: 0, off: 0 };
-  const moves = (same && old.moves) || [], out = {}, before = (id) => { const w = was[id]; return w && w.lv && w.lv.hi && w.lv.hi.length ? w : null; };     // the last score worked out from today's trading
+  // after a change of the rules during the day the earlier labels followed other rules ("its score went from 68 to 68"): the day's list starts again
+  const alike = same && old.rules === doc.rules, moves = (alike && old.moves) || [], out = {}, before = (id) => { const w = was[id]; return w && w.lv && w.lv.hi && w.lv.hi.length ? w : null; };     // the last score worked out from today's trading
   for (const { it } of items) {
     const id = it.id, z = state[id];
     if (z && rows[id] && close[id]) out[id] = z.s === "off" ? Object.assign({}, before(id) || close[id]) : (z.s === "wait" && still && still[id]) || rows[id];
@@ -216,8 +217,8 @@ function live(items, market, quotes, news, old, now) {
         if (prev) { lv.pv = [prev.lv.at, prev.g]; if (prev.g !== g.g) lv.pp = partsOf(prev); }
         if (prev && prev.lv.lo) lv.lo = prev.lv.lo;
         if (!isLow(c0) && z.s === "live" && (isLow(g) || lv.lo)) lv.lo = [lv.lo ? lv.lo[0] : m, isLow(g) ? 1 : 0];
-        const from = prev ? prev.v : c0.v;
-        if (from !== g.v && (from === "Buy" || g.v === "Buy")) moves.push([m, id, from, g.v, prev ? prev.g : c0.g, g.g]);
+        const from = alike && prev ? prev : c0;
+        if (from.v !== g.v && (from.v === "Buy" || g.v === "Buy")) moves.push([m, id, from.v, g.v, from.g, g.g]);
       }
       if (filed[id]) lv.nw = filed[id].slice(0, 4);
     }
