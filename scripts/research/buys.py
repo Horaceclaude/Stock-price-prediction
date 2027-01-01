@@ -113,6 +113,10 @@ between is measured as well, to make the choice a fair one:
   M US       E as it was (its old points), without names that had 4 or more sudden drops among their last 20 trading days. 2018-2026 with the full score, first look: 9,479 trades, +0.23% (t 2.7), 64% gains, sudden
              drops after 30.1% (E 35.4%, F2 20.7%). Looked at once: US 2000-2014. It passes if the average after costs is above zero with t of 2 or more AND sudden drops come after fewer of its Buys than of those of E.
              It is the third rule measured on these years (after F and F2), so a narrow pass would mean little. Nothing on the website changes before the owner has chosen.
+Result of M, January 1, 2027, looked at once, https://github.com/Horaceclaude/Stock-price-prediction/actions/runs/53156349702:
+  US         2000-2014: 15,755 trades on 3,203 days, +0.21% after costs (t 3.2; years 2.7), 64% gains, lead +0.18% (t 3.7), +0.11% with twice the costs, a loss in 5 of 15 years, sudden drops after 31.9% (E: 37.8%),
+             1 in 20 lost 8.1% or more. PASSED. With every condition of the website (known results date, filings read), 2018-2026: 8,331 trades, +0.23% (t 2.6), 65% gains, sudden drops after 28.0%, 1 in 20 lost 6.9%
+             or more; E the same way 8,689 trades, +0.30% (t 2.9), 33.0%, 7.9%. One year of only the Buys: the middle person +10%, 23 of 100 lost money, 48 of 100 ahead of the index fund.
 """
 from __future__ import annotations
 

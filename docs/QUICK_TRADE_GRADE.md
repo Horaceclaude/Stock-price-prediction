@@ -241,13 +241,22 @@ Hong Kong funds 29.3% / 32.7%, 31.1% / 33.4%. So the chance of a drop was a litt
 | before (E) | 2000-2014 | 16,850 | +0.27% (3.9) | 64% | 37.8% | 8.8% or more | |
 | new score (F) | 2000-2014 | 14,811 | +0.19% (3.4) | 65% | 21.9% | 6.6% or more | yes |
 | **with "4 of the last 20 days" (F2, in use)** | **2000-2014** | 14,728 | **+0.19% (3.5)** | 65% | **21.5%** | 6.5% or more | **yes** |
-| before (E), full score | 2018-2026 | | +0.31% (3.2) | 64% | 35.4% | 8.2% or more | |
+| middle way (E without "4 of the last 20 days", not in use) | 2000-2014 | 15,755 | +0.21% (3.2) | 64% | 31.9% | 8.1% or more | yes |
+| before (E), full score | 2018-2026 | 8,689 | +0.30% (2.9) | 65% | 33.0% | 7.9% or more | |
+| middle way, full score | 2018-2026 | 8,331 | +0.23% (2.6) | 65% | 28.0% | 6.9% or more | |
 | in use, full score | 2018-2026 | 8,646 | +0.15% (2.1) | 64% | 20.7% | 6.0% or more | not alone: t 3 required |
 
 - **The price of calmer Buys:** the average gain is a third to a half smaller. About 1 Buy in 5 still had a sudden drop within 5 trading days: no stock is free of them, 97 of 100 US stocks have at least one in a year.
-- **A year of following only the Buys got worse, not better** (replay 2020-2026, at most five at a time; rules E and F2 were both found with these years in view): the middle person ended at +6% (rule E: +16%; an index fund bought once and kept: +17%), 31 of 100
-  lost money (E: 16; the fund: 17), 1 in 10 did worse than -10% (E: -3%; the fund: -9%), and 17 of 100 were ahead of the fund (E: 68). Single drops are smaller, but many small trades with a smaller average gain add up to less. The owner asked for names without
-  sudden drops before this number was known; they decide whether it stays this way.
+- **A year of following only the Buys got worse, not better.** Replay 2020-2026, at most five at a time; all three rules were found with these years in view, which flatters them, the earlier rule most:
+
+| one year of only the Buys | middle person | lost money | 1 in 10 did worse than | ahead of an index fund held in the same year |
+|---|---|---|---|---|
+| before (E) | +16% | 16 of 100 | -3% | 68 of 100 |
+| middle way | +10% | 23 of 100 | -11% | 48 of 100 |
+| in use (F2) | +6% | 31 of 100 | -10% | 17 of 100 |
+| an index fund, bought once and kept | +17% | 17 of 100 | -9% | |
+
+  Single drops are smaller with the rule in use, but many small trades with a smaller average gain add up to less. The owner asked for names without sudden drops before these numbers were known; they decide which rule stays.
 - **Why "4 of the last 20":** since 2018, US names with 4 such days in 20 had another one within 5 trading days in 50% of the cases, names without any in 13 to 14%.
 - **Fiserv** (December 31, 2026): 28 sudden drops in the last 250 trading days, 5 in the last 20; chance of the next within 5 days 23%. It is held at 59 (Avoid) and left out of the quick-trade list.
 - **During the day** the chance is worked out twice, with the last full day and with the day so far; the higher chance of a drop counts.
