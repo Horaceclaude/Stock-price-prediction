@@ -107,6 +107,12 @@ Result of F2, January 1, 2027, looked at once (numbers in old_years.json), https
   US         2000-2014: 14,728 trades on 3,062 days, +0.19% after costs (t 3.5; years 3.5), 65% gains, lead +0.17% (t 4.2), +0.09% with twice the costs, a loss in 3 of 15 years (2001 -0.11%, 2008 -0.02%, 2014
              -0.10%), sudden drops after 21.5% (F: 21.9%), 1 in 20 lost 6.5% or more. PASSED, so both conditions are part of the score (quick_stats.py SUDDEN_MOST, SUDDEN_RUN). From here on this file works E out from
              the new score, by putting its old points back; single trades can differ by a rounded point.
+
+Middle way, January 1, 2027, written before it was looked at in the old years. F2 costs gains: in the one-year replay of 2020-2026 the middle person ends at +6%, with E at +16%. The owner has to choose, so one rule in
+between is measured as well, to make the choice a fair one:
+  M US       E as it was (its old points), without names that had 4 or more sudden drops among their last 20 trading days. 2018-2026 with the full score, first look: 9,479 trades, +0.23% (t 2.7), 64% gains, sudden
+             drops after 30.1% (E 35.4%, F2 20.7%). Looked at once: US 2000-2014. It passes if the average after costs is above zero with t of 2 or more AND sudden drops come after fewer of its Buys than of those of E.
+             It is the third rule measured on these years (after F and F2), so a narrow pass would mean little. Nothing on the website changes before the owner has chosen.
 """
 from __future__ import annotations
 
@@ -503,7 +509,8 @@ def lite(folder, m, start, first, last, cost, first_day):
         f, came = few(D, gate & (rf >= 65) & (sudden <= .40), rf), DR.outcomes(DR.changes(c))[0]["drop"][0]
         f2 = few(D, gate & (rf >= 65) & (sudden <= .40) & ~D["run"], rf)
         a, a2, share = judge(B, RE, f, cost, S, E), judge(B, RE, f2, cost, S, E), {}
-        for k, z in {"F2": f2, "F": f, "E": e, "every stock": ask}.items():
+        mid = few(D, gate & (r >= 65) & ~D["run"], r)
+        for k, z in {"F2": f2, "F": f, "M": mid, "E": e, "every stock": ask}.items():
             z = z & np.isfinite(RE) & np.isfinite(sudden)
             q, share[k] = (RE - cost)[z], float(came[z].mean())
             print(f"   {k}: a sudden drop (3% or more in a day) within 5 days: said {100 * sudden[z].mean():.1f}%, came {100 * share[k]:.1f}% | average loss {100 * q[q <= 0].mean():+.2f}%, 1 in 20 lost {-100 * np.quantile(q, .05):.1f}% or more")
@@ -513,6 +520,9 @@ def lite(folder, m, start, first, last, cost, first_day):
         k = f2.sum(1)[ask.any(1)]
         print(line("F2, THE TEST: and fewer than 4 in 20 days", a2), "| PASSED" if a2["net"] > 0 and a2["t"] >= 2 and share["F2"] <= share["F"] else "| not passed")
         print("   by year:", {y: (n, round(100 * v, 2), round(100 * g)) for y, (n, v, g) in a2["years"].items()}, "| Buys a day:", {int(q): int((k == q).sum()) for q in np.unique(k)})
+        am = judge(B, RE, mid, cost, S, E)
+        print(line("M, THE TEST: E without 4 in 20 days", am), "| PASSED" if am["net"] > 0 and am["t"] >= 2 and share["M"] < share["E"] else "| not passed")
+        print("   by year:", {y: (n, round(100 * v, 2), round(100 * g)) for y, (n, v, g) in am["years"].items()})
     X, J = Q.against(R, S, D["n"])
     print("   against equally jumpy stocks: %+.2f%% (t %.1f)" % tuple(q * f for q, f in zip(Q.tstat(J, gate & (r >= 65))[:2], (100, 1))))
 
