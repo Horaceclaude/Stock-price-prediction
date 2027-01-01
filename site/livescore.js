@@ -418,8 +418,9 @@
     const S = ((((G || {}).history || {}).markets || {})[x.m]) || {}, fund = x.t === "ETF", v = QG.moveOf(S, { is_etf: fund }, g), of = (p) => Math.round(100 * p), m = NAME[x.m];
     if (g.change) return `<span class="muted"${L.attr("title", "Not shown: the share moves to another price scale within these days (rights issue, split or similar)", "No number: one share becomes worth something else within these days (new shares, a split or similar)")}>–</span>`;
     if (!v) return `<span class="muted"${L.attr("title", "Not measured: leveraged or inverse fund, too thinly traded or too volatile", "No number: a fund that multiplies or reverses an index, hardly traded, or too jumpy")}>–</span>`;
-    const u = of(v.up);
-    return `<span class="nw"${L.attr("title", `Average ${m} ${fund ? "ETF" : "stock"}: ${of(v.avg)}%`, `For the average ${m} ${fund ? "fund" : "share"}: ${of(v.avg)} in 100`)}><b class="${v.lean > 0 ? "pos" : ""}">▲ ${u}%</b> <b class="${v.lean < 0 ? "neg" : ""}">▼ ${100 - u}%</b></span><div class="small muted nw">${pct(v.lo, 1, true)} to ${pct(v.hi, 1, true)}</div>`;
+    const u = of(v.up), B = (g.v || g.label) === "Buy" && window.QTUI ? window.QTUI.buyRecord(S) : null;
+    const own = B ? `<div class="small"${L.attr("title", "Past Buys that ended with a gain when sold by the steps on their page", "So many of 100 past Buys ended with a gain when they were sold by the steps on their page")}><span class="nw">${L("sold by its rule:", "sold by the steps:")}</span> <span class="nw"><b>${of(B.q.gain)}%</b> ${L("gains", "won")}</span></div>` : "";
+    return `<span class="nw"${L.attr("title", `Average ${m} ${fund ? "ETF" : "stock"}: ${of(v.avg)}%`, `For the average ${m} ${fund ? "fund" : "share"}: ${of(v.avg)} in 100`)}><b class="${v.lean > 0 ? "pos" : ""}">▲ ${u}%</b> <b class="${v.lean < 0 ? "neg" : ""}">▼ ${100 - u}%</b></span><div class="small muted nw">${pct(v.lo, 1, true)} to ${pct(v.hi, 1, true)}</div>${own}`;
   }
 
   const API = { load, checkText, failed, current, row, track, state, stateOf, stateText, warnings, stateHTML, slot, change, buyMove, marks, markHTML, pill, rise, warnText, moved, moveCell, priceCell, spark, chart, listHTML, boxHTML, dayHTML, button, closeDay, newer, hm, dayText, priceDay, minuteOf, LIMIT, FULL,

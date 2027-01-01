@@ -568,6 +568,32 @@ fallen 10% or more. The short answer on a stock's page gives the past share of g
 **The reader's own fees** change the cost line, the break-even price and the size, and bring a warning when the trade is too expensive for that reader. They no longer change the score or the label: until
 December 29, 2026 the same stock could read 56 Avoid in one place and 69 Watch in another. The score uses the usual fees for everybody.
 
+## Can a quick trade win 90 times out of 100? (January 1, 2027)
+
+Asked by a reader who saw "54% rise, 46% drop" beside the best Buy of the day. Measured by `scripts/research/ninety.py` (results in `scripts/ninety.json`, shown in the box "Our Buys"), US stocks,
+2018 to December 21, 2026, costs 0.05% a trade.
+
+- **The 54 is real, if anything a little high.** Of 8,651 past Buys 52.9% were higher after 5 trading days, of all US stocks 53.0%. Compared on the same days the Buys are 0.8 points ahead (t 0.5): no measurable lead.
+- **The Buys' small lead is in how they are sold.** Sold by their steps 64.4% ended with a gain (any stock sold that way 60.2%): average gain +1.84%, average loss -2.89%, +0.15% per trade after costs (any stock +0.06%).
+- **The chances of a sudden move.** US stocks, said and came: drop 22.6% > 24.1%, rise 25.4% > 25.5%. For the Buys they are a little too low: drop 17.4% > 20.7%, rise 18.7% > 20.2%. Most of the difference comes from
+  2018, 2021 and 2022. Thirteen further signs on top of the formula (each name's own share of weeks with a sudden drop, how many names dropped lately, past returns, strength, RSI and others) made no chance better in 2020 to
+  2026, so the formula stays and the card says so.
+- **Searched for 90.** 19,703 rules (15 signs cut at 10 levels, alone, in pairs and in triples) on 2016-2021: one reached 90.5%, on 388 cases of only 26 days; from 2022 on it had 67.5%. The best 55 rules with at least 30 days
+  in 3 years fell from 78.9% to 52.0%, which is the average of all stocks. Decision trees, each year with the years before it: their surest 1% was given 82.8% and 43.7% rose.
+- **A 90 that can be made.** Sell at a small goal, otherwise wait:
+
+| Sell at | Wait at most | Buys with a gain | Any stock with a gain | Average gain | Average loss | Per trade | SPY on the same days (t of the lead) |
+|---|---|---|---|---|---|---|---|
+| +0.25% | 5 days | 94.0% | 94.3% | +0.21% | -3.95% | -0.04% | +0.02% (-2.6) |
+| +0.5% | 5 days | 88.5% | 89.0% | +0.46% | -3.75% | -0.02% | +0.03% (-1.7) |
+| +1% | 20 days | 89.9% | 90.1% | +1.00% | -7.50% | +0.14% | +0.16% (-0.5) |
+| +2% | 60 days | 91.0% | 90.1% | +2.05% | -14.12% | +0.60% | +0.50% (0.8) |
+| +5% | 250 days | 90.4% | 90.5% | +5.16% | -22.52% | +2.51% | +2.61% (-0.3) |
+
+  Stocks drawn at random reach the same share of gains, and none of the plans is measurably ahead of the fund. So the label Buy keeps its rule, and no plan of this kind is offered as a better one.
+- **What did rise 9 times out of 10:** the S&P 500 over ten years or more (from every day since 1970, without dividends): after a week 56.4%, a year 76.5%, 5 years 81.5%, 10 years 94.7%, 15 years 100%. The worst 10 years: -48%.
+- Companies that have left the market are missing, so the real losses are larger.
+
 ## The predicted next closing price (December 31, 2026)
 
 Every stock and ETF on the Quick trades list and on its own page shows an estimate for the next closing price, the range that should hold it 8 times out of 10,

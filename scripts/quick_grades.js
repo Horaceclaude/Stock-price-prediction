@@ -208,7 +208,8 @@ if (require.main === module) {
     picks: QG.PICKS, caps: { gate: QG.CAP_GATE, news: QG.CAP_NEWS, risk: QG.CAP_RISK, hard: QG.CAP_HARD }, sudden_most: QG.SUDDEN_MOST, sudden_run: QG.SUDDEN_RUN, sure: QG.P_SURE, market: items.market,
     history: { made: items.stats.made, markets: map(items.stats.markets, ({ situations, ...m }) => m), midday: (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, "quick_midday.json"), "utf8")).markets; } catch (e) { return undefined; } })() },
     filings: { read_utc: F.generated_utc || null, read: F.read || {}, checked: (F.checked || []).length, dividends_read: F.dividends_read || null },
-    costs: "the site's default trading costs (spread estimate, fees and stamp duty)", headlines: headlinesRead(items.headlines), sudden: (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, "sudden_moves.json"), "utf8")); } catch (e) { return undefined; } })(), counts, year, rows,
+    costs: "the site's default trading costs (spread estimate, fees and stamp duty)", headlines: headlinesRead(items.headlines), sudden: (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, "sudden_moves.json"), "utf8")); } catch (e) { return undefined; } })(),
+    ninety: (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, "ninety.json"), "utf8")); } catch (e) { return undefined; } })(), counts, year, rows,
   };
   fs.writeFileSync(path.join(dir, "quick_grades.json"), JSON.stringify(out));
   // for a share's own page: the same in two small files, everything but the rows (about.json) and its own row

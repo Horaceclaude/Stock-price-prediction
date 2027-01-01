@@ -174,7 +174,7 @@ if (mode === "indicators") {
     out.rise = d.rise.map(({ r, row, S, fees }) => {
       const mem = {}; F.useStorage({ getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); }, removeItem: (k) => { delete mem[k]; } });
       if (fees) F.set(r, fees);
-      const g = W.QTUI.priced(row), G = { history: { markets: { [r.market]: S } } };
+      const g = W.QTUI.priced(row), G = { history: { markets: { [r.market]: S } }, ninety: require(path.join(__dirname, "../../scripts/ninety.json")) };
       g.own = W.QTUI.own(row, r);
       return { score: g.score, label: g.label, own: g.own, usual: g.cost.roundTrip, card: W.QTUI.riseHTML(g, r, row, G), cell: global.window.LIVESCORE.rise({ m: r.market, t: r.is_etf ? "ETF" : "S" }, row, G), cost: W.QTUI.costHTML(g, row.f), move: QG.moveOf(S, r, row) };
     });
