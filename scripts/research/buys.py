@@ -84,6 +84,15 @@ Result of E, December 31, 2026, each run looked at once (numbers in old_years.js
 
     python scripts/research/buys.py --data DIR --work DIR
     python scripts/research/buys.py --cache cache --work DIR --step old --market US          (on GitHub, where the full price histories are)
+
+Idea F, January 1, 2027. The reader lost money on a Buy that fell 3% or more in a day again and again (Fiserv: 25 such days between March 10 and December 30, 2026) and wants no names in
+the quick trades that are likely to do so. scripts/research/drops.py gives the chance of such a sudden drop within 5 trading days. WRITTEN DOWN BEFORE THE OLD YEARS WERE LOOKED AT:
+  F  US      12 points for a low chance of a sudden drop (none from 40%, all from 5%) replace the 5 points for the chance of +8% and the 7 against the chance of -8%; a name with a chance above 40% can't be a
+             Buy; the rest as in E (65 points, the 6 strongest, sold by the same rule). Chosen on 2018-2026 from about 80 versions (limits of 10% to 50%, 10 to 30 points, other ways to choose the 6): 8,703 trades,
+             +0.17% (t 2.3), 65% gains, a sudden drop within 5 days after 21% of them, 1 in 20 lost 6.0% or more. E on the same days: +0.31% (t 3.2), 64%, 35%, 8.2%. So it gives up part of the gain for smaller falls.
+             Looked at once: US 2000-2014, costs 0.10%, chances fitted on the years before each year. It passes if the average after costs is above zero with t of 2 or more AND sudden drops come after at least a quarter fewer
+             of its Buys than of the Buys of E in the same years.
+  If F passes, it replaces E. If it does not, names above 40% lose the Buy all the same, because the reader asked for it, and the page says that the shorter list has not been shown to make money.
 """
 from __future__ import annotations
 
@@ -97,6 +106,7 @@ import numpy as np
 warnings.filterwarnings("ignore")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import drops as DR                                             # noqa: E402
 import quick_stats as Q                                        # noqa: E402
 
 LAG, LEAD, H, quick_exit = Q.lag, Q.lead, 5, Q.quick_exit             # quick_exit: how a Buy is sold
@@ -446,7 +456,10 @@ def lite(folder, m, start, first, last, cost, first_day):
     Z = Q.prepare(folder, m)
     D = Z.D
     yr, S, E = D["yr"], D["S"], D["E"]
-    r = np.floor(Z.unseen(first)[1]["raw"] + .5)
+    P = Z.unseen(first)[1]
+    r = np.floor(P["raw"] + .5)
+    sudden = DR.walk(D, first, ("drop",))[0]["drop"]             # idea F: 12 points for a low chance of a sudden drop in place of 5 for the chance of +8% and 7 against the chance of -8%
+    rf = np.floor(P["raw"] - Q.pts(P["big"], (5, .03, .25)) - Q.pts(P["down"], (7, .30, .02)) + Q.pts(sudden, (12, .40, .05)) + .5)
     B = {"D_yr": yr, "D_c": D["c"], "D_o": D["o"], "D_l": D["l"], "D_A": D["A"]}
     ask = S & ((yr >= first) & (yr <= last))[:, None]
     gate = ask & (D["mk"] > -.03)[:, None] & ~D["soon"] & ~(D["res"] & Q.low_flag(D)) & ~Q.is_loser(D)
@@ -462,7 +475,7 @@ def lite(folder, m, start, first, last, cost, first_day):
     c = D["c"]
     print("  ", line("65+, held 5 days, no stop", judge(B, hold(B), gate & (r >= 65), cost, S, E)))
     print("  ", line("65+, bought at the next close", judge(B, np.where(np.isfinite(R), LEAD(c, H) / LEAD(c, 1) - 1, np.nan), gate & (r >= 65), cost, S, E)))
-    e = few(D, gate & (r >= 65), r) if m == "US" else few(D, gate & (r >= 60), Z.unseen(first)[1]["raw"])
+    e = few(D, gate & (r >= 65), r) if m == "US" else few(D, gate & (r >= 60), P["raw"])
     RE = R if m == "US" else hold_stop(D)
     a = judge(B, RE, e, cost, S, E)
     print(line("E, THE TEST: the few Buys", a), "| PASSED" if passes(a) and a["bad_years"] <= 2 else "| not passed")
@@ -472,6 +485,16 @@ def lite(folder, m, start, first, last, cost, first_day):
     N = (RE - cost)[e & np.isfinite(RE)]
     if len(N):
         print(f"   average gain {100 * N[N > 0].mean():+.2f}%, average loss {100 * N[N <= 0].mean():+.2f}%, 1 trade in 20 lost {-100 * np.quantile(N, .05):.1f}% or more")
+    if m == "US":
+        f, came = few(D, gate & (rf >= 65) & (sudden <= .40), rf), DR.outcomes(DR.changes(c))[0]["drop"][0]
+        a, share = judge(B, RE, f, cost, S, E), {}
+        for k, z in {"F": f, "E": e, "every stock": ask}.items():
+            z = z & np.isfinite(RE) & np.isfinite(sudden)
+            q, share[k] = (RE - cost)[z], float(came[z].mean())
+            print(f"   {k}: a sudden drop (3% or more in a day) within 5 days: said {100 * sudden[z].mean():.1f}%, came {100 * share[k]:.1f}% | average loss {100 * q[q <= 0].mean():+.2f}%, 1 in 20 lost {-100 * np.quantile(q, .05):.1f}% or more")
+        k = f.sum(1)[ask.any(1)]
+        print(line("F, THE TEST: a low chance of a sudden drop", a), "| PASSED" if a["net"] > 0 and a["t"] >= 2 and share["F"] <= .75 * share["E"] else "| not passed")
+        print("   by year:", {y: (n, round(100 * v, 2), round(100 * g)) for y, (n, v, g) in a["years"].items()}, "| Buys a day:", {int(q): int((k == q).sum()) for q in np.unique(k)})
     X, J = Q.against(R, S, D["n"])
     print("   against equally jumpy stocks: %+.2f%% (t %.1f)" % tuple(q * f for q, f in zip(Q.tstat(J, gate & (r >= 65))[:2], (100, 1))))
 

@@ -266,7 +266,7 @@ def load(folder: Path, m: str) -> dict:
     at = np.clip(np.searchsorted(it, T, "right") - 1, 0, len(ip) - 1)
     ir = np.r_[np.nan, np.diff(np.log(ip[at]))]
     D = dict(m=m, ids=np.array(ids), T=T, yr=yr, left=left_in_year(T, yr), o=o, h=h, l=l, c=c, A=atr, n=n, near=near, tv=tv, rsi=rsi, r5=c / lag(c, 5) - 1,
-             r20=c / lag(c, 20) - 1, d20=c / mean(c, 20) - 1, r250=c / lag(c, 250) - 1, mom=lag(c, 21) / lag(c, 252) - 1, soon=soon, S=ok & ~etf[None],
+             r20=c / lag(c, 20) - 1, d20=c / mean(c, 20) - 1, r250=c / lag(c, 250) - 1, mom=lag(c, 21) / lag(c, 252) - 1, soon=soon, etf=etf, lever=np.isfinite(atr) & (lev != 1)[None] & (n >= .001), S=ok & ~etf[None],
              E=ok & etf[None], mk=i5[at], up=hi / c - 1, dn=lo / c - 1, idx=idx, bare=bare)
     D["beta"] = beta(c, ir, etf)
     D["rank"] = np.where((q := np.load(folder / m / f"{m}_ranks.npz")["rank3"][used]) == 255, np.nan, q / 200.).astype(np.float32)
