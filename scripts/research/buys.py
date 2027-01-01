@@ -93,6 +93,16 @@ the quick trades that are likely to do so. scripts/research/drops.py gives the c
              Looked at once: US 2000-2014, costs 0.10%, chances fitted on the years before each year. It passes if the average after costs is above zero with t of 2 or more AND sudden drops come after at least a quarter fewer
              of its Buys than of the Buys of E in the same years.
   If F passes, it replaces E. If it does not, names above 40% lose the Buy all the same, because the reader asked for it, and the page says that the shorter list has not been shown to make money.
+Result of F, January 1, 2027, looked at once (numbers in old_years.json), https://github.com/Horaceclaude/Stock-price-prediction/actions/runs/53149603969:
+  US         2000-2014: 14,811 trades on 3,073 days, +0.19% after costs (t 3.4; years 3.7), 65% gains, lead +0.17% (t 4.1), +0.09% with twice the costs, a loss in 3 of 15 years (2001 -0.11%, 2008 -0.00%, 2014
+             -0.13%). A sudden drop within 5 days after 21.9% of its Buys, against 37.8% after those of E in the same years (42% fewer); the chances had said 18.4%. 1 in 20 lost 6.6% or more, against 8.8%; the average
+             loss was 3.15%, against 4.24%; E made +0.27% (t 3.9). PASSED, by the stricter bar of D and E too. So the score uses the chance of a sudden drop from now on.
+
+Idea F2, January 1, 2027, after F had passed and before this was looked at in the old years. On December 31, 2026 F still gave Fiserv a chance of only 23%, because the last 5 days had been calm, although it had
+dropped suddenly on 5 of the last 20 trading days. Since 2018, US stocks with 4 such days among the last 20 dropped suddenly again within 5 days in 50% of cases (2018-2021 and 2022-2026 alike; 3 days: 40%
+and 41%; none: 13% and 14%), so a second condition on top of F:
+  F2 US      a name with 4 or more sudden drops among its last 20 trading days can't be a Buy either. 2018-2026 with the full score: 8,646 trades, +0.15% (t 2.1), 64% gains, sudden drops after 20.7%.
+             Looked at once: US 2000-2014. It stays if the average after costs is above zero with t of 2 or more AND sudden drops come after no more of its Buys than of those of F.
 """
 from __future__ import annotations
 
@@ -487,14 +497,18 @@ def lite(folder, m, start, first, last, cost, first_day):
         print(f"   average gain {100 * N[N > 0].mean():+.2f}%, average loss {100 * N[N <= 0].mean():+.2f}%, 1 trade in 20 lost {-100 * np.quantile(N, .05):.1f}% or more")
     if m == "US":
         f, came = few(D, gate & (rf >= 65) & (sudden <= .40), rf), DR.outcomes(DR.changes(c))[0]["drop"][0]
-        a, share = judge(B, RE, f, cost, S, E), {}
-        for k, z in {"F": f, "E": e, "every stock": ask}.items():
+        f2 = few(D, gate & (rf >= 65) & (sudden <= .40) & (DR.rolled((DR.changes(c) <= -DR.SUDDEN) * 1., 20) < 4), rf)
+        a, a2, share = judge(B, RE, f, cost, S, E), judge(B, RE, f2, cost, S, E), {}
+        for k, z in {"F2": f2, "F": f, "E": e, "every stock": ask}.items():
             z = z & np.isfinite(RE) & np.isfinite(sudden)
             q, share[k] = (RE - cost)[z], float(came[z].mean())
             print(f"   {k}: a sudden drop (3% or more in a day) within 5 days: said {100 * sudden[z].mean():.1f}%, came {100 * share[k]:.1f}% | average loss {100 * q[q <= 0].mean():+.2f}%, 1 in 20 lost {-100 * np.quantile(q, .05):.1f}% or more")
         k = f.sum(1)[ask.any(1)]
         print(line("F, THE TEST: a low chance of a sudden drop", a), "| PASSED" if a["net"] > 0 and a["t"] >= 2 and share["F"] <= .75 * share["E"] else "| not passed")
         print("   by year:", {y: (n, round(100 * v, 2), round(100 * g)) for y, (n, v, g) in a["years"].items()}, "| Buys a day:", {int(q): int((k == q).sum()) for q in np.unique(k)})
+        k = f2.sum(1)[ask.any(1)]
+        print(line("F2, THE TEST: and fewer than 4 in 20 days", a2), "| PASSED" if a2["net"] > 0 and a2["t"] >= 2 and share["F2"] <= share["F"] else "| not passed")
+        print("   by year:", {y: (n, round(100 * v, 2), round(100 * g)) for y, (n, v, g) in a2["years"].items()}, "| Buys a day:", {int(q): int((k == q).sum()) for q in np.unique(k)})
     X, J = Q.against(R, S, D["n"])
     print("   against equally jumpy stocks: %+.2f%% (t %.1f)" % tuple(q * f for q, f in zip(Q.tstat(J, gate & (r >= 65))[:2], (100, 1))))
 
