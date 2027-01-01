@@ -14,7 +14,7 @@ or ETF it gives:
   calculator (Black-Scholes, Kelly, Basel traffic light, deflated Sharpe, DCF sensitivity, a 2,000-path Monte Carlo
   and more), names the banks and funds that use it, and ends with a check-yourself question. The last lesson walks
   through a whole analysis the way an investment-bank analyst does, with a valuation "football field" chart;
-- a **beginner slide deck**, [docs/Investing-from-Zero.pptx](docs/Investing-from-Zero.pptx) (319 slides, for complete
+- a **beginner slide deck**, [docs/Investing-from-Zero.pptx](docs/Investing-from-Zero.pptx) (323 slides, for complete
   beginners) in 9 parts:
   - why investing confuses people, with 10 confusing things and 10 common mistakes, why people make them and what to do instead;
   - what stocks, ETFs, indexes and dividends really are, how to stay safe and how buying works;

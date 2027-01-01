@@ -245,6 +245,9 @@ Hong Kong funds 29.3% / 32.7%, 31.1% / 33.4%. So the chance of a drop was a litt
 | in use, full score | 2018-2026 | 8,646 | +0.15% (2.1) | 64% | 20.7% | 6.0% or more | not alone: t 3 required |
 
 - **The price of calmer Buys:** the average gain is a third to a half smaller. About 1 Buy in 5 still had a sudden drop within 5 trading days: no stock is free of them, 97 of 100 US stocks have at least one in a year.
+- **A year of following only the Buys got worse, not better** (replay 2020-2026, at most five at a time; rules E and F2 were both found with these years in view): the middle person ended at +6% (rule E: +16%; an index fund bought once and kept: +17%), 31 of 100
+  lost money (E: 16; the fund: 17), 1 in 10 did worse than -10% (E: -3%; the fund: -9%), and 17 of 100 were ahead of the fund (E: 68). Single drops are smaller, but many small trades with a smaller average gain add up to less. The owner asked for names without
+  sudden drops before this number was known; they decide whether it stays this way.
 - **Why "4 of the last 20":** since 2018, US names with 4 such days in 20 had another one within 5 trading days in 50% of the cases, names without any in 13 to 14%.
 - **Fiserv** (December 31, 2026): 28 sudden drops in the last 250 trading days, 5 in the last 20; chance of the next within 5 days 23%. It is held at 59 (Avoid) and left out of the quick-trade list.
 - **During the day** the chance is worked out twice, with the last full day and with the day so far; the higher chance of a drop counts.
