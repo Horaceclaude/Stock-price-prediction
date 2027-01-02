@@ -133,6 +133,8 @@ function row(x, P) {
     ev: { g: r7(c.ev.gross), se: r7(c.ev.se), u: c.ev.usual ? c.ev.usual.map(r7) : undefined, st: c.ev.steps.map(([k, v]) => [k, r6(v)]) },
     // expected for the next 5 trading days: average rising day, average falling day, chance of a sudden drop, of a sudden rise (3% or more in a day)
     mv: c.pace ? [r5(c.pace.up), r5(c.pace.down), r4(c.pace.drop), r4(c.pace.rise)] : undefined,
+    // a stock's own chances to stand 3% or more higher, 3% or more lower 5 trading days later (none for a fund)
+    wk: c.pace && c.pace.week ? [r4(c.pace.week.up), r4(c.pace.week.down)] : undefined,
     nw: { pts: nw.pts, cause: nw.cause, why: nw.why, note: nw.note.length ? nw.note : undefined, eq: some(nw.eq), ch: nw.checked },
     // the record this kind of moment belongs to, what its past Buys made on average before costs (none: it has not earned the label), and how a Buy is sold
     rec: c.record, buy: isNum(c.buy) ? r7(c.buy) : undefined, sell: c.sell ? { s: r6(c.sell.s), line: c.sell.line.map(r6) } : undefined,

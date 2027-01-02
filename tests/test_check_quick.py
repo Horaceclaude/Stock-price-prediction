@@ -76,11 +76,11 @@ def test_both_programs_agree_at_the_close(shop):
 
 
 @pytest.mark.parametrize("where,change", [(("plan", "s"), .995), (("plan", "t1"), 1.01), (("plan", "e"), 1.01), (("plan", "rr"), 1.05), (("f", "atr"), 1.01), (("f", "r5"), 1.1), (("f", "s200"), 1.001), (("f", "rs"), .9),
-                                          (("od", "p1"), 1.01), (("od", "up"), 1.2), (("ev", "g"), 1.05), (("ev", "conf"), 1.02), (("ev", "win"), 1.01), (("cost", "rt"), 1.1), (("pts", "moment"), 1.02), (("mv", 0), 1.01), (("mv", 1), 1.01), (("mv", 2), 1.03), (("mv", 3), 1.03), (("f", "sd"), 2), (("raw",), 1.05), (("g",), 1.05), (("lp",), 1.2)])
+                                          (("od", "p1"), 1.01), (("od", "up"), 1.2), (("ev", "g"), 1.05), (("ev", "conf"), 1.02), (("ev", "win"), 1.01), (("cost", "rt"), 1.1), (("pts", "moment"), 1.02), (("mv", 0), 1.01), (("mv", 1), 1.01), (("mv", 2), 1.03), (("mv", 3), 1.03), (("wk", 0), 1.01), (("wk", 1), 1.01), (("f", "sd"), 2), (("raw",), 1.05), (("g",), 1.05), (("lp",), 1.2)])
 def test_every_wrong_number_is_found(shop, where, change):
     """one number of one name changed by a little: the check names this security, and says which number it is"""
     out, G = CQ.closing(shop)
-    i = next(k for k, g in G["rows"].items() if k.startswith("US") and g["g"] > 25 and g["lp"] > 3 and g["od"]["up"] > .01 and .1 < g["ev"]["conf"] < .9 and g["f"]["rs"])
+    i = next(k for k, g in G["rows"].items() if k.startswith("US") and g["g"] > 25 and g["lp"] > 3 and g["od"]["up"] > .01 and .1 < g["ev"]["conf"] < .9 and g["f"]["rs"] and (where[0] != "wk" or g.get("wk")))
     row = json.loads(json.dumps(G["rows"][i]))
     at_ = row
     for k in where[:-1]:

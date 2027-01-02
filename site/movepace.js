@@ -10,6 +10,10 @@
    The signs: the average size of the name's own changes over 5, 20, 60 and 250 days and its typical day (ATR ÷ price), the average size of
    its market's changes over 5, 20 and 250 days, results due within the 5 days, and a market that has just fallen 3% in 5 days.
 
+   week      where a stock stands 5 trading days later, bought at the next open: 3% or more higher, 3% or more lower, or in between. How likely a big
+               move is comes from the same signs and is each stock's own; the share of rises among big moves is one number for its market. Tested on
+               years the weights had not seen (week() of the same script; "week" in quick_stats.json). Funds did not pass that test and have none
+
    Pure functions, no clock. Used by site/quickgrade.js (the chance of a sudden drop earns or costs points), scripts/quick_grades.js and the pages.
    scripts/check_quick.py works the same numbers out a second time, in another language. */
 (function (root) {
@@ -58,6 +62,21 @@
     return { up: Math.exp(sum(w.up)), down: Math.exp(sum(w.down)), drop: 1 / (1 + Math.exp(-sum(w.drop))), rise: 1 / (1 + Math.exp(-sum(w.rise))) };
   }
 
+  // W: { b: a constant and one weight per sign, split: the market's share of rises among big moves } -> { up, down: the chances to stand 3% or
+  // more higher, lower }; the rest of 1 lies in between. null: unknown
+  function week(W, x) {
+    const s = signs(x);
+    if (!s || !W || !W.b) return null;
+    const far = 1 / (1 + Math.exp(-s.reduce((a, v, i) => a + W.b[i + 1] * v, W.b[0])));
+    return { up: far * W.split, down: far * (1 - W.split) };
+  }
+
+  // the three chances as whole numbers that add up to 100; below half a percent "<1", and then the rest ">99" instead of a certain 100
+  function outOf100(wk) {
+    const [a, b] = wk.map((x) => Math.round(100 * x)), t = (n, x) => (!n && x > 0 ? "<1" : String(n)), m = 100 - a - b;
+    return { up: t(a, 1), down: t(b, 1), mid: m === 100 ? ">99" : String(m), n: [a, b, m] };
+  }
+
   /* what the last n days did. Proof that nothing is lost: the sum of all changes is the sum over the rising days minus the sum of the sizes of the falling
      days (an unchanged day adds 0). Divided by the number of days N: average day = (ups ÷ N) × (sum up ÷ ups) − (downs ÷ N) × (sum down ÷ downs)
      = p·U − q·D. balance = sum up ÷ (sum up + sum down) = p·U ÷ (p·U + q·D): the share of all movement that went up (Cutler's RSI ÷ 100).
@@ -75,6 +94,6 @@
   // the sudden moves among the last n days, newest first: [[day, change], ...]
   const sudden = (t, r, n) => r.map((v, i) => [t[i], v]).slice(-n).filter(([, v]) => v !== null && Math.abs(v) >= SUDDEN).reverse();
 
-  const api = { SUDDEN, DAYS, OWN, MARKET, SIGNS, WHAT, changes, size, own, market, signs, expect, gauge, drops, sudden };
+  const api = { SUDDEN, DAYS, OWN, MARKET, SIGNS, WHAT, changes, size, own, market, signs, expect, week, outOf100, gauge, drops, sudden };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.MOVEPACE = api;
 })(typeof window !== "undefined" ? window : globalThis);

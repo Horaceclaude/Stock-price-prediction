@@ -77,7 +77,8 @@ def test_a_buy_shows_its_own_record_beside_the_chance_to_rise(tmp_path):
     r = {**R, "id": "US:X", "market": "US", "currency": "USD", "board_lot": 1, "price_step": .01}
     row = lambda v, g: {**ROW, "m": "US", "g": g, "v": v, "rec": "other", "pts": {**ROW["pts"], "moment": 28 if v == "Buy" else 10, "strength": 18}, "cost": {"b": .0005, "s": .0005, "rt": .001}, "buy": .0036, "sell": {"s": 40, "line": [51, 50.5]}, "state": "normal"}      # noqa: E731
     buy, watch = js("audit", {"rise": [{"r": r, "S": us, "row": row("Buy", 77)}, {"r": r, "S": us, "row": row("Watch", 62)}]}, tmp_path)["rise"]
-    assert "sold by the steps:" in buy["cell"] and f"<b>{100 * us['kinds']['other']['now']['gain']:.0f}%</b>" in buy["cell"] and "sold by" not in watch["cell"]
+    assert "sold by" not in buy["cell"] and "sold by" not in watch["cell"]                  # the record of all Buys is the same number for each of them: on the card and in the Buys box, not in every row
+    assert "ended with a gain" in buy["card"] and f"{100 * us['kinds']['other']['now']['gain']:.0f}" in buy["card"]
     assert "Of 8,651 past Buys, 53 in 100 were higher after 5 trading days, and of all US shares 53 in 100" in buy["card"] and "past Buys" not in watch["card"]
     # the stock page calls it without the scores' file and uses the one it has read: never read a field of the missing one
     t = (ROOT / "site" / "quicktrade.js").read_text()

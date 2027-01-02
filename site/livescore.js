@@ -413,14 +413,16 @@
     setInterval(() => document.querySelectorAll("[data-ls-state]").forEach((e) => { const h = stateHTML(e.dataset.lsState); if (e._h !== h) { e._h = h; e.innerHTML = h; } }), 20000);
   }
 
-  // "can it rise or drop" in a list (move() of quickgrade.js); x: a row of the index, g: its row in quick_grades.json, G: that file
+  // "can it rise or drop" in a list: the stock's own chances to stand 3% or more higher (lower) in 5 trading days (week() of movepace.js) and the usual range (move() of quickgrade.js); x: a row of the index, g: its row in quick_grades.json, G: that file
   function rise(x, g, G) {
     const S = ((((G || {}).history || {}).markets || {})[x.m]) || {}, fund = x.t === "ETF", v = QG.moveOf(S, { is_etf: fund }, g), of = (p) => Math.round(100 * p), m = NAME[x.m];
     if (g.change) return `<span class="muted"${L.attr("title", "Not shown: the share moves to another price scale within these days (rights issue, split or similar)", "No number: one share becomes worth something else within these days (new shares, a split or similar)")}>–</span>`;
     if (!v) return `<span class="muted"${L.attr("title", "Not measured: leveraged or inverse fund, too thinly traded or too volatile", "No number: a fund that multiplies or reverses an index, hardly traded, or too jumpy")}>–</span>`;
-    const u = of(v.up), B = (g.v || g.label) === "Buy" && window.QTUI ? window.QTUI.buyRecord(S) : null;
-    const own = B ? `<div class="small"${L.attr("title", "Past Buys that ended with a gain when sold by the steps on their page", "So many of 100 past Buys ended with a gain when they were sold by the steps on their page")}><span class="nw">${L("sold by its rule:", "sold by the steps:")}</span> <span class="nw"><b>${of(B.q.gain)}%</b> ${L("gains", "won")}</span></div>` : "";
-    return `<span class="nw"${L.attr("title", `Average ${m} ${fund ? "ETF" : "stock"}: ${of(v.avg)}%`, `For the average ${m} ${fund ? "fund" : "share"}: ${of(v.avg)} in 100`)}><b class="${v.lean > 0 ? "pos" : ""}">▲ ${u}%</b> <b class="${v.lean < 0 ? "neg" : ""}">▼ ${100 - u}%</b></span><div class="small muted nw">${pct(v.lo, 1, true)} to ${pct(v.hi, 1, true)}</div>${own}`;
+    const far = `<div class="small muted nw">${pct(v.lo, 1, true)} to ${pct(v.hi, 1, true)}</div>`;
+    // a fund: our chances did not pass the test, so only how far such funds usually move
+    if (!g.wk) return `<span${L.attr("title", "No chances of its own: for funds they did not pass our test. 80% of past cases ended in this range", "No chances here: for funds they did not pass our test. 8 out of 10 ended between these two changes")}>${far}</span>`;
+    const q = QG.outOf100(g.wk), W = S.week, say = W ? W.check : null;
+    return `<span class="nw"${say ? L.attr("title", `Average ${m} stock since ${W.first}: ${of(say.up.came)}% ended 3% or more higher, ${of(say.down.came)}% 3% or more lower`, `For all ${m} shares since ${W.first}: ${of(say.up.came)} of 100 ended 3% or more higher, ${of(say.down.came)} of 100 ended 3% or more lower`) : ""}><b>▲ ${esc(q.up)}%</b> <b>▼ ${esc(q.down)}%</b></span><div class="small nw">${esc(q.mid)}% ${L("in between", "in between")}</div>${far}`;
   }
 
   const API = { load, checkText, failed, current, row, track, state, stateOf, stateText, warnings, stateHTML, slot, change, buyMove, marks, markHTML, pill, rise, warnText, moved, moveCell, priceCell, spark, chart, listHTML, boxHTML, dayHTML, button, closeDay, newer, hm, dayText, priceDay, minuteOf, LIMIT, FULL,

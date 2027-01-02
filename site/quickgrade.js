@@ -637,7 +637,7 @@
   // how fast it is expected to rise and drop, and the chances of sudden moves within 5 trading days (site/movepace.js). During a trading day a
   // large move today raises them at once; a quiet morning doesn't lower them, because the day isn't over: the higher chance of a drop counts
   function pace(S, x, mk, fund, due) {
-    const all = (x.sizes || []).map((q) => MP.expect((S.pace || {}).b, { own: q.own, range: q.range, market: mk.size, due: !!due, fell: mk.r5 <= -0.03 }, fund)).filter(Boolean);
+    const all = (x.sizes || []).map((q) => { const s = { own: q.own, range: q.range, market: mk.size, due: !!due, fell: mk.r5 <= -0.03 }, e = MP.expect((S.pace || {}).b, s, fund); return e && { ...e, week: fund ? null : MP.week(S.week, s) }; }).filter(Boolean);
     return all.length ? all.reduce((a, b) => (b.drop > a.drop ? b : a)) : null;
   }
 
@@ -863,7 +863,7 @@
 
   const API = { grade, core, finish, fromRow, modelEvidence, facts, adjust, breakout, lowPoints, isLow, stopDist, marketNow, stateOf, beta, official, setups, setupKind, SETUP, ranUp, momentPart, strengthPart, situation, expected, tilt, odds, curveAt, newsPart,
                 resultsDue, legalDate, dateKnown, losersEdge, whyNot, kindOf, buyGross, sellRule, follow, safetyPart, exDividend, plan, show, costs, size, monotonic, label, unearned, warning, UNPROVEN, LABELS, Phi, leftInYear, tradingDay, tradingDays, toResults, closed, iso, dayOf, hm, closeTime, part, pct, KIND, CURVE, H, K1, KT, SHARP, PEG, PARTS, NAMES, LOW, MOMENT, STRENGTH, ODDS,
-                NEWS, SAFETY, SUDDEN_MOST, SUDDEN_RUN, BUY, WATCH, PICKS, CAP_GATE, CAP_NEWS, CAP_RISK, CAP_HARD, EXIT_STOP, P_SURE, CALM, MIN_TURNOVER_USD, RANK, move, moveOf, LEAN };
+                NEWS, SAFETY, SUDDEN_MOST, SUDDEN_RUN, BUY, WATCH, PICKS, CAP_GATE, CAP_NEWS, CAP_RISK, CAP_HARD, EXIT_STOP, P_SURE, CALM, MIN_TURNOVER_USD, RANK, move, moveOf, outOf100: MP.outOf100, LEAN };
   if (node) module.exports = API;
   if (root && typeof window !== "undefined") root.QUICKGRADE = API;
 })(typeof window !== "undefined" ? window : globalThis);

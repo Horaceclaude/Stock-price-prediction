@@ -158,6 +158,44 @@ def walk(D, first, what=WHAT, every=5, r=None, last_year=9999):
     return out, final, Y, seen & fin
 
 
+# ---------------------------------------------------------------------- where does it stand 5 trading days later: 3% higher, 3% lower, or in between?
+FAR = .03
+
+
+def week(D, f, first=2018, every=5):
+    """Each stock's own chances, for site/movepace.js. f: the change from the next open to the 5th close. Two parts:
+      far    the chance that it ends 3% or more away, up or down: the same 11 signs as above, every fifth day, every day counts once
+      split  the share of the rises among those big moves: one number for the whole market. (A formula that let the signs choose the side said
+             "more drops than rises" for nearly every stock on some days, and the past shows no connection with what came: docs/QUICK_TRADE_GRADE.md)
+    b: the weights from all years. The check: each year from `first` on with the weights of the years before it only: [said, came] in ten groups
+    from the lowest to the highest chance, and year by year. Funds did not pass the test and have no such chances"""
+    F, fin, _ = signs_of(D)
+    yr, N, base = D["yr"], f.shape, fin & D["S"] & np.isfinite(f)
+    Y, step = {"up": f >= FAR, "down": f <= -FAR}, np.zeros(N[0], bool)
+    step[::every] = True
+    said = {q: np.full(N, np.nan) for q in Y}
+    for y in [y for y in np.unique(yr) if y >= first] + [10 ** 4]:
+        end = (np.searchsorted(yr, y) if y < 10 ** 4 else N[0]) - H - 1
+        i = np.where(base & step[:, None] & (np.arange(N[0]) < end)[:, None])
+        w = 1 / np.bincount(i[0], minlength=N[0])[i[0]]
+        u, d = (Y[q][i] * 1. for q in Y)
+        b = fit(np.stack([np.ones(len(i[0]))] + [x[i] for x in F], 1), u + d, None, w / w.mean())
+        split = float((w * u).sum() / (w * (u + d)).sum())
+        j = np.where(base & (yr == y)[:, None])
+        if len(j[0]):
+            p = value("far", np.stack([np.ones(len(j[0]))] + [x[j] for x in F], 1) @ b)
+            said["up"][j], said["down"][j] = p * split, p * (1 - split)
+    z, out = np.isfinite(said["up"]), {"far": FAR, "first": first, "b": [float(f"{x:.6g}") for x in b], "split": round(split, 5), "check": {}}
+    r4 = lambda x: round(float(x), 4)
+    for q in Y:
+        p, t = said[q][z], Y[q][z]
+        g = np.clip(np.searchsorted(np.quantile(p, np.linspace(0, 1, 11)), p, "right") - 1, 0, 9)
+        out["check"][q] = {"n": len(p), "said": r4(p.mean()), "came": r4(t.mean()), "tenths": [[r4(p[g == k].mean()), r4(t[g == k].mean())] for k in range(10)]}
+    ys = [y for y in np.unique(yr) if (z & (yr == y)[:, None]).any()]
+    out["years"] = [[int(y)] + [r4(v[z & (yr == y)[:, None]].mean()) for q in Y for v in (said[q], Y[q])] for y in ys]
+    return out
+
+
 # ---------------------------------------------------------------------- what was behind the sudden moves of the past?
 CAUSES = ("results", "bad", "market", "industry", "news", "jumpy", "back", "on", "none")
 

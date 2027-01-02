@@ -525,9 +525,43 @@ the close of the 5th trading day after; `scripts/research/midday.py`):
 - **The year's losers did badly in the only two year ends of this test** (December 2024 and 2025), much worse than in the longer history.
 - Scores from before 10:30 could not be tested: the data has one price an hour.
 
-## Can it rise or drop? (December 29, 2026)
+## Each stock's own chances for a week (since January 2, 2027)
 
-The first thing on a stock's card and a column of both lists: our estimate of how many of 100 names like this one end higher a week later. It comes from past cases. A case is bought at the next
+The reader's question: nearly the whole table said "54% rise, 46% drop"; is that made up? It was not, but it was the number of a **group** (all names with a similar score) shown as if it were each
+stock's own. Now the lists and the first bar on a stock's card show three chances for the close 5 trading days later, bought at the next open: **3% or more higher, 3% or more lower, in between**.
+
+- **How far** is each stock's own number. The chance of ending 3% or more away, up or down, comes from 11 signs: the average size of its own daily moves over 5, 20, 60 and 250 days, its
+  typical day (ATR), the square of their mean, the market's sizes over 5, 20 and 250 days, results due, and a market that just fell 3%.
+- **Which way** is one number per market: of the big moves of US stocks 54.0% went up, of Hong Kong stocks 46.9%. So ▲ and ▼ always stand in the same proportion within a market; a high ▲ means big
+  moves, not a good trade.
+- `week()` in `scripts/research/drops.py` measures it, `week()` in `site/movepace.js` reads it, `scripts/check_quick.py` works it out a second time. It takes no part in the score.
+
+Said and came true, each year 2018-2026 with the years before it only (tenths of the cases, from the lowest to the highest chance):
+
+| | 3%+ higher | 3%+ lower |
+|---|---|---|
+| US stocks (1,674,674 cases) | 21.7 > 22.2: 9>8 12>12 15>15 17>18 19>20 22>23 24>26 28>29 32>33 39>39 | 18.5 > 19.4: 7>10 11>12 13>14 15>16 17>18 19>20 21>22 24>24 27>27 33>31 |
+| Hong Kong stocks (1,054,014) | 24.5 > 24.1: 11>11 17>17 20>20 22>22 24>24 26>26 28>28 30>29 32>31 35>34 | 27.0 > 27.9: 12>13 18>19 22>23 24>26 27>28 29>30 31>32 33>34 35>36 39>39 |
+
+It beats one constant for all (log loss, t -12.5 in the US, -27.7 in Hong Kong, months as units) and a bell curve with the stock's own 60-day size (t -7.0 and -8.5). Past US Buys (8,651): said 19.5 up
+and 16.8 down, came 21.6 and 17.8. Weak spot: years of a falling market. In 2018 we would have said 16.0 drops in the US and 19.7 came; in 2022, 22.2 and 25.8.
+
+**What did not work, and why the number for "higher or lower at all" stays a group number** (`scripts/research/own_chance.py` repeats it). The rule was written down before each test.
+
+1. An own chance of ending higher at all, from the size of a stock's moves, or from 16 signs at once. US stocks: the order of the names within a day has nothing to do with what came (rank correlation
+   0.011, t 1.3; the group number: 0.013, t 1.7), and the highest tenth said 55.4% and 53.4% came. So there is no honest own number. Hong Kong stocks: it works a little (0.042, t 6.7, against 0.033, t 6.2, for
+   the group number; range 44 to 50%). That is so close to the group number that we did not add it.
+2. One formula that lets the 11 signs choose the side as well. Its tenths looked good at first, but it made a call on the whole market: on 559 of 2,753 US days it said "more drops than rises" (-8.0
+   points), and +4.7 came; its months have no connection with what came (correlation -0.03; Hong Kong -0.02). On December 31, 2026 it said so for 976 of 1,000 stocks. Not used.
+3. Three repairs of that formula (squares, its level corrected by the years before, both): for stocks none was better on 2018-2022.
+4. Letting the stock's own size or its 12-month strength move the share of rises: no better in the US, and in Hong Kong 0.0002 better in log loss on 2018-2022, the years used to choose (0.0007 over all years). The simplest one stays.
+5. Funds: the same formula is not clearly better than the bell curve for US funds in 2023-2026 (t -2.5; 3 was the limit) and misses by up to 4.5 points in Hong Kong. Funds show only their usual range.
+
+The years 2018-2026 have now been used to choose between several forms, so the real quality can be a little lower than the table says.
+
+## Higher or lower at all: the group number (December 29, 2026)
+
+Until January 2, 2027 the first thing on a stock's card and a column of both lists; since then one sentence on the card, called a group number. Our estimate of how many of 100 names like this one end higher a week later. It comes from past cases. A case is bought at the next
 open and looked at again at the close of the 5th trading day, before costs and without a target or a stop. `moves()` in `scripts/research/quick_stats.py` measures it,
 `move()` in `site/quickgrade.js` reads it. Checked on 2020 to 2026, each year with only the years before it.
 

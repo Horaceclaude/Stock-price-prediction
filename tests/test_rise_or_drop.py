@@ -90,7 +90,9 @@ def test_the_chance_for_a_score(tmp_path):
     assert fund is hard is none is None
 
 
-ROW = {"g": 66, "v": "Watch", "m": "HK", "pts": {"moment": 10, "strength": 15, "news": 5, "safety": 12}, "plan": {"e": 50, "s": 48.5, "t1": 51, "t": 52, "rr": 1.33}, "f": {"atrp": .02}, "state": "normal", "hard": [], "danger": [], "gates": [], "no": [],
+WEEK = {"first": 2018, "split": .47, "b": [0] * 12, "check": {q: {"n": 1000, "said": .24, "came": c, "tenths": [[.1, .11]] * 9 + [[.35, .34]]} for q, c in (("up", .241), ("down", .279))},
+        "years": [[2018, .23, .21, .238, .282], [2025, .24, .28, .28, .23]]}
+ROW = {"wk": [.2341, .1957], "g": 66, "v": "Watch", "m": "HK", "pts": {"moment": 10, "strength": 15, "news": 5, "safety": 12}, "plan": {"e": 50, "s": 48.5, "t1": 51, "t": 52, "rr": 1.33}, "f": {"atrp": .02}, "state": "normal", "hard": [], "danger": [], "gates": [], "no": [],
        "ev": {"g": .008, "se": .002, "u": None, "st": [["market", .005], ["strong", .0035], ["gap", -.0005], ["hot", -.002], ["plan", -.001]], "net": .0043}, "od": {"up": .05, "gain": [.55, .545, .54, .53, .52, .51, .50, .47, .44, .41, .36]}, "cost": {"b": .00185, "s": .00185, "rt": .0037}}
 R = {"id": "HK:1", "market": "HK", "currency": "HKD", "price": 50, "is_etf": False, "board_lot": 100, "price_step": .05, "short_term": {"round_trip_cost": .0037}}
 
@@ -104,10 +106,15 @@ def test_own_fees_change_the_cost_and_never_the_score(tmp_path):
 
 
 def test_the_block_on_a_stocks_page(tmp_path):
-    ok, lev, even = js("audit", {"rise": [{"r": R, "row": ROW, "S": S}, {"r": R, "row": {**ROW, "hard": ["leveraged"]}, "S": S}, {"r": R, "row": {**ROW, "g": 35, "ev": {**ROW["ev"], "st": [["market", .005]]}}, "S": S}]}, tmp_path)["rise"]
+    ok, lev, even = js("audit", {"rise": [{"r": R, "row": ROW, "S": {**S, "week": WEEK}}, {"r": R, "row": {**ROW, "hard": ["leveraged"]}, "S": S}, {"r": R, "row": {**ROW, "g": 35, "ev": {**ROW["ev"], "st": [["market", .005]]}}, "S": S}]}, tmp_path)["rise"]
     t = re.sub(r"<[^>]*>", " ", ok["card"])
     u = round(100 * ok["move"]["up"])
-    assert u == 49 and "Our estimate from past cases" in t and f"▲ {u}%" in t and f"▼ {100 - u}%" in t and "it can go either way" in t and "so this one is 3 better" in re.sub(r"\s+", " ", t)
+    t = re.sub(r"\s+", " ", t)
+    # its own chances first; the number of the whole group once, and called that
+    assert "▲ 23%" in t and "▼ 20%" in t and "57%" in t and "For all Hong Kong shares since 2018 it was 24 and 28" in t and "47 of 100 big moves of Hong Kong shares went up" in t.replace(" </b>", "")
+    assert u == 49 and "a number for the whole group, not this share's own" in t and f"about {u} ended higher" in t and f"{100 - u} did not" in t and "it can go either way" in t and "so this one is 3 better" in t
+    assert t.index("▲ 23%") < t.index("whole group") and f"▲ {u}%" not in t and "in the worst year, 2018, we said that 24 of 100 would end 3% or more lower, and 28 did" in t
+    assert "▲ 23%" in re.sub(r"<[^>]*>", "", ok["cell"]) and "57% in between" in re.sub(r"<[^>]*>", "", ok["cell"]) and f"{u}%" not in ok["cell"]
     assert "HKD 48.2" in t and "HKD 51.9" in t and "−3.6%" in t and "+3.8%" in t                   # 80% range: ATR 2% x (-1.8, 1.9) around 50
     up, down = t.split("What speaks for a rise")[1].split("What speaks for a drop")
     assert "+0.50%" in up and "+0.35%" in up and "−" not in up and "−0.20%" in down and "−0.05%" in down and "−0.10%" not in down      # the stop's cost is no reason for the price

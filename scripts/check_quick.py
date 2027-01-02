@@ -345,7 +345,7 @@ def market_moves(names: list[dict], days: list[int]) -> list[float] | None:
     return [statistics.fmean(v) for v in out] if all(out) else None
 
 
-def pace(B: dict, x: dict, market: list[float] | None, due: bool, fell: bool) -> dict | None:
+def pace(B: dict, x: dict, market: list[float] | None, due: bool, fell: bool, W: dict | None = None) -> dict | None:
     """Expected for the next 5 trading days: the average rising and falling day, the chances of a sudden drop and a sudden rise (3% or more in a
     day). The speeds as a product of powers, the chances from the hyperbolic tangent; of two moments of a trading day the one with the higher chance of a drop."""
     out = []
@@ -358,7 +358,9 @@ def pace(B: dict, x: dict, market: list[float] | None, due: bool, fell: bool) ->
         rest = lambda b: b[0] + b[6] * middle ** 2 + b[10] * due + b[11] * fell
         speed = lambda b: math.exp(rest(b)) * math.prod(v ** w for v, w in zip(ratio + more, b[1:6] + b[7:10]))
         chance = lambda b: (1 + math.tanh(math.log(speed(b)) / 2)) / 2
-        out.append({"up": speed(B["up"]), "down": speed(B["down"]), "drop": chance(B["drop"]), "rise": chance(B["rise"])})
+        # 5 days later: 3% or more higher, 3% or more lower. W: of stocks only, none for a fund
+        week = {"week up": chance(W["b"]) * W["split"], "week down": chance(W["b"]) * (1 - W["split"])} if W else {"week up": None, "week down": None}
+        out.append({**week, "up": speed(B["up"]), "down": speed(B["down"]), "drop": chance(B["drop"]), "rise": chance(B["rise"])})
     return max(out, key=lambda v: v["drop"]) if out else None
 
 
@@ -457,7 +459,7 @@ def one(r: dict, x: dict, q: dict, M: dict, S: dict, D: Days, g: dict) -> dict:
     usd = None if x["turnover"] is None else x["turnover"] / (7.8 if r.get("currency") == "HKD" else 1)
     known = fund or n["pending"] or n["results"] or bool(st.get("next_results_date")) or "article" in q
     strength = 14 * (rs or 0) + 3 * x["above200"] + 3 * x["trend50"]
-    fast = pace(M["pace"]["b"]["fund" if fund else "stock"], x, q["moves"], due, q["index"] <= -0.03)
+    fast = pace(M["pace"]["b"]["fund" if fund else "stock"], x, q["moves"], due, q["index"] <= -0.03, None if fund else M.get("week"))
     safety = (12 * held((0.40 - fast["drop"]) / 0.35) if fast else 0) + 2 * bool(x["support"]) + 3 * (known and not due) + (3 * held(math.log(max(usd, 2e5) / 2e5) / math.log(25)) if usd else 0)
     odds = points(win, [10, .44, .56]) + points(net, [10, -.003, .004])
     flag = {"b": low and not fund and (n["bad"] or n["shares"]), "r": low and not fund and n["results"], "m": low and falling}
@@ -806,6 +808,8 @@ def compare(g: dict, y: dict, x: dict, q: dict) -> tuple[list[str], int]:
     same("sudden drops in the last 20 days", f.get("sd"), x["drops20"])
     for k, (a, tol) in enumerate((("up", 6e-6), ("down", 6e-6), ("drop", 6e-5), ("rise", 6e-5))):
         same("rise and drop: " + a, (g.get("mv") or [None] * 4)[k], y["fast"] and y["fast"][a], tol, 0)
+    for k, a in enumerate(("week up", "week down")):
+        same("its own chances: " + a, (g.get("wk") or [None] * 2)[k], y["fast"] and y["fast"][a], 6e-5, 0)
     same("a sudden drop is too likely", bool(g.get("risk")), bool(y["risk"]))
     same("average before costs", e["g"], y["gross"], 6e-6, 0)
     same("its standard error", e["se"], y["se"], 6e-6, 0)

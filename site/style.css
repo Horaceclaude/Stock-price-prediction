@@ -536,10 +536,11 @@ input, select, textarea { font-size: 16px !important; }
 @media (max-width: 640px) { .rec-p { padding: 10px; } .rec-t th { font-size: 11.5px; line-height: 1.25; } .rec-sub td:first-child { padding-left: 8px; } }
 /* the live scoreboard: room for the last column on a phone */
 .sb-say { min-width: 150px; }
-/* can it rise or drop: the chance as one bar, and what speaks for each side */
+/* can it rise or drop: the three chances as one bar, and what speaks for each side */
 .qt-ud { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin: 10px 0; background: var(--surface-0); } .qt-ud h3 { margin: 0 0 4px; } .qt-ud .ud-top { margin: 0 0 8px; font-size: 17px; }
 .ud { display: flex; gap: 2px; max-width: 520px; margin: 0 0 10px; font-weight: 700; font-size: 14px; } .ud span { padding: 5px 10px; white-space: nowrap; color: var(--text-primary); }
-.ud-u { background: color-mix(in srgb, var(--good) 26%, var(--surface-1)); border-radius: 8px 0 0 8px; } .ud-d { background: color-mix(in srgb, var(--critical, #d03b3b) 22%, var(--surface-1)); border-radius: 0 8px 8px 0; text-align: right; }
+.ud-u { background: color-mix(in srgb, var(--good) 26%, var(--surface-1)); border-radius: 0 8px 8px 0; text-align: right; } .ud-d { background: color-mix(in srgb, var(--critical, #d03b3b) 22%, var(--surface-1)); border-radius: 8px 0 0 8px; } .ud-m { background: var(--border); text-align: center; }
+.qt-ud .ud { margin-bottom: 2px; } .ud-k { display: flex; justify-content: space-between; gap: 8px; max-width: 520px; margin: 0 0 10px; }
 .pb { max-width: 640px; } .pb-row { display: grid; grid-template-columns: 9em 3.2em minmax(90px, 1fr) minmax(0, 13em); gap: 4px 10px; align-items: center; margin: 4px 0; } .pb-n { text-align: right; font-size: 17px; }
 .pb-bar { position: relative; display: block; height: 10px; border-radius: 5px; background: var(--border); } .pb-bar > span { display: block; height: 100%; border-radius: 5px; } .pb-bar > i { position: absolute; top: -4px; height: 18px; width: 2px; background: var(--text-primary); }
 .pb-u { background: var(--good); } .pb-d { background: var(--critical, #d03b3b); } .qt-ud h4 { margin: 12px 0 4px; } @media (max-width: 640px) { .pb-row { grid-template-columns: 1fr 3.2em; } .pb-row .pb-bar, .pb-row .small { grid-column: 1 / -1; } }

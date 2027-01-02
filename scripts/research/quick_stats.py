@@ -1009,6 +1009,9 @@ def run(folder: Path, m: str) -> dict:
     out["moves"] = moves(D, held(since[0]), Z.st)
     out["fallen"] = fallen(D)
     out["pace"] = pace(D)
+    with np.errstate(all="ignore"):
+        f = lead(D["c"], H) / lead(D["o"], 1) - 1
+    out["week"] = DR.week(D, np.where(np.abs(f) < 1, f, np.nan))        # each stock's own chances to stand 3% higher, 3% lower or in between after 5 days
     sc, P, _ = tests["all"]
     sc = held(sc)
     out["tested"] = tested(D, R, Z.X, Z.J, Z.cost)
