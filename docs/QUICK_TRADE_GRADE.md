@@ -256,7 +256,7 @@ Hong Kong funds 29.3% / 32.7%, 31.1% / 33.4%. So the chance of a drop was a litt
 | in use (F2) | +6% | 31 of 100 | -10% | 17 of 100 |
 | an index fund, bought once and kept | +17% | 17 of 100 | -9% | |
 
-  Single drops are smaller with the rule in use, but many small trades with a smaller average gain add up to less. The owner asked for names without sudden drops before these numbers were known; they decide which rule stays.
+  Single drops are smaller with the rule in use, but many small trades with a smaller average gain add up to less. The owner asked for names without sudden drops before these numbers were known. **Decided on January 2, 2027:** with all of these numbers in view the owner kept the calmer rule (F2).
 - **Why "4 of the last 20":** since 2018, US names with 4 such days in 20 had another one within 5 trading days in 50% of the cases, names without any in 13 to 14%.
 - **Fiserv** (December 31, 2026): 28 sudden drops in the last 250 trading days, 5 in the last 20; chance of the next within 5 days 23%. It is held at 59 (Avoid) and left out of the quick-trade list.
 - **During the day** the chance is worked out twice, with the last full day and with the day so far; the higher chance of a drop counts.
